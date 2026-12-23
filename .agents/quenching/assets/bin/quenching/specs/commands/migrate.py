@@ -42,8 +42,9 @@ from quenching.specs.parse.tasks import task_progress
 
 # The config the branch gains from the source repository: the specs-axis keys the loader lets
 # the branch own, minus the ones that are ABOUT the card or the language and are decided apart.
+CARD_KEYS = ("card", "cardAt")
 CARRIED_KEYS = tuple(k for k in BRANCH_CONFIG_KEYS
-                     if k not in ("card", "cardAt", "artifactLanguage"))
+                     if k not in (*CARD_KEYS, "artifactLanguage"))
 
 
 def reassemble(info: dict) -> str:
@@ -125,8 +126,60 @@ def held_elements(backend, kind: str) -> list[dict]:
         return []
 
 
+def _covered(entry, holder) -> bool:
+    """Whether `holder` says everything `entry` says; a blank field says nothing."""
+    if not (isinstance(entry, dict) and isinstance(holder, dict)):
+        return entry == holder
+    return all(value in (None, "", []) or holder.get(field) == value
+               for field, value in entry.items())
+
+
+def _ident(entry) -> str:
+    return str(entry.get("id") or "").strip() if isinstance(entry, dict) else ""
+
+
+def merge_declared(source_namespace: dict, own: dict, held: dict[str, dict],
+                   config: dict) -> list[dict]:
+    """Add to `config` the list entries only the source declares, and return what the branch
+    holds differently, `[{key, id?, values}]`: `values` is the source's, which is not carried.
+    `held` is the branch's elements by id, per list key; an element speaks over a listed entry."""
+    discarded: list[dict] = []
+    for key, value in source_namespace.items():
+        if key not in CARRIED_KEYS:
+            continue
+        elements_ = held.get(key) or {}
+        branch = own.get(key)
+        if isinstance(value, list) and (key in own or elements_) \
+                and isinstance(branch, (list, type(None))):
+            out = list(branch or [])
+            listed = {_ident(e): e for e in out if _ident(e)}
+            for entry in value:
+                ident = _ident(entry)
+                holder = elements_.get(ident) or listed.get(ident) if ident else None
+                if holder is not None:
+                    if not _covered(entry, holder):
+                        discarded.append({"key": key, "id": ident, "values": entry})
+                elif entry not in out:
+                    out.append(entry)
+            config[key] = out
+        elif key in own and branch != value:
+            discarded.append({"key": key, "values": value})
+    return discarded
+
+
+def _said_discarded(row: dict) -> str:
+    name = f"{row['key']} `{row['id']}`" if row.get("id") else row["key"]
+    return f"{name}: {json.dumps(row['values'], ensure_ascii=False)}"
+
+
+def _data_loss(loss: dict, discarded: list[dict], why: str) -> BackendRefusal:
+    said = "".join(f"; not carried, {_said_discarded(row)}" for row in discarded)
+    return _refuse("sp-migrate-data-loss", f"{why}{said} — nothing was written; --accept-loss "
+                   "writes without them", loss=loss, discarded=discarded)
+
+
 def migrate(source, target, source_namespace: dict, *, write: bool,
-            thin_cards: bool = False, card_client=None) -> dict:
+            thin_cards: bool = False, card_client=None, accept_loss: bool = False) -> dict:
     """Run (or preview) the move; returns the report `cmd_migrate` prints."""
     from quenching.specs import cards
     infos, unreadable = read_front(source)
@@ -136,28 +189,35 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     config = migration_config(source_namespace, own, provider)
     # A milestone, an objective or a project the branch already holds as an element is not
     # copied back as an entry.
-    for key, kind in ELEMENT_LISTS:
-        held = {e["id"] for e in held_elements(target, kind)}
-        # A list the branch holds itself stays as it is: only the source's entries are left out.
-        if held and key not in own and isinstance(config.get(key), list):
-            config[key] = [m for m in config[key]
-                           if not (isinstance(m, dict) and str(m.get("id")).strip() in held)]
+    held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
+    discarded = merge_declared(source_namespace, own, held, config)
+    differ = {row["key"] for row in discarded}
+    # Only a key whose whole content the branch holds may leave the file.
+    carried = {key for key, value in source_namespace.items() if key not in differ
+               and (key in CARRIED_KEYS or config.get(key) == value)}
     open_ids = [i for i, phase, _ in items if phase == "plans"]
     report = {"ok": True, "from": source.name, "to": "git", "dryRun": not write,
               "count": len(items), "open": len(open_ids),
               "closed": len(items) - len(open_ids), "unreadable": unreadable,
               "ids": [i for i, _, _ in items], "branchConfig": config,
               "configChange": {"file": CONFIG_FILE, "set": {"backend": "git"},
-                               "card": config["card"],
-                               "note": "the card and the specs-axis keys now live on the "
-                                       "branch; remove them from the specs namespace here "
-                                       "once the branch is pushed"},
+                               "card": config["card"], "remove": sorted(carried),
+                               "keep": sorted(set(source_namespace) - carried),
+                               "note": "once the branch is pushed, remove from the specs "
+                                       "namespace here only the keys under `remove`; those "
+                                       "under `keep` hold content the branch does not"},
               "thinOpenCards": open_ids if thin_cards else []}
+    loss = {"configEntries": len(discarded)} if discarded else {}
+    if loss:
+        report.update(loss=loss, discarded=discarded)
     rebuilt = [derive_info(i, text) for i, (_, _, text) in zip(infos, items)]
     if not write:
         report["diffs"] = diff_fronts(infos, rebuilt)
-        report["ok"] = not report["diffs"] and not unreadable
+        report["ok"] = not report["diffs"] and not unreadable and (accept_loss or not loss)
         return report
+    if loss and not accept_loss:
+        raise _data_loss(loss, discarded, "the branch already holds a different value for what "
+                         "the configuration file declares")
     report["written"] = target.import_specs(items, config=config)
     after, _ = read_front(target)
     report["diffs"] = diff_fronts(infos, after)
@@ -292,9 +352,12 @@ def migrate_to_github(source, target, *, write: bool, accept_loss: bool = False)
 # The kinds of `loss`, in the order they are said, with the words for them.
 LOSS_KINDS = {"artifacts": "spec artifacts", "handoffs": "loose handoffs",
               "contributions": "contributions to key results", "okrRecords": "`okr` records",
-              "notes": "notes", "readMarks": "read marks", "events": "activity events",
+              "notes": "notes", "readMarks": "read marks",
+              "events": "activity events (expected in every migration)",
               "claims": "live claims", "claimsUnread": "claim refs nobody could read",
-              "unreadableElements": "unreadable elements", "other": "other files"}
+              "unreadableElements": "unreadable elements", "other": "other files",
+              "configEntries": "configuration entries held with another value",
+              "unreadableConfig": "unreadable branch configuration"}
 
 
 def _lines(text: str) -> int:
@@ -451,8 +514,6 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                                        "record of the old ids"}}
     if profile.link_limit is not None:
         report["overlinked"] = overlinked
-    if loss:
-        report["loss"] = loss
     # A tracker holds no elements: the milestones, the objectives and the projects move into the
     # configuration file the human edits, their text and `history` with them.
     for key, kind in ELEMENT_LISTS:
@@ -464,10 +525,31 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
         if held or (key == "projects" and isinstance(listed, list) and listed):
             report["configChange"].setdefault("specs", {})[key] = unite(listed, held)
     # Every other key the branch declares is in effect only there, so it is to be copied too.
+    # The card keys alone are not: a tracker holds the spec itself.
     branch = source.read_config() if hasattr(source, "read_config") else {}
-    for key in (*CARRIED_KEYS, "artifactLanguage"):
-        if key in branch:
-            report["configChange"].setdefault("specs", {}).setdefault(key, branch[key])
+    for key, value in branch.items():
+        if key not in CARD_KEYS:
+            report["configChange"].setdefault("specs", {}).setdefault(key, value)
+    if any(key in branch for key in CARD_KEYS):
+        report["configChange"]["notCarried"] = sorted(k for k in CARD_KEYS if k in branch)
+    document = source.config_document() if hasattr(source, "config_document") else {}
+    if document is None:
+        loss["unreadableConfig"] = 1
+    elif any(key != "specs" for key in document):
+        report["configChange"]["topLevel"] = {k: v for k, v in document.items() if k != "specs"}
+    # An element speaks over the listed entry of its id: what only the entry said is named.
+    discarded = []
+    for key, kind in ELEMENT_LISTS:
+        held = {e["id"]: e for e in held_elements(source, kind)}
+        listed = branch.get(key, declared if key == "projects" else None)
+        discarded += [{"key": key, "id": _ident(e), "values": e}
+                      for e in (listed if isinstance(listed, list) else [])
+                      if _ident(e) in held and not _covered(e, held[_ident(e)])]
+    if discarded:
+        loss["configEntries"] = len(discarded)
+        report["discarded"] = discarded
+    if loss:
+        report["loss"] = loss
     blocked = bool(unreadable or unresolved or oversize or overlinked or occupied
                    or (loss and not accept_loss))
     if not write:
@@ -498,9 +580,8 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                       f"{profile.link_limit} issues, which {profile.label} cannot link: "
                       + ", ".join(map(str, overlinked)) + " — nothing was written")
     if loss and not accept_loss:
-        raise _refuse("sp-migrate-data-loss", f"{profile.label} cannot hold {_said_loss(loss)}: "
-                      "nothing was written; --accept-loss moves the specs without them (the "
-                      "git store is left untouched)", loss=loss)
+        raise _data_loss(loss, discarded, f"{profile.label} cannot hold {_said_loss(loss)} (the "
+                         "git store is left untouched)")
     idmap: dict[int, int] = {}
     created: dict[int, str] = {}
     current = None
@@ -556,6 +637,18 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
     return report
 
 
+def _loss_lines(report: dict, args) -> list[str]:
+    if not report.get("loss"):
+        return []
+    lines = ["  left behind: " + ", ".join(
+        f"{LOSS_KINDS[kind]}: {count}" for kind, count in report["loss"].items())]
+    lines += [f"  not carried, {_said_discarded(row)}" for row in report.get("discarded", [])]
+    if not args.write and not getattr(args, "accept_loss", False):
+        lines.append("  --write refuses while anything would be lost; --accept-loss "
+                     "acknowledges it")
+    return lines
+
+
 def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: TrackerProfile,
                          open_target) -> int:
     if cfg.get("backend") != "git":
@@ -586,12 +679,7 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     verb = "migrated" if args.write else "dry run — would migrate"
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from the `quenching` branch to {profile.label}"]
-    if report.get("loss"):
-        lines.append("  left behind: " + ", ".join(
-            f"{LOSS_KINDS[kind]}: {count}" for kind, count in report["loss"].items()))
-        if not args.write and not getattr(args, "accept_loss", False):
-            lines.append("  --write refuses while anything would be lost; --accept-loss "
-                         "acknowledges it")
+    lines += _loss_lines(report, args)
     lines += [f"  unreadable: {u['id']} ({u['code']})" for u in report["unreadable"]]
     lines += [f"  unresolved: {u['id']} {u['kind']} {u['ref']}" for u in report["unresolved"]]
     lines += [f"  oversize: {i}" for i in report["oversize"]]
@@ -616,6 +704,13 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     if report["configChange"].get("specs"):
         lines.append("  and under `specs`: " + json.dumps(report["configChange"]["specs"],
                                                          ensure_ascii=False))
+    change = report["configChange"]
+    if change.get("topLevel"):
+        lines.append("  and at the top level of that file: "
+                     + json.dumps(change["topLevel"], ensure_ascii=False))
+    if change.get("notCarried"):
+        lines.append(f"  not carried, a tracker holds the spec itself: "
+                     f"{', '.join(change['notCarried'])}")
     if not args.write:
         lines.append("nothing was written — pass --write to create the work items")
     out.emit(False, report, "\n".join(lines))
@@ -657,8 +752,12 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     target, err = open_git_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    report = migrate(source, target, dict(namespace(load_envelope(root), "specs")),
-                     write=args.write, thin_cards=args.thin_open_cards)
+    try:
+        report = migrate(source, target, dict(namespace(load_envelope(root), "specs")),
+                         write=args.write, thin_cards=args.thin_open_cards,
+                         accept_loss=getattr(args, "accept_loss", False))
+    except BackendRefusal as exc:
+        return out.emit_err(args.json, exc.err)
     report["configChange"]["file"] = _config_file(root)
     if args.json:
         out.emit(True, report, "")
@@ -674,6 +773,9 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
                                  else f"{len(report['diffs'])} difference(s)"))
     lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"])
                  + f" (card: {json.dumps(report['configChange']['card'])})")
+    lines += _loss_lines(report, args)
+    lines += [f"  {word}: {', '.join(report['configChange'][word])}"
+              for word in ("remove", "keep") if report["configChange"][word]]
     if not args.write:
         lines.append("nothing was written — pass --write to commit the batch")
     out.emit(False, report, "\n".join(lines))

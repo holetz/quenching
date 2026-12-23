@@ -27,7 +27,10 @@ class GoneMilestone(Store):
         tip = self.remote_tip()
         code, got = self.run_cli(self.a, "push", "--json")
         self.assertEqual((2, "sp-milestone-gone"), (code, got["code"]), got)
-        self.assertIn("m9", got["message"])
+        for said in ("m9", "cq specs milestone 1 --remove m9", "cq specs milestone-set m9",
+                     'specs_write(verb="milestone", spec="1", remove="m9")',
+                     'specs_external(verb="push")'):
+            self.assertIn(said, got["message"])
         self.assertEqual(tip, self.remote_tip())
         self.assertEqual([1, 2], GitBackend(self.a).pending_state()["specs"])
 

@@ -1619,6 +1619,17 @@ class GitBackend(SpecBackend):
         blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
         return self._texts([blob])[blob] if blob else None
 
+    def config_document(self) -> dict | None:
+        """The whole `quenching.json` of the store, {} when absent, None when it is no JSON
+        object with an object `specs`."""
+        text = self._config_text()
+        try:
+            value = json.loads(text) if text and text.strip() else {}
+        except ValueError:
+            return None
+        ok = isinstance(value, dict) and isinstance(value.get("specs", {}), dict)
+        return value if ok else None
+
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
         text = json.dumps({"specs": specs_namespace}, indent=2, ensure_ascii=False) + "\n"
@@ -2169,9 +2180,14 @@ class GitBackend(SpecBackend):
         if gone:
             named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)
             remedy = "; ".join(f"cq specs milestone {spec_id} --remove {m}" for spec_id, m in gone)
+            again = "; ".join(f"cq specs milestone-set {m} --name <name>"
+                              for m in sorted({m for _, m in gone}))
+            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", remove="{m}")'
+                              for spec_id, m in gone)
             raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
                            "was sent and every pending write is kept — take it off "
-                           f"(`{remedy}`) or create the milestone again, then push",
+                           f"(`{remedy}`) or create it again (`{again}`), then `cq specs push`. "
+                           f'By MCP: {tools}, then `specs_external(verb="push")`',
                            ids=sorted({spec_id for spec_id, _ in gone}), remedy=remedy)
 
     def _report_element_conflicts(self, conflicts: list[dict]) -> None:

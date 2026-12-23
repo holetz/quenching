@@ -894,8 +894,8 @@ def _add_migrate_export_serve(sub) -> None:
                     help="with --write: rewrite every OPEN source issue / work item to the "
                          "thin card; closed ones are never touched")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
-                    help="with --to azure|github: move the specs although the tracker cannot "
-                         "hold notes, artifacts, activity and the like, which stay in the store")
+                    help="write although something is not carried: what a tracker cannot hold "
+                         "(notes, artifacts, activity), or a value the branch holds differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
