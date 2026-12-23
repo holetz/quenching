@@ -2,7 +2,6 @@
 close together as one push, and a send that fails leaves them in the clone, said on `/api/shell`.
 
 Local store, local bare remote: nothing here leaves the machine."""
-import json
 import os
 import threading
 import time
@@ -11,9 +10,8 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_specs_git_backend import _sh
-from test_portal_revisao import HEADERS, PORT, TOKEN, Portal
+from test_portal_revisao import Portal
 from test_specs_notes import PEOPLE
-from quenching.portal import server as srv
 from quenching.specs import store_loan
 from quenching.specs.backends.git import GitBackend
 
