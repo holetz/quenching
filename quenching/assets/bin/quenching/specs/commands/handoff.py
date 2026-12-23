@@ -30,7 +30,6 @@ from quenching.common.io import write_text
 from quenching.common.leak import normalize_paths
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.commands.find import find_match
 from quenching.specs.commands.output import Emitter, display_locator
 
 CQ = ".agents/quenching/bin/cq"
@@ -124,6 +123,7 @@ def _spec_for(backend, branch: str | None) -> tuple[int | str | None, str | None
     if backend is None or not branch:
         return None, None
     try:
+        from quenching.specs.commands.find import find_match   # lazy: every `specs` call imports this module
         hit = find_match(backend, branch=branch)
     except BackendRefusal as refusal:
         return None, f"the spec of branch '{branch}' could not be read: {refusal.err.get('message')}"
