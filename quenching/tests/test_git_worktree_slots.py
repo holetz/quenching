@@ -1090,6 +1090,41 @@ class TheCeiling(SlotRepo):
                          ["sha0", "sha1", "sha2", "sha3"])
 
 
+class FullPoolNamesReconcile(SlotRepo):
+    """A full pool points at `reconcile` only when a merged spec is what holds a slot."""
+
+    def setUp(self):
+        super().setUp()
+        self.config({"min": 1, "max": 1})
+        env = mock.patch.dict(os.environ)              # no session: the holder is not a live one
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+        _code, got = self.run_verb("acquire", branch="plan/7-x")
+        self.path = got["path"]
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "worktree", "unlock", self.path)
+        _git(self.main, "worktree", "lock", "--reason", slots.lock_reason("7", None), self.path)
+
+    def full(self, info=None):
+        with mock.patch.object(slots, "holder_specs", return_value={"7": info} if info else {}), \
+                mock.patch.object(slots, "processes_in", return_value=[1]):
+            code, out = self.run_verb("acquire", branch="plan/9-new")
+        self.assertEqual((2, "git-worktree-slots-full"), (code, out.get("code")), out)
+        return out["message"]
+
+    def test_an_unmerged_holder_gets_no_reconcile(self):
+        self.assertNotIn("reconcile", self.full())
+
+    def test_a_merge_record_an_archived_spec_or_a_merged_branch_name_it(self):
+        for info in ({"phase": "plans", "frontmatter": {"merge": {"strategy": "squash"}}},
+                     {"phase": "archive", "frontmatter": {}}):
+            self.assertIn("`cq specs reconcile --write`", self.full(info))
+        _git(self.main, "push", "-q", "origin", "plan/7-x:main")
+        self.assertIn("`cq specs reconcile --write`", self.full())
+
+
 class WaitSurvivesNetworkLoss(SlotRepo):
     """A fetch that fails DURING `--wait` is a lap lost, never the end of the wait, and a slot is
     never handed over against a base the lap did not just fetch."""
