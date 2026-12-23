@@ -1,6 +1,6 @@
 # /quenching-specs conclude — the contribution to key results
 
-Loaded only when the store holds an objective, from
+Loaded only when `status` carries `objectives`, from
 [step-4-outcome.md](.agents/skills/quenching-specs/references/specs-conclude/step-4-outcome.md).
 
 Read the objectives whose `state` is `active` in `specs_read(verb="okrs")` and set each key result's

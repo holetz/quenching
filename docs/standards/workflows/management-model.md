@@ -55,7 +55,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
-`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult`).
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the `objectives` of `specStatus`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -464,8 +464,9 @@ concludes the spec and count at once; a person corrects or retires one at any ti
 - **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
   numbers are read in them. The check runs inside the same commit as the edit, so a contribution
   arriving from another clone is seen.
-- **In the flows.** `conclude` records contributions before `## Outcome`, only where the store holds
-  an objective, and a missing measurement never holds it; `develop` may stamp `planned` and add the
+- **In the flows.** `status` carries `objectives` (how many) only where the store holds one, so
+  `conclude` and `develop` make no call for a project without any. `conclude` records
+  contributions before `## Outcome`, and a missing measurement never holds it; `develop` may stamp `planned` and add the
   task that measures the baseline. A doubtful fit is a note to the PO, not a record.
 - **What `cq` does not detect:** one gain counted by two specs of an epic. `why` states each share.
 

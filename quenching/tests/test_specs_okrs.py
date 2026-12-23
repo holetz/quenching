@@ -774,6 +774,23 @@ class Link(VerbFixture):
         self.assertNotIn(token, json.dumps(said))
 
 
+class StatusObjectives(VerbFixture):
+    def test_status_says_how_many_objectives_there_are_only_when_there_is_one(self):
+        path = GitBackend(self.path).create_spec("plans", "---\ntitle: t\ndate: 2026-01-01\n---\n")
+        ident = path.rsplit("/", 1)[1].split(".")[0]
+
+        def status():
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            code, said = self.cli("status", "--spec", ident, "--contract", "management/v1")
+            self.assertEqual((0, []), (code, contract.validate(said, "specStatus")), said)
+            return said
+
+        self.assertNotIn("objectives", status())
+        self.cli("okr-set", "o1", "--name", "n")
+        self.assertEqual(1, status()["objectives"])
+
+
 class Roles(unittest.TestCase):
     PEOPLE = [{"id": "ana", "roles": ["dev"]}]
 

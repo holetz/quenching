@@ -129,6 +129,7 @@
         "version": {"type": "string"},
         "kind": {"const": "specStatus"},
         "ok": {"type": "boolean"},
+        "objectives": {"type": "integer", "description": "present when the store holds any objective, closed ones included: how many (spec 2797)"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "phase": {"type": "string"},
