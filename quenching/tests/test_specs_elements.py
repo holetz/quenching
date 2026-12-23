@@ -20,6 +20,7 @@ import test_specs_git_backend as store
 from quenching.config.effective import effective
 from quenching.portal.server import Portal
 from quenching.specs import elements, store_loan
+from quenching.specs import backends as backends_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
@@ -290,6 +291,29 @@ class Reads(store.GitStoreFixture):
         os.rename(self.remote + ".gone", self.remote)
         store.refresh_remote()
         self.assertEqual((False, False), said())
+
+    def _lose(self, path: str, what: str) -> str:
+        sha = store._sh(path, "rev-parse", f"refs/remotes/origin/quenching:{what}").strip()
+        os.remove(os.path.join(path, ".git", "objects", sha[:2], sha[2:]))
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return sha
+
+    def test_an_unreadable_element_stays_said_after_a_background_fetch(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        self._lose(path, PATH)
+        backend, _ = open_git_backend(path)
+        backend.fetch_on_read = False
+        load_config(path)
+        before = backend.index_signature()
+        backend.refresh_remote()
+        self.assertEqual("sp-git-object-missing", backend.read_notice()["refusal"])
+        self.assertEqual(before[-1], backend.index_signature()[-1])
+        # what the person runs is noticed by the next background refresh
+        store._sh(path, "fetch", "--quiet", "--refetch", "origin", "quenching")
+        backend.refresh_remote()
+        self.assertIsNone(backend.read_notice())
 
     def test_no_error_of_the_store_shows_the_home_directory(self):
         path = self._repo("a")
