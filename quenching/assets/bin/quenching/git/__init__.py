@@ -386,7 +386,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--worktree", required=True, metavar="PATH",
                     help="a worktree this repository registers")
     sp.add_argument("--base", required=True, metavar="REF", help="the base the branch merges into")
-    sp.add_argument("--branch", required=True, metavar="BRANCH", help="the spec's work branch")
+    sp.add_argument("--branch", metavar="BRANCH",
+                    help="the spec's work branch (omitted or HEAD: the one the worktree has checked out)")
     sp.add_argument("--sha", action="append", default=[], metavar="SHA",
                     help="a sha the worker reported; repeat for each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
