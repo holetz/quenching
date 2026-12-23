@@ -195,8 +195,8 @@ def _release_work_refusal(root: str, work: str) -> dict | None:
 
     try:
         flow = branch_flow(root)
-    except GitFlowRefusal:
-        return None   # a flow that cannot resolve already stops the build at `git base`
+    except GitFlowRefusal as exc:
+        return {**exc.err, "work": work}   # unreadable is never "not the release branch"
     primary = flow["releaseBranch"]
     if flow["flow"] != "integration" or work != primary:
         return None
