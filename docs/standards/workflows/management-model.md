@@ -465,6 +465,16 @@ concludes the spec and count at once; a person corrects or retires one at any ti
 - **Reading.** `cq specs okrs` answers each key result with `totals`: the `specs`, `planned` and
   `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
   is the last one written).
+- **What the read carries.** Each key result has `contributions`, the rows behind its totals, each
+  with `spec`, `version` and, when it is left out of the counts, `left` (`abandoned`, `noEvidence`,
+  `outOfRange`, `otherUnit`). The contribution of an abandoned spec is listed and counted nowhere.
+  `totals` adds `count` (of `specs`) and, on a measure, `progress` per basis, 0 to 1: a `sum` is an
+  amount against the distance from `baseline` to `target`, a `latest` or `average` is a level
+  between them. The text output names each row left out, with its reason.
+- **A writer that read first.** `okr-set --expect <version>` (the objective's) and `okr-link
+  --expect <version>` (the contribution's; empty: none) are compared inside the store write, on
+  every retry: a different one is `sp-okr-changed` and nothing is written. `okr-link --motive` is
+  the reason of a correction or a retirement, kept in its history.
 - **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
   numbers are read in them. The check runs inside the same commit as the edit, so a contribution
   arriving from another clone is seen.

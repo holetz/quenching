@@ -15,6 +15,7 @@ history: [...]}` and summed up, by count alone, in its `okr` record.
 Every function here is pure: the verbs read and write."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 
@@ -342,12 +343,42 @@ def _combined(rows: list[dict], how) -> float | int | None:
     return round(value, 6) if isinstance(value, float) else value
 
 
-def totals(result: dict, held: dict) -> dict:
+def version_of(value: dict | None) -> str:
+    """What `--expect` compares: a short hash of an objective (its history aside) or of one
+    contribution; "" for none."""
+    if value is None:
+        return ""
+    held = {k: v for k, v in value.items() if k != "history"}
+    text = json.dumps(held, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _progress(result: dict, value) -> float | None:
+    """How much of the way from the baseline to the target `value` covers, 0 to 1, or None when
+    there is nothing to draw it against. With `sum` a value is an amount of change, measured
+    against the distance between the two (a missing baseline is zero); with `latest` and
+    `average` it is a level, placed between them."""
+    base, target = result.get("baseline"), result.get("target")
+    if value is None or not _countable(target) or not (base is None or _countable(base)):
+        return None
+    if result.get("combine") == "sum":
+        span, done = abs(target - (base or 0)), value
+    elif base is None:
+        return None
+    else:
+        span, done = target - base, value - base
+    return round(min(max(done / span, 0), 1), 4) if span else None
+
+
+def totals(result: dict, held: dict, gone: frozenset | set = frozenset()) -> dict:
     """What the contributions of `held` (`{spec id: row}`) add up to for one key result, measured
     and estimated always apart. A `planned` one is listed and counts nowhere. A value with no
     evidence (`noEvidence`), past the limit or no number (`outOfRange`), or in another unit
-    (`otherUnit`) is listed and left out."""
-    ids = sorted(held, key=lambda i: (len(str(i)), str(i)))
+    (`otherUnit`) is listed and left out, as is every contribution of an abandoned spec (`gone`,
+    listed in `abandoned`). `count` is how many `specs` there are and `progress` how far each
+    total is from the baseline to the target."""
+    every = sorted(held, key=lambda i: (len(str(i)), str(i)))
+    ids = [i for i in every if i not in gone]
     valued = [i for i in ids if held[i].get("status") == "valued"]
     bare = [i for i in valued if not _backed(held[i])]
     wild = [i for i in valued if not _countable(held[i].get("value"))]
@@ -356,10 +387,14 @@ def totals(result: dict, held: dict) -> dict:
     out = {"specs": [i for i in ids if held[i].get("status") != "planned"],
            "planned": [i for i in ids if held[i].get("status") == "planned"],
            "pending": [i for i in ids if held[i].get("status") == "pending"]}
+    out["count"] = len(out["specs"])
+    if len(ids) < len(every):
+        out["abandoned"] = [i for i in every if i in gone]
     if result.get("kind") == "measure":
         for basis in BASES:
             rows = [held[i] for i in sound if i not in other and held[i].get("basis") == basis]
             out[basis] = _combined(rows, result.get("combine"))
+        out["progress"] = {basis: _progress(result, out[basis]) for basis in BASES}
         out.update({key: left for key, left in (("noEvidence", bare), ("outOfRange", wild),
                                                 ("otherUnit", other)) if left})
     return out
