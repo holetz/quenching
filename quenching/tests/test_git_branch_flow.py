@@ -86,8 +86,8 @@ class ResolveFlow(unittest.TestCase):
 class ResolvePromotion(unittest.TestCase):
     """`shared.git.promotion`: `merge` unless declared `selective`, which needs the integration flow."""
 
-    def test_absent_or_unknown_is_merge(self):
-        for cfg in ({}, _cfg(), _cfg(promotion="squash"), _cfg(promotion=3)):
+    def test_absent_or_null_is_merge(self):
+        for cfg in ({}, _cfg(), _cfg(promotion=None), _cfg(promotion=" merge ")):
             with self.subTest(cfg=cfg):
                 self.assertEqual(declared_promotion(cfg), "merge")
 
