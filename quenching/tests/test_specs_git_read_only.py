@@ -124,6 +124,7 @@ GIT_OTHER = {
     "base": (READ, ["base"]), "inventory": (READ, ["inventory"]), "state": (READ, ["state"]),
     "hotfix-checks": (READ, ["hotfix-checks"]), "stale": (READ, ["stale"]),
     "conventions": (READ, ["conventions"]), "audit": (READ, ["audit"]),
+    "builds": (READ, ["builds"]),
     "history log": (READ, ["history", "log", "HEAD"]),
     "history show": (READ, ["history", "show", "HEAD"]),
     "history diff": (READ, ["history", "diff", "HEAD"]),
