@@ -110,6 +110,16 @@ class TheScope(Store):
         self.assertEqual(("epic", "5"), scope[6])
         self.assertEqual(("direct", ""), scope[1])
 
+    def test_the_stories_of_an_abandoned_feature_stay(self):
+        self.backend.create_spec("plans", doc("kept"))
+        self.backend.create_spec("archive", doc("given up", "milestone: near\noutcome: abandoned",
+                                                "- [ ] S1 Kept — spec: #8"))
+        self.assertEqual(("feature", "9"), self.scope("near")[8])
+        self.assertNotIn(9, self.scope("near"))
+        self.write(9, "milestone: near\n", "")
+        self.write(3, "spec: #4", "spec: #4\n- [ ] S2 Two — spec: #9")
+        self.assertEqual(("feature", "3"), self.scope("near")[8])
+
     def test_a_cycle_does_not_stop_the_read(self):
         self.write(2, "date:", "dependsOn: [1]\ndate:")
         self.assertIn(2, self.scope("near"))

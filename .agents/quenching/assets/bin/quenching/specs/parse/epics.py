@@ -25,7 +25,7 @@ from quenching.specs.parse.refs import is_remote, local_key, member_key, split_r
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import SPEC_REF_RE, TAIL_RE, task_progress
 from quenching.specs.parse.text import HEADING_RE
-from quenching.specs.schema import is_done
+from quenching.specs.schema import is_abandoned, is_done
 
 # The 100-sub-issue ceiling a GitHub parent card carries (to be confirmed); `validate` warns.
 MAX_ITEMS = 100
@@ -288,7 +288,7 @@ def _groups(info: dict, items: list[dict]) -> list[dict]:
     titles = group_titles(info)
     out = []
     for n in sorted({i["group"] for i in items}):
-        its = [i for i in items if i["group"] == n]
+        its = [i for i in items if i["group"] == n and not given_up(i)]
         out.append({"group": n, "title": titles[n - 1] if 0 < n <= len(titles) else None,
                     "done": sum(1 for i in its if i["status"] == "done"),
                     "blocked": sum(1 for i in its if i["status"] == "blocked"),
@@ -385,13 +385,19 @@ def open_items(info: dict, members: dict[str, dict | None],
     A member archived with `outcome: abandoned` was given up explicitly, so its item does not
     keep the composite open (it still never unblocks its dependents, which stay `waiting`)."""
     return [i for i in derive_epic(info, members, pr_state, unreadable)["items"]
-            if i["status"] != "done" and not _given_up(i)]
+            if i["status"] != "done" and not _closes_past(i)]
 
 
-def _given_up(item: dict) -> bool:
+def _closes_past(item: dict) -> bool:
+    """Only an explicit `abandoned` lets the composite close past a member."""
+    return (item["status"] == "dropped" and given_up(item)
+            and str(item["member"]["frontmatter"].get("outcome", "")).strip() == "abandoned")
+
+
+def given_up(item: dict) -> bool:
+    """Whether the item's member was abandoned, which takes it out of every count."""
     member = item.get("member")
-    return (item["status"] == "dropped" and member is not None
-            and str(member["frontmatter"].get("outcome", "")).strip() == "abandoned")
+    return member is not None and is_abandoned(member["phase"], member["frontmatter"].get("outcome"))
 
 
 def composition_findings(info: dict, members: dict[str, dict | None],

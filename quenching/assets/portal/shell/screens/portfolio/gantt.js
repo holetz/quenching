@@ -69,7 +69,7 @@ function groupsOf(data, mode, filters) {
   Object.values(items).forEach((i) => { if (i.level === "feature") features.set(i.id, []); });
   Object.values(items).forEach((i) => i.features.forEach((f) => features.has(f) && features.get(f).push(i)));
   const featureRow = (id) => {
-    const f = items[id], own = features.get(id) || [];
+    const f = items[id], own = f.state === "dropped" ? [] : features.get(id) || [];
     const range = span([...own, f]);
     const kept = own.filter((s) => s.state !== "dropped");
     const work = kept.filter((s) => s.level !== "release");
@@ -80,7 +80,7 @@ function groupsOf(data, mode, filters) {
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? "Release" : "Story", i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
   const rowsOf = (members) => members.filter((i) => i && i.level !== "epic" && keep(i))
-    .filter((i) => i.level === "feature" || !i.features.some((f) => members.some((m) => m && m.id === f)))
+    .filter((i) => i.level === "feature" || !i.features.some((f) => members.some((m) => m && m.id === f && m.state !== "dropped")))
     .sort((a, b) => (b.level === "feature") - (a.level === "feature"))
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
@@ -91,7 +91,10 @@ function groupsOf(data, mode, filters) {
   };
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
-      const members = Object.values(items).filter((i) => i.epics.includes(e.id));
+      const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
+      // Uma feature abandonada sai das contas; as stories dela entram no épico como linhas próprias.
+      const gone = listed.filter((i) => i.level === "feature" && i.state === "dropped").map((i) => i.id);
+      const members = [...listed, ...Object.values(items).filter((i) => !listed.includes(i) && i.features.some((f) => gone.includes(f)))];
       const rows = rowsOf(members);
       const kept = rows.filter((r) => r.item.state !== "dropped");
       const features = kept.filter((r) => r.item.level === "feature").length;

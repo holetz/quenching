@@ -360,6 +360,27 @@ class Abandoned(MarcosCase):
         left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
         self.assertEqual(left, totals["remaining"])
 
+    def test_an_abandoned_feature_keeps_its_stories_in_the_milestone(self):
+        live = self.add(spec("Viva"))
+        self.cli("link", "add", self.feature, live)
+        self.close(self.story, "done")
+        self.close(self.feature, "abandoned")
+
+        answer = self.cli("milestones", "primeiro")
+        rows = {str(r["id"]) for r in answer["specs"]}
+        self.assertLessEqual({self.story, live}, rows)
+        self.assertNotIn(self.feature, rows)
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (1, 3))
+
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["lane"], "dropped")
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["trail"][-1]["title"], "Abandonada")
+
+    def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
+        self.close(self.base, "abandoned")
+        (dep,) = self.tasks.spec(self.ctx, {"id": self.story})["depends_on"]
+        self.assertEqual((dep["id"], dep["lane"]), (self.base, "dropped"))
+
     def test_a_loose_feature_does_not_count_its_abandoned_story(self):
         gone = self.add(spec("Desistida"))
         other = self.add(spec("Solta", tasks=f"\n## Tasks\n\n- [ ] S1 Um — spec: #{gone}\n"))

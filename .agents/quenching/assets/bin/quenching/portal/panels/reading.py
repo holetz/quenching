@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
 from quenching.portal.panel import Refused
+from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
 LANES = (("triage", "Triagem"), ("design", "Desenho"), ("build", "Execução"), ("review", "Revisão"),
@@ -39,12 +40,12 @@ def partial(error: Refused, written: str) -> Refused:
 
 def delivered(row: Mapping[str, Any]) -> bool:
     """Archived as `done` (or with no `outcome`) right now: an abandoned spec is no delivery."""
-    return row.get("phase") == "archive" and row.get("outcome") in (None, "done")
+    return row.get("phase") == "archive" and not abandoned(row)
 
 
 def abandoned(row: Mapping[str, Any]) -> bool:
     """Archived and not delivered: it leaves every total, of what is done and of what there is to do."""
-    return row.get("phase") == "archive" and not delivered(row)
+    return is_abandoned(row.get("phase"), row.get("outcome"))
 
 
 def marked(records: object) -> set[str]:

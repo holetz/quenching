@@ -169,7 +169,16 @@ class Scenarios:
         archive(b, 2, outcome="abandoned")
         self.assertEqual([], ready_labels(b))
         _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
-        self.assertEqual(["dropped"], [x["status"] for x in got["blocked"]])
+        self.assertEqual("dropped", {i["label"]: i["status"] for i in got["items"]}["S1"])
+
+    def test_an_abandoned_member_leaves_every_count(self):
+        b = self.diamond()
+        archive(b, 2, outcome="abandoned")
+        _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
+        self.assertEqual({"done": 0, "total": 3, "blocked": 0, "ready": 0}, got["progress"])
+        self.assertEqual(3, sum(g["total"] for g in got["groups"]))
+        self.assertEqual([], got["blocked"])
+        self.assertEqual(4, len(got["items"]))
 
     def test_an_archived_member_with_a_merge_record_and_no_outcome_is_not_dropped(self):
         from quenching.specs.parse.epics import member_state
