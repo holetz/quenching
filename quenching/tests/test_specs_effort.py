@@ -2,16 +2,42 @@
 replace a fixed value, and what `effort` and `status` show."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
+import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.specs import effort
+from quenching.mcp import server
+from quenching.specs import effort, roles
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli
+from quenching.specs.commands import effort as effort_mod
+from quenching.specs.commands import fields as fields_mod
+from quenching.specs.commands import forecast as forecast_mod
+from quenching.specs.commands import read as read_mod
+from quenching.specs.commands.output import Emitter
+
+SPEC = "---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n"
+
+
+def run_verb(func, root: str, **flags) -> tuple[int, str]:
+    buf = io.StringIO()
+    args = argparse.Namespace(**{"json": False, "contract": None, **flags})
+    with contextlib.redirect_stdout(buf):
+        code = func(args, root, Emitter())
+    return code, buf.getvalue()
+
 
 class TheViews(unittest.TestCase):
     def test_a_fixed_value_stands_over_the_history(self):
@@ -41,6 +67,131 @@ class TheViews(unittest.TestCase):
         self.assertIn("agent 60 min", line)
         self.assertIn("= 15 min", line)
         self.assertNotIn("75", line)
+
+
+class TheVerb(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, ".agents"))
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"specs": {}}, fh)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", SPEC)
+        for module in (effort_mod, read_mod, fields_mod, forecast_mod):
+            patcher = mock.patch.object(module, "open_backend",
+                                        return_value=(self.backend, None))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        env = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def effort(self, **flags):
+        base = {"spec": "1", "agent": None, "decide": None, "review": None, "act": None,
+                "why": None, "by": None, "clear": False, "only": None, "json": True}
+        code, out = run_verb(effort_mod.cmd_effort, self.root, **{**base, **flags})
+        return code, json.loads(out)
+
+    def as_agent(self):
+        return mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"})
+
+    def record(self, name):
+        return self.backend.read_specs(["1"])["1"]["frontmatter"].get(name)
+
+    def person_fixes(self):
+        code, _ = self.effort(decide="15", review="30", act="0", why="two open calls, one PR")
+        self.assertEqual(0, code)
+
+    def test_a_person_fixes_each_field_apart(self):
+        self.person_fixes()
+        code, obj = self.effort(agent="40", why="three tasks")
+        self.assertEqual(0, code)
+        self.assertEqual((40, 45), (obj["effort"]["agent"]["minutes"],
+                                    obj["effort"]["human"]["total"]))
+        self.assertEqual(("human", "human"), (self.record("agentEffort")["via"],
+                                              self.record("humanEffort")["via"]))
+
+    def test_a_value_with_no_reason_is_refused(self):
+        code, obj = self.effort(agent="40", why="  ")
+        self.assertEqual((2, "sp-effort-no-why"), (code, obj["code"]))
+        self.assertIsNone(self.record("agentEffort"))
+
+    def test_a_part_off_the_bands_or_missing_is_refused(self):
+        code, obj = self.effort(decide="20", review="5", act="0", why="w")
+        self.assertEqual((2, "sp-effort-bad-band"), (code, obj["code"]))
+        code, obj = self.effort(decide="5", why="w")
+        self.assertEqual((2, "sp-effort-incomplete"), (code, obj["code"]))
+        self.person_fixes()
+        code, obj = self.effort(decide="5", why="decided already")
+        self.assertEqual((0, 35), (code, obj["effort"]["human"]["total"]))
+
+    def test_an_agent_does_not_replace_or_withdraw_a_persons_value(self):
+        self.person_fixes()
+        with self.as_agent():
+            code, obj = self.effort(decide="5", review="5", act="0", why="mine")
+            self.assertEqual((2, "sp-effort-pinned", "human", "two open calls, one PR"),
+                             (code, obj["code"], obj["by"], obj["why"]))
+            code, obj = self.effort(clear=True)
+            self.assertEqual((2, "sp-effort-pinned"), (code, obj["code"]))
+        self.assertEqual("15", self.record("humanEffort")["decide"])
+
+    def test_a_tool_call_is_an_agent_run_whatever_the_environment_says(self):
+        self.person_fixes()
+        code, _, _ = server.dispatch(lambda argv: self.effort(clear=True)[0], [])
+        self.assertEqual(2, code)
+
+    def test_an_agent_records_the_word_a_person_said(self):
+        self.person_fixes()
+        with self.as_agent():
+            code, _ = self.effort(decide="5", why="they said so", by=effort.SPOKEN_BY)
+        self.assertEqual(0, code)
+        self.assertEqual(("human", effort.SPOKEN_BY), (self.record("humanEffort")["via"],
+                                                       self.record("humanEffort")["by"]))
+
+    def test_an_agent_replaces_its_own_value(self):
+        with self.as_agent():
+            self.effort(agent="40", why="first")
+            code, obj = self.effort(agent="50", why="second")
+        self.assertEqual((0, 50, "agent"), (code, obj["effort"]["agent"]["minutes"],
+                                            obj["effort"]["agent"]["origin"]))
+
+    def test_withdrawing_goes_back_to_no_basis(self):
+        self.person_fixes()
+        self.effort(agent="40", why="w")
+        code, obj = self.effort(clear=True, only="human")
+        self.assertEqual((None, 40), (obj["effort"]["human"]["origin"],
+                                      obj["effort"]["agent"]["minutes"]))
+        code, obj = self.effort(clear=True)
+        self.assertEqual((0, None), (code, obj["effort"]["agent"]["origin"]))
+        self.assertIsNone(self.record("agentEffort"))
+
+    def test_the_record_verb_does_not_write_an_effort_record(self):
+        code, out = run_verb(fields_mod.cmd_record, self.root, spec="1", name="humanEffort",
+                             set=["via=agent"], supersede=None, json=True)
+        self.assertEqual((2, "sp-record-not-writable"), (code, json.loads(out)["code"]))
+
+    def test_status_shows_the_two_side_by_side_once_fixed(self):
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
+        self.assertNotIn("effort:", text)
+        self.person_fixes()
+        _, text = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
+        self.assertIn("effort: agent no basis · attention decide 15, review 30, act 0 = 45 min "
+                      "(human)", text)
+
+    def test_the_date_forecast_does_not_read_the_minutes(self):
+        def forecast():
+            parser, _ = cli.build_parser()
+            args = parser.parse_args(["forecast", "--items", "3", "--seed", "7", "--json"])
+            flags = {k: v for k, v in vars(args).items() if k != "root"}
+            return run_verb(forecast_mod.cmd_forecast, self.root, **flags)
+
+        before = forecast()
+        self.person_fixes()
+        self.effort(agent="400", why="w")
+        self.assertEqual(before, forecast())
 
 
 if __name__ == "__main__":

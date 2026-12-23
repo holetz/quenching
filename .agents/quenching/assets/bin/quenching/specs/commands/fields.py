@@ -350,6 +350,13 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     rspec = declared.get(args.name, {})
     fields = list(rspec.get("fields", []))
 
+    verb = rspec.get("verb")
+    if verb and (args.set or getattr(args, "supersede", None) is not None):
+        message = f"`{args.name}:` is written only by `cq specs {verb}`"
+        out.emit(args.json, {"ok": False, "code": "sp-record-not-writable", "record": args.name,
+                             "writtenBy": verb, "message": message}, f"refused: {message}")
+        return 2
+
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)

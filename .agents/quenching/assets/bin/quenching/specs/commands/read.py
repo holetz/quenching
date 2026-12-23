@@ -18,6 +18,7 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.iterations import spec_plan
 from quenching.specs.milestone_scope import load_scope
+from quenching.specs import effort
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
@@ -467,6 +468,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         **plan,
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
+        # Agent time and human attention, side by side and never summed.
+        "effort": effort.effort_of(info),
         "path": display_locator(info["path"], root),
         "pending": _pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -548,6 +551,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             held.append(f"WSJF {service['wsjf']} = {service['costOfDelay']}/"
                         f"{service['jobSize']} ({service['jobSizeVia']})")
         print(f"  service: {' · '.join(held)}")
+    if any(obj["effort"][k]["origin"] for k in ("agent", "human")):
+        print(f"  effort: {effort.effort_line(obj['effort'])}")
     if total:
         print(f"  tasks: {checked}/{total} complete" +
               (f" · {blocked} blocked" if blocked else ""))

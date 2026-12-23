@@ -87,6 +87,39 @@
       },
       "additionalProperties": true
     },
+    "effort": {
+      "type": "object",
+      "description": "Two fields never summed. `origin` is human, agent or history; null is no basis. The attention parts are minutes, each the ceiling of a closed band (spec 2800).",
+      "required": ["agent", "human"],
+      "properties": {
+        "agent": {
+          "type": "object",
+          "properties": {
+            "minutes": {"type": ["integer", "null"]},
+            "origin": {"type": ["string", "null"]},
+            "by": {"type": ["string", "null"]},
+            "why": {"type": ["string", "null"]},
+            "date": {"$ref": "#/$defs/date"}
+          },
+          "additionalProperties": true
+        },
+        "human": {
+          "type": "object",
+          "properties": {
+            "decide": {"type": ["integer", "null"]},
+            "review": {"type": ["integer", "null"]},
+            "act": {"type": ["integer", "null"]},
+            "total": {"type": ["integer", "null"], "description": "the three parts; null while one is missing"},
+            "origin": {"type": ["string", "null"]},
+            "by": {"type": ["string", "null"]},
+            "why": {"type": ["string", "null"]},
+            "date": {"$ref": "#/$defs/date"}
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
     "specStatus": {
       "type": "object",
       "required": ["schema", "version", "kind", "ok", "id", "title", "phase", "stage", "records",
@@ -103,6 +136,7 @@
         "stage": {"type": "string"},
         "date": {"$ref": "#/$defs/date"},
         "verification": {"type": "string"},
+        "effort": {"$ref": "#/$defs/effort", "description": "the agent's time and the human attention the spec asks for (spec 2800)"},
         "records": {"type": "object"},
         "ready": {"type": ["object", "null"]},
         "sections": {
