@@ -106,7 +106,7 @@ def objective_problems(item: dict) -> tuple[list[str], list[str]]:
     wrong: list[str] = []
     if item.get("state", "active") not in STATES:
         wrong.append(f"`state` is one of {', '.join(STATES)}")
-    wrong += [f"`{k}` takes no e-mail" for k in ("name", "text") if has_email(item.get(k))]
+    wrong += [f"`{k}` takes no e-mail" for k in ("name", "owner", "text") if has_email(item.get(k))]
     period = item.get("period")
     if period is None:
         return missing, wrong
