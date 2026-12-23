@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-17
+timestamp: 2026-12-22
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
@@ -139,7 +139,9 @@ co-authorship included. Declared, it:
 
 - refuses a subject (first non-blank, non-comment line) matching none of the patterns;
 - refuses a `plan/` subject whose prefix is not the checked-out `plan/<id>-<handle>` branch, read
-  from `HEAD` without a process; another branch or a detached `HEAD` is not judged;
+  from `HEAD` without a process, and, on any spec's branch (`plan/` or typed), a subject prefixed with
+  the branch of another spec; a message with the `cherry-pick -x` trailer, any other branch and a detached
+  `HEAD` are not judged;
 - refuses an AI coding agent's co-authorship anywhere in the message, with the one identity list
   and the opt-outs of `deny-claude-coauthor`;
 - only warns on a subject above 72 characters.

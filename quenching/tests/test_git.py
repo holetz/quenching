@@ -4263,7 +4263,7 @@ class PullRequestView(unittest.TestCase):
     def view(self, provider, payload, code=0):
         from quenching.git import pull
         out = json.dumps(payload) if payload is not None else ""
-        args = SimpleNamespace(action="view", number=7, json=True)
+        args = SimpleNamespace(action="view", number=7, url=None, json=True)
         with mock.patch.object(pull, "_provider", return_value=provider), \
                 mock.patch.object(pull, "_az", return_value=(code, out, "boom")) as az, \
                 mock.patch.object(pull, "_gh", return_value=(code, out, "boom")) as gh, \

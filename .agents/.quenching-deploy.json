@@ -384,6 +384,8 @@
 
     ".agents/quenching/assets/bin/quenching/security/probe.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/active_time.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/cachebar.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/commands/cache.py": "source",
@@ -426,6 +428,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/quotabar.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/spec_sessions.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/transcript.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/worktrees.py": "source",
@@ -455,6 +459,8 @@
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/activity.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/agent_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
 

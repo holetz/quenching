@@ -327,6 +327,14 @@ describe("a sessão", () => {
     expect(entries.get(POINTER_KEY)).toContain("cq specs status 7")
   })
 
+  it("lê a spec de uma branch tipada", async () => {
+    const root = repo("typed-pointer")
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feat/12-x\n")
+    const { host, entries } = recorder()
+    await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
+    expect(entries.get(POINTER_KEY)).toContain("spec 12 (branch feat/12-…)")
+  })
+
   it("não grava ponteiro fora de uma branch de spec", async () => {
     const root = repo("no-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")

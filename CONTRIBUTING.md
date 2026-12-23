@@ -49,8 +49,8 @@ commit or push to `develop` or `main` is refused, and work enters them by pull r
 ([hooks.md](docs/standards/automation/hooks.md) §The branch protection githooks).
 
 `scripts/githooks/` also carries a `commit-msg` hook: it refuses a subject outside
-`shared.git.subjectPatterns`, a `plan/` subject naming another branch, and an agent co-authorship
-trailer ([hooks.md](docs/standards/automation/hooks.md) §The `commit-msg` githook).
+`shared.git.subjectPatterns`, a subject prefixed with another spec's branch, and an agent
+co-authorship trailer ([hooks.md](docs/standards/automation/hooks.md) §The `commit-msg` githook).
 
 A target repository gets the identity check through `cq deploy`, which ships `pre-commit` and
 `pre-push` under `.agents/quenching/assets/githooks/` (they run `cq git identity`, which needs no

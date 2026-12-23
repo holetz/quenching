@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -84,6 +84,13 @@
         "writtenBy": "conclude",
         "writeOnce": false,
         "why": "observed build usage cannot be reconstructed from task files or git after its explicitly scoped transcript is lost. source carries runtime, transcript/agent scope and measurement coverage; measurements is a compact JSON scalar of per-model observed request counts and input/cache/output totals, plus maxRequestExposureTokens (reported request exposure, never silently relabelled a context peak). Unknown or unavailable telemetry has status unavailable, an empty measurements scalar and a reason, never fabricated zeros or estimates. The declared-reading heuristic is derived output and never belongs in this record. Conclude may replace unavailable with new evidence, writing every field so stale reasons or measurements cannot survive a re-stamp."
+      },
+      "agentTime": {
+        "fields": ["total", "elapsed", "sessions", "runtime", "scope", "date"],
+        "scope": {"levels": ["build"]},
+        "writtenBy": "conclude",
+        "writeOnce": false,
+        "why": "how long the agent actually worked building a spec, read from the sessions of the machine that ran them: `total` is the sum of the sessions' active minutes, `elapsed` the minutes of the clock they cover, so parallel agents make `total` the larger. Waiting for a person and waiting for a subagent are not active time. It is a record of its own because `buildCost` holds tokens and has another owner. `cq specs agent-time` writes it; a spec with no readable session has no record, never a zero."
       },
       "run": {
         "fields": ["state", "verifier", "by", "date"],

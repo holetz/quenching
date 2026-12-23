@@ -76,7 +76,7 @@ no bundle.
 
 Run it from [step 4](.agents/skills/quenching-specs/references/specs-conclude/step-4-outcome.md), read whole.
 
-**Done when:** `## Outcome` is written — and, for `abandoned`, the spec is in `archive/` with its
+**Done when:** `agentTime` is measured or its reason reported, `## Outcome` is written — and, for `abandoned`, the spec is in `archive/` with its
 `outcome:` stamped — or the run stopped at a refusal the human declined to override.
 
 ### 5. Distil, and settle the release obligations
