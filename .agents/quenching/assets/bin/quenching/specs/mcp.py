@@ -259,7 +259,7 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True)] + _contract(args)
+    return ["status", "--epic", _id(args, "epic", True), "--effort"] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:

@@ -167,7 +167,9 @@ def _ahead(moved: list, anchor: list) -> str:
         return "a ordem dos marcos" if {moved[0], anchor[0]} == {2, 3} else "a classe de serviço"
     if due:
         return "o prazo"
-    return "a ordem dos marcos" if milestone else "o WSJF"
+    if milestone:
+        return "a ordem dos marcos"
+    return "o tempo de agente" if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else "o WSJF"
 
 
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
@@ -299,17 +301,30 @@ class Tarefas(Panel):
         return rows
 
     def _waiting(self, ctx: PortalContext, rows: list[dict] | None = None) -> list[dict]:
-        found = []
-        for s in self._open(ctx) if rows is None else rows:
-            if s["stage"] == "ready" and "approved" not in s["records"] and not s["is_epic"]:
-                found.append({"spec": s["id"], "title": s["title"], "kind": "approval", "since": str(s.get("date") or ""),
-                              "reason": "pronta e sem aprovação"})
-            elif s["stage"] == "blocked":
-                found.append({"spec": s["id"], "title": s["title"], "kind": "decision", "since": str(s.get("date") or ""),
-                              "reason": (f"linha {s['malformed'][0]['line']} não é lida como tarefa: "
-                                         f"{s['malformed'][0]['text']}") if s["malformed"]
-                              else "bloqueada, espera uma decisão"})
-        return found
+        """What `waiting` lists, one item per spec: the rule is the verb's."""
+        by_id = {s["id"]: s for s in (self._open(ctx) if rows is None else rows)}
+        found: dict[str, dict] = {}
+        items = [i for g in self._verb(ctx, "waiting")["groups"] for i in g["items"]]
+        for item in sorted(items, key=lambda i: bool(i.get("note"))):
+            s = by_id.get(str(item.get("spec")))
+            if s is None:
+                continue
+            kind = "approval" if item["kind"] == "approval" else "decision"
+            # An approval or a block says more than a note on the same spec.
+            if s["id"] in found and item.get("note"):
+                continue
+            if item["kind"] == "approval":
+                reason = "pronta e sem aprovação"
+            elif item["kind"] == "blocked":
+                malformed = s["malformed"]
+                reason = (f"linha {malformed[0]['line']} não é lida como tarefa: {malformed[0]['text']}"
+                          if malformed else "bloqueada, espera uma decisão")
+            else:
+                asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
+                reason = f"{asked}: {item['reason']}"
+            found[s["id"]] = {"spec": s["id"], "title": s["title"], "kind": kind,
+                              "since": str(s.get("date") or ""), "reason": reason}
+        return [found[k] for k in by_id if k in found]
 
     def _composites(self, ctx: PortalContext) -> dict[str, list[dict]] | None:
         """Member id -> the composites that list it, each with its level (`schedule --all`). `None`

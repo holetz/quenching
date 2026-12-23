@@ -167,7 +167,8 @@ def in_scope(info: dict, cfg: dict, team: str | None, area: str | None) -> bool:
 def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
                mode: str) -> tuple[list[dict], dict]:
     """`(rows, counts)`: one row per archived `done` spec with a departure day —
-    `{spec, title, day, via, team, area, classOfService, jobSize, start, startVia, cycleDays}` —
+    `{spec, title, day, via, team, area, classOfService, jobSize, jobSizeVia, start, startVia,
+    cycleDays}` —
     and the counts of what did not enter (`abandoned`, `undated`)."""
     from quenching.specs.service import class_of, job_size
     rows, counts = [], {"abandoned": 0, "undated": 0}
@@ -184,9 +185,11 @@ def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
         start, start_via = cycle_start(info, mine, mode)
         cycle = days_between(start, day) + 1 if start and start <= day else None
         scope = _scope(info, cfg)
+        size = job_size(fm, attention=False)     # one unit for every departure
         rows.append({"spec": info["id"], "title": fm.get("title", ""), "day": day, "via": via,
                      "team": scope["team"], "area": scope["area"],
-                     "classOfService": class_of(fm, cfg)[0], "jobSize": job_size(fm)["jobSize"],
+                     "classOfService": class_of(fm, cfg)[0], "jobSize": size["jobSize"],
+                     "jobSizeVia": size["jobSizeVia"],
                      "start": start, "startVia": start_via if cycle else None,
                      "cycleDays": cycle})
     rows.sort(key=lambda r: (r["day"], str(r["spec"])))
