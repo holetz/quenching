@@ -438,6 +438,42 @@ class PathCitations(unittest.TestCase):
         self.assertTrue(got.complete)
 
 
+class MeasuredHoles(unittest.TestCase):
+    """Each case is a red run the selector let through; the paths are the kind of change that broke it."""
+
+    PKG = IndirectImports.PKG
+
+    def assert_reaches(self, path: str, *names: str) -> None:
+        got = affected.select(REPO_ROOT, files=[path])
+        self.assertFalse(got.complete, got.reasons)
+        for name in names:
+            self.assertIn(f"{TESTS}/{name}.py", got.tests)
+
+    def test_a_specs_or_config_change_reaches_the_golden_outputs(self):
+        for path in (f"{self.PKG}/specs/iterations.py", f"{self.PKG}/config/effective.py"):
+            with self.subTest(path=path):
+                self.assert_reaches(path, "test_golden")
+
+    def test_a_shipped_skill_change_reaches_the_deploy(self):
+        # Assembled so the citation check does not read the fixture paths as claims about this checkout.
+        skills = "quenching/" + "skills"
+        for path in ("specs/references/execute.md", "git/SKILL.md", "knowledge/SKILL.md",
+                     "components/SKILL.md", "align/SKILL.md"):
+            with self.subTest(path=path):
+                self.assert_reaches(f"{skills}/quenching-{path}", "test_deploy")
+
+    def test_a_bin_change_reaches_the_tree_readers_(self):
+        self.assert_reaches(f"{self.PKG}/mcp/cli.py", "test_config_file_named", "test_deploy_advice")
+
+    def test_the_repository_declaration_runs_the_whole_suite(self):
+        got = affected.select(REPO_ROOT, files=[".agents/quenching.json"])
+        self.assertTrue(got.complete)
+        self.assertIn("is global", got.reasons[0])
+        mirror = affected.select(REPO_ROOT, files=[".agents/" + "quenching/assets/bin/cq"])
+        self.assertFalse(mirror.complete)
+        self.assertEqual((), mirror.tests)
+
+
 class GitSide(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
