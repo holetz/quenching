@@ -38,7 +38,7 @@ from quenching.git.promotion import is_generated
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
 from quenching.specs.selective import (WINDOW_COMMANDS, load_release_window,
-                                         release_commands)
+                                       release_commands)
 
 REF = "refs/quenching/release-window"
 FILE = "window.json"
