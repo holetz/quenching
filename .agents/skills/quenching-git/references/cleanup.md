@@ -51,7 +51,11 @@ What the blockers do not see, and the human must know before confirming:
 - a commit reachable only through the reflog (before an amend, a rebase or a reset) is not kept:
   an ordinary clone holds such commits, so they would block nearly every folder;
 - "pushed" is what the remote-tracking refs on this machine say; nothing is fetched;
-- a tag on a pushed commit does not block: the commits are safe, the tag's name and message may be lost.
+- a tag on a pushed commit does not block: the commits are safe, the tag's name and message may be lost;
+- a worktree moved by hand, and not locked, reads as deleted: the clone goes and `git` stops working
+  where the worktree now is (`git worktree repair` before listing);
+- regenerable folders (`node_modules`, `.venv`, `.cache` and the like) go with any edit made in them;
+- a change made between the last check and the removal is not seen.
 Where processes or mounts cannot be read (no `/proc`, as on macOS), every entry is kept.
 `manifest` empty and no build entry → say so and stop; there is nothing to prune. The `manifest` is the complete list only when `manifestComplete` is `true`, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
 remote prune` here: if the caller needs newer remote facts, it must fetch explicitly and start a
