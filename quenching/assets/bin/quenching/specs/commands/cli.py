@@ -393,6 +393,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
+    _add_okr_set(sub)
+
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
     for verb, key, value_help in (
@@ -412,6 +414,29 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("spec")
     sp.add_argument("value", nargs="?", help="omit to read; a declared type to set")
     sp.add_argument("--clear", action="store_true", help="remove the type")
+
+
+def _add_okr_set(sub) -> None:
+    sp = add_json(sub.add_parser("okr-set", help="create or edit one objective of the store, "
+                                                 "one key result per call"))
+    sp.add_argument("okr")
+    sp.add_argument("--name")
+    sp.add_argument("--start", help="first day of the period, YYYY-MM-DD")
+    sp.add_argument("--end", help="last day of the period, YYYY-MM-DD")
+    sp.add_argument("--owner", help="a person id")
+    sp.add_argument("--state", choices=("active", "closed"))
+    sp.add_argument("--text", help="free text")
+    sp.add_argument("--kr", metavar="JSON", help="one key result by `id`: kind measure or "
+                                                 "participation, name, when, how, unit, "
+                                                 "direction, combine, baseline, target")
+    sp.add_argument("--why", help="why this change, kept in its history")
+
+
+def _add_okrs(sub) -> None:
+    sp = add_json(sub.add_parser("okrs", help="the store's objectives, or one and its key "
+                                              "results"))
+    sp.add_argument("okr", nargs="?", help="id of one objective")
+    _add_contract(sp)
 
 
 def _add_record_promote_task(sub) -> None:
@@ -641,6 +666,7 @@ def _add_inspection(sub) -> None:
     sp.add_argument("milestone", nargs="?", help="id: its scope and what is missing")
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
+    _add_okrs(sub)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -897,6 +923,8 @@ DISPATCH: dict = _LazyDispatch({
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
+    "okrs": "quenching.specs.commands.okrs:cmd_okrs",
+    "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",

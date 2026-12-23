@@ -2,9 +2,14 @@
 `keyResults` by id, and the `okr-set`/`okrs` verbs over a temporary git store. Every objective
 here is invented."""
 
+import contextlib
+import io
+import json
+import os
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401
@@ -12,10 +17,12 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import test_specs_git_backend as store
-from quenching.specs import elements, okrs
+from quenching.mcp import cli as mcp_cli
+from quenching.specs import contract, elements, okrs, roles
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.cli import build_parser, main
 
 MEASURE = {"id": "tempo", "name": "Tempo de espera", "kind": "measure", "unit": "min/mês",
            "direction": "down", "combine": "sum", "baseline": 400, "target": 100,
@@ -134,6 +141,90 @@ class Store(store.GitStoreFixture):
         report = migrate(MemoryBackend(), target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
                          write=False)
         self.assertEqual([{"id": "o2"}], report["branchConfig"]["okrs"])
+
+class Verbs(store.GitStoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.path = self._repo("a", {})
+
+    def _repo(self, name: str, specs: dict, backend: str = "git") -> str:
+        path = self.clone(name)
+        os.makedirs(os.path.join(path, ".agents"), exist_ok=True)
+        with open(os.path.join(path, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": backend, "specs": specs}, fh)
+        return path
+
+    def cli(self, *argv, root=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = main(["--root", root or self.path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def mcp(self, group, verb, **args):
+        payload, failed = mcp_cli.surface().call_tool(group, {"verb": verb, **args},
+                                                      self.path, None)
+        return failed, payload
+
+    def test_an_objective_is_created_read_and_edited_with_the_same_answer(self):
+        code, made = self.cli("okr-set", "o1", "--name", "Atender mais rápido", "--start",
+                              "2027-01-01", "--end", "2027-03-31", "--kr", json.dumps(MEASURE))
+        self.assertEqual((0, True, "active"), (code, made["created"], made["okr"]["state"]), made)
+        failed, edited = self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
+        self.assertFalse(failed, edited)
+        _, edited = self.mcp("specs_write", "okr_set", okr="o1", why="meta revista",
+                             kr=json.dumps({"id": "tempo", "target": 90}))
+        self.assertEqual({"keyResults.tempo.target": 100}, edited["replaced"], edited)
+        code, read = self.cli("okrs", "o1", "--contract", "management/v1")
+        self.assertEqual([], contract.validate(read, "okrDetail"), read)
+        _, same = self.mcp("specs_read", "okrs", okr="o1")
+        self.assertEqual(read["okr"], same["okr"])
+        self.assertEqual(["tempo", "adesao"], [r["id"] for r in read["okr"]["keyResults"]])
+        code, listed = self.cli("okrs", "--contract", "management/v1")
+        self.assertEqual([], contract.validate(listed, "okrList"), listed)
+
+    def test_a_measure_without_unit_is_refused_and_nothing_is_written(self):
+        bad = {k: v for k, v in MEASURE.items() if k not in ("unit", "direction")}
+        code, obj = self.cli("okr-set", "o1", "--name", "n", "--kr", json.dumps(bad))
+        self.assertEqual((2, "sp-okr-invalid", ["unit", "direction"]),
+                         (code, obj["code"], obj["missing"]), obj)
+        self.assertEqual(0, self.cli("okrs")[1]["count"])
+
+    def test_a_store_that_is_not_git_refuses_the_write_and_says_why(self):
+        path = self._repo("b", {}, backend="github")
+        with mock.patch("quenching.specs.commands.okrs.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            code, obj = self.cli("okr-set", "o1", "--name", "n", root=path)
+        self.assertEqual((2, "sp-element-unsupported"), (code, obj["code"]), obj)
+        self.assertIn("only the git store", obj["message"])
+        self.assertEqual("", self.remote_tip())
+
+    def test_an_objective_of_the_list_becomes_an_element_on_its_first_edit(self):
+        GitBackend(self.path).write_config({"okrs": [{"id": "o1", "name": "Antes"}]})
+        code, obj = self.cli("okr-set", "o1", "--state", "closed")
+        self.assertEqual((0, "closed", "Antes"),
+                         (code, obj["okr"]["state"], obj["okr"]["name"]), obj)
+        self.assertEqual([], GitBackend(self.path).read_config()["okrs"])
+
+    def test_the_doctor_names_a_measure_with_no_how(self):
+        bare = {k: v for k, v in MEASURE.items() if k != "how"}
+        self.cli("okr-set", "o1", "--name", "n", "--kr", json.dumps(bare))
+        _, obj = self.cli("doctor")
+        self.assertIn("sp-okr-measure-without-how", [f["code"] for f in obj["findings"]])
+
+
+class Roles(unittest.TestCase):
+    PEOPLE = [{"id": "ana", "roles": ["dev"]}]
+
+    def test_name_state_and_kr_alone_pass_through_the_role_policy(self):
+        parser = build_parser()[0]
+        for flag, value in (("--name", "n"), ("--state", "closed"), ("--kr", "{}")):
+            args = parser.parse_args(["okr-set", "o1", flag, value])
+            action = roles.action_of("okr-set", args)
+            self.assertEqual("prioritize", action, flag)
+            verdict = roles.decide(action, roles.DEFAULT_POLICY, self.PEOPLE,
+                                   {"actor": self.PEOPLE[0]}, agent=False)
+            self.assertEqual("refuse", verdict["decision"], flag)
+        self.assertIsNone(roles.action_of("okr-set", parser.parse_args(["okr-set", "o1"])))
 
 
 if __name__ == "__main__":

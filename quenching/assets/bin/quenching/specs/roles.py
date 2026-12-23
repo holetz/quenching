@@ -32,7 +32,8 @@ RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approv
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
                   "team": "scope", "area": "scope", "owner": "scope",
-                  "assignees": "assign", "type": "capture"}
+                  "assignees": "assign", "type": "capture",
+                  "okr-set": "prioritize"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
@@ -40,7 +41,7 @@ OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
 COVERS = {"capture": ["new", "type", "portal capture", "portal note"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
-                         "milestone-set",
+                         "milestone-set", "okr-set",
                          "portal reorder", "portal rank"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level"],
@@ -117,6 +118,10 @@ def action_of(cmd: str | None, args) -> str | None:
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None
             for k in ("name", "due", "owner", "done_when", "delivered", "motive", "text", "why"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "okr-set":
+        writes = any(getattr(args, k, None) is not None
+                     for k in ("name", "start", "end", "owner", "state", "text", "kr", "why"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd in SETTER_ACTIONS:
         writes = getattr(args, "value", None) is not None or getattr(args, "clear", False) \
