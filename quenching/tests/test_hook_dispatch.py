@@ -108,6 +108,40 @@ def alive(pid: int) -> bool:
     return not (status.is_file() and "\nState:\tZ" in status.read_text())
 
 
+def answered(decision=None, reason="", notice=None):
+    out = {}
+    if decision:
+        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                     "permissionDecisionReason": reason}
+    if notice:
+        out["systemMessage"] = notice
+    return out
+
+
+class TheCombination(unittest.TestCase):
+    def of(self, *outputs):
+        found = importlib.util.spec_from_file_location("combined_dispatch", HOOKS / "dispatch.py")
+        module = importlib.util.module_from_spec(found)
+        found.loader.exec_module(module)
+        return module.combine(list(outputs))
+
+    def test_an_ask_alone_is_forwarded(self):
+        out = self.of(answered("ask", "sure?"))["hookSpecificOutput"]
+        self.assertEqual(("ask", "sure?"), (out["permissionDecision"], out["permissionDecisionReason"]))
+
+    def test_a_deny_beats_an_ask_in_either_order(self):
+        pair = (answered("ask", "a"), answered("deny", "d"))
+        for outputs in (pair, pair[::-1]):
+            out = self.of(*outputs)["hookSpecificOutput"]
+            self.assertEqual(("deny", "d"), (out["permissionDecision"], out["permissionDecisionReason"]))
+
+    def test_an_ask_beats_a_notice_and_keeps_it(self):
+        out = self.of(answered(notice="n"), answered("ask", "a"), answered("ask", "b"))
+        self.assertEqual("ask", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertEqual("a b", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertEqual("n", out["systemMessage"])
+
+
 class TheDeadline(unittest.TestCase):
     """The dispatcher ends itself past `--deadline`, however stuck the stdin or a body is."""
 
