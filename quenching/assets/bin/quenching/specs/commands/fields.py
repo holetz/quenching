@@ -10,6 +10,7 @@ import datetime
 import json
 
 from quenching.common.config import GitFlowRefusal
+from quenching.common.workspace import CQ
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config, resolve_type_key
@@ -508,7 +509,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         from quenching.specs.roles import env_agent
         # The MCP asks the client before `human`; an agent's shell has nothing that asks.
         if merged.get("by", "human") == "human" and env_agent() and not in_tool_call():
-            message = (f"an agent does not approve as a person: they run `cq specs record "
+            message = (f"an agent does not approve as a person: they run `{CQ} specs record "
                        f"{info['id']} approved --set=by=human` in their own terminal or use their "
                        "portal; use `by=human-in-context` only if they already said yes in this "
                        "conversation")
