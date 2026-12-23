@@ -465,8 +465,11 @@ class Reading(GitStoreFixture):
             info, _ = outside.read_spec(1)
             outside.write_spec(info, info["text"].replace(
                 "title: Alpha", "title: Renamed outside the portal", 1))
-            outside.push()
+            sent = outside.push()
+            self.assertIsNotNone(sent["commit"], sent)    # the writer's side: the edit left
             _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
+            self.assertEqual(sent["commit"],              # and reached the portal's clone
+                             _sh(a_path, "rev-parse", "refs/remotes/origin/quenching").strip())
             status, hdrs, _ = portal.handle("GET", board, {**headers, "If-None-Match": etag})
             self.assertEqual(200, status)
             self.assertNotEqual(etag, hdrs["ETag"])
