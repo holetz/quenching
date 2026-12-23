@@ -174,7 +174,7 @@ class Dropped(Workspace):
 
     def test_a_chain_ending_in_a_task_descoped_with_no_replacement_is_refused(self):
         self.assertEqual(self.chain("1.3 Old (dropped → 1.4)", "1.4 Mid (dropped → 1.6)",
-                                    "1.6 New — descoped: not built"), ["1.3"])
+                                    "1.6 New — descoped: not built"), ["1.3", "1.4"])
 
 
 class DescopeReplacedBy(Workspace):
