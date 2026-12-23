@@ -148,90 +148,272 @@ class McpPushRoot(unittest.TestCase):
 # A command word followed only by what a command line holds, up to an interpolated value.
 _SUGGESTED = re.compile(r"(?<![\w./-])(?:cq|git|gh|az) (?:(?:[a-z][\w-]*|--?[A-Za-z][\w-]*|--|<[^<>]*>|\x00)"
                         r"(?:[ =/]|$)[\"']?)*[\"']?\x00")
-_HELPERS = ("shell_line", "quote", "join", "mcp_call")
+_HELPERS = ("shell_line", "mcp_call")        # and `shlex.quote`, `shlex.join`
 _INTEGER = "a spec number"
 _OWN = "a name from cq's own tables"
 _SAID = "says what happened: nothing to paste"
-# why -> file -> the expressions that need no quoting. An UPPER_CASE constant needs no entry.
+# why -> file -> each command line as written that needs no quoting. A reworded line, or a new one
+# that reuses a name, is judged again. An UPPER_CASE constant needs no entry.
 _WHY = {
-    _INTEGER: {"specs/commands/doctor.py": ["sid"], "specs/commands/granular.py": ["obj['id']"],
-               "specs/commands/next.py": ["info['id']"], "specs/commands/read.py": ["obj['id']"],
-               "specs/commands/promote.py": ["info['id']", "sid"],
-               "specs/commands/task.py": ["info['id']"],
-               "specs/commands/validate.py": ["spec_id"],
-               "specs/commands/create.py": ["target"]},        # `--spec N` or `--spec <id>`
-    "a spec number or full shas, both matched by a regex":
-        {"git/inventory.py": ["who", "lines", "mainline"]},
-    "a constant of the deploy, or a count of its files":
-        {"deploy/cli.py": ["folder", "specs", "len(tracked)"]},
-    _OWN: {"common/output.py": ["command"], "components/cq_calls.py": ["tokens[0]"],
-           "config/__init__.py": ["verb"], "deploy/citations.py": ["row.pillar"],
-           "mcp/catalog.py": ["row.pillar"], "mcp/grouped.py": ["pillar"],
-           "session/commands/digest.py": ["verb"], "specs/commands/doctor.py": ["verb"],
-           "specs/commands/fields.py": ["verb"]},
-    _SAID: {"common/identity.py": ["var"], "common/worktree_list.py": ["row['path']"],
-            "components/bench_cycle.py": ["without_credentials(result.stderr).strip()[:300]"],
-            "config/__init__.py": ["config_name_for(resolve_root(args.root))", "provider.name"],
-            "git/commit.py": ["done.returncode", "detail"], "git/pull.py": ["code", "at"],
-            "git/refresh.py": ["holder", "err.strip()"],
-            "git/release_status.py": ["remote", "err.strip()"],
-            "git/release.py": ["args.remote"], "git/window.py": ["(err or out).strip()"],
-            "specs/backends/git.py": ["err.strip() or code", "self.tracking_ref", "ref", "var",
-                                      "self.pending_ref", "normalize_paths(repo)"],
-            "specs/claims.py": ["ref", "code", "pre_push", "named",
-                                "said or f'git push exited {code}'"]},
-    "already built by the helper, a line above": {"specs/claims.py": ["again"]},
+    _INTEGER: {
+        'specs/commands/create.py': [
+         'cq specs validate {target}',
+        ],
+        'specs/commands/doctor.py': [
+         'cq specs record {sid} integrationDecision --set decision=include',
+         'cq specs due {sid} <YYYY-MM-DD>',
+        ],
+        'specs/commands/granular.py': [
+         'cq specs section {obj[\'id\']} "<Heading>,<Heading>"',
+         "cq specs show --spec {obj['id']} --task <id>   (--full for the whole document)",
+        ],
+        'specs/commands/next.py': [
+         "cq specs validate --spec {info['id']}",
+        ],
+        'specs/commands/promote.py': [
+         'cq specs record {sid} merge --set strategy=<strategy> --set subject=<merge '
+         'subject>',
+         'cq specs promote {sid} --outcome abandoned',
+         "cq git worktree acquire --branch plan/{sid}-<new-name> {shell_line(['--base', "
+         'base])} --spec {sid}',
+         'cq specs task {sid} --check <task>',
+         'cq specs promote {sid} --to archive --outcome done',
+         "cq specs record {info['id']} pr --set number=<n>",
+         "cq specs task {info['id']}",
+         "cq specs promote {info['id']} --to archive --outcome done --force",
+         "cq specs promote {info['id']} --to archive --outcome abandoned",
+        ],
+        'specs/commands/read.py': [
+         "cq specs validate --spec {obj['id']}",
+        ],
+        'specs/commands/task.py': [
+         "cq specs status --spec {info['id']}",
+        ],
+        'specs/commands/validate.py': [
+         'cq specs promote {spec_id} --outcome abandoned',
+         'cq specs record {spec_id} merge --set strategy=<strategy> --set '
+         'subject=<subject>',
+         'cq specs promote {spec_id} --outcome done',
+        ],
+    },
+    "a spec number or full shas, both matched by a regex": {
+        'git/inventory.py': [
+         "git revert {mainline}{' '.join(order)}",
+         'git commit --allow-empty -m "settle {who}" {lines}',
+         "git cherry-pick -x --allow-empty --keep-redundant-commits {' '.join(pending)}",
+         'git commit --allow-empty -m "declare {who} already promoted" {\' \'.join((f\'-m '
+         '"(cherry picked from commit {sha})"\' for sha in group))}',
+        ],
+    },
+    "a constant of the deploy, or a count of its files": {
+        'deploy/cli.py': [
+         'git tracks {len(tracked)} bytecode file(s) under {folder}/, which the '
+         'generated {folder}/.gitignore does not untrack; run ',
+         'git rm -r --cached --ignore-unmatch -- {specs}',
+        ],
+    },
+    _OWN: {
+        'common/output.py': [
+         'cq {command}',
+        ],
+        'components/cq_calls.py': [
+         'cq {tokens[0]}',
+        ],
+        'components/mcp_citations.py': [
+         "cq {' '.join(cli)}",
+        ],
+        'deploy/citations.py': [
+         "cq {row.pillar} {' '.join(row.path)}",
+        ],
+        'mcp/catalog.py': [
+         "cq {row.pillar} {' '.join(row.path)}",
+        ],
+        'mcp/grouped.py': [
+         'cq {pillar}',
+        ],
+        'session/commands/digest.py': [
+         'cq {verb}',
+        ],
+        'specs/commands/doctor.py': [
+         'cq specs {verb} <id>',
+        ],
+        'specs/commands/fields.py': [
+         'cq specs {verb}',
+        ],
+    },
+    _SAID: {
+        'common/identity.py': [
+         'git var {var}',
+        ],
+        'common/worktree_list.py': [
+         "git listed {row['path']}, which is not a registered worktree",
+        ],
+        'components/bench_cycle.py': [
+         "git {' '.join(args)}: {without_credentials(result.stderr).strip()[:300]}",
+        ],
+        'config/__init__.py': [
+         'cq config {verb} works on {config_name_for(resolve_root(args.root))}, and '
+         '{PROVIDER_ENV}={provider.name} is active',
+        ],
+        'git/commit.py': [
+         'git commit exited {done.returncode}: {detail}',
+        ],
+        'git/promotion.py': [
+         "git cannot tell whether applying {', '.join(unsure)} would change the primary "
+         '(',
+        ],
+        'git/pull.py': [
+         'az reads a {at} value starting with ',
+         'git exited {code}',
+         'az exited {code}',
+        ],
+        'git/refresh.py': [
+         'git refused the fast-forward in {holder}: {err.strip()}',
+        ],
+        'git/release.py': [
+         'git could not read the tags of {args.remote}',
+        ],
+        'git/release_status.py': [
+         'git could not read the refs of {remote}: {err.strip()}',
+        ],
+        'git/window.py': [
+         'git could not move {REF}: {(err or out).strip()}',
+        ],
+        'specs/backends/git.py': [
+         "git store needs a '{DEFAULT_REMOTE}' remote in {normalize_paths(repo)}; no "
+         'spec was read or written',
+         'git var {var}',
+         "git did not answer for '{ref}': {err.strip() or code}",
+         "git did not say whether '{self.pending_ref}' holds unsent writes ({err.strip()"
+         ' or code}); any that it holds stay local to this clone — run ',
+         "git did not say what '{self.tracking_ref}' holds ({err.strip() or code})",
+        ],
+        'specs/claims.py': [
+         "git could not move {ref}: {said or f'git push exited {code}'}",
+         'git push exited {code}',
+        ],
+    },
+    "already built by the helper, a line above": {
+        'specs/claims.py': [
+         'git could not move {ref}: the pre-push hook refused the push (exit '
+         '{pre_push}){named} — to see its whole output, run in this worktree (it '
+         'publishes nothing): {again}',
+        ],
+    },
 }
-_EXCEPTIONS = {(name, value) for files in _WHY.values()
-               for name, values in files.items() for value in values}
+_EXCEPTIONS = {(name, line) for files in _WHY.values()
+               for name, lines in files.items() for line in lines}
 
 
-def suggested_values(tree) -> list[str]:
-    """The source of each value a command interpolates without a helper."""
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            text, values = "", []
-            for part in node.values:
-                if isinstance(part, ast.Constant):
-                    text += part.value
-                else:
-                    text += "\0"
-                    values.append(part.value)
-        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "format" and isinstance(node.func.value, ast.Constant)
-                and isinstance(node.func.value.value, str)):
-            text = re.sub(r"\{[^{}]*\}", "\0", node.func.value.value)
-            values = [*node.args, *(k.value for k in node.keywords)]
-        else:
+def _called(node) -> str:
+    return ast.unparse(node.func) if isinstance(node, ast.Call) else ""
+
+
+def _quoted(node) -> bool:
+    name = _called(node)
+    return name in ("shlex.quote", "shlex.join") or name.rsplit(".", 1)[-1] in _HELPERS
+
+
+def _filled(template: str, spec: str, values: list) -> list:
+    """`template` as text and values, in the order its `spec` places take them."""
+    parts, given = [], iter(values)
+    for index, piece in enumerate(re.split(spec, template)):
+        parts.append(next(given, values[-1] if values else piece) if index % 2 else piece)
+    return parts
+
+
+def _is_text(node) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _parts(node) -> list:
+    return [node.value] if _is_text(node) else composed(node) or [node]
+
+
+def composed(node) -> list | None:
+    """A string a command puts together, as its texts and the expressions between them."""
+    if isinstance(node, ast.JoinedStr):
+        return [p.value for p in node.values]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        joined = _parts(node.left) + _parts(node.right)
+        return joined if any(isinstance(p, str) for p in joined) else None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and _is_text(node.left):
+        right = node.right
+        return _filled(node.left.value, r"(%(?:\([^)]*\))?[#0 +-]*[\d*]*(?:\.\d+)?[diouxXeEfgGcrsa])",
+                       list(right.elts) if isinstance(right, ast.Tuple) else [right])
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return None
+    base = node.func.value
+    if node.func.attr == "format" and _is_text(base):
+        return _filled(base.value, r"(\{[^{}]*\})", [*node.args, *(k.value for k in node.keywords)])
+    if node.func.attr == "join" and _is_text(base) and len(node.args) == 1 \
+            and isinstance(node.args[0], (ast.List, ast.Tuple)):
+        joined = []
+        for element in node.args[0].elts:
+            joined += [base.value] if joined else []
+            joined += [element] if isinstance(element, ast.Starred) else _parts(element)
+        return joined
+    return None
+
+
+def suggested_values(tree) -> list[tuple[str, str]]:
+    """(the command as written, the value) for each value a command interpolates without a helper."""
+    found, pending = [], [tree]
+    while pending:
+        node = pending.pop()
+        parts = composed(node)
+        if parts is None:
+            pending += ast.iter_child_nodes(node)
             continue
+        values = [p for p in parts if not isinstance(p, str)]
+        pending += values
+        text = "".join(p if isinstance(p, str) else "\0" for p in parts)
+        seen = set()
         for match in _SUGGESTED.finditer(text):
             said = match[0] + text[match.end():match.end() + 60].split("`")[0]
             if not text[:match.start()].endswith("`") and re.search(r"\b(?:failed|timed out)\b", said):
                 continue        # unquoted and says what ran: it suggests nothing
             start = text[:match.start()].count("\0")
-            inside = text[match.start():].split("`")[0].split("\n")[0].count("\0")
-            for value in values[start:start + inside]:
-                if getattr(value, "id", "").isupper():
+            line = text[match.start():].split("`")[0].split("\n")[0]
+            written = iter(values[start:])
+            shown = re.sub("\0", lambda _: "{" + ast.unparse(next(written)) + "}", line)
+            for index in range(start, start + line.count("\0")):
+                value = values[index]
+                if index in seen or getattr(value, "id", "").isupper() or _quoted(value):
                     continue
-                call = value.func if isinstance(value, ast.Call) else None
-                if getattr(call, "id", getattr(call, "attr", None)) not in _HELPERS:
-                    found.append(ast.unparse(value))
+                seen.add(index)
+                found.append((shown, ast.unparse(value)))
     return found
 
 
 class NoCommandIsBuiltByHand(unittest.TestCase):
-    def test_the_scan_sees_both_forms(self):
-        code = 'f"run `git push {a}` then {b}"; "cq x --y={}".format(c); f"git {d} failed: {e}"'
-        self.assertEqual(["a", "c"], sorted(suggested_values(ast.parse(code))))
+    def values(self, code: str) -> list[str]:
+        return sorted(value for _, value in suggested_values(ast.parse(code)))
+
+    def test_the_scan_sees_each_form(self):
+        code = ('f"run `git push {a}` then {b}"; "cq x --y={}".format(c); f"git {d} failed: {e}"\n'
+                '"git push %s" % g; "git merge %(x)s" % h; "git rm " + i; "run `cq x " + j + "`"\n'
+                '" ".join(["git", "push", k]); "git add " + " ".join(m); f"git add {os.path.join(n)}"')
+        self.assertEqual(["' '.join(m)", "a", "c", "g", "h", "i", "j", "k", "os.path.join(n)"],
+                         self.values(code))
+
+    def test_the_helpers_are_not_reported(self):
+        self.assertEqual([], self.values(
+            'f"git push {shell_line(a)} {shlex.quote(b)}"; "git add " + shlex.join(c)'))
+
+    def test_an_exception_holds_for_its_line_only(self):
+        said = [line for line, _ in suggested_values(ast.parse(
+            'f"`cq specs task {sid}`"; f"`cq specs section {sid}`"'))]
+        self.assertEqual(["cq specs section {sid}", "cq specs task {sid}"], sorted(said))
 
     def test_the_source(self):
         root = pathlib.Path(pull.__file__).parents[1]
-        found = {(path.relative_to(root).as_posix(), value)
-                 for path in sorted(root.rglob("*.py"))
-                 for value in suggested_values(ast.parse(path.read_text(encoding="utf-8")))}
-        self.assertEqual(set(), found - _EXCEPTIONS)
-        self.assertEqual(set(), _EXCEPTIONS - found, "an exception nothing needs")
+        found = {}
+        for path in sorted(root.rglob("*.py")):
+            for line, value in suggested_values(ast.parse(path.read_text(encoding="utf-8"))):
+                found.setdefault((path.relative_to(root).as_posix(), line), set()).add(value)
+        self.assertEqual({}, {key: found[key] for key in found.keys() - _EXCEPTIONS})
+        self.assertEqual(set(), _EXCEPTIONS - found.keys(), "an exception nothing needs")
 
 
 if __name__ == "__main__":
