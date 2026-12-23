@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -289,6 +290,25 @@ class Reads(store.GitStoreFixture):
         os.rename(self.remote + ".gone", self.remote)
         store.refresh_remote()
         self.assertEqual((False, False), said())
+
+    def test_no_error_of_the_store_shows_the_home_directory(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        os.rename(self.remote, self.remote + ".gone")
+        home = {"HOME": self.tmp, "USERPROFILE": self.tmp}
+        for verb in (["validate"], ["activity"], ["schedule"], ["artifact", "list"], ["list"]):
+            for flags in ([], ["--json"]):
+                git_mod._STORES.clear()
+                cold = tempfile.mkdtemp(dir=self.tmp)       # a fresh cache: the verb fetches
+                with mock.patch.dict(os.environ, {**home, "XDG_CACHE_HOME": cold}), \
+                        contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    cli.main(["--root", path, *verb, *flags])
+                said = out.getvalue() + err.getvalue()
+                self.assertNotIn(self.tmp, said, (verb, flags))
+                # a verb that fetched already may answer from the local ref, with no error
+                if "could not" in said or verb in (["validate"], ["list"]):
+                    self.assertIn("~", said, (verb, flags))
 
     def test_an_element_missing_from_the_clone_leaves_the_others_and_is_not_written(self):
         path = self._repo("a")
