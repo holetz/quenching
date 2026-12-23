@@ -1,4 +1,4 @@
-// As vistas de uma spec e de Decidir, e as peças que o board e o épico dividem com elas: os links das vistas, o diálogo
+// As vistas de uma spec e de Esperando, e as peças que o board e o épico dividem com elas: os links das vistas, o diálogo
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
@@ -375,7 +375,10 @@ export function SpecView({ id, tick }) {
     }}<//><//></div>`;
 }
 
-// ---- Decidir ---------------------------------------------------------------------------------------------------
+// ---- Esperando -------------------------------------------------------------------------------------------------
+
+// A atenção de um grupo: os minutos registrados das specs listadas, cada spec uma vez; sem nenhum, "sem base".
+const askedText = (g) => `${plural(g.specs, "spec", "specs")} · atenção registrada: ${minutesText(g.minutes)}${g.noBasis ? ` · ${NO_BASIS} em ${g.noBasis}` : ""}`;
 
 export function DecideView({ tick }) {
   const [notice, setNotice] = useState(null);
@@ -386,19 +389,30 @@ export function DecideView({ tick }) {
   const approve = async () => {
     try { await write("approve", { spec: asking.spec }); done({ kind: "ok", text: `#${asking.spec} aprovada.` }); } catch (e) { done(toNotice(e)); }
   };
-  return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Decidir" }]} title="Decidir"
-      lead="As specs prontas que esperam aprovação, as bloqueadas e as perguntas sem resposta.">
+  // Um item que espera duas pessoas aparece nas duas: a nota aberta é a daquele grupo.
+  const row = (d, item, group) => {
+    const open = noting === `${group}/${item.id}`;
+    return html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
+      <${Tag} tone=${item.kind === "approval" ? "accent" : "critical"}>${item.kind === "approval" ? "Aprovar" : "Decidir"}<//>
+      <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
+      ${item.spec ? html`<span class="note" data-test="minutes">atenção: ${minutesText(item.minutes)}</span>` : null}
+      <span class="note">${ago(daysSince(item.since))}</span>
+      ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
+        <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>Nota</button>
+        ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
+          onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
+      ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}
+    </li>`;
+  };
+  return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Esperando" }]} title="Esperando"
+      lead="O que espera por uma pessoa: specs prontas sem aprovação, bloqueadas e perguntas sem resposta, com os minutos de atenção registrados.">
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-    <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => html`
-      <${Card} flush data-test="decide-view"><ul class="queue">${d.items.map((item) => html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
-        <${Tag} tone=${item.kind === "approval" ? "accent" : "critical"}>${item.kind === "approval" ? "Aprovar" : "Decidir"}<//>
-        <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
-        <span class="note">${ago(daysSince(item.since))}</span>
-        ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
-          <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.id} onClick=${() => setNoting(noting === item.id ? "" : item.id)}>Nota</button>
-          ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
-            onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
-        ${noting === item.id ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}
-      </li>`)}</ul><//>
-      ${asking ? html`<${Confirm} text=${approveText(asking.spec, asking.title)} action="Aprovar" onClose=${() => setAsking(null)} onConfirm=${approve} />` : null}`}<//><//>`;
+    <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => {
+      const byId = Object.fromEntries(d.items.map((item) => [item.id, item]));
+      return html`${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
+          <ul class="queue">${g.ids.map((id) => row(d, byId[id], g.person || "-"))}</ul><//>`)
+        : html`<${Card} flush title="Tudo o que espera" note=${d.groups.length ? askedText(d.groups[0]) : ""} data-test="decide-view">
+          <ul class="queue">${d.items.map((item) => row(d, item, "-"))}</ul><//>`}
+      ${asking ? html`<${Confirm} text=${approveText(asking.spec, asking.title)} action="Aprovar" onClose=${() => setAsking(null)} onConfirm=${approve} />` : null}`;
+    }}<//><//>`;
 }

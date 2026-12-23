@@ -170,6 +170,11 @@ class Page(unittest.TestCase):
             self.assertIsNone(re.search(r"agent\.minutes\s*\+|human\.(minutes|total)\s*\+", source.read_text("utf-8")),
                               source.name)
 
+    def test_the_waiting_view_is_split_by_person_with_the_minutes_of_attention(self):
+        detail = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
+        for said in ('title="Esperando"', "d.people ? d.groups.map", "atenção: ${minutesText(item.minutes)}"):
+            self.assertIn(said, detail)
+
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)
