@@ -11,7 +11,9 @@ dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
-`git cherry` finds an equivalent patch.
+`git cherry` finds an equivalent patch. `git cherry` compares only with what the primary has and the
+integration lacks, which a back-merge empties, so under `selective` a commit also counts when a
+primary commit it does not descend from has its patch (`_copied_by_patch`, spec 2764).
 
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
@@ -148,6 +150,37 @@ def _patches(repo: str, *revs: str) -> list[list[str]]:
     return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
 
 
+def _copied_by_patch(repo: str, release: str, pending: set[str], within: set[str]) -> set[str]:
+    """The shas of `pending` whose patch a primary commit they do not descend from has: what a commit
+    was built on cannot be a copy of it. A primary commit whose trailer names another commit of
+    `within`, the integration's range, already says whose copy it is."""
+    if not pending:
+        return set()
+    mine = _patches(repo, "--no-walk", *sorted(pending))
+    wanted = {patch for patch, _ in mine}
+    code, base, err = _git_run(repo, "merge-base", "--octopus", *sorted(pending))
+    if code not in (0, 1):
+        raise _refusal("git-inventory-git-failed", f"git merge-base failed: {err.strip() or f'exit {code}'}")
+    found: dict[str, list[str]] = {}
+    for patch, sha in _patches(repo, release, *([f"^{base.strip()}"] if base.strip() else [])):
+        if patch in wanted:
+            found.setdefault(patch, []).append(sha)
+    copied = set()
+    for patch, sha in mine:
+        for copy in found.get(patch, []):
+            named = set(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", copy, "--")))
+            if sha not in named and named & within:
+                continue
+            code, _out, err = _git_run(repo, "merge-base", "--is-ancestor", copy, sha)
+            if code not in (0, 1):
+                raise _refusal("git-inventory-git-failed",
+                               f"git merge-base failed: {err.strip() or f'exit {code}'}")
+            if code == 1:
+                copied.add(sha)
+                break
+    return copied
+
+
 def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[dict]]:
     """`(standing, reverts)`: the shas whose copy, by trailer, the primary still has, and every
     revert on either branch, each with the shas and the specs it `hits`.
@@ -255,6 +288,9 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                         "inner": inner, "spec": spec, "how": how})
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
+    if promotion == "selective":
+        promoted |= _copied_by_patch(repo, release, {c["sha"] for e in entries for c in e["commits"]}
+                                     - promoted, set(owner))
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}

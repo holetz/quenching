@@ -217,6 +217,59 @@ class Inventory(unittest.TestCase):
         self.assertEqual(ids(out), ["102"])
         self.assertEqual(out["unowned"], [])
 
+    def hotfix_copy(self, *, undone: bool) -> dict:
+        """101 reaches `main` without the trailer (and `main` then deletes its file), before the
+        back-merge."""
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.spec("plan/102-b", {"b.txt": "b\n"})
+        self.flow.hotfix({"m.txt": "m\n"})          # or the copy is the very same commit
+        self.flow.copy(a["commit"], trailer=False)
+        if undone:
+            git(self.flow.repo, "rm", "-q", "a.txt")
+            self.flow.commit("fix: remove a")
+            self.flow.push()
+        return a
+
+    def test_a_copy_without_the_trailer_stays_promoted_after_the_back_merge(self):
+        for undone in (False, True):
+            with self.subTest(undone=undone):
+                self.flow = Flow(self)
+                self.hotfix_copy(undone=undone)
+                self.assertEqual(ids(self.flow.inventory()), ["102"])
+                self.flow.back_merge()
+                self.assertEqual(ids(self.flow.inventory()), ["102"])
+
+    def test_a_patch_the_primary_had_before_the_commit_promotes_nothing(self):
+        self.flow.hotfix({"a.txt": "a\n"})
+        git(self.flow.repo, "rm", "-q", "a.txt")
+        self.flow.commit("fix: remove a")
+        self.flow.push()
+        self.flow.back_merge()
+        self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.assertEqual(ids(self.flow.inventory()), ["101"])
+
+    def test_a_trailer_that_names_another_commit_promotes_no_equal_patch(self):
+        first = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        repo = self.flow.repo
+        git(repo, "checkout", "-q", "-b", "plan/102-b", "develop")
+        git(repo, "rm", "-q", "a.txt")
+        self.flow.commit("plan/102-b: 1.1 drop")
+        git(repo, "checkout", "-q", "develop")
+        git(repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #2 from owner/plan/102-b", "plan/102-b")
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.spec("plan/103-c", {"a.txt": "a\n"})
+        self.flow.hotfix({"n.txt": "n\n"})
+        self.flow.copy(first["commit"])
+        self.flow.back_merge()
+        self.assertIn("103", ids(self.flow.inventory()))
+
+    def test_merge_mode_does_not_read_the_back_merged_copy(self):
+        self.hotfix_copy(undone=True)
+        self.flow.back_merge()
+        merge = {"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}}
+        self.assertEqual(ids(self.flow.inventory(merge)), ["101", "102"])
+
     def test_a_single_parent_commit_is_unowned_with_the_remedy(self):
         self.flow.spec("plan/101-a", {"a.txt": "a\n"})
         sha = self.flow.direct({"x.txt": "x\n"}, "squashed work (#5)")
