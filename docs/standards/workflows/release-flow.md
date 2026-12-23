@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772; spec 2808
 maintainer: quenching
 ---
 
@@ -117,7 +117,8 @@ may reach the target's cluster) has three modes and writes nothing:
 
 - `--estimate [--tests <file>]` runs the estimator over the list — the consolidated file the flow
   passes, else the spec's index — and answers per test `minutes`, `cost` and `impact`, the
-  `total`, `totalMinutes` and the **verdict**: `pass` (total ≤ threshold, exit 0), `stop`
+  `total`, `totalMinutes`, `partialTotal`, `partialMinutes`, `missing` and the **verdict**:
+  `pass` (total ≤ threshold, exit 0), `stop`
   (total > threshold, exit 1) or `unknown` (exit 1). **`unknown` never passes.**
 - `--actual --run <ref>` runs the declared reader of the actual cost the same way; without `actual`
   it refuses `sp-test-cost-actual-undeclared` (exit 2).
@@ -135,10 +136,16 @@ An index the gate needs and cannot find refuses `sp-test-index-missing` (exit 2)
   actual cost also gets `"run": "<ref>"`.
 - **Output** (stdout): `{"version": 1, "tests": [{"test": "<path>", "minutes": <number>,
   "cost": <number>, "impact": <text or number, optional>}]}`.
-- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a `minutes` or `cost` that
-  is not a finite number ≥ 0 (in a row or in the total), or an input test missing from the output →
-  `unknown`, with the reason in `reason` (the command's stderr where it failed; the test and the
-  field where a number is refused). Never `pass`.
+- **An incomplete answer**: a requested test with no row, or with a `minutes` or `cost` that is
+  not a finite number ≥ 0, is listed in `missing` (every one of them, in `--estimate` and
+  `--actual`). The other rows are published in `tests`, their sums in `partialTotal` and
+  `partialMinutes`. `total` and `totalMinutes` stay `null` and the verdict `unknown`, exit 1, even
+  when the partial already exceeds the threshold. A partial is never the total: it is not compared
+  with the threshold, nor stamped as `estimated` or `actual`.
+- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a row with no `test`, a
+  refused number on a test nobody asked for, or a sum that is not finite → no rows, every requested
+  test in `missing`, and `unknown`. An incomplete answer is `unknown` too. `reason` says why (the
+  command's stderr where it failed; the test and the field where a number is refused). Never `pass`.
 - The value compared is the `cost` returned; weighing it by the impact of the table is the
   estimator's job, and `impact` is only a column here.
 

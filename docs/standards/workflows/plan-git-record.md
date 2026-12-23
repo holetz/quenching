@@ -2,12 +2,12 @@
 type: standard
 title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
-resource: quenching/references/git/**, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
+resource: quenching/references/git/**, quenching/assets/bin/quenching/session/spec_sessions.py, quenching/assets/bin/quenching/session/active_time.py, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-16
+timestamp: 2026-12-22
 audience: both
 authority: background
-source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
+source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
 maintainer: quenching
 ---
 
@@ -240,6 +240,34 @@ record IS the signal.
 <!-- rationale -->
 
 The exception was found when every in-place spec ranked first in `cq specs next` ([ADR 0003](../../decisions/0003-plan-git-record-history.md) §The in-place liveness exception). An expiry condition the sentinel value can never satisfy is not a guard.
+
+## `agentTime` is measured from sessions, and a session has one spec or none
+
+`agentTime` is how long the agent worked building a spec: `total` (the sum of its sessions, in
+minutes), `elapsed` (the minutes of the clock they cover), `sessions`, `runtime`, `scope: build` and
+`date`. `cq specs agent-time` writes it, from the Claude Code and OpenCode sessions on the machine
+that runs it; `conclude` measures its spec, and `--all --write` fills the archived ones in one local
+write. A stored measure changes only with `--replace`. It is not `buildCost`, which holds tokens and
+whose build-only scope is still never inferred from a prompt.
+
+**Active time** is the union of the agent's messages and tool calls. A wait for a person (a question,
+a plan approval) and a wait for a subagent, which is counted in the child session, are cut out; a
+test or a gate running counts. The pause between a finished answer and the next prompt is in neither,
+and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
+interrupted it.
+
+**A session's spec** comes from three signals, always within one repository:
+
+1. its title, `Build spec <id>`;
+2. its first request: `Spec: <id>`, else `plan/<id>`;
+3. on Claude Code, the branches it ran on.
+
+Signals that disagree leave the session with no spec, and a child session with no signal of its own
+takes its parent's. A removed OpenCode worktree is recognised by its project id; a removed Claude
+Code worktree only inside a checkout still on disk. Only ids and instants leave a session store.
+
+**No session, no record.** A spec with no session here, or whose store cannot be read, gets no
+`agentTime` and the reason, never a zero.
 
 ## The branch also carries a git-native mark, outside any frontmatter record
 

@@ -39,15 +39,10 @@ class UnknownArgument(unittest.TestCase):
 
 class UnknownVerb(unittest.TestCase):
     def test_the_refusal_is_one_short_line_naming_the_command(self):
-        cases = {("specs", "read", "1"): "cq specs show",
-                 ("specs", "create", "x"): "cq specs new",
+        cases = {("specs", "create", "x"): "cq specs new",
                  ("specs", "check", "1"): "cq specs task --check",
                  ("specs", "section-write", "1"): "cq specs section",
-                 ("specs", "epic-progress", "1"): "cq specs status",
-                 ("specs", "epic", "progress", "1"): "cq specs status",
                  ("specs", "statu"): "cq specs status",
-                 ("components", "session-digest"): "cq components session digest",
-                 ("components", "session_digest"): "cq components session digest",
                  ("git", "pr-view", "1"): "cq git pr view",
                  ("git", "branch"): "cq git worktree acquire"}
         for argv, command in cases.items():

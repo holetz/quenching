@@ -16,9 +16,11 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
+import re
 import sys
 
-from quenching.common.output import CQArgumentParser, OK, fold_option, refuse
+from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
+                                     fold_option, refuse, verb_at)
 from quenching.common.version import VERSION
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
@@ -54,7 +56,8 @@ def add_json(sp):
 # Verbs that take the spec id as a positional as well as `--spec`; True = the id is required.
 SPEC_POSITIONAL = {"status": False, "show": True, "parallel": True, "estimate": True,
                    "depends": True, "schedule": False, "delegate": True, "validate": False,
-                   "task": True, "next": False, "activity": False}
+                   "task": True, "next": False, "activity": False,
+                   "agent-time": False}
 
 
 def add_spec(sp, required: bool, flag_help: str | None = None):
@@ -74,6 +77,109 @@ def _id_first(sub) -> dict:
         if first is not None and first.dest == "spec" and "--spec" not in sp._option_string_actions:
             out[name] = sp
     return out
+
+
+def _split_verb(argv: list[str], parser, verb: str, flags: tuple[str, ...]):
+    """`(head, verb parser, rest, values, tail)` of a call of `verb`: `values` is what each of
+    `flags` was given, out of `rest`, and `tail` what follows `--`. None for another verb."""
+    found = verb_at(argv, parser, (verb,))
+    if found is None:
+        return None
+    start, sp = found
+    end = argv.index("--", start) if "--" in argv[start:] else len(argv)
+    rest, values, at = [], [], start
+    while at < end:
+        name, eq, value = argv[at].partition("=")
+        # `--text --json` is a flag missing its value, never the value `--json`: that needs `=`.
+        if name in flags and (eq or at + 1 < end and not argv[at + 1].startswith("-")):
+            at += 0 if eq else 1
+            values.append((name, value if eq else argv[at]))
+        else:
+            take = 2 if name == "--spec" or _takes_value(sp, argv[at]) else 1
+            rest += argv[at:at + (1 if eq else take)]
+            at += 0 if eq else take - 1
+        at += 1
+    return argv[:start], sp, rest, values, argv[end:]
+
+
+def _record_pairs(argv: list[str], parser) -> list[str]:
+    """`record`'s `--by V`, `--field k=v` and loose `k=v` pairs as `--set`."""
+    split = _split_verb(argv, parser, "record", ("--by", "--field"))
+    if split is None:
+        return argv
+    head, sp, rest, values, tail = split
+    pairs = [f"by={value}" if flag == "--by" else value for flag, value in values]
+    loose = [at for at in _positional_at(rest, sp) if re.match(r"[A-Za-z_]\w*=", rest[at])]
+    pairs += [rest[at] for at in loose]
+    if not pairs:
+        return argv
+    rest = [token for at, token in enumerate(rest) if at not in loose]
+    given = [token[6:] if token.startswith("--set=") else (rest + [""])[at + 1]
+             for at, token in enumerate(rest) if token.split("=", 1)[0] == "--set"]
+    added = []
+    for pair in pairs:
+        field = pair.partition("=")[0]
+        same = [one for one in given if one.partition("=")[0] == field]
+        if any(one != pair for one in same):
+            sp.error(f"the field `{field}` was given twice and differs "
+                     f"({', '.join([*same, pair])})")
+        if not same:
+            given.append(pair)
+            added.append(f"--set={pair}")
+    return head + rest + added + tail
+
+
+# The verbs whose second positional a flag also names; True = extra positionals join it by comma.
+SECOND_POSITIONAL = {"section": (("--heading", "--headings"), True), "discover": (("--text",), False)}
+
+
+def _second_positional(argv: list[str], parser) -> list[str]:
+    """`section`'s `--heading`/`--headings` and several titles, and `discover`'s `--text`, as
+    the verb's second positional. The id may still come as `--spec`, folded after this."""
+    for verb, (flags, join) in SECOND_POSITIONAL.items():
+        split = _split_verb(argv, parser, verb, flags)
+        if split is None:
+            continue
+        head, sp, rest, values, tail = split
+        spec = next((token.partition("=")[2] or (rest + [""])[at + 1]
+                     for at, token in enumerate(rest) if token.split("=", 1)[0] == "--spec"), None)
+        at_spec = {at + 1 for at, token in enumerate(rest) if token == "--spec"}
+        places = [at for at in _positional_at(rest, sp) if at not in at_spec]
+        # Without `--spec` the first positional is the id; with it, only a restated or a second id.
+        own = places[:1] if places and (spec is None or rest[places[0]] == spec
+                                        or rest[places[0]].isdigit()) else []
+        others = places[len(own):]
+        if not values and not (join and len(others) > 1):
+            return argv
+        positional = [rest[at] for at in others]
+        flagged = [value for _, value in values]
+        if join:
+            positional, flagged = [",".join(positional)] if positional else [], \
+                [",".join(flagged)] if flagged else []
+        if flagged and len({*positional, *flagged}) > 1:
+            sp.error(f"the {flags[0].lstrip('-')} was given twice and differs "
+                     f"({', '.join([*positional, *flagged])})")
+        value = (positional or flagged)[0]
+        insert = own[0] + 1 if own else 0
+        kept = [token for at, token in enumerate(rest) if at not in others]
+        if value.startswith("-") and " " not in value:
+            return head + kept + (tail or ["--"]) + [value]
+        return head + kept[:insert] + [value] + kept[insert:] + tail
+    return argv
+
+
+def _read_aliases(argv: list[str], parser) -> list[str]:
+    """The names a read goes by elsewhere, as the canonical verb, before the parse: `read` is
+    `show`, and `epic progress` (or `epic-progress`) is `status`. No write verb has a second name:
+    grants and guards match the command text."""
+    for at in _positional_at(argv, parser)[:1]:
+        if argv[at] == "read":
+            return [*argv[:at], "show", *argv[at + 1:]]
+        if argv[at] == "epic-progress":
+            return [*argv[:at], "status", *argv[at + 1:]]
+        if argv[at:at + 2] == ["epic", "progress"]:
+            return [*argv[:at], "status", *argv[at + 2:]]
+    return argv
 
 
 def _add_new(sub) -> None:
@@ -425,6 +531,14 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--task", help="project ONE task's executor context and judge the small-tier "
                                    "conditions (ADR 0014) instead of the section reading")
 
+    sp = add_json(sub.add_parser("agent-time", help="measure the agent's active build time from this "
+                                                    "machine's sessions"))
+    add_spec(sp, False)
+    sp.add_argument("--all", action="store_true", help="every concluded spec")
+    sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
+    sp.add_argument("--replace", action="store_true", help="let --write replace a stored measure")
+    sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
+
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
                                                    "check coverage; writes nothing"))
@@ -737,6 +851,7 @@ DISPATCH: dict = _LazyDispatch({
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
     "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
+    "agent-time": "quenching.specs.commands.agent_time:cmd_agent_time",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
@@ -814,6 +929,8 @@ def _force_utf8_output() -> None:
 def main(argv: list[str]) -> int:
     _force_utf8_output()
     parser, sub = build_parser()
+    argv = _read_aliases(argv, parser)
+    argv = _second_positional(_record_pairs(argv, parser), parser)
     args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
     if args.version:
         print(f"cq specs {VERSION}")

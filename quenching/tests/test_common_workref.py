@@ -9,7 +9,7 @@ from pathlib import Path
 
 import _paths  # noqa: F401
 from quenching.common import workref
-from quenching.session.commands.cache import _claude_spec
+from quenching.session.spec_sessions import claude_spec
 from quenching.specs.commands.next import _work_ref
 
 HOOKS = Path(__file__).resolve().parent.parent / "assets" / "hooks"
@@ -76,7 +76,7 @@ class Readers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.jsonl"
             path.write_text(json.dumps({"type": "user", "gitBranch": "fix/640-x"}) + "\n")
-            self.assertEqual("640", _claude_spec(path))
+            self.assertEqual("640", claude_spec(path))
 
 
 if __name__ == "__main__":

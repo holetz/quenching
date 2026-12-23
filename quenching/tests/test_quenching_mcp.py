@@ -265,6 +265,13 @@ class Argv(unittest.TestCase):
         cmd, _ = catalog.argv(catalog.CATALOG["git_base"], {}, "/repo")
         self.assertEqual(cmd, ["git", "base", "--root=/repo", "--json"])
 
+    def test_pr_view_takes_a_url_or_a_number_and_requires_neither(self):
+        schema = catalog.describe("git_pr_view", catalog.CATALOG["git_pr_view"])["inputSchema"]
+        self.assertIn("url", schema["properties"])
+        self.assertNotIn("number", schema.get("required", []))
+        cmd, _ = catalog.argv(catalog.CATALOG["git_pr_view"], {"url": "u"}, "/r")
+        self.assertIn("--url=u", cmd)
+
     def test_the_verb_path_fills_a_positional_with_choices(self):
         cmd, _ = catalog.argv(catalog.CATALOG["git_worktree_add"], {"branch": "b"}, "/r")
         self.assertEqual(cmd[:3], ["git", "worktree", "add"])
