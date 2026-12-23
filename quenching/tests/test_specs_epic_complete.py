@@ -265,6 +265,23 @@ class Below(Epic):
         self.assert_open("99")
 
 
+class MalformedBelow(Epic):
+    """A delivered feature whose line for a story does not parse: that story is not walked."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("still open", APPROVED))                       # 7
+        self.lost = b.create_spec("archive", doc("delivered feature", "outcome: done",
+                                                 "- [] S1 Lost — spec: #7"))      # 8
+        b.create_spec("plans", epic_doc(self.LEVEL, items(8)))                    # 9
+
+    def test_the_composite_stays_open_and_names_the_line(self):
+        out = run_verb(epic_mod.cmd_epic_status, self.root, epic="9")
+        self.assertIn("malformed", str(out["blocked"]))
+        self.assertLess(out["progress"]["done"], out["progress"]["total"])
+
+
 class Undeclared(Epic):
     LEVEL = ""
 

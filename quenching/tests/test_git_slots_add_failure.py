@@ -13,6 +13,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_git_worktree_slots as base
 from quenching.git import slots
+from _tools import fake_sleep
 
 STDERR = "fatal: could not create leading directories: Filename too long"
 
@@ -41,7 +42,7 @@ class AddFailure(base.SlotRepo):
         poll = 7
         self.config({"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": poll})
         with mock.patch.object(slots, "_git_run", _failing_add(slots._git_run)), \
-                mock.patch.object(slots.time, "sleep") as sleep:
+                fake_sleep(slots) as sleep:
             code, out = self.run_verb("acquire", branch="plan/1-a", wait=True)
         self.assertNotEqual(code, 0)
         self.assertEqual(out["code"], "git-worktree-add-failed")

@@ -171,6 +171,16 @@ class BareTokens(unittest.TestCase):
             text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
             self.assertTrue(inside(shown_error(text), as_before(text)), repr(text))
 
+    def test_payment_google_and_npm_keys_are_masked_and_slugs_stay(self):
+        body = "Zq7a" * 9                   # assembled here, so no scanner reads a key
+        for value in ("sk_" + "live_" + body[:24], "rk_" + "live_" + body[:24],
+                      "AI" + "za" + body[:35], "np" + "m_" + body[:36]):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {value} here"))
+        for text in ("npm_config_registry_of_the_very_long_project_name_2024",
+                     "branch desk_live_reload_of_the_dashboard", "sk_live_mode",
+                     "Aizawa-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
+
     def test_the_quote_that_closes_a_cited_name_opens_no_value(self):
         for text in ("error: pathspec 'password=' did not match any file(s) known to 'git'",
                      'missing value for "password=" (see "gh help")',

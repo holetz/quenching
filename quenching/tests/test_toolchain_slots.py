@@ -31,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.toolchain import slots  # noqa: E402
+from _tools import fake_sleep  # noqa: E402
 
 CHILD = """
 import pathlib, sys, time
@@ -154,7 +155,7 @@ class Acquisition(unittest.TestCase):
         first = slots.acquire(root=self.root, total=2, limit=1, timeout=1)
         self.addCleanup(first.release)
         # Counted, not timed: a waiter sleeps between tries, so no sleep means it did not wait.
-        with mock.patch.object(slots.time, "sleep", wraps=time.sleep) as slept:
+        with fake_sleep(slots, wraps=time.sleep) as slept:
             rest = slots.acquire(root=self.root, total=2, limit=2, timeout=5, stream=io.StringIO())
         self.addCleanup(rest.release)
         self.assertEqual(1, len(rest))

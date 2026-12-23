@@ -159,7 +159,7 @@ def _list(args: dict) -> list[str]:
 
 
 MAX_BRIEF = 20
-FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
+DOTTED_FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 
 
 def _status(args: dict) -> list[str]:
@@ -169,7 +169,7 @@ def _status(args: dict) -> list[str]:
     if fields is None:
         picked = []
     elif isinstance(fields, list) and fields and all(
-            isinstance(f, str) and FIELD.fullmatch(f) for f in fields):
+            isinstance(f, str) and DOTTED_FIELD.fullmatch(f) for f in fields):
         picked = ["--fields", ",".join(fields)]
     else:
         raise ToolArgs("`fields` must be a list of dotted paths of the payload, such as "
@@ -376,7 +376,7 @@ def _rec_fields(args: dict) -> list[str]:
         raise ToolArgs("`fields` must be an object of 1 to 20 entries")
     argv = []
     for key, value in fields.items():
-        if not FIELD.match(str(key)):
+        if not FIELD.fullmatch(str(key)):
             raise ToolArgs(f"`{key}` is not a field name")
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             raise ToolArgs(f"field `{key}` must be a string or a number")
