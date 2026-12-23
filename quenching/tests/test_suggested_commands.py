@@ -3,7 +3,6 @@ stays one word (spec 2878). Each producer is walked with hostile text."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import unittest
