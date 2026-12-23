@@ -187,6 +187,7 @@ OPTION_PARAM = {
     ("specs", "section", "write"): None,  # the write form is the verb `specs_write(verb="section_write")`
     ("specs", "section", "clear"): None,
     ("specs", "status", "specs"): None,  # `status` maps to specs_epic_progress here; the batch is specs_status's `specs`
+    ("specs", "status", "fields"): None,  # idem: the projection is specs_status's `fields`
     ("specs", "list", "lean"): None,    # always on in the tool
     ("specs", "list", "full"): None,    # the tool is lean by design; the full shape is the CLI's
 }

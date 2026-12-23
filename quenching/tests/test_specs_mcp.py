@@ -192,6 +192,18 @@ class Tools(unittest.TestCase):
         self.assertEqual(payload["id"], 1)
         self.assertNotIn("Something.", json.dumps(payload))
 
+    def test_status_fields_returns_only_the_asked_paths(self):
+        payload, failed = self.call("specs_status", {"spec": 1, "fields": ["tasks.checked"]})
+        self.assertFalse(failed, payload)
+        self.assertEqual(payload, {"id": 1, "tasks.checked": 1})
+        payload, failed = self.call("specs_status", {"specs": [1, 42], "fields": ["stage"]})
+        self.assertFalse(failed, payload)
+        self.assertEqual([sorted(row) for row in payload["specs"]],
+                         [["id", "stage"], ["found", "id"]])
+        for bad in ("stage", [], ["--help"]):
+            payload, failed = self.call("specs_status", {"spec": 1, "fields": bad})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), bad)
+
     def test_show_refuses_a_section_argument_with_the_section_call_ready(self):
         for key in ("section", "sections", "heading", "headings"):
             payload, failed = self.call("specs_show", {"spec": 1, key: "Design"})
