@@ -225,6 +225,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Human attention**](standards/workflows/management-model.md) — the minutes a spec asks of a
   person, declared in three parts (decide, review, act outside the system), each the ceiling of a
   closed band up to 120.
+- [**Human step**](standards/workflows/management-model.md) — work no agent does that a spec, a
+  milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec
+  is not built before it.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`

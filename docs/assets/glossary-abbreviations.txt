@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 0ec030f5e44d3783541d443dda1995df221d2b6ee3b3207a1d5f6713d1d90179 -->
+<!-- source_sha256: b9d5e610163965eb405b1387cae0acfc4db0e7851f38c2e12f6b2aae2f393930 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -107,6 +107,8 @@
 *[hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
 *[Human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
 *[human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
+*[Human step]: work no agent does that a spec, a milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec is not built before it.
+*[human step]: work no agent does that a spec, a milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec is not built before it.
 *[Impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[Integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
