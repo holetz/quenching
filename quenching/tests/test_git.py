@@ -3825,13 +3825,14 @@ class PullRequestVerbs(RepoCase):
                 mock.patch.object(pull, "_view",
                                   return_value=("abc", "CLEAN", "main", "plan/x", False)), \
                 contextlib.redirect_stderr(io.StringIO()) as err, \
-                mock.patch.object(pull.time, "sleep") as sleep, \
+                mock.patch.object(pull, "time",   # not the global `sleep`: `subprocess` polls on it
+                                  mock.Mock(monotonic=pull.time.monotonic)) as clock, \
                 contextlib.redirect_stdout(io.StringIO()):
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=self.URL, wait=60, json=True))
         self.assertEqual(code, 0)
         self.assertIn("pending", err.getvalue())
         gh.assert_called_with("pr", "merge", self.URL, "--merge", "--match-head-commit=abc")
-        sleep.assert_called_once_with(pull.POLL_S)
+        clock.sleep.assert_called_once_with(pull.POLL_S)
 
     def test_create_names_base_and_head_and_sends_the_body_on_stdin(self):
         payload = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
