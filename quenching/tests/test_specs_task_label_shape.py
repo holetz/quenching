@@ -42,3 +42,7 @@ class TheRefusal(_Workspace):
         info, _ = self.backend.read_spec(1)
         self.backend.write_spec(info, info["text"].rstrip("\n") + "\n\n## Tasks\n\n" + BAD)
         self.assertIn("sp-task-label-shape", codes(self.backend, self.root))
+
+
+if __name__ == "__main__":
+    unittest.main()

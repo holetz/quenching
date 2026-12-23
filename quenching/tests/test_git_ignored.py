@@ -226,10 +226,6 @@ class UndeclaredTests(unittest.TestCase):
                           [os.path.join("output", "notes.txt")]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WorkspaceSeedTests(unittest.TestCase):
     """The `.vscode/settings.json` and `.vscode/tasks.json` the deploy seeds are regenerable only
     while byte-identical to the seed (spec 2347); an edited copy is the human's and stays."""
@@ -303,3 +299,7 @@ class GateLogTests(unittest.TestCase):
     def test_an_empty_directory_does_not_break_the_next_entry(self, walk):
         self.assertEqual(ignored.classify("repo", ["empty/", "private.txt"], []),
                          ([], ["empty/", "private.txt"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

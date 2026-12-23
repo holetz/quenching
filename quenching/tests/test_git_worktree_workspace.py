@@ -13,6 +13,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.common.jsonc import jsonc_loads
@@ -96,3 +97,7 @@ class TheDocument(SlotRepo):
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], target)
         self.assertTrue(os.path.isfile(target))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -365,10 +365,6 @@ class TheScopedRead(_Workspace):
         self.assertEqual(self.handoff(scope="current"), GLOBAL_BLOCK)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoWriteOpensASecondSection(_Workspace):
     """1343 — a `## Handoff` emptied by a write, one test per vector.
 
@@ -629,3 +625,7 @@ class TasksAreAppendOnlyAfterApproval(_Workspace):
         code, obj = self.rewrite(self.BASE.replace("- [x] 1.1 Feita\n\n", ""),
                                  spec=HANDOFF_SPEC)
         self.assertEqual(code, 0, obj)
+
+
+if __name__ == "__main__":
+    unittest.main()

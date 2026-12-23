@@ -208,3 +208,7 @@ class TheBrief(unittest.TestCase):
         self.assertEqual(one, two)
         self.assertIn("1 open task(s)", one)
         self.assertIn("plan/7-x", one)
+
+
+if __name__ == "__main__":
+    unittest.main()

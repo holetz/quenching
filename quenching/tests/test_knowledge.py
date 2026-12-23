@@ -720,10 +720,6 @@ class RegenerateListing(unittest.TestCase):
                 regenerate_listing(tmp, write=True)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TargetRootConfiguration(unittest.TestCase):
     """The checker's settings come from the target root, whatever the cwd or the `--root` placement."""
 
@@ -787,3 +783,7 @@ class TargetRootConfiguration(unittest.TestCase):
                      for cwd in (tmp, other)}
         self.assertEqual(codes[tmp], 1)
         self.assertEqual(codes[other], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
