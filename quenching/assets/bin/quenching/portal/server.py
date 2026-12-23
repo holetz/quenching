@@ -56,6 +56,10 @@ MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _NAME = re.compile(r"^[a-z0-9-]+$")
+# Browsers ask for `/favicon.ico` on their own; a 404 there is the one error in every screen's console.
+FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+           b'<rect width="16" height="16" rx="3" fill="#4b5563"/>'
+           b'<path d="M4 5h8M4 8h8M4 11h5" stroke="#fff" stroke-width="1.5"/></svg>')
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer"}
 
@@ -189,6 +193,8 @@ class Portal:
                              "Content-Security-Policy": "default-src 'none'", **_HEADERS}, \
                     page.encode("utf-8")
             return _error(401, "sp-portal-token", "open the URL `cq portal serve` printed")
+        if path == "/favicon.ico":
+            return 200, {"Content-Type": "image/svg+xml", "Content-Security-Policy": CSP, **_HEADERS}, FAVICON
         if path.startswith("/static/"):
             return self._file(unquote(path[len("/static/"):]))
         if path in ("/brand/logo", "/brand/brand.css"):

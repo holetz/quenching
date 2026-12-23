@@ -51,7 +51,10 @@ _SHELL = tuple((acts, re.compile(_CQ + tail, re.MULTILINE)) for acts, tail in (
     (False, r"specs[ \t]+claim[ \t]+acquire[ \t]+(?P<id>\d+)\b"),
     (False, r"git[ \t]+worktree[ \t]+(?:acquire|add)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b"),
     (False, r"specs[ \t]+task[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
-    (True, r"specs[ \t]+(?:record|promote)[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    (True, r"specs[ \t]+promote[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    # A `record` with no field reads it: only one that carries a value records.
+    (True, r"specs[ \t]+record[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"
+           r"(?=(?:\\\n|[^\n;&|])*?(?:--(?:set|supersede|by|field)\b|[ \t][A-Za-z_]\w*=))"),
     (True, r"git[ \t]+pr[ \t]+(?:merge|record)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b")))
 _CD = re.compile(r"(?:^|&&|;)[ \t]*cd[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)", re.MULTILINE)
 _SHELL_VAR = re.compile(r"(?:^|;|&&)[ \t]*(?:export[ \t]+)?(\w+)=(\"[^\"\n$]*\"|'[^'\n]*'|[^\s;&|$\"']+)",
@@ -71,7 +74,7 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
     """Whether a call aimed at `target` is about the repository of `here`. No target is the
     session's own directory; one that cannot be read (a variable with no value) is doubt. A
     directory no longer on disk is judged by its nearest ancestor that is."""
-    from quenching.session.worktrees import same_repository
+    from quenching.session.worktrees import removed_slot, same_repository
 
     if target is None or here is None:
         return True
@@ -80,9 +83,10 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
     if (target, here) not in known:
         where = Path(os.path.expanduser(target))
         where = where if where.is_absolute() else Path(here) / where
+        slot = removed_slot(where, here)
         while not where.exists() and where != where.parent:
             where = where.parent
-        known[target, here] = same_repository(where, here)
+        known[target, here] = slot or same_repository(where, here)
     return known[target, here]
 
 

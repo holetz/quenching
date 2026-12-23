@@ -47,7 +47,11 @@ def cmd_history(args) -> int:
     else:
         argv = ["diff", *_PLAIN, *_SHAPED, *(["--name-only", "-z"] if name_only else []), *revs]
     argv += ["--", *args.path]
-    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=name_only)
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code == 0 and not name_only:
+        # Only `\r\n` reads as a line break: a lone `\r` turned into one would start a line, and a
+        # `diff --git` inside a file would be cut as a file of its own (`mcp/shorten.py`).
+        out = out.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("\r\n", "\n")
     if code != 0:
         emit(args.json, {"ok": False, "code": code, "message": err.strip()},
              f"error: {err.strip()}")

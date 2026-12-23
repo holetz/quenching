@@ -168,7 +168,7 @@ class Migration(store.GitStoreFixture):
         backend = self.source(epics=["3"], specs=["1", "4", "99"], milestones=["m1"])
         for move in (migrate_to_github, migrate_to_azure):
             target = Renumbering()
-            report = move(backend, target, write=True)
+            report = move(backend, target, write=True, accept_loss=True)
             self.assertTrue(report["ok"], report)
             idmap = report["idMap"]
             moved = report["configChange"]["specs"]["projects"][0]
@@ -188,13 +188,13 @@ class Migration(store.GitStoreFixture):
         backend.create_spec("plans", _spec("um"))
         declared = [{"id": "p1", "name": "n", "specs": ["1"]}]
         report = migrate_to_tracker(backend, Renumbering(), GITHUB_PROFILE, write=True,
-                                    declared=declared)
+                                    declared=declared, accept_loss=True)
         self.assertEqual(["3"], report["configChange"]["specs"]["projects"][0]["specs"])
 
     def test_the_way_back_into_git_keeps_the_links(self):
         tracker = Renumbering()
         moved = migrate_to_github(self.source(specs=["1", "2"]), tracker,
-                                  write=True)["configChange"]["specs"]
+                                  write=True, accept_loss=True)["configChange"]["specs"]
 
         class Empty(MemoryBackend):
             def read_config(self):

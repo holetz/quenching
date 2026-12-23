@@ -44,7 +44,11 @@ class BodiesNameOriginBase(unittest.TestCase):
         self.assertIn("base=\"origin/<base>\"", verifier)
         # the audit may read the branch off the worktree: the declared one is still compared with it
         self.assertIn("branch=<branch>", verifier)
-        self.assertIn("a declared branch other than `checkedOut` is FAIL", verifier)
+        # only a failed check fails the verdict: the rule sits inside check 7, and the spec's record
+        # stands in when nothing else declares a branch
+        check_7 = verifier.split("\n7. History:", 1)[1].split("\n8. ", 1)[0]
+        self.assertIn("a declared branch other than `checkedOut` is FAIL", check_7)
+        self.assertIn("else the spec's `branch.work`", verifier)
 
 
 class ReviewerGrants(unittest.TestCase):
