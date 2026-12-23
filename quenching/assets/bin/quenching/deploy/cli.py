@@ -27,6 +27,7 @@ from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
 from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import mcpfiles
+from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
 from quenching.deploy.keep import keep_json, keep_lines
@@ -1154,6 +1155,13 @@ def _parser() -> argparse.ArgumentParser:
 
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
     """What `cq deploy` would do for `args`, without writing: `(refusal, None)` or `(None, state)`."""
+    unreadable = deploy_rules.config_error(target)
+    if unreadable:
+        name, why = unreadable
+        return {"code": "ct-deploy-config", "path": name,
+                "message": f"{target / name}: {why}; nothing was written and the installed rules "
+                           "stand",
+                "remedy": f"fix {name}, or remove it for the defaults, and run the deploy again"}, None
     # An explicit flag, then what the manifest recorded, then every harness.
     harnesses = (_split(args.harness) or recorded(previous, "harnesses")
                  or list(HARNESSES))

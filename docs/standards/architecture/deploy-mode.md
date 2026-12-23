@@ -101,6 +101,14 @@ the only part of the mode git carries — so a checkout that creates files group
 (`umask 0002`) is clean. A target's own skills, references, `AGENTS.md` and configuration are never
 in the manifest's write set.
 
+The deploy builds its rules from the repository's configuration (`.claude/quenching.json` while it
+exists, else `.agents/quenching.json`), so one that exists and cannot be read — not valid JSON, not
+UTF-8, or a root that is not an object — refuses the plan, `--check` and `--write` alike
+(`ct-deploy-config`, exit 2), naming the file and, for bad JSON, the line and column. Nothing is
+written and the installed rules stand: writing them would empty the `shared.git` block and switch the
+guard of the primary off. `--force` does not override it. A missing file is the defaults; `--remove`
+does not read the file.
+
 The plan is **three-way**: the bytes on disk, the sha256 the manifest recorded, the new bytes. An
 owned file that still holds its recorded bytes and differs from the new ones is an `update` (the
 source moved on); one whose bytes no longer match the record is `edited` (someone changed it in the

@@ -347,7 +347,12 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   as `promotion` ([branching.md](../git/branching.md) §The selective promotion). A `promotion`
   other than these two, or an `integrationBranch` or `releaseBranch` that is not text, is never read
   as the default: the flow reader refuses `git-config-value-invalid` (exit 2), naming the key, the
-  expected type and the file; `null`, absent and empty text are the default.
+  expected type and the file; `null`, absent and empty text are the default. The one exception
+  is the release window, which `cq git pr merge`, `window check` and `specs context` read: an
+  `integrationBranch` of empty text, or with one declared an empty `releaseBranch`, is held as not
+  judgeable, because reading a half-written flow as trunk would let a held PR merge
+  ([branching.md](../git/branching.md) §The release window); remove the key to declare the
+  default.
 - `shared.git.generated` — globs of the files a command regenerates; a selective promotion keeps
   the branch's version on a conflict there and regenerates them in the same commit. Absent:
   nothing is regenerated.

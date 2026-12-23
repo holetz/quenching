@@ -31,6 +31,7 @@ GIT = DOC["shared"]["git"]
 MALFORMED_FLOWS = (
     ([], "`shared` must be"), ("develop", "`shared` must be"), ({"git": []}, "`shared.git` must be"),
     ({"git": {**GIT, "integrationBranch": 7}}, "integrationBranch"),
+    ({"git": {**GIT, "integrationBranch": ""}}, "integrationBranch"),
     ({"git": {**GIT, "integrationBranch": "  "}}, "integrationBranch"),
     ({"git": {**GIT, "releaseBranch": ["main"]}}, "releaseBranch"))
 MALFORMED_WINDOWS = ({"files": [1]}, {"files": [["tables/a/model.sql"]]}, {"files": [{}]},
