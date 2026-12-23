@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from quenching.common.config import azure_repository, declared_flow, find_repo_root
 from quenching.common.git import git_timeout_s, timeout_message
+from quenching.common.leak import shown_error
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
@@ -51,8 +52,8 @@ def _tool(cwd: str, *argv: str) -> tuple[int, str, str]:
         tool = os.path.splitext(os.path.basename(argv[0]))[0]
         return 124, "", timeout_message(argv[1:], seconds).replace("git", tool, 1)
     except OSError as e:
-        return 127, "", str(e)
-    return done.returncode, done.stdout, without_credentials(done.stderr)
+        return 127, "", shown_error(str(e))
+    return done.returncode, done.stdout, shown_error(done.stderr)
 
 
 def _gh() -> str:
