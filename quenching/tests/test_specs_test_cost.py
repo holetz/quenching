@@ -114,11 +114,13 @@ if mode == "sleep":
 if mode == "garbage":
     print("not json")
     sys.exit(0)
-tests = request["tests"][1:] if mode == "omit" else request["tests"]
+tests = request["tests"][1:] if mode in ("omit", "unpriced") else request["tests"]
 cost = float(sys.argv[2]) if len(sys.argv) > 2 else 10
 rows = [{"test": t, "minutes": 2, "cost": cost, "impact": "high"} for t in tests]
 if "run" in request:
     rows = [dict(r, cost=cost + 1) for r in rows]
+if mode == "unpriced":
+    rows.append({"test": request["tests"][0], "minutes": 2, "cost": None})
 print(json.dumps({"version": 1, "tests": rows}))
 """
 
@@ -168,6 +170,8 @@ class TheVerb(unittest.TestCase):
         self.assertEqual(0, code, payload)
         self.assertEqual("pass", payload["verdict"])
         self.assertEqual(20, payload["total"])
+        self.assertEqual((None, None, []), (payload["partialTotal"], payload["partialMinutes"],
+                                            payload["missing"]))
         self.assertEqual(4, payload["totalMinutes"])
         self.assertEqual(["tests/a.py", "tests/b.py"], [r["test"] for r in payload["tests"]])
         self.assertEqual("high", payload["tests"][0]["impact"])
@@ -199,9 +203,49 @@ class TheVerb(unittest.TestCase):
                 self.assertEqual("unknown", payload["verdict"])
                 self.assertIsNone(payload["total"])
                 self.assertTrue(payload["reason"])
+                expected = ["tests/a.py"] if mode == "omit" else ["tests/a.py", "tests/b.py"]
+                self.assertEqual(expected, payload["missing"])
         self._gate("fail", threshold=1000)
         _code, payload = self._run("7", "--estimate")
         self.assertIn("cluster unreachable", payload["reason"])
+
+    def test_one_test_without_estimate_keeps_the_answered_rows(self):
+        flags = {"--estimate": [], "--actual": ["--run", "r1"]}
+        for mode in ("omit", "unpriced"):
+            for flag, extra in flags.items():
+                # the partial fits one threshold and passes the other: unknown either way
+                for threshold in (1000, 1):
+                    with self.subTest(mode=mode, flag=flag, threshold=threshold):
+                        self._gate(mode, threshold=threshold, actual=self._command(mode))
+                        code, payload = self._run("7", flag, *extra)
+                        subtotal = 11 if flag == "--actual" else 10
+                        self.assertEqual((1, "unknown", None, None), (
+                            code, payload["verdict"], payload["total"],
+                            payload["totalMinutes"]))
+                        self.assertEqual(["tests/b.py"], [r["test"] for r in payload["tests"]])
+                        self.assertEqual((subtotal, 2), (payload["partialTotal"],
+                                                         payload["partialMinutes"]))
+                        self.assertEqual(["tests/a.py"], payload["missing"])
+
+    def test_the_human_output_lists_every_missing_test_and_labels_the_partial(self):
+        tests = [f"tests/t{n}.py" for n in range(8)]
+        listed = os.path.join(self.root, "eight.txt")
+        with open(listed, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(tests) + "\n")
+        answer = {"version": 1, "tests": [{"test": tests[0], "minutes": 1, "cost": 3}]}
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write(f"print({json.dumps(answer)!r})")
+        self._gate(threshold=1000)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = specs_main(["--root", self.root, "test-cost", "7", "--estimate",
+                               "--tests", listed])
+        text = buf.getvalue()
+        self.assertEqual(1, code, text)
+        self.assertIn("partial subtotal (NOT the total): 3 BRL", text)
+        self.assertNotIn("  total:", text)
+        for test in tests[1:]:
+            self.assertIn(f"no estimate: {test}", text)
 
     def test_a_number_that_is_not_finite_and_non_negative_is_unknown(self):
         row = '{"version": 1, "tests": [{"test": "tests/a.py", "minutes": %s, "cost": %s}]}'
@@ -210,9 +254,9 @@ class TheVerb(unittest.TestCase):
                 with self.subTest(field=field, bad=bad[:12]):
                     with open(self.script, "w", encoding="utf-8") as fh:
                         fh.write(f"print({row % ((bad, 1) if field == 'minutes' else (1, bad))!r})")
-                    rows, why = run_contract(self._command(), {"tests": ["tests/a.py"]},
+                    rows, why, missing = run_contract(self._command(), {"tests": ["tests/a.py"]},
                                              self.root, 60)
-                    self.assertIsNone(rows)
+                    self.assertEqual(([], ["tests/a.py"]), (rows, missing))
                     self.assertIn("tests/a.py", why)
                     self.assertIn(f"`{field}`", why)
 
@@ -238,8 +282,8 @@ class TheVerb(unittest.TestCase):
                     for t, value in zip(tests, (10**308, 10**308, 1.5))]}
                 with open(self.script, "w", encoding="utf-8") as fh:
                     fh.write(f"print({json.dumps(answer)!r})")
-                rows, why = run_contract(self._command(), {"tests": tests}, self.root, 60)
-                self.assertIsNone(rows)
+                rows, why, missing = run_contract(self._command(), {"tests": tests}, self.root, 60)
+                self.assertEqual(([], tests), (rows, missing))
                 self.assertIn(f"`{field}`", why)
                 self._gate(threshold=1000)
                 code, payload = self._run("7", "--estimate", "--tests", listed)
@@ -251,15 +295,15 @@ class TheVerb(unittest.TestCase):
         with open(self.script, "w", encoding="utf-8") as fh:
             fh.write("print('{\"version\": 1, \"tests\": [{\"test\": \"tests/a.py\", "
                      "\"minutes\": 1, \"cost\": 1, \"impact\": NaN}]}')")
-        rows, why = run_contract(self._command(), {"tests": ["tests/a.py"]}, self.root, 60)
+        rows, why, missing = run_contract(self._command(), {"tests": ["tests/a.py"]}, self.root, 60)
         self.assertEqual("", why)
         self.assertIsNone(rows[0]["impact"])
 
     def test_an_integer_too_long_to_parse_is_unknown(self):
         with open(self.script, "w", encoding="utf-8") as fh:
             fh.write("print('1' * 5000)")
-        rows, why = run_contract(self._command(), {"tests": []}, self.root, 60)
-        self.assertIsNone(rows)
+        rows, why, missing = run_contract(self._command(), {"tests": []}, self.root, 60)
+        self.assertEqual([], rows)
         self.assertIn("not JSON", why)
 
     def test_the_timeout_ends_the_children_of_the_command_too(self):
@@ -276,9 +320,9 @@ class TheVerb(unittest.TestCase):
             fh.write("import subprocess, sys, time\n"
                      f"subprocess.Popen([sys.executable, '-c', {child!r}, sys.argv[1]])\n"
                      "time.sleep(120)\n")
-        rows, why = run_contract(self._command(str(server.getsockname()[1])), {"tests": []},
+        rows, why, missing = run_contract(self._command(str(server.getsockname()[1])), {"tests": []},
                                  self.root, 5)
-        self.assertIsNone(rows)
+        self.assertEqual([], rows)
         self.assertIn("timed out", why)
         connection, _address = server.accept()
         self.addCleanup(connection.close)
