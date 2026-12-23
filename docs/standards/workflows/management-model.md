@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, the management data contract
@@ -331,8 +331,9 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   form; a path a verb returns as data stays whole.
 - **A refused read is said.** The config loader answers without what it could not read, and the
   answer says so: `storeRead` on every JSON object of a `cq specs` verb, a warning on stderr,
-  `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until a later
-  fetch answers. The portal's background fetch records its refusal too, and `/api/shell` and the
+  `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until the
+  remote answers after it: a fetch of this process or, per the shared fetch stamp, of any other of
+  the clone, or its own push. A read of the local refs alone does not. The portal's background fetch records its refusal too, and `/api/shell` and the
   panel reads carry `storeRead`. Every `--json` answer is held until the verb returns
   or first flushes, so one that serves or streams must flush what it wants read. The message's
   paths under the repository and the home are rewritten (`normalize_paths`).
@@ -342,13 +343,22 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **Unread is not undeclared.** A guarded write tells three cases apart: no store yet (the remote
   answered without the branch) and a store declaring no policy go on; a store that could not be
   read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
-  whose fetch was refused. With a local ref, offline work is judged by it. A repository started here
+  whose fetch was refused. With a local ref, offline work is judged by it. "No policy" is concluded
+  only from a local ref that was read or from a fetch of the deciding process that answered there is
+  no store: a refusal another fetch lifted proves nothing, so the config read fetches. A repository started here
   that holds nothing from any remote (none created yet, or unreachable) goes on, and `storeRead`
   says the policy was not read and the remote never reached; anything in doubt refuses, and the
   refusal names the sign that made it doubt. An empty `FETCH_HEAD`, what a failed fetch leaves, is
   no sign.
   The policy is judged on the writer's machine only: a write left pending without reading it is not
   checked again when it is sent.
+- **A declaration of another shape.** `specs.milestones` (or `specs.okrs`) that is no list of
+  objects is left as it is, never written over: the setter writes the element and says what it found
+  in `declared`, naming the type and never the value. A value that stopped being a list after the
+  read is not replaced by the list read before.
+- **The history of a dropped entry** joins the element's, without repeats and in date order; what in
+  it is no row becomes a row with `field: history` and the value in `from`. It goes into the element
+  and not only into `discarded`, which is the command's answer and is not stored.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 

@@ -92,6 +92,33 @@ class Rules(unittest.TestCase):
                          elements.absorb(element, [{"id": "r1", "due": "2"}], at="t",
                                          actor="ana", agent=False))
 
+    def test_dropping_an_entry_keeps_its_history_once_and_in_date_order(self):
+        def row(at, to):
+            return {"at": at, "actor": "bo", "agent": False, "field": "due", "from": None,
+                    "to": to, "why": None}
+        element = {"id": "r1", "due": "c", "history": [row("2027-01-02", "b"),
+                                                       row("2027-01-04", "c")]}
+        entries = [{"id": "r1", "history": [row("2027-01-03", "x"), row("2027-01-02", "b")]},
+                   {"id": "r1", "history": [row("2027-01-01", "a")]}]
+        out, discarded = elements.absorb(element, entries, at="2027-02-01", actor="ana",
+                                         agent=False)
+        self.assertEqual({}, discarded)
+        self.assertEqual(["a", "b", "x", "c"], [r["to"] for r in out["history"]])
+
+    def test_a_history_that_is_no_list_of_rows_is_kept_as_a_value(self):
+        for bad in (5, "text", {"a": 1}, ["row", 3]):
+            with self.subTest(bad=bad):
+                out, discarded = elements.absorb({"id": "r1"}, [{"id": "r1", "history": bad}],
+                                                 at="t", actor="ana", agent=False)
+                self.assertEqual([bad], discarded["history"])
+                self.assertEqual([("history", bad)],
+                                 [(r["field"], r["from"]) for r in out["history"]])
+                revised, replaced = elements.revise({"id": "r1", "history": bad},
+                                                    {"name": "n"}, at="t", actor="ana",
+                                                    agent=False)
+                self.assertEqual(bad, replaced["history"])
+                self.assertEqual(["history", "name"], [r["field"] for r in revised["history"]])
+
     def test_a_store_without_elements_refuses(self):
         with self.assertRaises(BackendRefusal) as caught:
             MemoryBackend().list_elements("milestone")
@@ -276,6 +303,19 @@ class Reads(store.GitStoreFixture):
         self.assertEqual("2027-05-05", held["due"])
         self.assertIn(("due", "2027-09-09", "2027-05-05"),
                       [(r["field"], r["from"], r["to"]) for r in held["history"]])
+
+    def test_the_history_of_a_dropped_entry_lands_in_the_element(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-05-05")
+        row = {"at": "2026-01-01T00:00:00Z", "actor": "bo", "agent": False, "field": "due",
+               "from": None, "to": "2027-09-09", "why": "first plan"}
+        GitBackend(path).update_config(lambda specs: {**specs, "milestones": [
+            {"id": "r1", "history": [row]}]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["--root", path, "milestone-set", "r1", "--name", "M", "--json"])
+        self.assertEqual(0, code)
+        self.assertEqual(row, _read(GitBackend(path))["history"][0])
+        self.assertEqual([], GitBackend(path).read_config()["milestones"])
 
     def test_a_refused_store_read_is_said_to_whoever_asked(self):
         path = self._repo("a")
