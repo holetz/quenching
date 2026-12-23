@@ -13,7 +13,11 @@ takes `cores / max(2, live)` — half the machine for one gate, because the peer
 later must find its half free. Every pytest request, `-n auto` or `-n N`, is cut to that share. A
 budget declared through `QUENCHING_TEST_SLOTS` is the operator's own and a lone gate may take it
 whole (a dedicated runner has no peer to leave room for). A gate that finds no slot waits, printing the holders' pids, up to
-`QUENCHING_TEST_SLOT_TIMEOUT` seconds, (`acquire` then returns no slot). The pytest plugin never turns that into a serial run of the whole
+`QUENCHING_TEST_SLOT_TIMEOUT` seconds, (`acquire` then returns no slot).
+
+Waiting gates are served in arrival order. Each takes a numbered ticket file, locked like a slot,
+and only the oldest live ticket may take slots; `queue.lock` makes reading the queue and taking them
+one step. A dead waiter's ticket is unlocked by the kernel and the next scan removes it. The pytest plugin never turns that into a serial run of the whole
 suite: it waits `EXTRA_CYCLES` more cycles, then fails with a clear message.
 
 Load it with `-p scripts.toolchain.slots`; `scripts/toolchain/test.py` and the gate do. The
@@ -50,6 +54,8 @@ DEFAULT_TIMEOUT = 300.0
 EXTRA_CYCLES = 3  # further waits of the plugin before it fails instead of going serial
 _POLL = 0.2
 _STALE_SECONDS = 5.0
+_QUEUE_WAIT = 1.0
+_TICKET = re.compile(r"wait-(\d+)-")
 
 
 @dataclasses.dataclass
@@ -245,6 +251,84 @@ def declared_total(environ=None) -> bool:
     return env.get(SLOTS_ENV, "").strip().isdigit()
 
 
+@dataclasses.dataclass
+class Place:
+    """A waiter's ticket in the queue; holding it across calls keeps the arrival order."""
+
+    path: pathlib.Path | None = None
+    fd: int = -1
+
+    def release(self) -> None:
+        if self.fd < 0:
+            return
+        with contextlib.suppress(OSError):
+            _unlock(self.fd)
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
+        self.fd = -1
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+
+
+@contextlib.contextmanager
+def _queue(root: pathlib.Path):
+    """Hold `queue.lock` for one short step; yields False when it could not be taken."""
+    fd = -1
+    locked = False
+    deadline = time.monotonic() + _QUEUE_WAIT
+    while True:
+        with contextlib.suppress(OSError):
+            fd = _open(root / "queue.lock") if fd < 0 else fd
+            locked = _try_lock(fd)
+        if locked or time.monotonic() >= deadline:
+            break
+        time.sleep(0.01)
+    try:
+        yield locked
+    finally:
+        if locked:
+            with contextlib.suppress(OSError):
+                _unlock(fd)
+        if fd >= 0:
+            os.close(fd)
+
+
+def _ahead(root: pathlib.Path, place: Place) -> int | None:
+    """How many live waiters arrived before `place`, giving it a ticket first if it has none.
+
+    Call it only under `_queue`: a ticket is created and locked there, so no scan can mistake a
+    newborn one for a dead one. None means no ticket could be taken."""
+    others: list[int] = []
+    for path in root.glob("wait-*.lock"):
+        match = _TICKET.match(path.name)
+        if path == place.path or not match:
+            continue
+        try:
+            fd = _open(path)
+        except OSError:
+            continue
+        if _try_lock(fd):
+            _unlock(fd)
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                path.unlink()
+            continue
+        os.close(fd)
+        others.append(int(match.group(1)))
+    if place.fd < 0:
+        name = f"wait-{max(others, default=0) + 1:012d}-{os.getpid()}-{os.urandom(4).hex()}.lock"
+        try:
+            fd = _open(root / name)
+        except OSError:
+            return None
+        if not _try_lock(fd):
+            os.close(fd)
+            return None
+        place.path, place.fd = root / name, fd
+    mine = int(_TICKET.match(place.path.name).group(1))
+    return sum(1 for number in others if number < mine)
+
+
 def share(total: int, live: int, declared: bool = False) -> int:
     """Slots one gate may take: half for a lone gate, all of a declared budget, else an even split."""
     return max(1, total // max(1 if declared else 2, live))
@@ -270,11 +354,33 @@ class Held:
             os.environ.pop(HELD_ENV, None)
 
 
+def _take(root: pathlib.Path, total: int, want: int) -> list[Slot]:
+    """Lock up to `want` of the free slots, never waiting."""
+    held: list[Slot] = []
+    for index in range(total):
+        if len(held) >= want:
+            break
+        try:
+            fd = _open(root / f"slot-{index}.lock")
+        except OSError:
+            continue
+        if _try_lock(fd):
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.truncate(fd, 0)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+            held.append(Slot(index, fd))
+        else:
+            os.close(fd)
+    return held
+
+
 def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: int | None = None,
-            timeout: float | None = None, stream=None, fair: bool = False) -> Held:
+            timeout: float | None = None, stream=None, fair: bool = False,
+            place: Place | None = None) -> Held:
     """Hold up to `limit` slots (or this gate's share), waiting when none is free.
 
-    `fair` also cuts an explicit `limit` to the share."""
+    `fair` also cuts an explicit `limit` to the share. A caller that retries passes its own `place`
+    and releases it; otherwise the ticket lasts for this call."""
     out = sys.stderr if stream is None else stream
     declared = total is None and declared_total()
     total = total if total is not None else total_slots()
@@ -290,31 +396,28 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
     deadline = time.monotonic() + timeout
     held: list[Slot] = []
     waited = False
-    while True:
-        for index in range(total):
-            if len(held) >= want:
+    own = place is None
+    place = Place() if place is None else place
+    try:
+        while True:
+            with _queue(root) as locked:
+                ahead = _ahead(root, place) if locked else None
+                if ahead == 0:
+                    held = _take(root, total, want)
+                    if held:
+                        place.release()
+            if held or time.monotonic() >= deadline:
                 break
-            if any(slot.index == index for slot in held):
-                continue
-            try:
-                fd = _open(root / f"slot-{index}.lock")
-            except OSError:
-                continue
-            if _try_lock(fd):
-                os.lseek(fd, 0, os.SEEK_SET)
-                os.truncate(fd, 0)
-                os.write(fd, str(os.getpid()).encode("ascii"))
-                held.append(Slot(index, fd))
-            else:
-                os.close(fd)
-        if held or time.monotonic() >= deadline:
-            break
-        if not waited:
-            holders = ", ".join(f"pid {pid}" for pid in _holders(root)) or "unknown"
-            print(f"[slots] no free slot ({holders}); waiting up to {timeout:.0f} s", file=out,
-                  flush=True)
-            waited = True
-        time.sleep(_POLL)
+            if not waited:
+                holders = ", ".join(f"pid {pid}" for pid in _holders(root)) or "unknown"
+                queued = f"; {ahead} gate(s) ahead in the queue" if ahead else ""
+                print(f"[slots] no free slot ({holders}){queued}; waiting up to {timeout:.0f} s",
+                      file=out, flush=True)
+                waited = True
+            time.sleep(_POLL)
+    finally:
+        if own:
+            place.release()
     print(f"[slots] {len(held)} of {total} slot(s) under {root}", file=out, flush=True)
     if not held:
         # An empty result is never released by its caller, so its registration would stay live
@@ -342,15 +445,19 @@ def _budget(config, want: int | None = None) -> int:
     if inherited.isdigit() and int(inherited) > 0:
         config._quenching_slots = 0
         return 0
-    held = acquire(limit=want, fair=True)
-    # A timeout with no slot never means "run the whole suite serially": wait more cycles, then
-    # fail with a clear message.
-    for cycle in range(EXTRA_CYCLES):
-        if len(held):
-            break
-        print(f"[slots] still no slot; retry {cycle + 1} of {EXTRA_CYCLES}", file=sys.stderr,
-              flush=True)
-        held = acquire(limit=want, fair=True)
+    place = Place()  # kept across the cycles, so a retry does not go to the back of the queue
+    try:
+        held = acquire(limit=want, fair=True, place=place)
+        # A timeout with no slot never means "run the whole suite serially": wait more cycles,
+        # then fail with a clear message.
+        for cycle in range(EXTRA_CYCLES):
+            if len(held):
+                break
+            print(f"[slots] still no slot; retry {cycle + 1} of {EXTRA_CYCLES}", file=sys.stderr,
+                  flush=True)
+            held = acquire(limit=want, fair=True, place=place)
+    finally:
+        place.release()
     if not len(held):
         try:
             from pytest import UsageError as failure

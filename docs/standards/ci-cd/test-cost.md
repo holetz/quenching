@@ -49,7 +49,8 @@ concurrent gates into two slow gates: the measured contention case here ran 399 
 the workers were bounded.
 
 Every pytest request is cut to the gate's share — `-n auto` and `-n N` alike. A lone gate takes half
-the physical cores; with peers, `cores // live`.
+the physical cores; with peers, `cores // live`. Gates waiting for a slot are served in arrival order, and a waiter
+that dies leaves the queue with its kernel lock.
 
 **How many gates are running is a count of locks, never of processes.** `pgrep -fc verify_repo.sh`
 counts every process of the wrapper (a gate is three, plus any shell whose command line holds the

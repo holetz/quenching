@@ -209,6 +209,68 @@ class RealRun(unittest.TestCase):
         self.assertEqual("3 of 3", self.taken("auto", declared="3"))
 
 
+class Queue(unittest.TestCase):
+    """One slot, held here, so every other gate has to wait its turn."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name)
+        saved = os.environ.pop(slots.HELD_ENV, None)
+        self.addCleanup(lambda: os.environ.__setitem__(slots.HELD_ENV, saved)
+                        if saved is not None else os.environ.pop(slots.HELD_ENV, None))
+        self.holder = self.take(timeout=1)
+        self.assertEqual(1, len(self.holder))
+
+    def take(self, **kwargs):
+        got = slots.acquire(root=self.root, total=1, stream=io.StringIO(), **kwargs)
+        self.addCleanup(got.release)
+        return got
+
+    def waiter(self, queued: int):
+        """A child that waits for the slot, returned once `queued` tickets are in the queue."""
+        peer = child(self.root, total=1, timeout=30, sleep=60)
+        self.addCleanup(peer.communicate)
+        self.addCleanup(peer.kill)
+        deadline = time.monotonic() + 20
+        while len(self.tickets()) < queued:
+            self.assertLess(time.monotonic(), deadline, "the waiter never queued")
+            time.sleep(0.02)
+        return peer
+
+    def tickets(self):
+        return sorted(self.root.glob("wait-*.lock"))
+
+    def test_waiters_are_served_in_arrival_order_and_a_newcomer_does_not_jump_them(self):
+        first = self.waiter(1)
+        second = self.waiter(2)
+        self.holder.release()
+        self.assertEqual(0, len(self.take(timeout=0)))
+        self.assertEqual("held [0]", first.stdout.readline().strip())
+        self.assertIsNone(second.poll())
+        first.kill()
+        self.assertEqual("held [0]", second.stdout.readline().strip())
+        self.assertEqual([], self.tickets())
+
+    def test_a_dead_waiter_never_blocks_the_queue(self):
+        peer = self.waiter(1)
+        peer.kill()
+        peer.wait(timeout=30)
+        self.holder.release()
+        self.assertEqual(1, len(self.take(timeout=5)))
+        self.assertEqual([], self.tickets())
+
+    def test_a_place_kept_across_retries_stays_ahead(self):
+        place = slots.Place()
+        self.addCleanup(place.release)
+        self.assertEqual(0, len(self.take(timeout=0.1, place=place)))
+        self.assertEqual([place.path], self.tickets())
+        self.holder.release()
+        self.assertEqual(0, len(self.take(timeout=0)))
+        self.assertEqual(1, len(self.take(timeout=1, place=place)))
+        self.assertEqual([], self.tickets())
+
+
 class Plugin(unittest.TestCase):
     def test_auto_workers_are_the_held_slots(self):
         config = SimpleNamespace(_quenching_held=slots.Held([slots.Slot(i, -1) for i in range(3)]))
