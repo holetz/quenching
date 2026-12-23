@@ -3,7 +3,7 @@
 A timeline is `(messages, tools)`: the intervals of the agent's messages and `(name, start, end)`
 of its tool calls, in seconds. A tool that waits for a person is not work, and a call that waits
 for a subagent is the child session's work, counted there. A message's interval spans the calls it
-made, so those waits are cut out of it; a test or a gate running is work."""
+made, so those waits and any aborted call are cut out of it; a test or a gate running is work."""
 from __future__ import annotations
 
 # Tool names without their `mcp__…__` bridge prefix, lower case.
@@ -37,11 +37,23 @@ def subtract(intervals, holes) -> list:
     return out
 
 
+# The name a reader gives a call somebody aborted: its end is when it was interrupted.
+ABORTED = "aborted"
+
+
+def _bare(name) -> str:
+    return (name or "").rpartition("__")[2].lower()
+
+
+def is_work(name) -> bool:
+    """Whether a call of this tool is time the agent worked."""
+    return _bare(name) not in WAITS_FOR_A_PERSON | WAITS_FOR_A_SUBAGENT | {ABORTED}
+
+
 def active(messages: list, tools: list) -> list:
     waits, work = [], []
     for name, start, end in tools:
-        bare = (name or "").rpartition("__")[2].lower()
-        if bare in WAITS_FOR_A_PERSON or bare in WAITS_FOR_A_SUBAGENT:
+        if not is_work(name):
             waits.append((start, end))
         else:
             work.append((start, end))
