@@ -68,7 +68,7 @@ def _wait(item: Mapping[str, Any]) -> dict:
     if item.get("note"):
         asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
         reason = f"{asked}: {item['reason']}"
-        target["note"] = str(item["note"])
+        target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = "pronta e sem aprovação"
     elif item.get("malformed"):
@@ -323,10 +323,19 @@ class Tarefas(Panel):
             raise Refused(403, code, message)
         raise Refused(422, code, message)
 
+    def _agent_run(self) -> bool:
+        return bool(self.loan().agent_run())
+
     @staticmethod
-    def _rights(ctx: PortalContext) -> dict[str, Any]:
-        writable = not ctx.read_only
-        return {"writable": writable, "can_approve": writable,
+    def _approve_how(spec_id: str = "<id>") -> str:
+        """Why a portal an agent runs takes no approval, and how a person gives it."""
+        return ("Este portal roda dentro de um agente, que não aprova por uma pessoa. Para aprovar, abra você o portal "
+                f"(`cq portal serve`, num terminal seu) ou rode `{CQ} record {spec_id} approved --set=by=human`.")
+
+    def _rights(self, ctx: PortalContext, spec_id: str = "<id>") -> dict[str, Any]:
+        writable, agent = not ctx.read_only, self._agent_run()
+        return {"writable": writable, "can_approve": writable and not agent,
+                **({"approve_how": self._approve_how(spec_id)} if writable and agent else {}),
                 "store": "store só leitura" if ctx.read_only else "store de specs"}
 
     def _ranked(self, ctx: PortalContext) -> list[dict]:
@@ -459,11 +468,12 @@ class Tarefas(Panel):
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
+        agent = self._agent_run()     # then no one-click approval: the spec's own screen says how a person approves
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
                       href=_where(w)[1], since=w["since"], kind=w["kind"],
                       action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
-                      if w["kind"] == "approval" else {})
+                      if w["kind"] == "approval" and not agent else {})
             for w in self._waiting(ctx)
         ]
 
@@ -683,7 +693,7 @@ class Tarefas(Panel):
             "cli": f"{CQ} show {status['id']} --json",
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
-            **self._rights(ctx),
+            **self._rights(ctx, str(status["id"])),
         }
 
     @staticmethod
@@ -945,13 +955,15 @@ class Tarefas(Panel):
         """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
         the attention it asks, as the verb answers them."""
         found = self._verb(ctx, "waiting")
+        rights = self._rights(ctx)
+        approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
+                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx, found)]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
         return {"items": items, "groups": groups, "people": found["people"], "cli": f"{CQ} waiting --json",
-                **self._rights(ctx)}
+                **rights}
 
     def effort(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One spec's effort as `cq specs effort` answers it, asked after the screen is up. The history's replay
@@ -1116,6 +1128,8 @@ class Tarefas(Panel):
         """Stamp the human approval of `spec`; a spec that is not ready refuses."""
         self._writable(ctx)
         spec_id = spec_ref(body.get("spec"), "spec")
+        if self._agent_run():
+            raise Refused(403, "sp-portal-agent-approve", self._approve_how(spec_id))
         ready = self._verb(ctx, "status", spec_id).get("ready") or {}
         if not ready.get("ok"):
             raise Refused(422, "sp-portal-not-ready",

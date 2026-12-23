@@ -33,6 +33,8 @@ import zlib
 from datetime import datetime
 
 from quenching.common import identity
+from quenching.common.git import unattended_env
+from quenching.common.output import flag_value, mcp_call, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
@@ -77,6 +79,8 @@ PENDING_PREFIX = "refs/quenching/pending/"
 _TRANSPORT_MARKERS = ("http.postBuffer", "RPC failed", "hung up unexpectedly", "curl 55", "curl 56",
                       "curl 65", "unable to rewind rpc post data")
 _TRANSPORT_CONFIG = ("-c", "http.postBuffer=1048576000", "-c", "http.version=HTTP/1.1")
+_WRITES_LINE = "quenching-writes: "
+_WRITES = re.compile(rf"\n\n{_WRITES_LINE}(\d+)$")
 _RETRIED_LINE = "quenching: retried once with http.postBuffer=1048576000, http.version=HTTP/1.1"
 
 _REJECTED_MARKERS = ("[rejected]", "non-fast-forward", "fetch first", "stale info",
@@ -317,7 +321,8 @@ class GitBackend(SpecBackend):
              timeout: int | None = None) -> tuple[int, bytes, str]:
         try:
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
-                                 timeout=timeout or GIT_TIMEOUT_S, env=env)
+                                 timeout=timeout or GIT_TIMEOUT_S,
+                                 env=unattended_env(self._base(), argv, env))
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -341,8 +346,8 @@ class GitBackend(SpecBackend):
             return (f"{start}run `cq specs push` in this clone, then {again}; if that push fails "
                     "(rejected, offline, or the tree is missing), keep this clone: the unsent "
                     f"write is held in `{self.pending_ref}`")
-        return (f"run `git fetch --refetch {self.remote} {self.branch}` in this clone, then the "
-                "command again")
+        fetch = shell_line(["git", "fetch", "--refetch", self.remote, self.branch])
+        return f"run `{fetch}` in this clone, then the command again"
 
     def _lost(self, code: str, what: str, **extra) -> BackendRefusal:
         remedy = self._recovery()
@@ -632,7 +637,16 @@ class GitBackend(SpecBackend):
             return []
         body = self._show("reading the pending message", "%B", commit).decode("utf-8", "replace").strip()
         body = body[len(COMMIT_PREFIX):] if body.startswith(COMMIT_PREFIX) else body
+        body = _WRITES.sub("", body)
         return [op.strip() for op in body.split(";") if op.strip()]
+
+    def pending_writes(self, commit: str | None) -> int:
+        """How many local writes a pending commit accumulated; 1 for one that does not say."""
+        if commit is None:
+            return 0
+        body = self._show("reading the pending message", "%B", commit).decode("utf-8", "replace").strip()
+        found = _WRITES.search(body)
+        return int(found[1]) if found else 1
 
     def _cache_stamp(self) -> float | None:
         """When a process of this clone last fetched or pushed with success, or None."""
@@ -1984,8 +1998,8 @@ class GitBackend(SpecBackend):
             # The author date stays the first unsent write's, so `status` can say since when.
             since = self._show("reading the pending date", "%aI", live).decode().strip() \
                 if live else None
-            commit, blobs = self._commit(base, changes, f"{COMMIT_PREFIX} {'; '.join(ops)}",
-                                         [parent] if parent else [], author_date=since)
+            said = f"{COMMIT_PREFIX} {'; '.join(ops)}\n\n{_WRITES_LINE}{self.pending_writes(live) + (0 if live and subject == 'reads append' else 1)}"
+            commit, blobs = self._commit(base, changes, said, [parent] if parent else [], author_date=since)
             landed = pending
             if pending is None and self._empty(commit):
                 code = 0                    # a write that changes nothing leaves no pending ref
@@ -2143,11 +2157,24 @@ class GitBackend(SpecBackend):
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be
         pushed does not declare: it was removed after the write was made. Nothing is dropped;
         the pending writes stay until the citation is taken off."""
+        if refusal := self._gone_milestones(tip, changes, queued):
+            raise refusal
+
+    def stuck_queue(self) -> dict | None:
+        """The refusal the next push would answer with for a removed milestone, sending nothing."""
+        if self.read_only or self._pending() is None:
+            return None
+        tip, _, replay = self._sync_replay(*self._sync_tip())
+        refusal = self._gone_milestones(tip, replay["changes"], replay["changes"])
+        return refusal.err if refusal else None
+
+    def _gone_milestones(self, tip: str | None, changes: dict,
+                         queued: dict) -> BackendRefusal | None:
         cited = [(spec_id, value) for path, value in queued.items()
                  if (spec_id := _spec_id(path)) is not None and value is not None
                  and changes.get(path) is not None]
         if not cited:
-            return
+            return None
         from quenching.common.frontmatter import parse_frontmatter
         from quenching.specs.iterations import declared_milestones
         base = self._snapshot(tip)
@@ -2180,16 +2207,14 @@ class GitBackend(SpecBackend):
         if gone:
             named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)
             # The ids come from the shared store, and these lines are pasted: each is quoted.
-            import shlex
-            remedy = "; ".join(f"cq specs milestone {spec_id} --remove {shlex.quote(m)}"
-                               for spec_id, m in gone)
-            again = "; ".join(f"cq specs milestone-set {shlex.quote(m)} --name <name>"
+            remedy = "; ".join(shell_line(["cq", "specs", "milestone", spec_id,
+                                           *flag_value("--remove", m)]) for spec_id, m in gone)
+            again = "; ".join(shell_line(["cq", "specs", "milestone-set", m]) + " --name <name>"
                               for m in sorted({m for _, m in gone}) if elements.valid_id(m))
             again = f" or create it again (`{again}`)" if again else ""
-            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", '
-                              f"remove={json.dumps([m], ensure_ascii=False)})"
-                              for spec_id, m in gone)
-            raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
+            tools = ", ".join(mcp_call("specs_write", verb="milestone", spec=str(spec_id),
+                                       remove=[m]) for spec_id, m in gone)
+            return _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
                            "was sent and every pending write is kept — take it off "
                            f"(`{remedy}`){again}, then `cq specs push`. "
                            f'By MCP: {tools}, then `specs_external(verb="push")`',

@@ -1,7 +1,7 @@
 // A tela "Revisão": as notas, não lidas primeiro, e as specs sem lugar para ligar a um marco ou projeto de uma vez. O que
 // é não lido e o que está aberto vêm dos verbos. Abrir não marca; "Marcar as mostradas" manda os ids que estão na tela.
 import {
-  html, useState, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty, NoteItem, writeNote,
+  html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty, NoteItem, writeNote,
   useSelection, AGENT_WARNING, plural,
 } from "/static/js/kit.js";
 
@@ -37,6 +37,10 @@ function Notes({ tick }) {
   const [notice, setNotice] = useState("");
   const [sent, setSent] = useState("");
   const [busy, setBusy] = useState(false);
+  const [marked, setMarked] = useState("");
+  // o botão fica desabilitado depois de marcar: o foco vai para o resultado, não para o `body`
+  const result = useRef(null);
+  useEffect(() => { if (marked && result.current) result.current.focus(); }, [marked]);
   const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
   const res = useHeld(`${BASE}/notes${params ? "?" + params : ""}`, tick);
   const set = (name) => (value) => { setFilters((old) => ({ ...old, [name]: value })); setLimit(PAGE); };
@@ -50,9 +54,11 @@ function Notes({ tick }) {
     const markShown = async () => {
       setBusy(true);
       setNotice("");
+      setMarked("");
       try {
-        await writeNote("read", { ids: shown.map((n) => n.id) });
+        const done = await writeNote("read", { ids: shown.map((n) => n.id) });
         await res.reload();
+        setMarked(plural(done.marked.length, "nota marcada como lida.", "notas marcadas como lidas."));
       } catch (e) {
         setNotice(e.message);
       } finally {
@@ -77,6 +83,7 @@ function Notes({ tick }) {
         ${d.authors.length ? html`<${Select} label="Autor" value=${filters.author} all="Todos" options=${d.authors} onPick=${set("author")} test="f-author" />` : null}
       </div>
       ${notice ? html`<p class="notice notice-error" role="alert">${notice}</p>` : null}
+      ${marked ? html`<p class="notice notice-ok" role="status" tabindex="-1" ref=${result} data-test="marked">${marked}</p>` : null}
       ${sent ? html`<p class="notice notice-ok" role="status" data-test="sent">${sent} Suas respostas ficam em “Todas”.</p>` : null}
       <${Card} flush title=${plural(chosen.length, "nota", "notas")} data-test="notes"
         note=${d.writable && d.reader.known ? html`<button type="button" class="btn btn-small" data-test="mark-shown" disabled=${busy || !marks}

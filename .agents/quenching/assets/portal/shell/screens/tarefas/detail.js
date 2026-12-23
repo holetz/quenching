@@ -2,7 +2,7 @@
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
-  plural, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort, minutesText, NO_BASIS, FormDialog,
+  plural, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort, minutesText, NO_BASIS, FormDialog, writeNote,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -41,16 +41,25 @@ export function Confirm({ text, action, onConfirm, onClose }) {
     </div><//>`;
 }
 
-export function NoteForm({ spec, label, prefix = "", action = "Registrar descoberta", onDone }) {
+// `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar descoberta.
+export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
+  const note = wait && wait.note;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      await write("note", { spec, text: prefix + text });
+      let said = `Descoberta registrada na #${spec}.`;
+      if (note) {
+        const kind = ["spec", "milestone", "project"].find((k) => wait[k]);
+        const sent = await writeNote("message", { kind, id: wait[kind], subject: wait.subject, text, reply: note });
+        said = sent.agent ? "Resposta gravada como nota de agente: nada foi encerrado." : "Resposta gravada.";
+      } else {
+        await write("note", { spec, text: prefix + text });
+      }
       setText("");
-      onDone({ kind: "ok", text: `Descoberta registrada na #${spec}.` });
+      onDone({ kind: "ok", text: said });
     } catch (error) {
       onDone(toNotice(error));
     } finally {
@@ -58,9 +67,9 @@ export function NoteForm({ spec, label, prefix = "", action = "Registrar descobe
     }
   };
   return html`<form class="form" onSubmit=${save} data-test="note-form">
-    <label>${label || `Descoberta da #${spec}`}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
-      data-test="note-text" required></textarea></label>
-    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action}</button></div></form>`;
+    <label>${label || (note ? "Resposta" : `Descoberta da #${spec}`)}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
+      data-test="note-text" maxlength=${note ? 600 : undefined} required></textarea></label>
+    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? "Responder" : "Registrar descoberta")}</button></div></form>`;
 }
 
 const approveText = (spec, title) => `Aprovar a #${spec} "${title}"? O store registra a sua aprovação.`;
@@ -299,7 +308,8 @@ function Decision({ spec, onApprove, onNote }) {
   const approval = spec.waiting.kind === "approval";
   return html`<section class="decision" data-test="decision"><div class="decision-text"><div class="kicker">Espera a sua decisão</div>
       <strong>${approval ? "Aprovar o desenho e liberar a execução?" : "O que destrava esta spec?"}</strong>
-      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p></div>
+      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p>
+      ${approval && spec.approve_how ? html`<p data-test="approve-how">${inline(spec.approve_how)}</p>` : null}</div>
     ${spec.writable ? html`<div class="page-actions">
       ${approval && spec.can_approve ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
       <button type="button" class=${"btn" + (approval ? "" : " primary")} data-test="ask-change" onClick=${onNote}>${approval ? "Pedir mudança" : "Registrar a decisão"}</button></div>` : null}
@@ -371,7 +381,7 @@ export function SpecView({ id, tick }) {
       ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}
       ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action="Aprovar" onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
       ${asking === "note" ? html`<${Dialog} title=${s.waiting && s.waiting.kind === "approval" ? "Pedir mudança" : "Registrar a decisão"} onClose=${() => setAsking("")} test="ask-note">
-        <${NoteForm} spec=${s.id} action="Registrar" onDone=${done} label=${s.waiting && s.waiting.kind === "approval" ? "O que precisa mudar antes de aprovar" : "O que foi decidido"}
+        <${NoteForm} spec=${s.id} wait=${s.waiting} action="Registrar" onDone=${done} label=${s.waiting && s.waiting.kind === "approval" ? "O que precisa mudar antes de aprovar" : "O que foi decidido"}
           prefix=${s.waiting && s.waiting.kind === "approval" ? "mudança pedida: " : "decision: "} /><//>` : null}`;
     }}<//><//></div>`;
 }
@@ -399,10 +409,10 @@ export function DecideView({ tick }) {
       ${item.spec ? html`<span class="note" data-test="minutes">atenção: ${minutesText(item.minutes)}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
       ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
-        <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>Descoberta</button>
+        <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>${item.note ? "Nota" : "Descoberta"}</button>
         ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
           onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
-      ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}
+      ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} /></div>` : null}
     </li>`;
   };
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Esperando" }]} title="Esperando"
@@ -410,7 +420,7 @@ export function DecideView({ tick }) {
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => {
       const byId = Object.fromEntries(d.items.map((item) => [item.id, item]));
-      return html`${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
+      return html`${d.approve_how && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
           <ul class="queue">${g.ids.map((id) => row(d, byId[id], g.person || "-"))}</ul><//>`)
         : html`<${Card} flush title="Tudo o que espera" note=${d.groups.length ? askedText(d.groups[0]) : ""} data-test="decide-view">
           <ul class="queue">${d.items.map((item) => row(d, item, "-"))}</ul><//>`}

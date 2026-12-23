@@ -78,6 +78,9 @@ _BARE_TOKENS = {
     **{label: GENERIC_PATTERNS[label] for label in (
         "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
         "gitlab-token")},
+    # Masked in a message, not refused by the gate. A long run with no hyphen keeps a `sk-` slug as it was.
+    "provider-key": re.compile(
+        r"(?<![\w-])sk-(?:(?:proj|svcacct)-(?=[A-Za-z0-9_-]*[A-Za-z0-9]{16})[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{32,})"),
 }
 # No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
 _NAMED_SECRETS = (

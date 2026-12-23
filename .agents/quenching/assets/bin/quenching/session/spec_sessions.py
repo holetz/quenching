@@ -36,6 +36,9 @@ _EVIDENCE = {("specs_external", "claim_acquire"): "claim_id", ("git_write", "wor
 # The calls that merge or record a spec: harmless for the session's own, a conductor's for another.
 _ACTS = {("specs_write", "record"): "spec", ("specs_write", "promote"): "spec",
          ("git_external", "pr_merge"): "spec", ("git_external", "pr_record"): "spec"}
+# A `record` with none of these reads it; `fields: {}` in a script is emptied to a bare key.
+_RECORD_WRITES = ("fields", "by", "supersede")
+_RECORD_WRITE = re.compile(rf"(?:^|,)\s*[\"']?(?:{'|'.join(_RECORD_WRITES)})[\"']?\s*(?:[:,]|$)")
 _TOOLS = "|".join(sorted({tool for tool, _ in (*_EVIDENCE, *_ACTS)}))
 # One such call inside a Code Mode script, whatever name the script gave the namespace.
 _SCRIPT_CALL = re.compile(rf"\b(?:{_TOOLS})(?![\w])[\"'\]]*\s*\(\s*\{{")
@@ -163,6 +166,8 @@ def call_specs(name, args, here: str | None = None, known: dict | None = None) -
             for found in _shell_calls(command):
                 take(*found)
     elif key := _EVIDENCE.get(call) or _ACTS.get(call):
+        if call == ("specs_write", "record") and not any(args.get(k) for k in _RECORD_WRITES):
+            return worked, acted
         take(call in _ACTS, args.get(key), str(args["root"]) if args.get("root") else None)
     elif isinstance(code := args.get("code"), str):
         for start in _SCRIPT_CALL.finditer(code):
@@ -171,6 +176,8 @@ def call_specs(name, args, here: str | None = None, known: dict | None = None) -
             if not (verb := _VERB_ARG.search(body)):
                 continue
             call = (tool, verb[1])
+            if call == ("specs_write", "record") and not _RECORD_WRITE.search(body):
+                continue
             if key := _EVIDENCE.get(call) or _ACTS.get(call):
                 take(call in _ACTS, _script_value(body, code, key), _script_value(body, code, "root"))
     return worked, acted

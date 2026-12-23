@@ -13,6 +13,8 @@ import os
 from quenching.specs import activity
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
+from quenching.specs.config import load_config
+from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
@@ -114,12 +116,15 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
     # When and by whom, as the store's events and element history write them; `author()` never
     # answers an e-mail, and the feed's `actor` is null without a people directory.
     who = getattr(backend, "author", lambda: None)()
+    if who and (scalar_break(who) or "(" in who or ")" in who):
+        who = None      # git's name is free text: one that breaks the line or mimics a stamp is left out
     entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
              f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
     backend.write_spec(info, "".join(_record_discovery(info, lines, entry)))
+    hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": "files-added",
-              "added": entries, "files": after["files"]}, entry)
+              "added": entries, "files": after["files"], **hint}, entry + hint_line(hint))
     return 0
 
 
@@ -395,13 +400,15 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if args.check:
         warnings = (_no_files_warning(t, ident)
                     or ([] if args.commit or args.subject else _no_commit_warning(t, ident)))
+    hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"],
+                     subject="risk") if args.block else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": verb,
               "state": mark, "text": body, "subject": subject, "commit": commit,
               "reason": args.reason.strip() if args.block or args.descope or args.uncheck else None,
-              "warnings": warnings},
+              "warnings": warnings, **hint},
              f"task {ident} {verb}: {body}" + anchor_lines +
-             "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in warnings))
+             "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in warnings) + hint_line(hint))
     return 0
 
 
@@ -471,8 +478,13 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
         block = f"## Discoveries\n\n{entry}\n"
     new_text, _ = upsert_section(info, "Discoveries", block)
     backend.write_spec(info, new_text)
+    # Captured apart, the base's red, declined by the sweep or a PO's note followed: nothing to
+    # tell the PO. Any other line may be grown scope, a `decision:` one too.
+    silent = ("promoted:", "declined:", "BASE-RED:", "decision: followed")
+    hint = {} if args.text.strip().startswith(silent) else \
+        note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
              {"ok": True, "id": info["id"], "entry": args.text.strip(),
-              **versions_answer(args, info, new_text, "Discoveries", root)},
-             f"recorded in ## Discoveries: {args.text.strip()}")
+              **versions_answer(args, info, new_text, "Discoveries", root), **hint},
+             f"recorded in ## Discoveries: {args.text.strip()}" + hint_line(hint))
     return 0

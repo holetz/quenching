@@ -8,6 +8,7 @@ through, by the rule of spec 2844 (`ScopeIndex.moved`); an abandoned release own
 abandoned composite of another repository cannot be judged, so it is open."""
 from __future__ import annotations
 
+from quenching.common.output import mcp_call
 from quenching.specs.commands import epic as epic_commands
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
@@ -126,7 +127,7 @@ class _Walk:
         """How many open rows are named so far."""
         return sum(r["status"] != "done" for r in self.found.values())
 
-    def _walk(self, holder: str, path: str, wave: int, asked: bool) -> bool:
+    def _walk(self, holder: str, path: str, wave: int, asked: bool, under: str = "") -> bool:
         """The members of `holder`; `asked` below an abandoned composite, where live work counts.
         True when something open is named below."""
         if (holder, asked) in self.walked:
@@ -134,6 +135,7 @@ class _Walk:
         self.walked.add((holder, asked))
         info, open_below = self.known[holder], self._lost_rows(holder, path, wave)
         gone = _abandoned(info)
+        under = holder if gone else under
         if asked:
             self._look_up(info)
         for item in derive_epic(info, self.known, self.states, self.unreadable)["items"]:
@@ -152,13 +154,16 @@ class _Walk:
                 open_below = open_below or self._named() > before
             elif item["status"] == "done":
                 if not is_remote(key) and self._composite(key):
-                    open_below = self._walk(key, label, wave, asked) or open_below
+                    open_below = self._walk(key, label, wave, asked, under) or open_below
                 elif asked:
                     self._add(item, key, label, wave)
             else:
                 deeper = (not is_remote(key) and self._composite(key)
-                          and self._walk(key, label, wave, asked))
+                          and self._walk(key, label, wave, asked, under))
                 if asked and not deeper:
-                    self._add(item, key, label, wave)
+                    link = mcp_call("specs_write", verb="link_add", epic="<live feature>", spec=key)
+                    self._add(item, key, label, wave, why=(
+                        f"spec {key} is {item['status']} under abandoned spec {under}: list it in "
+                        f"a live feature (`{link}`) or abandon it too"))
                 open_below = open_below or asked or bool(deeper)
         return open_below

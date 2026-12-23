@@ -54,7 +54,7 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   the member is unverified, and the Portfólio says how many PRs are still being asked.
 - **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
-  `projects`, `rank`, `schedule`, `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
+  `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
   answer is also kept per reader, below). A
   backend without `index_signature` is never cached, and no write ever comes from memory.
@@ -80,6 +80,30 @@ The portal is the interface of configuration and board: the Configuração panel
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
 `cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
 starts it by itself, and no daemon or service keeps it alive.
+
+## What the portal writes leaves the clone
+
+A panel write is followed by a push of the store's pending writes (spec 2876), so what is said on the portal reaches
+other clones without `cq specs push`.
+
+- **Behind the answer.** `server.py` calls the loan's `send_soon` after the write; the click is answered at once.
+  Writes within `SEND_DELAY` (1.5 s) leave in one push, and one push runs at a time. The sender opens a store
+  instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
+  store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
+- **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
+  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+- **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
+  message}`) and the shell says they are only in this clone, why in one line, and offers to try again
+  (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
+  so it survives a restart; the reason of the last failure lives in the process.
+- **The portal's git asks nobody** (`common.git.unattended`): every request (`Portal.handle`), the background push
+  and the background fetches run with no
+  terminal prompt, no askpass, no interactive credential manager and ssh in batch mode over the person's own ssh
+  command. A credential helper or an ssh agent that answers alone keeps working.
+- **What the banner says.** How many writes wait, "Enviando ao remoto…" once a push runs past `SLOW_AFTER` (5 s), and
+  the cause by `code` (`sp-portal-auth`, `sp-portal-refused` for a hook), never the remote's text.
+  `without_credentials` masks a token in a URL query.
+- A server start sends nothing by itself.
 
 ## The project portal
 
@@ -142,7 +166,8 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
-  policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
+  policy of its action (`guard_action(..., agent=False)`), a person's rule even where the server runs inside an
+  agent, since the agent's rule is never stricter; its refusal is a 403 carrying the
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
 
@@ -204,7 +229,11 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
+holds, then `record <id> approved` with `by: human`). Where the server runs inside an agent, `approve` answers
+`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
+home queue offers no action and the screen says how a person approves: the portal they open themselves, or
+`cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
+clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
 Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
 groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
@@ -332,6 +361,16 @@ note on it) and `cited?kind=&id=` (one spec, milestone or project, shown beside 
 Notas and Sem lugar (`#/revisao/lugar`); the spec view, the chosen milestone and the project show their own notes
 from the same read (`NotesCard` of the kit). The summary counts the unread notes and the home queue holds one item
 of kind `note`.
+
+**One question counts once** (spec 2876). An open question or decision is in Decidir and, unread, in Revisão; each
+screen lists its own. The sums do not repeat it: the summary's `overlap` says how many of its `waiting` another panel
+counts, the navigation group adds `waiting - overlap`, and the home item of Revisão counts only the other unread
+notes. In Decidir and on the spec view, the actions of an item that carries a note ("Nota", "Registrar a decisão")
+answer that note through `message` instead of writing a discovery, and a person's answer also marks it read, so it
+leaves both screens.
+
+Refusals of the verbs are shown in Portuguese by their `code` (`REFUSALS` in the kit); an unknown code shows the
+verb's text.
 
 - **The reader is who runs the server.** It listens on loopback only, so the verbs resolve the reader as the CLI
   does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
