@@ -538,6 +538,18 @@ class Place(VerbFixture):
         self.assertEqual([("gone", self.two)], [(f["milestone"], str(f["spec"])) for f in found],
                          said)
 
+    def test_a_milestone_another_clone_just_created_is_known_to_the_batch(self):
+        other = self.clone("author")
+        os.makedirs(os.path.join(other, ".agents"), exist_ok=True)
+        with open(os.path.join(other, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git"}, handle)
+        self.shown()                       # this clone's view is now fresh enough to be reused
+        with mock.patch.object(git_mod, "FETCH_TTL_S", 10 ** 9):
+            git_mod._STORES.clear()
+            self.assertEqual(0, self.fresh("milestone-set", "m9", "--name", "Nine", root=other)[0])
+            status, said = self.place({"spec": self.one, "milestones": ["m9"]})
+        self.assertEqual(0, status, said)
+
     def test_a_refused_push_leaves_neither_half(self):
         with mock.patch.object(GitBackend, "_push", return_value=(1, "fatal: unreachable")):
             status, said = self.place({"spec": self.two, "milestones": ["m1"], "project": "p1"})

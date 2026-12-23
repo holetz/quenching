@@ -67,5 +67,13 @@ class TheLightGate(unittest.TestCase):
             self.assertEqual(f"QUENCHING_TEST_BASE={sha}\n", env_file.read_text(encoding="utf-8"))
 
 
+class TheIssueForms(unittest.TestCase):
+    def test_they_name_the_command_that_exists(self):
+        for name in ("bug_report.yml", "feature_request.yml"):
+            text = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / name).read_text(encoding="utf-8")
+            self.assertIn("`/quenching-specs create`", text)
+            self.assertNotIn(":specs:", text)
+
+
 if __name__ == "__main__":
     unittest.main()

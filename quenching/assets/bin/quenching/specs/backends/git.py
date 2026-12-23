@@ -65,6 +65,8 @@ TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process
 MAX_ATTEMPTS = 5
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+#: How long a write that first re-reads the remote waits for it (`fetch_now`).
+FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
@@ -311,11 +313,11 @@ class GitBackend(SpecBackend):
             return ["git", "--git-dir", self.mirror_dir]
         return ["git", "-C", self.repo_root]
 
-    def _git(self, *argv: str, stdin: bytes | None = None,
-             env: dict | None = None) -> tuple[int, bytes, str]:
+    def _git(self, *argv: str, stdin: bytes | None = None, env: dict | None = None,
+             timeout: int | None = None) -> tuple[int, bytes, str]:
         try:
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
-                                 timeout=GIT_TIMEOUT_S, env=env)
+                                 timeout=timeout or GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -390,26 +392,27 @@ class GitBackend(SpecBackend):
                            capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
         return self.remote_url
 
-    def _fetch(self, resolve: bool = True) -> str | None:
+    def _fetch(self, resolve: bool = True, timeout: int | None = None) -> str | None:
         """One fetch of the store branch into the tracking ref; the tip, or None when the
         remote has no store branch yet. `resolve=False` skips reading the tip back, for a
         caller that resolves it together with the pending ref."""
         source = self._fetch_source()
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
-        code, _, err = self._git(*argv)
+        code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         absent = False
         if code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
-                              f"refs/heads/{self.branch}")[0]
+                              f"refs/heads/{self.branch}",
+                              **({"timeout": timeout} if timeout else {}))[0]
             absent = probe == 2
             if probe == 0:
                 # The remote answers and has the branch, so the fetch failed on this side: another
                 # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
                 # fetch rereads the ref; a second failure of any kind surfaces below.
-                code, _, err = self._git(*argv)
+                code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         self._fetched_at = time.monotonic()
         self._saw_branch = code == 0
         self._absent_at = self._fetched_at if absent else None
@@ -693,6 +696,12 @@ class GitBackend(SpecBackend):
         self._tip_memo = None
         self._lift_refusal()
         return (*self._heads(), (self.read_refusal or self.element_refusal or {}).get("code"))
+
+    def fetch_now(self) -> None:
+        """One fetch a write waits on before judging what it expects, bounded by
+        `FRESH_FETCH_S`; a remote that does not answer refuses, so nothing is written."""
+        self._fetch(resolve=False, timeout=FRESH_FETCH_S)
+        self._tip_memo = None          # the next read sees what was fetched
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
