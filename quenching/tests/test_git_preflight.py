@@ -278,5 +278,88 @@ class AzurePreflight(unittest.TestCase):
         self.assertEqual(got["status"], "unknown")
 
 
+def _policy(enabled=True, blocking=True, paths=None, deleted=False, kind=None):
+    """One configuration in the shape Policy Configurations returns; every name is synthetic."""
+    settings = {"displayName": "PR validation", "buildDefinitionId": 1}
+    if paths:
+        settings["filenamePatterns"] = paths
+    return {"id": 3, "isEnabled": enabled, "isBlocking": blocking, "isDeleted": deleted,
+            "type": {"id": kind or "0609b952-1397-4640-95ec-e00a01b2c241"}, "settings": settings}
+
+
+class AzureBuildPolicy(unittest.TestCase):
+    """The integration branch's build policy: present, weak, absent and unreadable stay apart."""
+
+    URL = "https://dev.azure.com/acme-org/Widget%20Project/_git/widget-repo"
+
+    def setUp(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import preflight
+        self.preflight = preflight
+        self.calls = []
+
+    def check(self, configs=None, *, integration="develop", listing=None, url=URL):
+        def tool(_cwd, *argv):
+            self.calls.append(argv)
+            if argv[0] == "git":
+                return 0, url + "\n", ""
+            if "/policy/configurations?" in argv[3]:
+                return listing or (0, json.dumps({"count": len(configs), "value": configs}), "")
+            return 0, json.dumps({"id": "11111111-2222-3333-4444-555555555555"}), ""
+
+        with unittest.mock.patch.object(self.preflight, "_tool", side_effect=tool):
+            return self.preflight._ci_probe("/r", "develop", "azure-boards", integration)[0]
+
+    def test_a_blocking_policy_is_present_and_warns_nothing(self):
+        got = self.check([_policy(paths=["/docs/*"]), _policy()])
+        self.assertEqual(("unknown", "present"), (got["status"], got["buildPolicy"]["state"]))
+        self.assertNotIn("warning", got)
+
+    def test_the_read_asks_what_applies_to_the_integration_branch_and_only_gets(self):
+        self.check([])
+        az = [c for c in self.calls if c[0] == "az"]
+        self.assertEqual(2, len(az))
+        self.assertTrue(all(c[1:3] == ("rest", "--method=get") for c in az))
+        self.assertIn("/Widget%20Project/_apis/git/policy/configurations?", az[1][3])
+        self.assertIn("refName=refs/heads/develop", az[1][3])
+
+    def test_no_policy_warns_with_the_remedy(self):
+        for configs in ([], [_policy(deleted=True)], [_policy(kind="another-policy-type")]):
+            got = self.check(configs)
+            self.assertEqual("absent", got["buildPolicy"]["state"])
+            self.assertIn("az repos policy build create", got["warning"])
+
+    def test_a_policy_that_does_not_hold_every_pr_is_unenforced(self):
+        cases = {"disabled": _policy(enabled=False), "not blocking": _policy(blocking=False),
+                 "limited to paths /src/*": _policy(paths=["/src/*"])}
+        for why, config in cases.items():
+            with self.subTest(why=why):
+                got = self.check([config])
+                self.assertEqual("unenforced", got["buildPolicy"]["state"])
+                self.assertIn(why, got["warning"])
+
+    def test_an_unreadable_answer_is_neither_absent_nor_present(self):
+        cases = {"refused": (1, "", "TF401027: no permission"), "not json": (0, "<html>", ""),
+                 "no value": (0, "{}", ""), "malformed entry": (0, '{"value": [{}]}', "")}
+        for name, listing in cases.items():
+            with self.subTest(name=name):
+                got = self.check(listing=listing)
+                self.assertEqual("unreadable", got["buildPolicy"]["state"])
+                self.assertIn("unknown", got["warning"])
+                self.assertNotIn("create", got["warning"])
+
+    def test_a_remote_that_names_no_repository_is_unreadable(self):
+        got = self.check([], url="/tmp/bare.git")
+        self.assertEqual("unreadable", got["buildPolicy"]["state"])
+
+    def test_without_an_integration_branch_or_on_github_no_az_runs(self):
+        self.check([], integration=None)
+        self.assertEqual([], self.calls)
+        with unittest.mock.patch.object(self.preflight, "_tool",
+                                        return_value=(1, "", "no")) as tool:
+            self.preflight._ci_probe("/r", "develop", None, "develop")
+        self.assertNotIn("az", [c.args[1] for c in tool.call_args_list])
+
+
 if __name__ == "__main__":
     unittest.main()
