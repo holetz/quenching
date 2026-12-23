@@ -311,9 +311,8 @@ _WHY = {
     },
     "already built by the helper, a line above": {
         'specs/claims.py': [
-         'git could not move {ref}: the pre-push hook refused the push (exit '
-         '{pre_push}){named} — to see its whole output, run in this worktree (it '
-         'publishes nothing): {again}',
+         'git could not move {ref}: the pre-push hook {said} — to see its whole output, run in '
+         'this worktree (it publishes nothing): {again}',
         ],
     },
 }

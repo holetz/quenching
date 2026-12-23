@@ -107,6 +107,14 @@ class BareTokens(unittest.TestCase):
                      "sk-learn-pipeline-with-a-very-long-descriptive-name-2024"):
             self.assertEqual(text, shown_error(text))
 
+    def test_a_slug_of_long_words_stays_and_a_key_of_mixed_runs_is_masked(self):
+        for text in ("branch sk-proj-fix-internationalization-bug-12",
+                     "branch sk-svcacct-reorganize-internationalization"):
+            self.assertEqual(text, shown_error(text))
+        for run in ("abcdefgh1jklmnop", "abcdefghIjklmnop", "ABCDEFGH1JKLMNOP"):
+            for key in ("sk-proj-" + run + "-xyzw", "sk-proj-ab_cd-" + run):
+                self.assertEqual("bad key *** here", shown_error(f"bad key {key} here"))
+
     def test_ordinary_text_is_left_as_it_came(self):
         for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
                      "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",
