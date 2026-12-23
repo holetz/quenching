@@ -284,6 +284,49 @@ def migrate_to_github(source, target, *, write: bool) -> dict:
     return migrate_to_tracker(source, target, GITHUB_PROFILE, write=write)
 
 
+# The link lists of a project that hold spec ids; `milestones` holds milestone ids, and neither
+# a milestone nor an objective holds a spec id.
+PROJECT_SPEC_LINKS = ("epics", "specs")
+
+
+def remap_projects(projects: list, idmap: dict[int, int]) -> tuple[list, list[dict]]:
+    """`(projects, dropped)`: each project's spec links on the new ids. A link `idmap` does not
+    hold is left out and named in `dropped`, never passed on: the same number is another spec in
+    the destination. `history` stays as written, a record of the old ids."""
+    out, dropped = [], []
+    for project in projects:
+        if not isinstance(project, dict):
+            out.append(project)
+            continue
+        item = dict(project)
+        for field in PROJECT_SPEC_LINKS:
+            held = item.get(field)
+            if held is None:
+                continue
+            new: list[str] = []
+            for value in held if isinstance(held, list) else [held]:
+                ref = str(value).strip().removeprefix("#")
+                if isinstance(held, list) and ref.isdigit() and int(ref) in idmap:
+                    new.append(str(idmap[int(ref)]))
+                else:
+                    dropped.append({"project": item.get("id"), "field": field, "ref": ref})
+            item[field] = list(dict.fromkeys(new))
+        out.append(item)
+    return out, dropped
+
+
+def _link_projects(report: dict, idmap: dict[int, int], note: str) -> None:
+    """Move the printed `specs.projects` onto `idmap`, and say in the report what became of the
+    links. Nothing when the move carries no project that links a spec."""
+    specs = report["configChange"].get("specs") or {}
+    projects = specs.get("projects")
+    if not isinstance(projects, list) or not any(
+            isinstance(p, dict) and any(p.get(f) for f in PROJECT_SPEC_LINKS) for p in projects):
+        return
+    specs["projects"], dropped = remap_projects(projects, idmap)
+    report["projectLinks"] = {"note": note, "dropped": dropped}
+
+
 def links_match(expected: str, target, new_id: int) -> bool:
     """Whether the destination's native predecessor links equal the expected `dependsOn`.
     A destination without `predecessor_links` has nothing to read back, so it matches."""
@@ -294,9 +337,12 @@ def links_match(expected: str, target, new_id: int) -> bool:
     return list(read_links(new_id)) == want
 
 
-def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) -> dict:
+def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
+                       declared=None) -> dict:
     """Run (or preview) the move of a git store onto the tracker `profile` names; returns
     the report.
+
+    `declared` is the `specs.projects` in effect, for a list the branch does not hold itself.
 
     Creates through the destination's own `create_spec`, in dependency order, so every
     predecessor link is born with its item. Raises `BackendRefusal` (nothing written) on a
@@ -328,11 +374,18 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) 
     # configuration file the human edits, their text and `history` with them.
     for key, kind in ELEMENT_LISTS:
         held = held_elements(source, kind)
-        if held:
-            report["configChange"].setdefault("specs", {})[key] = unite(
-                source.read_config().get(key), held)
+        listed = source.read_config().get(key) if hasattr(source, "read_config") else None
+        if key == "projects" and listed is None:
+            listed = declared
+        # A declared project links specs by id, so its list moves even with no element.
+        if held or (key == "projects" and isinstance(listed, list) and listed):
+            report["configChange"].setdefault("specs", {})[key] = unite(listed, held)
     blocked = bool(unreadable or unresolved or oversize or overlinked or occupied)
     if not write:
+        # The ids stay the store's own here; only the links to no spec of it are left out.
+        _link_projects(report, {i: i for i, _, _ in items},
+                       "the spec ids in `specs.projects` are the git store's: --write "
+                       "renumbers them by the id map")
         report["diffs"] = []
         report["ok"] = not blocked
         return report
@@ -372,8 +425,15 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) 
     except BackendRefusal as exc:
         report.update(ok=False, idMap=idmap, failed={"id": current, "code": exc.err.get("code"),
                                                       "message": exc.err.get("message")})
+        if len(idmap) == len(order):
+            _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
+        elif (report["configChange"].get("specs") or {}).pop("projects", None) is not None:
+            report["projectLinks"] = {"note": "`specs.projects` is not printed: the run "
+                                              "stopped before every spec had a new id",
+                                      "dropped": []}
         return report
     report["idMap"] = idmap
+    _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
     left, right, mismatched, unlinked = [], [], [], []
     # The read-back is requests too: a refusal here keeps the report, whose id map is the
     # only record of the old ids once the items exist.
@@ -421,7 +481,8 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     if err:
         return out.emit_err(args.json, err)
     try:
-        report = migrate_to_tracker(source, target, profile, write=args.write)
+        report = migrate_to_tracker(source, target, profile, write=args.write,
+                                    declared=cfg.get("projects"))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
     report["configChange"]["file"] = _config_file(root)
@@ -447,6 +508,10 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     if args.write:
         lines.append("equality: " + ("every item read back equals its source modulo id"
                                      if report["ok"] else "not proved"))
+    if report.get("projectLinks"):
+        lines.append(f"  projects: {report['projectLinks']['note']}")
+        lines += [f"  project {d['project']}: `{d['field']}` link to {d['ref']} names no spec "
+                  "that moves; left out" for d in report["projectLinks"]["dropped"]]
     lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"]))
     if report["configChange"].get("specs"):
         lines.append("  and under `specs`: " + json.dumps(report["configChange"]["specs"],
