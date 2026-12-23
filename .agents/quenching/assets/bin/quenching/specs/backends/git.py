@@ -380,11 +380,17 @@ class GitBackend(SpecBackend):
         return self._local_tip() is not None or self._pending() is not None
 
     def _pending(self) -> str | None:
-        """The clone's pending commit, or None; a read-only mirror never has one."""
+        """The clone's pending commit, or None; a read-only mirror never has one. Refuses when git
+        does not answer: read as None, a push would report `unchanged` and send nothing."""
         if self.read_only:
             return None
-        code, out, _ = self._git("rev-parse", "--verify", "--quiet",
-                                 f"{self.pending_ref}^{{commit}}")
+        code, out, err = self._git("rev-parse", "--verify", "--quiet",
+                                   f"{self.pending_ref}^{{commit}}")
+        if code not in (0, 1):                  # 1 is `--quiet` saying the ref does not exist
+            raise _refusal("sp-git-pending-unread",
+                           f"git did not say whether '{self.pending_ref}' holds unsent writes "
+                           f"({err.strip() or code}); any that it holds stay local to this clone "
+                           "— run `cq specs push` to send them")
         return (out.decode().strip() or None) if code == 0 else None
 
     def _parent(self, commit: str) -> str | None:
@@ -1571,7 +1577,10 @@ class GitBackend(SpecBackend):
             code, _, _ = self._git("update-ref", "-d", self.pending_ref, sent)
             if code == 0:
                 return
-            current = self._pending()
+            try:
+                current = self._pending()
+            except BackendRefusal:
+                return              # the push landed; the next sync retires the ref
             if current is None:
                 # Only a sync deletes the pending ref (a local write keeps it, empty if need be),
                 # so another sync already retired what this one sent.
