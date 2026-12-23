@@ -82,6 +82,60 @@ class Rules(unittest.TestCase):
                          [i["code"] for i in okrs.issues(None, [item], [])])
 
 
+def _row(**given):
+    return okrs.corrected(None, "o1", "tempo", {"why": "parcela da spec", **given}, MEASURE)
+
+
+class Contributions(unittest.TestCase):
+    VALUE = {"value": 30, "unit": "min/mês", "basis": "measured", "evidence": "relatório X"}
+
+    def test_a_value_takes_evidence_the_unit_of_the_result_and_a_basis(self):
+        self.assertIsNone(okrs.contribution_problem(_row(**self.VALUE), MEASURE))
+        for key, code in (("evidence", "sp-okr-no-evidence"), ("unit", "sp-okr-unit"),
+                          ("basis", "sp-okr-invalid")):
+            row = _row(**{k: v for k, v in self.VALUE.items() if k != key})
+            self.assertEqual(code, okrs.contribution_problem(row, MEASURE)[0], key)
+        row = _row(**{**self.VALUE, "unit": "h/mês"})
+        self.assertEqual("sp-okr-unit", okrs.contribution_problem(row, MEASURE)[0])
+        for given in ({**self.VALUE, "value": "30"}, {**self.VALUE, "evidence": "ana@x.io"},
+                      {**self.VALUE, "why": ""}, {**self.VALUE, "evidence": "a\nb"}):
+            self.assertIsNotNone(okrs.contribution_problem(_row(**given), MEASURE), given)
+
+    def test_without_a_measurement_it_is_pending_and_holds_no_number(self):
+        row = _row()
+        self.assertEqual(("pending", None), (row["status"], okrs.contribution_problem(row, MEASURE)))
+        back = okrs.corrected(_row(**self.VALUE), "o1", "tempo", {"status": "pending"}, MEASURE)
+        self.assertEqual({"okr", "kr", "why", "status"}, set(back))
+        self.assertIsNotNone(okrs.contribution_problem(_row(status="pending", unit="min/mês"),
+                                                       MEASURE))
+
+    def test_a_participation_holds_the_link_alone(self):
+        row = okrs.corrected(None, "o1", "adesao", {"why": "muda o cadastro"}, SHARE)
+        self.assertEqual(("linked", None), (row["status"], okrs.contribution_problem(row, SHARE)))
+        self.assertIsNotNone(okrs.contribution_problem({**row, "status": "pending"}, SHARE))
+        self.assertIsNotNone(okrs.contribution_problem({**row, "value": 1}, SHARE))
+
+    def test_totals_keep_measured_and_estimated_apart(self):
+        held = {7: _row(**self.VALUE), 8: _row(**{**self.VALUE, "value": 10, "basis": "estimated"}),
+                9: _row(), 10: _row(status="planned"), 11: _row(**{**self.VALUE, "value": 12})}
+        self.assertEqual({"specs": [7, 8, 9, 11], "planned": [10], "pending": [9],
+                          "measured": 42, "estimated": 10}, okrs.totals(MEASURE, held))
+        self.assertEqual(21, okrs.totals({**MEASURE, "combine": "average"}, held)["measured"])
+        self.assertEqual({"linked": 5, "measured": 2, "estimated": 1, "pending": 2},
+                         okrs.summary(list(held.values())))
+
+    def test_an_artifact_of_another_shape_is_not_read_as_empty(self):
+        self.assertEqual({"contributions": [], "history": []}, okrs.contributions(None))
+        for bad in ("{", "[]", '{"contributions": 1}', '{"contributions": [1]}'):
+            self.assertIsNone(okrs.contributions(bad), bad)
+
+    def test_the_kind_and_unit_are_locked_only_while_specs_contribute(self):
+        other = {**MEASURE, "unit": "h/mês"}
+        self.assertIn("#7", okrs.locked_change([MEASURE], other, [7]))
+        self.assertIsNone(okrs.locked_change([MEASURE], other, []))
+        self.assertIsNone(okrs.locked_change([MEASURE], {**MEASURE, "target": 1}, [7]))
+
+
 class Join(unittest.TestCase):
     BASE = {"id": "o1", "keyResults": [{"id": "a", "target": 1}, {"id": "b", "target": 1}]}
 
