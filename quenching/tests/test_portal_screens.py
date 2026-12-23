@@ -123,6 +123,18 @@ assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
 """)
 
+    def test_the_gantt_counts_the_stories_of_an_abandoned_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state, extra) => ({id, level: "story", state, features: [], epics: [], start: "2026-01-05", end: "2026-01-09", ...extra});
+const items = {1: item("1", "dropped", {level: "feature", epics: ["7"]}), 2: item("2", "done", {features: ["1"]}),
+               3: item("3", "design", {features: ["1"]}), 4: item("4", "design", {epics: ["7"]})};
+const groups = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(groups.map((g) => g.key), ["7"]);
+assert.deepEqual(groups[0].rows.map((r) => r.item.id).sort(), ["1", "2", "3", "4"]);
+assert.equal(groups[0].sub, "3 stories · 33%");
+assert.equal(groups[0].rows.find((r) => r.item.id === "1").item.state, "dropped");
+""")
+
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
         run("tarefas/epic.js", """
 const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];

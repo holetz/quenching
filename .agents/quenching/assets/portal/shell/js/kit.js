@@ -265,6 +265,7 @@ export function SearchField({ label, value, onInput, test }) {
 
 export const STEP_WORD = {
   triage: "Triagem", design: "Desenho", build: "Execução", review: "Revisão", done: "Concluída", blocked: "Bloqueada", unread: "Não lida",
+  dropped: "Abandonada",
 };
 const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention" };
 export function StepPill({ step, prefix = "" }) {
