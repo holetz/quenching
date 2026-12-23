@@ -1,5 +1,5 @@
-"""`cq git commit --path --spec --task`: one call stages the named paths, commits and ticks
-the task; each failure leaves a state the payload names."""
+"""`cq git commit --path --spec --task --renew`: one call stages the named paths, commits, ticks
+the task and renews the reservation; each failure leaves a state the payload names."""
 from __future__ import annotations
 
 import contextlib
@@ -14,6 +14,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git import main as git_main
+from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -145,7 +146,7 @@ class Paths(CommitCase):
         before = (self.head(), self.index())
         for argv in (("--path",), ("--path", "--spec", "1"), ("--spec",), ("--spec", "--task", "1.1"),
                      ("--spec", "1", "--task"), ("--spec", "1"), ("--task", "1.1"),
-                     ("--spec", "", "--task", "1.1")):
+                     ("--spec", "", "--task", "1.1"), ("--renew",)):
             code, _ = self.commit(*argv)
             self.assertEqual(2, code, argv)
         self.assertEqual(before, (self.head(), self.index()))
@@ -245,6 +246,58 @@ class Tick(CommitCase):
         self.hook("commit-msg", 'sed -i.bak "1s/^/T-1 /" "$1"')
         code, _ = self.commit(*self.ARGS)
         self.assertEqual((0, f"T-1 {SUBJECT}"), (code, self.task()["subject"]))
+
+
+class Renew(CommitCase):
+    ARGS = ("--path", "a.txt", "--spec", "1", "--task", "1.1", "--renew")
+
+    def setUp(self):
+        super().setUp()
+        remote = os.path.join(self.tmp, "origin.git")
+        git(self.tmp, "init", "-q", "--bare", remote)
+        git(self.repo, "remote", "add", "origin", remote)
+        self.write("a.txt")
+
+    def reserve(self, holder):
+        store = claims.Store(self.repo, "origin")
+        lease = claims.new_lease("1", holder, None, 45, claims.now())
+        self.assertTrue(store.swap("1", store.make(lease), None))
+
+    def test_no_reservation_is_not_an_error(self):
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, {"ok": True, "renewed": False}), (code, out["claim"]))
+
+    def test_this_machines_reservation_is_renewed(self):
+        self.reserve(claims.holder_of(claims.machine_id(self.repo), claims.session_id(None)))
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, True), (code, out["claim"]["renewed"]), out)
+
+    def test_another_machines_reservation_stops_after_commit_and_tick(self):
+        self.reserve("elsewhere:-")
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "not-holder", self.head()), (code, out["reason"], out["sha"]))
+        self.assertEqual("x", self.task()["state"])
+
+
+    def test_a_renewal_that_raises_answers_with_the_sha_and_the_call_that_renews(self):
+        with mock.patch("quenching.git.commit._renew", side_effect=OSError("disk gone")):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "after-commit-failed", self.head(), True),
+                         (code, out["reason"], out["sha"], out["ticked"]), out)
+        self.assertEqual(".agents/quenching/bin/cq specs claim renew 1", out["retry"])
+
+    def test_a_git_that_cannot_answer_the_renewal_is_a_warning_with_the_call(self):
+        with mock.patch.object(claims.Store, "read", side_effect=claims.ClaimError("no answer")):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, False, ".agents/quenching/bin/cq specs claim renew 1"),
+                         (code, out["claim"]["renewed"], out["claim"]["retry"]), out)
+
+    def test_a_tick_that_fails_leaves_both_steps_in_the_call(self):
+        with mock.patch("quenching.git.commit._tick",
+                        return_value={"ok": False, "message": "down"}):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "tick-failed"), (code, out["reason"]), out)
+        self.assertTrue(out["retry"].endswith("&& .agents/quenching/bin/cq specs claim renew 1"))
 
 
 if __name__ == "__main__":

@@ -26,10 +26,10 @@ e. **Then verify, commit and tick the spec task as ONE chained call.**
 
    ```bash
    cd <worktree> && set -o pipefail && <the task's verify:> \
-     && .agents/quenching/bin/cq git commit --path <file> --subject "<subject>" --spec <id> --task <t>   # cli: flag, chained to the verify
+     && .agents/quenching/bin/cq git commit --path <file> --subject "<subject>" --spec <id> --task <t> --renew   # cli: flag (--renew), chained to the verify
    ```
 
-   Then `specs_external(verb="claim_renew", claim_id=<id>)`. With no shell: `git_write(verb="commit", paths=[…], subject="<subject>", spec=<id>, task=<t>, root="<worktree>")`.
+   With no shell: `git_write(verb="commit", paths=[…], subject="<subject>", spec=<id>, task=<t>, root="<worktree>")`, then `specs_external(verb="claim_renew", claim_id=<id>)`.
 
    **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
    the command's own, never a `tail` or `head` stage's; shorten the output when reading it. A
