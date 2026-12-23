@@ -171,6 +171,24 @@ class ReconcileReleasesTheSlot(Reconcile):
         self.assertTrue(payload["specs"][0]["slot"]["released"], payload)
         self.assertEqual([], payload["slots"]["released"], slot)
 
+    def test_a_slot_that_stays_held_says_why(self):
+        slot = self.slot()
+        self.spec()
+        with open(os.path.join(slot, "half-written.txt"), "w") as fh:
+            fh.write("x")
+        row = self.run_reconcile(write=True)["specs"][0]
+        self.assertFalse(row["slot"]["released"], row)
+        self.assertIn("uncommitted changes", row["slot"]["message"])
+
+    def test_a_slot_another_spec_holds_is_left_and_named_in_the_human_report(self):
+        slot = self.slot()
+        self.git("worktree", "unlock", slot)
+        self.git("worktree", "lock", "--reason", "quenching: 99 · s · h · d", slot)
+        self.spec()
+        human = self.run_reconcile(write=True, as_json=False)
+        self.assertIn("slot not released:", human)
+        self.assertIn("spec 99", human)
+
     def slot(self):
         self.git("checkout", "-q", "main")
         slot = os.path.join(os.path.dirname(self.root),

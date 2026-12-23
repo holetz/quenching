@@ -193,17 +193,48 @@ def _unclosed(value: str) -> str:
     return value
 
 
+def _foreign(text: str) -> bool:
+    """Whether the file is one `extends:` or `variables:` key whose value is a plain string or a list
+    of strings, each one certainly a string. Azure takes a mapping under `extends` and a mapping or a list of mappings under
+    `variables` (learn.microsoft.com/azure/devops/pipelines/yaml-schema/extends and /variables), so
+    this is another tool's file. Anything else, an expression or an alias included, is in doubt."""
+    lines = [line for line in text.removeprefix("\ufeff").split("\n")
+             if line.strip() and not line.lstrip().startswith("#") and line.rstrip() != "---"]
+    head = re.match(r"""["']?(?:extends|variables)["']?\s*:(?:\s+(.*?))?\s*$""", lines[0], re.I) if lines else None
+    if not head or "{{" in text:
+        return False
+    value = re.sub(r"(?:^|\s+)#.*$", "", head.group(1) or "")
+    if value.startswith("["):
+        items = value[1:-1].split(",") if value.endswith("]") and len(lines) == 1 else []
+    elif value:
+        items = [value] if len(lines) == 1 else []
+    else:
+        matches = [re.match(r"\s*-\s+(.*)$", line) for line in lines[1:]]
+        items = [re.sub(r"\s+#.*$", "", match.group(1)) for match in matches if match] if all(matches) else []
+    items = [item.strip() for item in items if item.strip()]
+    return bool(items) and all(map(_is_string, items))
+
+
+def _is_string(item: str) -> bool:
+    """A quoted scalar that closes where the item ends, or a plain one with no sign of anything else:
+    `"group":secrets` and `? group : g` are mappings, `"a` is not closed."""
+    if item[0] in "\"'":
+        return bool(re.fullmatch(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""", item))
+    return item[0] not in "{}[]*&!|>-?,%@`" and not any(c in item for c in "{}[]") and not _KEY.match(item)
+
+
 def classify(text: str) -> str | None:
     """`PIPELINE` for a file with a pipeline's body at its top level, `None` for one that cannot be
     an Azure pipeline or template (a top-level key Azure refuses, a top-level list, nothing it could
-    run), `UNKNOWN` for the rest: the reader did not understand the top level, the file may be a
-    `variables:` or `extends:` one, or it names a pipeline key somewhere and is not well formed."""
+    run, a lone `extends:` or `variables:` of a shape Azure refuses), `UNKNOWN` for the rest: the
+    reader did not understand the top level, the file may be a `variables:` or `extends:` one, or it
+    names a pipeline key somewhere and is not well formed."""
     keys, unread, templated = _top(text)
     if keys & _BODY:
         return PIPELINE
     if unread:
         return UNKNOWN
-    if not keys - _VOCABULARY and (templated or keys & _TEMPLATE_ONLY):
+    if not keys - _VOCABULARY and (templated or keys & _TEMPLATE_ONLY and not _foreign(text)):
         return UNKNOWN
     return UNKNOWN if _NAMES_BODY.search(text) and not _levels(text) else None
 
@@ -283,6 +314,48 @@ def may_name(pattern: str, path: str) -> bool:
         return False
     return (is_yaml(path) or not pattern.endswith("*")) and bool(
         re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), path, re.S))
+
+
+def _segments(path: str, value: str) -> str | None:
+    """A regex for the files a `${{ }}` path of `path` may name, matched by whole segments: an
+    expression that is a whole segment stands for any folders or file, one inside a segment never
+    crosses a `/`. `None` when the path has no text of its own past the folder of `path`."""
+    value, _at, repository = re.sub(r"\$\{\{.*?(?:\}\}|$)", "*", value).partition("@")
+    if repository and repository != "self" or "*" not in value:
+        return None
+    parts = value.lstrip("/").split("/")
+    first = next(i for i, part in enumerate(parts) if "*" in part)
+    if ".." in parts[first:] or not re.sub(r"\.ya?ml$", "", "".join(parts), flags=re.I).replace("*", "").strip("."):
+        return None
+    here = "" if value.startswith("/") else posixpath.dirname(path)
+    head = posixpath.normpath(posixpath.join(here, *parts[:first])) if here or first else "."
+    if head == ".." or head.startswith("../"):
+        return None
+    regex = "" if head == "." else re.escape(head) + "/"
+    if not first and parts[0] == "*":
+        regex = ""                      # a leading expression may also start at the root
+    for position, part in enumerate(parts[first:], first):
+        last = position == len(parts) - 1
+        if part == "*":
+            regex += ".+" if last else "(?:[^/]+/)*"
+        else:
+            regex += "[^/]*".join(map(re.escape, part.split("*"))) + ("" if last else "/")
+    return regex
+
+
+def templates_by_expression(root: Path, pipelines: dict[str, list[str]]) -> dict[str, list[str]]:
+    """`{pipeline: files whose `${{ }}` path may include it}`, for the listed pipelines that may be
+    only a template: no trigger of their own and not the default name. Nothing leaves the list."""
+    candidates = [name for name in pipelines
+                  if name not in _ROOT_NAMES and not _top(_text(root / name))[0] & _TRIGGERS]
+    found: dict[str, list[str]] = {}
+    for source in sorted({*pipelines, *(ref for refs in pipelines.values() for ref in refs)}):
+        for value in filter(is_dynamic, _values(_text(root / source))):
+            if regex := _segments(source, value):
+                for name in candidates:
+                    if name != source and re.fullmatch(regex, name) and source not in found.get(name, []):
+                        found.setdefault(name, []).append(source)
+    return found
 
 
 def _defines(text: str) -> bool:

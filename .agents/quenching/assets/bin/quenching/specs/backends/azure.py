@@ -14,7 +14,7 @@ from quenching.common.cache import cache_path
 from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
-from quenching.common.leak import guard_store_write
+from quenching.common.leak import guard_store_write, shown_error
 from quenching.common.remote import azure_org, azure_target, host_provider, remote_host, without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
@@ -238,9 +238,9 @@ def _az_said(stdout: str, stderr: str) -> str:
         line = line.strip()
         if not line:
             continue
-        return without_credentials(line[6:].strip() if line.upper().startswith("ERROR:") else line)
+        return shown_error(line[6:].strip() if line.upper().startswith("ERROR:") else line)
     head = next((ln.strip() for ln in (stdout or "").splitlines() if ln.strip()), "")
-    return without_credentials(head) or "az failed without saying why"
+    return shown_error(head) or "az failed without saying why"
 
 
 def az_refusal(action: str, code: int, stdout: str, stderr: str) -> dict:

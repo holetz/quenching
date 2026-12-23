@@ -6,7 +6,7 @@
  */
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Probe } from "./probe.ts"
-import type { Rules, RulesReader, Section } from "./rules.ts"
+import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
   azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
   Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
@@ -422,8 +422,59 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
+/** O que está errado em cada chave do fluxo que o `cq` recusa ler, como o `unreadable_keys` do hook. */
+function unreadableKeys(settings: Section): string[] {
+  const found = ["integrationBranch", "releaseBranch"]
+    .filter((key) => settings[key] !== undefined && settings[key] !== null && typeof settings[key] !== "string")
+    .map((key) => `\`shared.git.${key}\` must be a branch name (text)`)
+  const promotion = settings.promotion
+  if (promotion !== undefined && promotion !== null && !(typeof promotion === "string" && ["", "merge", "selective"].includes(promotion.trim()))) {
+    found.push("`shared.git.promotion` must be `merge` or `selective`")
+  }
+  return found
+}
+
+/** A branch para a qual `origin/HEAD` aponta, lida dos arquivos; null quando o clone não diz. */
+function remoteDefault(env: Env, root: string): string | null {
+  let common = gitDir(env, root)
+  const shared = firstLine(env, join(common, "commondir"))
+  if (shared) common = resolve(common, shared)
+  const head = firstLine(env, join(common, "refs", "remotes", "origin", "HEAD"))
+  const prefix = "ref: refs/remotes/origin/"
+  return head.startsWith(prefix) ? head.slice(prefix.length) : null
+}
+
+/**
+ * A regra do fluxo ilegível, no lugar das que o leem (`judge_unreadable` do hook): nega o PR para a
+ * primária, de qualquer head. `implicit` diz que a chamada pode não nomear base, e ir para a branch padrão. False,
+ * e nada julgado, quando o fluxo se lê.
+ */
+function judgeUnreadable(env: Env, bases: Array<string | null>, directory: string | null, found: Found, implicit: boolean): boolean {
+  const root = repository(env, directory)
+  const settings = gitSettings(env, directory)
+  const wrong = unreadableKeys(settings)
+  if (root === null || !wrong.length) return false
+  const fallback = remoteDefault(env, root)
+  const primaries = new Set(fallback ? [fallback] : ["main", "master"])
+  const integration = text(settings.integrationBranch)
+  if (integration !== null) primaries.delete(integration)
+  const release = text(settings.releaseBranch)
+  if (!release?.trim()) primaries.add("main")
+  if (release) primaries.add(release.replace(/^refs\/heads\//, ""))
+  const named = bases.filter((base): base is string => !!base).map((base) => base.replace(/^refs\/heads\//, ""))
+  const hit = named.find((base) => primaries.has(base))
+  if (hit === undefined && !implicit) return true
+  const target = hit ? `into \`${hit}\`` : "with no base, which goes into the remote's default branch,"
+  const rules = env.rules.at(root)?.path
+  const legacy = ".claude/quenching.json"
+  const config = rules && env.probe.isFile(join(rules.slice(0, -RELATIVE.length), legacy)) ? legacy : ".agents/quenching.json"
+  found.deny.push(`the branch flow cannot be read (${wrong.join("; ")}), so a PR ${target} is denied: correct the key in \`${config}\`, run \`cq deploy --write\` (the guard reads \`rules.json\`) and open it again; a PR into another branch, a commit and a push are not affected.`)
+  return true
+}
+
 /** `gh pr edit --base <primária>` no fluxo de integração: o comando não diz a head do PR aberto, então nega de todo checkout. */
 function judgeRetarget(env: Env, bases: Array<string | null>, directory: string | null, found: Found): void {
+  if (judgeUnreadable(env, bases, directory, found, false)) return
   const settings = gitSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
@@ -439,6 +490,8 @@ function judgeRetarget(env: Env, bases: Array<string | null>, directory: string 
  * é o que cada leitura das opções declara; basta uma dizer a primária.
  */
 function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | null, directory: string | null, found: Found): void {
+  // o primeiro é a leitura ingênua, que pode tomar o valor de outra opção por base
+  if (judgeUnreadable(env, bases, directory, found, bases.slice(1).some((base) => !base))) return
   const settings = gitSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"

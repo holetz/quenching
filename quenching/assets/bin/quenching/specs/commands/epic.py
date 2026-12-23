@@ -19,6 +19,7 @@ from quenching.common.config import azure_detect, declared_alias_provider, detec
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
+from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse import derive_info
@@ -646,11 +647,17 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
     return 0
 
 
+# Why a feature's member that cannot run now was left out.
+LEFT_OUT = {"not-ready": "needs-design", "waiting": "waiting", "unmerged": "waiting"}
+
+
 def cmd_next_epic(args, root: str, out: Emitter) -> int:
-    """`next --epic <id> [--limit N] [--offset N]` — the ready set: dependencies done, member approved or
-    ready, not blocked. In-flight members first, then the human's priority, then wave order."""
-    from quenching.specs.commands.next import _priority_rank   # next and read import this module
-    from quenching.specs.commands.read import _window
+    """`next --epic <id> [--limit N] [--offset N]` — the ready set of a composite.
+
+    A feature (any composite that declares no level): dependencies done, member approved or ready,
+    not blocked; in-flight members first, then item order (wave, position). A declared epic
+    answers the run set of `runset` instead. Both name what they left out and why."""
+    from quenching.specs.commands.read import _window   # next and read import this module
     limit = getattr(args, "limit", None)
     if limit is not None and limit < 1:
         return _refuse(out, args, "sp-bad-limit", "--limit takes a positive number")
@@ -660,14 +667,23 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     info, d, code = load_epic(backend, args.epic, args, out, root)
     if code is not None:
         return code
+    if is_declared_epic(info):
+        from quenching.specs.commands import runset
+        built = runset.epic_set(backend, str(info["id"]), load_config(root), root,
+                                getattr(args, "autonomous", False))
+        return runset.emit(args, out, {"spec": info["id"], "level": "epic"}, built,
+                           bool(d["items"]))
     order = {i["label"]: n for n, i in enumerate(d["items"])}
     # Under declared autonomy a member the worker will develop first is eligible too.
     develop = [i for i in d["items"]
                if i["status"] == "not-ready" and not is_declared_epic(i["member"])] \
         if getattr(args, "autonomous", False) else []
     ready = sorted(d["ready"] + develop, key=lambda i: (
-        i["status"] != "in-progress", _priority_rank(i["member"]["frontmatter"].get("priority"))[0],
-        i["group"], order[i["label"]]))
+        i["status"] != "in-progress", i["group"], order[i["label"]]))
+    taken = {i["label"] for i in ready}
+    left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
+                 "reason": LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"]}
+                for i in d["items"] if i["status"] != "done" and i["label"] not in taken]
     shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
@@ -677,10 +693,12 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
            "count": len(rows), "readyTotal": len(ready), **page,
            "remaining": left, "finished": not left and bool(d["items"]),
-           "cycle": d["cycle"], "ready": rows, **malformed_field(info)}
+           "cycle": d["cycle"], "ready": rows, "leftOut": left_out, **malformed_field(info)}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
+    for row in left_out:
+        print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}")
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")

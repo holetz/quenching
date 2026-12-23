@@ -147,6 +147,16 @@ def milestone_state(item: dict, day: str | None = None) -> str:
     return "past" if day > item["due"] else "open"
 
 
+def unread_milestone(ident: str, cfg: dict) -> bool:
+    """Whether `ident` is missing from the configuration because a read failed, so calling it
+    undeclared, or a spec that names it undated, would be a guess."""
+    if any(m["id"] == ident for m in cfg.get("milestones") or []):
+        return False
+    return any(i.get("code") == "sp-store-read-refused"
+               or (i.get("code") == "sp-element-unreadable" and i.get("id") == ident)
+               for i in cfg.get("planIssues") or [])
+
+
 def declared_milestones(fm: dict) -> list[str]:
     """The ids of `milestones` and the older `milestone`, in that order, without repeats."""
     raw = fm.get("milestones")

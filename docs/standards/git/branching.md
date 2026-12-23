@@ -89,15 +89,54 @@ spec's entry, identified in a chain: the branch its subject names, a local
 subjects. `shared.git.branchPattern` never identifies a spec. A merge none of them names, and a
 commit of one parent on the integration's own line (a squash merge, unsupported), go to `unowned` —
 never dropped, never promoted. A commit is already on the primary when a commit there carries
-`(cherry picked from commit <sha>)` with its sha, else when `git cherry` finds an equivalent patch;
-the trailer comes first because a resolved conflict or a regeneration changes the patch. A trailer
-inherited from the message of the commit copied proves nothing about the sha it names. Any other
-trailer counts for the whole commit it names, with no warning when the copy brought only part of it:
-another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged by squash, a hotfix
-branch with no id, a file left out over a conflict. A spec of which only part of a commit reached the
-primary is checked by hand. A
-back-merge brings the copies, which the range no longer lists. The payload is `{promotion, flow,
-remote, integrationBranch, releaseBranch, range, specs, unowned, reverted}`; each spec is
+`(cherry picked from commit <sha>)` with its sha; in `merge` mode also when `git cherry` finds an
+equivalent patch. A trailer inherited from the message of the commit copied proves nothing about the
+sha it names. Any other trailer counts for the whole commit it names, with no warning when the copy
+brought only part of it: another spec's commit that took part with `cherry-pick -x`, a hotfix PR merged
+by squash, a hotfix branch with no id, a file left out over a conflict. A spec of which only part of a
+commit reached the primary is checked by hand. A back-merge brings the copies, which the range no
+longer lists.
+
+**A doubt.** Under `selective` an equal patch alone proves nothing. A pending commit is in doubt when a
+primary commit that it does not descend from has the same diff, compared byte for byte, whitespace
+and line endings included, on any git the `cq` supports; a primary commit whose trailer names another commit of the range is that one's copy and puts
+no other in doubt. What a commit was built on cannot be its copy, so a spec written over a back-merged
+removal is listed as missing.
+
+- A spec with every pending commit in doubt goes to `doubtful`; one with only some stays in `specs`,
+  and the text says how many are already on the primary or in doubt. Both carry
+  `doubts[{sha, primary[]}]` and the `remedy`. A commit no spec owns goes to `unownedDoubtful`,
+  whatever trailer the equal commit carries. "Nothing is missing" is never said with any of them left.
+- `promotion-branch` refuses a chosen spec in `doubtful`, and one with some commits in doubt when
+  applying such a commit would change the primary (`git-promotion-doubtful-spec`, before anything is
+  cut). When it changes nothing, the run goes on, the copy comes out empty and `doubts` reports it.
+- The two ways out, both a person's, printed in the `remedy` as commands: **already promoted** is
+  declared by a commit on the primary, through a PR, empty is enough, with one trailer line per sha
+  **in doubt**, never a pending one that is not; **promote it on purpose** is `git cherry-pick -x
+  --allow-empty --keep-redundant-commits` of every pending sha on a branch cut from the primary, then
+  its PR, and it may restore what the primary deleted. `cq git inventory --doubts` lists the commits in
+  doubt, one trailer line each.
+- Below git 2.40 there is no `merge-tree --merge-base`: a doubt goes on only when the primary already
+  holds every path as that commit left it, else it is refused with that reason.
+- `release status` keeps the promote stage open; `window open` refuses a spec in `doubtful`
+  (`git-window-doubtful-spec`).
+- The limits: a trailer naming the wrong commit is trusted; a copy without the trailer whose patch differs from the original (a resolved conflict,
+  commits squashed into one, a changed context) is listed as plainly missing, and promoting it can
+  bring back what the primary removed since: read the promotion PR's diff.
+
+**A promote undone on the primary.** A revert there leaves what the promote brought as ancestors of
+the primary, outside the range, and merging again brings nothing back. What a promote delivered and a
+revert of the primary's own undoes goes to `undone`, by spec; a revert the integration authored and
+promoted does not. A primary commit that may undo it and names no commit goes to `undoneDoubtful`
+with its `reason`: its diff is the exact inverse of what was delivered, or it says it reverts and
+touches it. `release status` keeps the promote open, in both promotion modes, and asks for no date.
+The ways out are a person's: revert the revert through a PR, or declare on the primary, by an empty
+commit with the `(cherry picked from commit <sha>)` line, that it is settled. The limit: a revert
+reworded without the word and not an exact inverse is not recognised.
+
+The payload is `{promotion, flow,
+remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
+reverted, undone, undoneDoubtful}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
 at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
@@ -133,7 +172,8 @@ branch as it stands. A conflict on a source file stops with `git-promotion-confl
 the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
 promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
 trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
-copies came out empty. With something left to copy and no record (another clone), specs that do not
+copies came out empty. A run that leaves the branch with no commit over the primary exits 2
+(`git-promotion-nothing-to-apply`): there is no PR to open. With something left to copy and no record (another clone), specs that do not
 match what the branch carries, or a missing commit the integration has before one already copied,
 `--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
 under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`

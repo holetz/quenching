@@ -38,14 +38,16 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
-                                     config_name_for, declared_backend)
+                                     check_flow_branches, config_name_for, declared_backend,
+                                     declared_promotion)
+from quenching.common.config import load_config as load_flow_config
 from quenching.common.output import FINDINGS, OK, emit, refuse
-from quenching.common.remote import without_credentials
+from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import BackendRefusal, stamp_refusal
 from quenching.specs.commands.epic import AZURE_PR_STATE
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
@@ -76,10 +78,10 @@ def _tool(tool: str, *argv: str, stdin: str | None = None) -> tuple[int, str, st
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin or "",
                               timeout=GH_TIMEOUT_S, env={**os.environ, "LC_ALL": "C", "LANG": "C"})
     except (OSError, subprocess.SubprocessError) as e:
-        return 127, "", str(e)
+        return 127, "", shown_error(str(e))         # a timeout names every argument
     # A failure is quoted from either stream; an answer is data and stays as the host wrote it.
-    out = without_credentials(done.stdout) if done.returncode else done.stdout
-    return done.returncode, out, without_credentials(done.stderr)
+    out = shown_error(done.stdout) if done.returncode else done.stdout
+    return done.returncode, out, shown_error(done.stderr)
 
 
 def _gh(*argv: str, stdin: str | None = None) -> tuple[int, str, str]:
@@ -317,6 +319,8 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
 def _merge(args) -> int:
     from quenching.git.azure_pull import AZURE_PR_URL, merge_azure
 
+    if getattr(args, "spec", None) and (locked := stamp_refusal("the `merge` record", "--spec")):
+        return refuse(locked, args.json)
     azure = AZURE_PR_URL.fullmatch(args.url or "")
     match = PR_URL.fullmatch(args.url or "")
     if not match and not azure:
@@ -546,6 +550,8 @@ def _real_head(number: int, url: str) -> tuple[int, str] | str:
 def _record(args) -> int:
     """`pr record`: stamps the `pr` record of a PR opened outside `pr create`, once the PR the
     provider reports under `--number`/`--url` publishes `--head`."""
+    if locked := stamp_refusal("the `pr` record"):
+        return refuse(locked, args.json)
     number, url = args.number, args.url
     if number < 1 or not url.startswith("https://") or "/_apis/" in url:
         return refuse({"code": "git-pr-record-invalid",
@@ -682,7 +688,12 @@ def _is_json(body: str) -> bool:
 
 
 def _create(args) -> int:
+    if args.spec and (locked := stamp_refusal("the `pr` record", "--spec")):
+        return refuse(locked, args.json)
     cwd = os.getcwd()
+    flow_config = load_flow_config(cwd, detect_provider_info=False)
+    check_flow_branches(flow_config)   # `GitFlowRefusal`, the answer every release verb gives
+    declared_promotion(flow_config)
     for label, value in (("base", args.base), ("head", args.head)):
         if value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-pr-ref-invalid",

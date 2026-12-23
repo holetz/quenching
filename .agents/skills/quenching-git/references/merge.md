@@ -98,6 +98,9 @@ never `git_write(verb="worktree_retire")`, which removes worktrees and refuses a
 ```text
 git_write(verb="worktree_release", path=<the slot path>, branch=<the merged branch>)
 ```
+`branch` is the proof of which slot is meant, so it is never dropped: without it, another live
+session's slot is refused `git-worktree-release-held`, and a slot that moved to another branch is
+refused either way.
 Any other worktree:
 ```bash
 git -C <the base's checkout> worktree remove <the worktree path>

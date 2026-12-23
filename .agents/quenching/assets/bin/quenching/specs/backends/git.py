@@ -16,13 +16,15 @@ never a text merge, and a document that changed under the caller refuses as a st
 instead of being overwritten.
 
 Every mutation of the pending ref and of the branch funnels through `_store`, the name the
-read-only guard (`read_only`) blocks."""
+read-only guards block: a mirror's `read_only`, and `require_store_writes`
+(`QUENCHING_SPECS_READ_ONLY`, `SpecBackend.read_only`). A fetch is a read."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -35,10 +37,10 @@ from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
+from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal, normalize_paths
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
-                                           check_artifact)
+                                           check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
@@ -78,6 +80,16 @@ _REJECTED_MARKERS = ("[rejected]", "non-fast-forward", "fetch first", "stale inf
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+def _specs_namespace(text: str | None) -> dict:
+    """The `specs` object of a `quenching.json` text, or {}."""
+    try:
+        value = json.loads(text) if text is not None else {}
+    except ValueError:
+        return {}
+    specs = value.get("specs") if isinstance(value, dict) else None
+    return specs if isinstance(specs, dict) else {}
 
 
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
@@ -287,8 +299,28 @@ class GitBackend(SpecBackend):
                                  timeout=GIT_TIMEOUT_S, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
-            return GIT_NO_ANSWER, b"", without_credentials(str(exc))
-        return run.returncode, run.stdout, without_credentials(run.stderr.decode("utf-8", "replace"))
+            return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
+        return run.returncode, run.stdout, self._shown_error(run.stderr.decode("utf-8", "replace"))
+
+    def _shown_error(self, text: str) -> str:
+        """git's own words as a message may carry them: no credential and no whole local path."""
+        return normalize_paths(without_credentials(text), self.repo_root)
+
+    def _recovery(self) -> str:
+        """What brings back an object of the branch this clone lost; `--refetch` is git 2.36."""
+        if self.mirror_dir:
+            return (f"remove the store mirror at {normalize_paths(self.mirror_dir, self.repo_root)}, "
+                    "then run the command again")
+        found = re.search(r"(\d+)\.(\d+)", self._git("version")[1].decode("utf-8", "replace"))
+        if found and (int(found[1]), int(found[2])) < (2, 36):
+            return ("this git has no `git fetch --refetch` (2.36 or newer): clone the repository "
+                    "again and run the command in the new clone; unsent writes stay in this one")
+        return (f"run `git fetch --refetch {self.remote} {self.branch}` in this clone, then the "
+                "command again")
+
+    def _lost(self, code: str, what: str, **extra) -> BackendRefusal:
+        remedy = self._recovery()
+        return _refusal(code, f"{what}; {remedy}", remedy=remedy, **extra)
 
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
                 env: dict | None = None) -> bytes:
@@ -297,6 +329,21 @@ class GitBackend(SpecBackend):
             raise _refusal("sp-git-failed", f"git failed while {action}: {err.strip() or code}",
                            action=action)
         return out
+
+    def write_blocker(self) -> str | None:
+        """Also a pending ref this user cannot write: the local write is a ref update."""
+        why = super().write_blocker()
+        if why:
+            return why
+        code, out, _ = self._git("rev-parse", "--git-path", self.pending_ref)
+        if code != 0:
+            return None
+        folder = os.path.dirname(os.path.join(self.repo_root, out.decode("utf-8", "replace").strip()))
+        while not os.path.isdir(folder):
+            folder = os.path.dirname(folder)
+        if not os.access(folder, os.W_OK | os.X_OK):
+            return f"the specs store is not writable: {folder}"
+        return None
 
     def _fetch_source(self) -> str:
         if not self.mirror_dir:
@@ -311,7 +358,8 @@ class GitBackend(SpecBackend):
                 remember_remote_url(self.repo_root, self.remote, self.remote_url)
             if not self.remote_url:
                 raise _refusal("sp-git-no-remote",
-                               f"remote '{self.remote}' has no URL in {self.repo_root}")
+                               f"remote '{self.remote}' has no URL in "
+                               f"{normalize_paths(self.repo_root)}")
         if not os.path.isdir(self.mirror_dir):
             os.makedirs(os.path.dirname(self.mirror_dir) or ".", exist_ok=True)
             subprocess.run(["git", "init", "--quiet", "--bare", self.mirror_dir],
@@ -343,11 +391,13 @@ class GitBackend(SpecBackend):
             if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
                 self._touch_cache()
+                self.read_refusal = None
                 return None
             raise _refusal("sp-git-fetch-failed",
                            f"could not fetch branch '{self.branch}' from '{self.remote}': "
                            f"{err.strip() or code}", remote=self.remote)
         self._touch_cache()
+        self.read_refusal = None
         return self._local_tip() if resolve else None
 
     def _local_tip(self) -> str | None:
@@ -369,23 +419,130 @@ class GitBackend(SpecBackend):
             found[name] = sha
             self._parents[sha] = parents[0] if parents and parents[0] else None
         if code != 0:
-            code, out, _ = self._git("rev-parse", "--verify", "--quiet",
-                                     f"{self.tracking_ref}^{{commit}}")
+            code, out, err = self._git("rev-parse", "--verify", "--quiet",
+                                       f"{self.tracking_ref}^{{commit}}")
+            # 1 is `--quiet` saying there is no such ref; anything else is no answer at all.
+            self.tip_unread = None if code in (0, 1) else (
+                f"git did not say what '{self.tracking_ref}' holds ({err.strip() or code})")
             return (out.decode().strip() or None) if code == 0 else None
+        self.tip_unread = None
         if not self.read_only:
-            self._seen_pending = (found.get(self.pending_ref),)
+            self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
 
     def has_local_ref(self) -> bool:
-        return self._local_tip() is not None or self._pending() is not None
+        return self._local_tip() is not None or self._pending_for_read() is not None
 
     def _pending(self) -> str | None:
-        """The clone's pending commit, or None; a read-only mirror never has one."""
+        """The clone's pending commit, or None; a read-only mirror never has one. Refuses when git
+        does not answer: read as None, a push would report `unchanged` and send nothing."""
         if self.read_only:
             return None
-        code, out, _ = self._git("rev-parse", "--verify", "--quiet",
-                                 f"{self.pending_ref}^{{commit}}")
+        code, out, err = self._git("rev-parse", "--verify", "--quiet",
+                                   f"{self.pending_ref}^{{commit}}")
+        if code not in (0, 1):                  # 1 is `--quiet` saying the ref does not exist
+            raise _refusal("sp-git-pending-unread",
+                           f"git did not say whether '{self.pending_ref}' holds unsent writes "
+                           f"({err.strip() or code}); any that it holds stay local to this clone "
+                           "— run `cq specs push` to send them")
         return (out.decode().strip() or None) if code == 0 else None
+
+    never_reached = False                # a repository started here whose remote never answered
+    pending_unread: str | None = None    # why the last read could not tell what is pending
+    tip_unread: str | None = None        # the same for the tracking tip
+    _config_warned = False
+
+    def _pending_for_read(self) -> str | None:
+        """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
+        says so. A push, a sync and a write ask `_pending`, which refuses."""
+        self.pending_unread = None
+        try:
+            return self._pending()
+        except BackendRefusal as refused:
+            self.pending_unread = refused.err["message"]
+            print(f"warning: {self.pending_unread}", file=sys.stderr)
+            return None
+
+    def _remote_sign(self) -> str | None:
+        """What says something may have come from a remote, or None for a repository started here
+        that holds nothing from one: an unborn HEAD with no refs, or a HEAD whose history begins
+        with `commit (initial)`. Whatever git does not answer is a sign too."""
+        code, out, _ = self._git("rev-parse", "--git-common-dir")
+        common = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
+        if code != 0 or not os.path.isdir(common):
+            return "git did not locate the repository"
+        code, out, _ = self._git("for-each-ref", "--format=%(refname)")
+        if code != 0:
+            return "git did not list the refs"
+        refs = out.decode("utf-8", "replace").split()
+        tracked = next((ref for ref in refs if ref.startswith("refs/remotes/")), None)
+        if tracked:
+            return f"a remote-tracking ref exists ({tracked})"
+        if os.path.exists(os.path.join(common, "shallow")):
+            return "the repository is shallow"
+        worktrees = os.path.join(common, "worktrees")
+        linked = os.listdir(worktrees) if os.path.isdir(worktrees) else []
+        for folder in (common, *(os.path.join(worktrees, name) for name in linked)):
+            try:
+                # A fetch that failed leaves the file empty: nothing came with it.
+                if os.path.getsize(os.path.join(folder, "FETCH_HEAD")):
+                    return "a non-empty FETCH_HEAD exists"
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return "FETCH_HEAD could not be read"
+        # A clone of an empty repository tracks a branch of it; a bare or mirror clone is bare.
+        code, out, _ = self._git("config", "--local", "--get-regexp",
+                                 r"^(branch\..*\.remote|remote\..*\.mirror|core\.bare)$")
+        if code not in (0, 1):
+            return "git did not read the configuration"
+        set_by_clone = [line for line in out.decode("utf-8", "replace").splitlines()
+                        if line != "core.bare false"]
+        if set_by_clone:
+            return f"the git configuration sets `{'`, `'.join(set_by_clone)}`"
+        code, _, _ = self._git("rev-parse", "--verify", "--quiet", "main-worktree/HEAD")
+        if code == 1:                   # unborn
+            other = next((ref for ref in refs if not ref.startswith(PENDING_PREFIX)), None)
+            return f"refs exist while HEAD is unborn ({other})" if other else None
+        if code != 0:
+            return "git did not answer for HEAD"
+        code, out, _ = self._git("log", "-g", "--no-show-signature", "--format=%gs",
+                                 "main-worktree/HEAD")
+        history = out.decode("utf-8", "replace").splitlines()
+        if code != 0 or not history:
+            return "HEAD has a commit and no reflog"
+        if not history[-1].startswith("commit (initial)"):
+            return "the HEAD history does not begin with `commit (initial)`"
+        return None
+
+    def held_config(self) -> dict:
+        """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
+        pushed), from the local refs. Refuses when git does not answer, or when there is no local
+        ref, the remote was not read either and something may have come from it. A repository
+        started here goes on and `read_notice` says the policy was not read."""
+        for ref in (self.tracking_ref, self.pending_ref):
+            code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+            if code == 0:
+                break
+            if code != 1:
+                raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
+                               f"{err.strip() or code}")
+        else:
+            ref = None
+        # No pushed tip and no answer from the remote: what it declares is unknown.
+        unread = bool(self.read_refusal) and ref != self.tracking_ref
+        sign = self._remote_sign() if unread else None
+        self.never_reached = unread and sign is None
+        if ref is None:
+            if self.read_refusal and not self.never_reached:
+                raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
+                               f"'{self.branch}', so whether the repository has a store, and what "
+                               f"it allows, is unknown; restore access to remote '{self.remote}' "
+                               f"and run it again. It is not taken for a repository started here: "
+                               f"{sign}. Tried: {self.read_refusal['message']}")
+            return {}
+        blob = self._snapshot(out.decode().strip()).blobs.get(CONFIG_PATH)
+        return _specs_namespace(self._texts([blob])[blob] if blob else None)
 
     def _parent(self, commit: str) -> str | None:
         """A commit's first parent, memoized: a commit never changes, so it is asked once."""
@@ -429,19 +586,49 @@ class GitBackend(SpecBackend):
     # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
     # read ever waits on the network.
     fetch_on_read = True
+    read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
+    # What the elements read could not give. A fetch that answers says nothing about it, so it is
+    # kept apart and only a new read of the elements clears it.
+    element_refusal: dict | None = None
 
-    def index_signature(self) -> tuple[str | None, str | None]:
-        """`(tip, pending)` as the refs stand, read without the network: it changes exactly when
-        a read would see a different set of specs."""
+    def index_signature(self) -> tuple:
+        """`(tip, pending, refusal code)` as they stand, read without the network: it changes
+        exactly when a read would answer differently."""
         self._tip_memo = None
-        return self._heads()
+        return (*self._heads(), (self.read_refusal or self.element_refusal or {}).get("code"))
 
     def refresh_remote(self) -> None:
-        """One fetch of the store branch, for a background caller; a refusal is swallowed."""
+        """One fetch of the store branch, for a background caller; a refusal is kept for
+        `read_notice`."""
         try:
             self._fetch(resolve=False)
-        except BackendRefusal:
-            pass
+            if self.element_refusal:            # the person may have brought the object back
+                self._tip_memo = None
+                for kind in elements.KINDS:
+                    self.read_elements(kind)
+        except BackendRefusal as refused:
+            self.read_refusal = refused.err
+
+    def read_notice(self) -> dict | None:
+        """What to tell a reader while the last store read stands refused, or a ref of the store
+        went unread; None otherwise."""
+        err = self.read_refusal or self.element_refusal
+        if not err:
+            unread = self.tip_unread or self.pending_unread
+            if not unread:
+                return None
+            return {"code": "sp-store-read-refused", "refusal": "sp-git-ref-unread",
+                    "message": "a ref of the store could not be read, so specs may be missing "
+                               "from this answer or out of date: "
+                               + normalize_paths(unread, self.repo_root)}
+        said = ("the role policy could not be read and remote "
+                f"'{self.remote}' was never reached from this repository, so nothing was checked "
+                "against it: " if self.never_reached else
+                "the store read was refused, so what the store branch holds "
+                "(configuration, milestones) may be missing or out of date: ")
+        return {"code": "sp-store-read-refused", "refusal": err.get("code"),
+                "message": said + normalize_paths(str(err.get("message")), self.repo_root),
+                **({"remedy": err["remedy"]} if err.get("remedy") else {})}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
@@ -462,10 +649,12 @@ class GitBackend(SpecBackend):
         if not (self._fetched_fresh() or os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
                 or self._cache_fresh() or not self.fetch_on_read):
             self._fetch(resolve=False)
-        self._seen_pending = None
+        self._seen_pending, self.pending_unread = None, None
         tip = self._local_tip()
-        pending = self._seen_pending[0] if self._seen_pending else self._pending()
-        self._tip_memo = (time.monotonic(), tip, pending)
+        pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
+        # An unanswered read is never memoized: a write inside the window would trust the None.
+        self._tip_memo = None if self.pending_unread or self.tip_unread \
+            else (time.monotonic(), tip, pending)
         self._memo_own = False
         return tip, pending
 
@@ -476,8 +665,13 @@ class GitBackend(SpecBackend):
         if tip is None:
             return _Tree(self, {})
         if tip not in self._snapshots:
-            listing = self._git_ok("listing the store tree", "ls-tree", "-r", "-z",
-                                   "--full-tree", tip, "--", SPECS_DIR, CONFIG_PATH)
+            code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
+                                           SPECS_DIR, CONFIG_PATH)
+            if code != 0:
+                what = f"git failed while listing the store tree: {err.strip() or code}"
+                if code == GIT_NO_ANSWER:
+                    raise _refusal("sp-git-failed", what, action="listing the store tree")
+                raise self._lost("sp-git-failed", what, action="listing the store tree")
             blobs: dict[str, str] = {}
             for record in listing.split(b"\0"):
                 if not record:
@@ -577,7 +771,11 @@ class GitBackend(SpecBackend):
             pos = 0
             for blob in missing:
                 newline = out.index(b"\n", pos)
-                size = int(out[pos:newline].split(b" ")[2])
+                header = out[pos:newline].split(b" ")
+                if len(header) != 3:            # `<oid> missing`: one line, no content
+                    raise self._lost("sp-git-object-missing", f"object {blob} of branch "
+                                     f"'{self.branch}' is not in this clone")
+                size = int(header[2])
                 self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
                 pos = newline + 1 + size + 1
         return {blob: self._blob_text[blob] for blob in blobs}
@@ -1005,18 +1203,56 @@ class GitBackend(SpecBackend):
         name = out.partition("<")[0].strip() if code == 0 else ""
         return name if name and "@" not in name else None
 
+    def read_elements(self, kind: str) -> tuple[list[dict], list[str]]:
+        """`list_elements` that never raises: what git cannot give is left out and said by
+        `read_notice`, a refused fetch as `read_refusal`, the rest as `element_refusal`."""
+        try:
+            rows = self.list_elements(kind)
+            self.element_refusal = None
+            return rows
+        except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-git-fetch-failed":
+                self.read_refusal = refused.err     # only a fetch that answers clears it
+        # One element git cannot give must not empty the list: read them one by one.
+        texts, lost = {}, {}
+        try:
+            snapshot = self._view()
+            for path in snapshot:
+                ident = elements.ident_of(kind, path)
+                if ident:
+                    try:
+                        texts[ident] = snapshot[path][1]
+                    except BackendRefusal as refused:
+                        lost[ident] = refused.err
+        except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-git-fetch-failed":
+                self.read_refusal = refused.err
+            else:
+                self.element_refusal = refused.err
+            return [], []
+        if lost:
+            first = next(iter(lost.values()))
+            self.element_refusal = {
+                "code": first.get("code"), "remedy": first.get("remedy"),
+                "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be "
+                           f"read and is left out: {first.get('message')}"}
+        else:
+            self.element_refusal = None
+        rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
+        return ([row for _, row in rows if row is not None],
+                [ident for ident, row in rows if row is None])
+
     # -- configuration on the branch ------------------------------------------ #
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
-        text = self._config_at(self._tip(), self._pending())
-        if text is None:
-            return {}
         try:
-            value = json.loads(text)
-        except ValueError:
-            return {}
-        specs = value.get("specs") if isinstance(value, dict) else None
-        return specs if isinstance(specs, dict) else {}
+            return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+        except BackendRefusal as refused:
+            if not self._config_warned:             # one command asks several times
+                self._config_warned = True
+                print("warning: the store's quenching.json could not be read, so what it sets is "
+                      f"not applied: {refused.err['message']}", file=sys.stderr)
+            raise
 
     def _config_text(self, _snapshot=None) -> str | None:
         """The raw `quenching.json` at the current tracking tip, an unsent local edit laid over
@@ -1027,7 +1263,7 @@ class GitBackend(SpecBackend):
         else:
             self._seen_pending = None
             tip = self._local_tip()
-            pending = self._seen_pending[0] if self._seen_pending else self._pending()
+            pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
         return self._config_at(tip, pending)
 
     def _config_at(self, tip: str | None, pending: str | None) -> str | None:
@@ -1038,10 +1274,8 @@ class GitBackend(SpecBackend):
                 theirs = self._snapshot(tip).blobs.get(CONFIG_PATH)
                 held = str(self._merged_config(was, mine, theirs) or theirs)
                 return self._texts([held])[held]
-        if tip is None:
-            return None
-        code, out, _ = self._git("cat-file", "blob", f"{tip}:{CONFIG_PATH}")
-        return out.decode("utf-8") if code == 0 else None
+        blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
+        return self._texts([blob])[blob] if blob else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
@@ -1078,6 +1312,7 @@ class GitBackend(SpecBackend):
         """The one write path: `sync=False` moves only the local pending ref, `sync=True`
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
+        require_store_writes()
         if apply is not None:
             apply = self._recording(apply)
         heads = getattr(self, "_tip_memo", None)
@@ -1336,7 +1571,7 @@ class GitBackend(SpecBackend):
         `pending_state` reports an empty commit as nothing pending, the next sync retires it
         without pushing, and the next write starts its operations and date afresh."""
         if self.read_only:
-            raise _refusal("sp-git-read-only", f"the store mirror at {self.mirror_dir} is "
+            raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         for attempt in range(MAX_ATTEMPTS):
@@ -1461,7 +1696,7 @@ class GitBackend(SpecBackend):
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
         push, with `cardFailures` when a card could not follow it."""
         if self.read_only:
-            raise _refusal("sp-git-read-only", f"the store mirror at {self.mirror_dir} is "
+            raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
@@ -1571,7 +1806,10 @@ class GitBackend(SpecBackend):
             code, _, _ = self._git("update-ref", "-d", self.pending_ref, sent)
             if code == 0:
                 return
-            current = self._pending()
+            try:
+                current = self._pending()
+            except BackendRefusal:
+                return              # the push landed; the next sync retires the ref
             if current is None:
                 # Only a sync deletes the pending ref (a local write keeps it, empty if need be),
                 # so another sync already retired what this one sent.
@@ -1944,30 +2182,51 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     url = origin_url(repo)
     if not url:
         return None, {"code": "sp-git-no-remote", "exit": 2,
-                      "message": f"the git store needs a '{DEFAULT_REMOTE}' remote in {repo}; "
+                      "message": f"the git store needs a '{DEFAULT_REMOTE}' remote in {normalize_paths(repo)}; "
                                  "no spec was read or written"}
     backend = GitBackend(repo, mirror_dir=mirror_dir, remote_url=url)
     _STORES[key] = backend
     return backend, {}
 
 
+def held_config(root: str) -> tuple[dict, dict | None]:
+    """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
+    for a configuration that could not be read, which a write must not take for an empty one."""
+    backend, err = open_git_backend(root)
+    if err or backend is None:
+        return {}, err
+    try:
+        return backend.held_config(), None                 # type: ignore[union-attr]
+    except BackendRefusal as refused:
+        return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                    "message": "the role policy could not be read from the store branch, so "
+                               f"nothing was written; run it again: {refused.err['message']}"}
+
+
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
-    """`(elements, unreadable ids)` for the config loader; empty when unreadable."""
+    """`(elements, unreadable ids)` for the config loader; empty when unreadable, and a refused
+    read is kept for `refused_read`."""
     backend, err = open_git_backend(root)
     if err or backend is None:
         return [], []
-    try:
-        return backend.list_elements(kind)                 # type: ignore[union-attr]
-    except BackendRefusal:
-        return [], []
+    return backend.read_elements(kind)                     # type: ignore[union-attr]
 
 
 def branch_config(root: str) -> dict:
-    """The branch's specs-axis configuration for the config loader; {} when unreadable."""
+    """The branch's specs-axis configuration for the config loader; {} when unreadable, and a
+    refused read is kept for `refused_read`."""
     backend, err = open_git_backend(root)
     if err or backend is None:
         return {}
     try:
         return backend.read_config()                       # type: ignore[union-attr]
-    except BackendRefusal:
+    except BackendRefusal as refused:
+        backend.read_refusal = refused.err                 # type: ignore[union-attr]
         return {}
+
+
+def refused_read(root: str) -> dict | None:
+    """The `read_notice` of the repository's store, when this process opened one and a read of it
+    stands refused until a later fetch answers; None otherwise."""
+    backend = _STORES.get((os.path.abspath(find_repo_root(root)), ""))
+    return backend.read_notice() if backend else None

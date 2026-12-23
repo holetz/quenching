@@ -87,7 +87,9 @@ CATALOG: dict[str, Row] = {
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
-    **_rows("git", "write", "commit", "worktree link", "worktree add", "specs", "workarea"),
+    # `--renew` pushes the reservation to the remote, which a write tool never reaches.
+    "git_commit": Row("git", ("commit",), "write", hidden=frozenset({"renew"})),
+    **_rows("git", "write", "worktree link", "worktree add", "specs", "workarea"),
     **_rows("git", "external", "push", "pr create", "pr record"),
     # `spec` stamps the `merge` record once the PR merged, as the CLI's `--spec` does: the
     # record is not a gated decision (the approval already covers the close-out).
@@ -188,7 +190,9 @@ CATALOG: dict[str, Row] = {
     # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
     # it writes nothing, the record and the artifact are the release flow's.
     **_rows("specs", "external", "test-cost"),
-    "specs_agent_time": Row("specs", ("agent-time",), "write", hidden=frozenset({"opencode_db"})),
+    # `--overwrite` discards recorded numbers: a person types it on the CLI.
+    "specs_agent_time": Row("specs", ("agent-time",), "write",
+                            hidden=frozenset({"opencode_db", "overwrite"})),
 }
 
 
@@ -616,7 +620,7 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
     try:
         if not isinstance(args, dict):
             raise ToolArgs("`arguments` must be an object")
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, row.cls != "read" and row.pillar in ("git", "specs"))
         cmd, as_json = argv(row, {k: v for k, v in args.items() if k != "root"}, root)
     except ToolArgs as exc:
         return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True

@@ -20,9 +20,9 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.common.config import config_name
 from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import revise, valid_id
+from quenching.specs.elements import absorb, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
-                                        spec_plan)
+                                        spec_plan, unread_milestone)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.roles import is_agent_run
@@ -39,9 +39,15 @@ def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
 def unknown(field: str, value: str, cfg: dict) -> dict:
     """The refusal for an id `specs.milestones` does not declare."""
     known = [i["id"] for i in cfg.get(f"{field}s") or []]
+    if field == "milestone" and unread_milestone(value, cfg):
+        refused = any(i.get("code") == "sp-store-read-refused" for i in cfg["planIssues"])
+        cause = ("the read was refused (see `storeRead`)" if refused
+                 else "its element is no JSON object (see `cq specs doctor`)")
+        why = f"could not be read from the store — {cause}, so it may exist and nothing was written"
+    else:
+        why = f"is no {field} of the store — declare it in `specs.{field}s`"
     return {"ok": False, "code": f"sp-unknown-{field}", "given": value, "known": known,
-            "message": f"`{value}` is no {field} of the store — declare it in "
-                       f"`specs.{field}s` (known: {', '.join(known) or 'none'})"}
+            "message": f"`{value}` {why} (known: {', '.join(known) or 'none'})"}
 
 
 def _ids(values) -> list[str]:
@@ -326,22 +332,34 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             # Runs again over a newer view after a lost push: everything is read from it.
             listed = specs.get("milestones")
             listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
-            entry = next((e for e in listed if _is_entry(e, ident)), None)
+            dropped = [e for e in listed if _is_entry(e, ident)]
+            entry = dropped[0] if dropped else None
             without = None if entry is None else \
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
             if remove:
                 return None, without
+            listed_as = []
+            for one in dropped:
+                clean = {k: v for k, v in one.items() if v not in (None, "", [])}
+                clean["id"] = ident
+                if "doneWhen" in clean:
+                    clean["doneWhen"] = done_when(clean["doneWhen"])
+                listed_as.append(clean)
             before = current
-            if before is None and entry is not None:
-                before = {k: v for k, v in entry.items() if v not in (None, "", [])}
-                before["id"] = ident
-                if "doneWhen" in before:
-                    before["doneWhen"] = done_when(before["doneWhen"])
+            if before is None and listed_as:
+                before = listed_as[0]          # the one the list's reader reads
             item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at,
                                     actor=author, agent=agent, why=why)
-            said.update(created=before is None, replaced=replaced)
+            said.pop("discarded", None)        # this runs again after a lost push
             if current is None and entry is not None and item == before:
-                return None, None          # nothing changes: the entry stays where it is
+                said.update(created=False, replaced=replaced)
+                return None, None          # nothing changes: the entries stay where they are
+            item, discarded = absorb(item, listed_as if current is not None else listed_as[1:],
+                                     at=at, actor=author, agent=agent)
+            if discarded:
+                said["discarded"] = discarded
+                replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
+            said.update(created=before is None, replaced=replaced)
             return item, without
 
         backend.update_element("milestone", ident, write)
@@ -369,7 +387,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     item = {**item, "state": milestone_state(item)}
     out.emit(args.json, {"ok": True, "milestone": item, **said},
              "\n".join([_line("milestone", item)]
-                       + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]))
+                       + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
+                       + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
+                          for k, v in said.get("discarded", {}).items()]))
     return 0
 
 

@@ -32,9 +32,10 @@ from quenching.common.git import _git_run, path_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
-from quenching.git.inventory import InventoryRefusal, build_inventory
+from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
+from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
 from quenching.specs.selective import WINDOW_COMMANDS, load_release_window
 
 REF = "refs/quenching/release-window"
@@ -91,6 +92,7 @@ def read(repo: str) -> tuple[str | None, dict | None]:
 
 
 def _make(repo: str, window: dict) -> str:
+    require_store_writes()
     blob = _run(repo, "hash-object", "-w", "--stdin",
                 stdin=json.dumps(window, indent=2, sort_keys=True) + "\n").strip()
     tree = _run(repo, "mktree", stdin=f"100644 blob {blob}\t{FILE}\n").strip()
@@ -99,6 +101,7 @@ def _make(repo: str, window: dict) -> str:
 
 def _swap(repo: str, new: str | None, expected: str | None) -> bool:
     """Move the ref from `expected` to `new` (None: absent): False when another writer won."""
+    require_store_writes()
     code, out, err = _git_run(repo, "push", "--quiet", "--porcelain",
                               f"--force-with-lease={REF}:{expected or ''}", "--", REMOTE,
                               f"{new or ''}:{REF}")
@@ -215,9 +218,15 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
 
 def risk(root: str, at=None) -> dict | None:
     """The open window as `cq specs context` shows it, None when none is open. Without a declared
-    integration branch or an `origin` no window can exist, and the remote is not read."""
-    if not declared_flow(load_config(root, detect_provider_info=False))[0] or not _has_remote(root):
+    integration branch or an `origin` no window can exist, and the remote is not read; an
+    integration branch that cannot be read is `unreadable`, never no window."""
+    cfg = load_config(root, detect_provider_info=False)
+    integration = declared_flow(cfg)[0]
+    malformed = None if integration else _malformed_flow(cfg)
+    if not (integration or malformed) or not _has_remote(root):
         return None
+    if malformed:
+        return {"status": "unreadable", "message": f"{cfg['path']}: {malformed}"}
     try:
         _sha, window = read(root)
     except WindowError as exc:
@@ -256,7 +265,14 @@ def _open(args, repo: str) -> int:
     if flow["flow"] != "integration":
         return _refuse(args, "git-window-trunk", "a release window needs "
                        "shared.git.integrationBranch: the trunk flow has no merge to hold")
-    listed = {row["spec"]: row for row in build_inventory(repo, cfg, flow, REMOTE)["specs"]}
+    inventory = build_inventory(repo, cfg, flow, REMOTE)
+    listed = {row["spec"]: row for row in inventory["specs"]}
+    held = [row for row in inventory["doubtful"] if row["spec"] in ids]
+    if held:
+        doubted = [row["spec"] for row in held]
+        return _refuse(args, "git-window-doubtful-spec", "an equal patch on the primary is a doubt, "
+                       f"not a proof; a person decides: {', '.join(doubted)}", specs=doubted,
+                       remedy="; ".join(doubt_text(row) for row in held))
     missing = [i for i in ids if i not in listed]
     if missing:
         return _refuse(args, "git-window-not-in-inventory", "not waiting on the integration "
@@ -269,8 +285,13 @@ def _open(args, repo: str) -> int:
     if not _swap(repo, _make(repo, window), None):
         return _finding(args, "lost", "another release opened the window first",
                         window=read(repo)[1])
-    emit(args.json, {"ok": True, "opened": True, "window": window},
-         f"release window open for {release}: {len(window['files'])} files")
+    # accepted here, refused later by `promotion-branch`: say so now
+    doubts = {i: [d["sha"] for d in listed[i]["doubts"]] for i in ids if listed[i]["doubts"]}
+    note = (f"in doubt on the primary: {', '.join(doubts)}; a person decides before the promotion, "
+            "`cq git inventory --doubts` lists every sha") if doubts else ""
+    emit(args.json, {"ok": True, "opened": True, "window": window,
+                     **({"doubts": doubts, "note": note} if doubts else {})},
+         f"release window open for {release}: {len(window['files'])} files" + (f"\n{note}" if note else ""))
     return OK
 
 
@@ -384,6 +405,8 @@ def _check(args) -> int:
 def cmd_window(args) -> int:
     if args.action == "check":   # what git cannot answer is a held PR (exit 1), never a refusal
         return _check(args)
+    if args.action != "show" and (locked := stamp_refusal("the release window ref")):
+        return emit_err(args.json, locked)
     code, top, _err = _git_run(os.getcwd(), "rev-parse", "--show-toplevel")
     if code != 0 or not _has_remote(top.strip()):
         return _refuse(args, "git-window-no-remote",
@@ -392,5 +415,5 @@ def cmd_window(args) -> int:
         return {"open": _open, "close": _close, "show": _show}[args.action](args, top.strip())
     except (WindowError, claims.ClaimError) as exc:
         return _refuse(args, "git-window-git", str(exc))
-    except (GitFlowRefusal, InventoryRefusal) as exc:
+    except (GitFlowRefusal, InventoryRefusal, BackendRefusal) as exc:
         return emit_err(args.json, exc.err)

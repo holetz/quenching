@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from quenching.common.paths import claude_dashed, claude_legacy_name
+from quenching.common.remote import without_credentials
 
 
 def _load_patterns():
@@ -110,6 +111,16 @@ def _home() -> str:
     return home if len(home) > 1 else ""
 
 
+def _homes() -> list[str]:
+    """`$HOME` as given and as the filesystem resolves it, longest first: git and the tools name
+    the real path when the home is reached through a symlink."""
+    home = _home()
+    if not home:
+        return []
+    real = os.path.realpath(home).rstrip("/\\")
+    return sorted({home, real} if len(real) > 1 else {home}, key=len, reverse=True)
+
+
 def _home_slug(home: str) -> str:
     """A regex for the prefix Claude Code gives a project directory under `home`, in the current
     spelling or the older one (`common.paths`): `/a/b_c` → `-a-b-c` or `-a-b_c`. Never cut at the
@@ -185,11 +196,15 @@ def normalize_paths(text: str, root: str | None = None) -> str:
         for top in sorted(tops, key=len, reverse=True):
             text = re.sub(re.escape(top) + r"[/\\]", "", text)
             text = re.sub(re.escape(top) + r"(?![\w./\\-])", ".", text)
-    home = _home()
-    if home:
+    for home in _homes():
         text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
         text = re.sub(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>", text)
     return text
+
+
+def shown_error(text: str) -> str:
+    """A tool's own words as a message may carry them: no credential and no whole home path."""
+    return normalize_paths(without_credentials(text))
 
 
 def guard_text(text: str, root: str | None = None,
