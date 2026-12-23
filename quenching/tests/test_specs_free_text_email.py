@@ -8,7 +8,6 @@ import pathlib
 import random
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -17,6 +16,7 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from _timing import assert_linear
 from quenching.mcp import cli as mcp_cli
 from quenching.specs import okrs, roles
 from quenching.specs.backends.memory import MemoryBackend
@@ -70,22 +70,35 @@ class TheExemption(unittest.TestCase):
 
 
 class TheLinearTime(unittest.TestCase):
-    SIZE = 1_000_000
+    """CPU time and a ratio between two sizes, so a loaded runner changes nothing (spec 2863)."""
 
-    def test_a_megabyte_is_checked_at_once(self):
-        half = self.SIZE // 2
-        for name, text in (("no-at", "a" * self.SIZE), ("domain", "a@" + "a" * self.SIZE),
-                           ("local", "a" * self.SIZE + "@a"), ("labels", "a@" + "a." * half),
-                           ("ats", "a@" * half), ("remotes", " git@a:" * (self.SIZE // 8)),
-                           ("dots", "git@a:" + "." * self.SIZE),
-                           ("invisible", "a@" + "a\u200b" * half),
-                           ("x-labels", "a@1" + ".x" * half + "y"),
-                           ("numbers", "a@" + "1." * half + "b")):
+    SMALL = 50_000
+
+    @staticmethod
+    def rule(text):
+        has_email(text)
+        redact_email(text)
+
+    def test_the_time_grows_with_the_length_not_its_square(self):
+        for name, make in (("no-at", lambda n: "a" * n), ("domain", lambda n: "a@" + "a" * n),
+                           ("local", lambda n: "a" * n + "@a"),
+                           ("labels", lambda n: "a@" + "a." * (n // 2)),
+                           ("all-ats", lambda n: "@" * n), ("ats", lambda n: "a@" * (n // 2)),
+                           ("remotes", lambda n: " git@a:" * (n // 8)),
+                           ("dots", lambda n: "git@a:" + "." * n),
+                           ("invisible", lambda n: "a@" + "a\u200b" * (n // 2)),
+                           ("x-labels", lambda n: "a@1" + ".x" * (n // 2) + "y"),
+                           ("numbers", lambda n: "a@" + "1." * (n // 2) + "b")):
             with self.subTest(name=name):
-                started = time.monotonic()
-                has_email(text)
-                redact_email(text)
-                self.assertLess(time.monotonic() - started, 10)
+                assert_linear(self, self.rule, make, self.SMALL)
+
+    def test_the_measure_refuses_a_quadratic_rule(self):
+        def quadratic(text):
+            for start in range(0, len(text), 20):
+                text[start:].count("@")
+
+        with self.assertRaises(AssertionError):
+            assert_linear(self, quadratic, lambda n: "@" * n, self.SMALL)
 
 
 class TheGluedAndTheInvisible(unittest.TestCase):
