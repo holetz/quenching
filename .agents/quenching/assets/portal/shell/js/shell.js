@@ -3,7 +3,8 @@
 // "/screens/<id>.js". A atualização ao vivo é polling de "/api/shell" com ETag.
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo,
-  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural,
+  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural, api, changed,
+  refusalText,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé.
@@ -101,7 +102,7 @@ function Nav({ data, active, status }) {
   const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only;
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
-      ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, hot: awaited.has(p.id),
+      ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, overlap: i ? 0 : p.summary.overlap || 0, hot: awaited.has(p.id),
       down: p.summary.state === "unknown" && p.summary.reason,
     })));
     return { id, items, open: id === "overview" || !closed.includes(id) || items.some((i) => i.key === active) };
@@ -109,7 +110,7 @@ function Nav({ data, active, status }) {
   const badge = (n, hot) => html`<span class=${"count" + (hot ? " count-hot" : "")} role="img"
     aria-label=${plural(n, "item pede atenção", "itens pedem atenção")}>${n}</span>`;
   const group = (g) => {
-    const sum = g.items.reduce((n, i) => n + i.waiting, 0);
+    const sum = g.items.reduce((n, i) => n + i.waiting - i.overlap, 0);
     return html`<div class="nav-group" data-section=${g.id} key=${g.id}>
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
         <span>${SECTION_TITLES[g.id] || g.id}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false) : null}
@@ -277,6 +278,42 @@ function useRouteFocus(route, title, main) {
   return message;
 }
 
+// As escritas que só este clone tem. Enquanto o servidor envia, o shell é lido de novo a cada segundo; o primeiro envio
+// só aparece se demorar; depois, o que falhou ou ficou para trás.
+function Unsent({ state, stamp, main }) {
+  const [error, setError] = useState("");
+  const sending = Boolean(state && state.sending);
+  const shown = Boolean(state && (!state.sending || state.code || state.slow));
+  useEffect(() => {
+    if (!sending) return undefined;
+    const timer = setTimeout(changed, 1000);
+    return () => clearTimeout(timer);
+  }, [sending, stamp]);
+  // o aviso some depois de "Tentar enviar": o foco vai para o conteúdo, não para o `body`
+  const asked = useRef(false);
+  useEffect(() => {
+    if (shown || !asked.current) return;
+    asked.current = false;
+    if (main.current && document.activeElement === document.body) main.current.focus({ preventScroll: true });
+  }, [shown]);
+  if (!shown) return null;
+  const retry = async () => {
+    if (sending) return;
+    asked.current = true;
+    setError("");
+    try { await api("/api/send", { method: "POST", body: {} }); } catch (e) { setError(e.message); }
+  };
+  // o motivo vem do `code`: o texto do remoto não vai para a tela
+  const why = state.sending && state.slow ? "Enviando ao remoto…"
+    : state.code === "sp-git-stale-write"
+    ? "A mesma spec mudou aqui e no remoto. No terminal, `cq specs push` diz como recuperar o texto local; descarte com `cq specs push --drop <id>` e reaplique a mudança."
+    : state.code ? refusalText(state.code, "") || "O envio falhou; veja o motivo com `cq specs push` no terminal." : "O envio não foi feito.";
+  return html`<div class="notice notice-unsent" role="status" data-test="unsent">
+    <p><strong>Escritas só neste clone:</strong> ${plural(state.writes, "escrita ainda não chegou", "escritas ainda não chegaram")} ao remoto. <span data-test="unsent-why">${error || why}</span></p>
+    <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"
+      onClick=${retry}>${sending ? "Enviando…" : "Tentar enviar"}</button></div>`;
+}
+
 function isTyping(target) {
   return target instanceof Element && (target.closest("input, textarea, select, [contenteditable=\"true\"]") !== null);
 }
@@ -349,6 +386,7 @@ function App() {
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} /></div>` : null}
+        ${data ? html`<${Unsent} state=${data.unsent} stamp=${shell.stamp} main=${mainRef} />` : null}
         ${main}
       </main>
     </div>

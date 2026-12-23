@@ -8,11 +8,12 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_tarefas as tarefas_tests
 from test_specs_git_backend import _sh
 from test_specs_notes import PEOPLE, Store
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, revisao
+from quenching.portal.panels import all_panels, revisao, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends import git as git_mod
@@ -97,7 +98,7 @@ class Reading(Portal):
         self.assertEqual(["a question"], [n["text"] for n in self.get("notes?milestone=m1")["notes"]])
         self.assertEqual(["a risk"], [n["text"] for n in self.get("notes?subject=risk&spec=1")["notes"]])
         _, shell = self.call("GET", "/api/shell")
-        self.assertEqual([("note", "2 notas não lidas")], [(i["kind"], i["title"]) for i in shell["inbox"]])
+        self.assertEqual([("note", "1 nota não lida")], [(i["kind"], i["title"]) for i in shell["inbox"]])
         for query in ("since=--all", "subject=nope", "milestone=--open"):
             self.assertIn(self.call("GET", f"/api/panels/revisao/notes?{query}")[0], (404, 422), query)
 
@@ -158,6 +159,75 @@ class Writing(Portal):
         self.portal.read_only = True
         for write in ("message", "read", "place"):
             self.assertEqual(403, self.post(write, {})[0], write)
+
+
+class Deciding(Portal):
+    """A question is one thing: answered from Decidir it leaves both screens, and the sums count it once."""
+
+    def setUp(self):
+        super().setUp()
+        self.portal = srv.Portal(self.a, TOKEN, lender=store_loan, port=PORT,
+                                 panels=[self.panel, tarefas.Tarefas(loan=store_loan)])
+
+    def decide(self, **kw):
+        status, data = self.call("GET", "/api/panels/tarefas/decide", **kw)
+        self.assertEqual(200, status, data)
+        return [i for i in data["items"] if i.get("note")]
+
+    def shell(self):
+        status, data = self.call("GET", "/api/shell")
+        self.assertEqual(200, status, data)
+        return data
+
+    def test_the_answer_of_a_question_item_takes_it_off_both_screens(self):
+        self.note(self.a, "1", "which date?", "question", actor="bruno")
+        self.note(self.a, "milestone:m1", "which scope?", "decision", actor="bruno")
+        items = {i["subject"]: i for i in self.decide()}
+        self.assertEqual({"question", "decision"}, set(items))
+        for item in items.values():
+            self.assertEqual(["note"], item["actions"])
+            kind = next(k for k in ("spec", "milestone", "project") if item.get(k))
+            status, data = self.post("message", {"kind": kind, "id": item[kind], "subject": item["subject"],
+                                                 "text": "friday", "reply": item["note"]})
+            self.assertEqual(200, status, data)
+        self.assertEqual([], self.decide())
+        self.assertEqual([], [n for n in self.get("notes")["notes"] if n["unread"] or n["open"]])
+
+    def test_an_agents_answer_leaves_the_question_unread(self):
+        note = self.note(self.a, "1", "which date?", "question", actor="bruno")
+        self.post("message", {"kind": "spec", "id": "1", "subject": "question", "text": "x",
+                              "reply": note["id"]}, agent=True)
+        rows = {n["id"]: n for n in self.get("notes")["notes"]}
+        self.assertTrue(rows[note["id"]]["unread"])
+
+    def test_each_open_question_counts_once_in_the_sums(self):
+        for spec, text in (("1", "a?"), ("1", "b?"), ("2", "c?")):
+            self.note(self.a, spec, text, "question", actor="bruno")
+        self.note(self.a, "2", "a risk", actor="bruno")
+        shell = self.shell()
+        panels = {p["id"]: p["summary"] for p in shell["panels"]}
+        self.assertEqual((4, 3), (panels["revisao"]["waiting"], panels["revisao"]["overlap"]))
+        self.assertEqual(3, len(self.decide()))
+        self.assertEqual(4, sum(p["waiting"] - p["overlap"] for p in panels.values()))
+        self.assertEqual(["1 nota não lida"], [i["title"] for i in shell["inbox"] if i["panel"] == "revisao"])
+        self.assertEqual(4, len(shell["inbox"]))
+        self.assertEqual(4, len(self.get("notes")["notes"]))
+
+
+class WithoutNotes(tarefas_tests.StoreCase):
+    """A store that keeps no notes: the card of a spec, milestone or project asks and gets nothing, not a refusal."""
+
+    def test_the_notes_read_answers_empty(self):
+        portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
+        for query in ("spec=1", "milestone=m1", "project=p1"):
+            status, _, raw = portal.handle("GET", f"/api/panels/revisao/notes?{query}", HEADERS)
+            data = json.loads(raw)
+            self.assertEqual((200, []), (status, data.get("notes")), data)
+
+    def test_the_reason_the_screen_shows_is_in_portuguese(self):
+        portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
+        _, _, raw = portal.handle("GET", "/api/shell", HEADERS)
+        self.assertIn("não guarda notas", json.loads(raw)["panels"][0]["summary"]["reason"])
 
 
 class Placing(Portal):
