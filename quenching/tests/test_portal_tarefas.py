@@ -15,12 +15,15 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_okrs as okr_tests
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, roles, store_loan
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.git import _STORES
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -92,6 +95,24 @@ class StoreCase(unittest.TestCase):
 
     def cards(self, data):
         return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class SpecOkrs(okr_tests.VerbFixture):
+    def test_the_spec_view_lists_the_key_results_it_contributes_to(self):
+        ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa")).rsplit("/", 1)[1].split(".")[0]
+        panel, ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+
+        def shown():
+            _STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            store_loan._ANSWERS.clear()
+            return panel.spec(ctx, {"id": ident})["okrs"]
+
+        self.assertEqual([], shown())
+        self.cli("okr-set", "o1", "--name", "Cadastro", "--kr", json.dumps(okr_tests.SHARE))
+        self.cli("okr-link", ident, "o1", "adesao", "--why", "muda o cadastro")
+        self.assertEqual([("o1", "Cadastro", "Adesão", "linked")],
+                         [(r["objective"], r["objectiveName"], r["resultName"], r["status"]) for r in shown()])
 
 
 class Levels(StoreCase):

@@ -475,6 +475,8 @@ def _add_okr_set(sub) -> None:
                                                  "participation, name, when, how, unit, "
                                                  "direction, combine, baseline, target")
     sp.add_argument("--why", help="why this change, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if `okrs` still answers this `version` (empty: new)")
 
 
 def _add_okr_link(sub) -> None:
@@ -492,6 +494,9 @@ def _add_okr_link(sub) -> None:
     sp.add_argument("--evidence", help="the command, report or calculation behind the value")
     sp.add_argument("--why", help="one line: what this spec's share is")
     sp.add_argument("--remove", action="store_true", help="retire the contribution")
+    sp.add_argument("--motive", help="why it is corrected or retired, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the contribution still has this `version` (empty: none)")
 
 
 def _add_okrs(sub) -> None:

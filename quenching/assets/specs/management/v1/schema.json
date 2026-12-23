@@ -744,6 +744,17 @@
       },
       "additionalProperties": true
     },
+    "contribution": {
+      "type": "object",
+      "description": "One spec's contribution to one key result, as stored, plus what `cq specs okrs` derives (spec 2798).",
+      "required": ["spec", "version"],
+      "properties": {
+        "spec": {"type": ["integer", "string"]},
+        "version": {"type": "string", "description": "what `okr-link --expect` compares"},
+        "left": {"type": "string", "enum": ["abandoned", "noEvidence", "outOfRange", "otherUnit"], "description": "why it is left out of the counts; absent when it counts"}
+      },
+      "additionalProperties": true
+    },
     "keyResult": {
       "type": "object",
       "description": "What an objective expects from a spec that contributes to it (spec 2796).",
@@ -759,7 +770,19 @@
         "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
         "baseline": {"type": "number"},
         "target": {"type": "number", "description": "of a participation: a number of specs"},
-        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`"}
+        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`", "additionalProperties": true, "properties": {
+          "specs": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "planned": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "pending": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "count": {"type": "integer", "description": "how many `specs` there are"},
+          "measured": {"type": ["number", "null"]},
+          "estimated": {"type": ["number", "null"]},
+          "progress": {"type": "object", "description": "of a measure: how far each total is from the baseline to the target, 0 to 1, or null with nothing to draw it against", "properties": {"measured": {"type": ["number", "null"]}, "estimated": {"type": ["number", "null"]}}, "additionalProperties": true},
+          "abandoned": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "noEvidence": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "outOfRange": {"type": "array", "items": {"type": ["integer", "string"]}},
+          "otherUnit": {"type": "array", "items": {"type": ["integer", "string"]}}}},
+        "contributions": {"type": "array", "items": {"$ref": "#/$defs/contribution"}, "description": "the rows behind `totals`, planned and left-out ones included (`cq specs okrs`, spec 2798)"}
       },
       "additionalProperties": true
     },
@@ -768,6 +791,7 @@
       "description": "An objective and its key results (spec 2796).",
       "required": ["id", "name", "state"],
       "properties": {
+        "version": {"type": "string", "description": "what `okr-set --expect` compares, the history aside (spec 2798)"},
         "id": {"type": "string"},
         "name": {"type": "string"},
         "period": {"type": "object", "description": "`{start, end}` days, either optional"},

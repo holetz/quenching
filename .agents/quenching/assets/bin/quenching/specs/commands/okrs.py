@@ -21,9 +21,10 @@ from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, TEXT_
                                   contribution_problem, contributions, corrected, described,
                                   has_email, is_contribution, locked_change, objective_problems,
                                   printable, result_problems, results_of, STATES, summary,
-                                  totals, with_elements, writable)
+                                  totals, version_of, with_elements, writable)
 from quenching.specs.parse.fields import scalar_break, set_frontmatter_record
 from quenching.specs.roles import is_agent_run
+from quenching.specs.schema import is_abandoned
 
 _SET_FLAGS = ("name", "start", "end", "owner", "state", "text", "kr")
 
@@ -63,7 +64,30 @@ def _result_line(result: dict) -> str:
             + _totals_line(result))
 
 
-def _with_totals(items: list[dict], held: dict | None) -> tuple[list[dict], list[int]]:
+def _abandoned(backend, ids) -> set:
+    """The spec ids among `ids` that were given up: they leave every count."""
+    read = getattr(backend, "read_specs", None)
+    found = read([str(i) for i in ids]) if read and ids else {}
+    return {i for i in ids if (info := found.get(str(i))) and is_abandoned(
+        info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))}
+
+
+_LEFT = ("abandoned", "noEvidence", "outOfRange", "otherUnit")
+
+
+def _detailed(result: dict, held: dict, gone: set) -> dict:
+    """The key result with its `totals` and the `contributions` behind them, each with the
+    `version` a correction expects and, when it is left out of the counts, why (`left`)."""
+    total = totals(result, held, gone)
+    left = {i: key for key in _LEFT for i in total.get(key, ())}
+    rows = [{**held[i], "spec": i, "version": version_of(held[i]),
+             **({"left": left[i]} if i in left else {})}
+            for i in sorted(held, key=lambda i: (len(str(i)), str(i)))]
+    return {**result, "totals": total, "contributions": rows}
+
+
+def _with_totals(items: list[dict], held: dict | None,
+                 backend=None) -> tuple[list[dict], list[int]]:
     """`(objectives, unreadable specs)`: each key result with what the specs' contributions add
     up to. `held` is `{spec id: okr.json text}`; None (nothing to read them from) adds nothing."""
     if held is None:
@@ -73,8 +97,8 @@ def _with_totals(items: list[dict], held: dict | None) -> tuple[list[dict], list
     for spec, doc in read.items():
         for row in (doc or {}).get("contributions", []):
             rows.setdefault((str(row.get("okr")), str(row.get("kr"))), {})[spec] = row
-    out = [{**item, "keyResults": [{**r, "totals": totals(r, rows.get((item["id"],
-                                                                      str(r.get("id"))), {}))}
+    gone = _abandoned(backend, sorted({spec for found in rows.values() for spec in found}))
+    out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone)
                                    for r in results_of(item)]}
            if results_of(item) else item for item in items]
     return out, sorted(spec for spec, doc in read.items() if doc is None)
@@ -82,12 +106,23 @@ def _with_totals(items: list[dict], held: dict | None) -> tuple[list[dict], list
 
 def _totals_line(result: dict) -> str:
     total = result.get("totals") or {}
-    if not (total.get("specs") or total.get("planned")):
+    if not (total.get("specs") or total.get("planned") or total.get("abandoned")):
         return ""
     said = [f"{len(total['specs'])} spec(s)"]
     said += [f"{basis} {total[basis]}" for basis in BASES if total.get(basis) is not None]
     said += [f"{key} {len(total[key])}" for key in ("pending", "planned") if total.get(key)]
-    return f"\n      contributed: {' · '.join(said)}"
+    return (f"\n      contributed: {' · '.join(said)}"
+            + "".join(f"\n      not counted: {_left_line(row)}"
+                      for row in result.get("contributions", ()) if row.get("left")))
+
+
+_WHY_LEFT = {"abandoned": "the spec was abandoned", "noEvidence": "no evidence",
+             "outOfRange": "out of range or no number", "otherUnit": "another unit"}
+
+
+def _left_line(row: dict) -> str:
+    number = f" {row['value']} {row.get('unit') or ''}".rstrip() if "value" in row else ""
+    return printable(f"#{row['spec']}{number} — {_WHY_LEFT[row['left']]}")
 
 
 def _emit(args, out: Emitter, obj: dict, kind: str, human: str) -> int:
@@ -115,7 +150,8 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
     extra = {"unreadable": unreadable} if unreadable else {}
     backend = open_backend(root)[0] if items else None
     read = getattr(backend, "read_spec_artifacts", None)
-    items, broken = _with_totals(items, read(ARTIFACT) if read else None)
+    items = [{**o, "version": version_of(o)} for o in items]
+    items, broken = _with_totals(items, read(ARTIFACT) if read else None, backend)
     if broken:
         extra["unreadableContributions"] = broken
     ident = getattr(args, "okr", None)
@@ -129,6 +165,11 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
                  "\n".join(_line(o) for o in items)
                  or ("no objective could be read" if short or unreadable
                      else "no objectives — `cq specs okr-set`"))
+
+
+def _changed(what: str) -> dict:
+    return _refusal("sp-okr-changed", f"{what} changed since it was read: someone wrote it "
+                    "first, and nothing was written")
 
 
 def _is_entry(entry, ident: str) -> bool:
@@ -189,6 +230,7 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     at = activity.stamp(activity.now_utc())
     said: dict = {}
+    expected = getattr(args, "expect", None)
 
     def write(current: dict | None, specs: dict, linked: dict | None = None):
         # Runs again over a newer view after a lost push: everything is read from it.
@@ -201,6 +243,11 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         if problem:
             said["declared"] = problem
         listed = listed if isinstance(listed, list) else []
+        if expected is not None:
+            found = with_elements(listed, [current] if current else [])
+            seen = next((o for o in found if o["id"] == ident), None)
+            if version_of(seen) != expected:
+                raise BackendRefusal(_changed(f"objective `{ident}`"))
         # Every entry of the id leaves in this commit: the element wins, and what an entry holds
         # that it does not is recorded in its history and said in `discarded`.
         dropped = [e for e in listed if _is_entry(e, ident)]
@@ -324,6 +371,12 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
     okr, kr = args.okr.strip(), args.kr.strip()
     remove = bool(getattr(args, "remove", False))
     given, problem = _given(args)
+    motive = (getattr(args, "motive", None) or "").strip() or None
+    expected = getattr(args, "expect", None)
+    if motive and (scalar_break(motive) or has_email(motive) or not writable(motive)
+                   or len(motive) > TEXT_FIELDS["why"]):
+        problem = problem or (f"`--motive` is one line of at most {TEXT_FIELDS['why']} "
+                              "characters, with no e-mail")
     if problem:
         return out.emit_err(args.json, _refusal("sp-okr-invalid", problem))
     if remove and set(given) - {"why"}:
@@ -359,6 +412,9 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
                    "on the store branch")
         rows = doc["contributions"]
         row = next((r for r in rows if is_contribution(r, okr, kr)), None)
+        if expected is not None and version_of(row) != expected:
+            raise BackendRefusal(_changed(f"the contribution of spec {ident} to "
+                                          f"`{printable(okr)}` / `{printable(kr)}`"))
         if remove:
             if row is None:
                 refuse("sp-not-linked", f"spec {ident} holds no contribution to "
@@ -398,7 +454,7 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
         kept = [new if r is row else r for r in rows] if row is not None else [*rows, new]
         kept = [r for r in kept if r is not None]
         history = [*doc["history"], {**stamp, "field": f"{okr}/{kr}", "from": row, "to": new,
-                                     "why": given.get("why") if remove else None}]
+                                     "why": motive or (given.get("why") if remove else None)}]
         record = {**{k: str(v) for k, v in summary(kept).items()}, "date": iterations.today()}
         said.update(contribution=new, contributions=kept, record=record)
         text = json.dumps({"contributions": kept, "history": history}, indent=2,

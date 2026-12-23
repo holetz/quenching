@@ -572,6 +572,13 @@ class Tarefas(Panel):
                 "team": row.get("team") or None, "assignee": person_of(row),
                 "age_days": age_days(at)}
 
+    def _okrs(self, ctx: PortalContext, spec_id: str) -> list[dict[str, Any]]:
+        """The key results the spec contributes to, each row as `cq specs okrs` answers it."""
+        return [{**row, "objective": str(o["id"]), "objectiveName": str(o.get("name") or o["id"]),
+                 "resultName": str(r.get("name") or r.get("id"))}
+                for o in self._verb(ctx, "okrs").get("okrs") or () for r in o.get("keyResults") or ()
+                if isinstance(r, dict) for row in r.get("contributions") or () if str(row.get("spec")) == spec_id]
+
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
         spec_id = spec_ref(query.get("id"))
@@ -627,6 +634,7 @@ class Tarefas(Panel):
             "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
             "planned": str(planned)[:10] if planned else None,
             "due": service.get("due") or None, "due_via": service.get("dueVia"),
+            "okrs": self._okrs(ctx, str(status["id"])) if status.get("objectives") else [],
             "milestones": serves, "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
