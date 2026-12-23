@@ -30,7 +30,7 @@ from quenching.specs.commands import promote
 from quenching.specs.members import read_members
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
-from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
+from quenching.specs.parse.epics import (derive_composition, given_up, has_links, is_declared_epic,
                                          parse_items, task_after_problems)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
@@ -548,7 +548,9 @@ def cmd_next(args, root: str, out: Emitter) -> int:
             # the next question: a ready member goes to the orchestrator, everything else is
             # reported with the member state that holds it.
             ready = derived["ready"]
-            remaining = [i for i in derived["items"] if i["status"] != "done"]
+            # An epic is closed over its given-up members: they are not what keeps it open.
+            remaining = [i for i in derived["items"]
+                         if i["status"] != "done" and not (epic and given_up(i))]
             if ready:
                 obj = {"ok": True, "action": "orchestrate", **base,
                        "ready": [_composition_row(i) for i in ready],
@@ -565,7 +567,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
                 return 0
             if epic:
-                message = ("epic — every member is done; the autopilot closes it" if derived["items"]
+                settled = "done or abandoned" if any(map(given_up, derived["items"])) else "done"
+                message = (f"epic — every member is {settled}; the autopilot closes it" if derived["items"]
                            else "epic — no member yet; add one with `cq specs link add`")
                 obj = {"ok": True, "action": "blocked", "members": [], **base,
                        "message": message}
