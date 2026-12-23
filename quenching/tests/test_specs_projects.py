@@ -1,8 +1,6 @@
 """Projects (`quenching.specs.projects`): the element's rules, the join of the link lists, the
 scope, and the verbs over a temporary git store. Every project here is invented."""
 
-import contextlib
-import io
 import json
 import os
 import pathlib

@@ -45,7 +45,8 @@ def _read(args, root: str, out: Emitter):
                 if fc.in_scope(i, cfg, scope.get("team"), scope.get("area"))]
     rows, counts = fc.departures(archived, store["events"], cfg, policy["cycleStart"])
     infos = {str(i["id"]): i for i in store["open"] + store["archived"]}
-    return {"cfg": cfg, "backend": backend, "scope": scope, "store": store, "policy": policy, "day": day,
+    return {"cfg": cfg, "backend": backend, "scope": scope, "store": store, "policy": policy,
+            "day": day,
             "reach": ScopeIndex(infos, cfg) if cfg.get("milestones") else None,
             "rows": rows, "hist": fc.history(rows, day, policy, counts),
             "archived": archived,
@@ -214,7 +215,8 @@ def _queue(ctx: dict) -> list[dict]:
 def _target(args, ctx: dict, out: Emitter):
     """`(target, exit)`: what is forecast — `{kind, id?, items, specs?, due?, dueVia?, until?}`."""
     cfg, day = ctx["cfg"], ctx["day"]
-    when = [k for k in ("items", "epic", "milestone", "project") if getattr(args, k, None) is not None]
+    when = [k for k in ("items", "epic", "milestone", "project")
+            if getattr(args, k, None) is not None]
     howmany = [k for k in ("by",) if getattr(args, k, None)]
     dues = bool(getattr(args, "dues", False))
     if len(when) + len(howmany) + int(dues) != 1:

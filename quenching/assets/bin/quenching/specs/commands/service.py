@@ -13,8 +13,8 @@ from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
-from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row, project_scope,
-                                          scope_filters)
+from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
+                                          project_scope, scope_filters)
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs import iterations
@@ -168,7 +168,8 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
             for n, (key, info, service) in enumerate(kept, 1)]
     obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
            **({"returned": len(rows)} if limit is not None else {}),
-           **({"scope": {**flt, **{k: v for k, v in pflt.items() if k not in ("current_ids", "within")}}}
+           **({"scope": {**flt, **{k: v for k, v in pflt.items()
+                                   if k not in ("current_ids", "within")}}}
               if flt or pflt else {}),
            **({"service": wanted} if wanted else {}), "specs": rows}
     if args.json:
