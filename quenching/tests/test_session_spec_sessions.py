@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin"))
 
 from quenching.session import spec_sessions  # noqa: E402
+from quenching.specs.commands import agent_time  # noqa: E402
 
 
 def repository(path: pathlib.Path) -> str:
@@ -198,6 +199,17 @@ class ConductorTests(unittest.TestCase):
         self.call("home", "shell", command=f"cd {self.repo} && cq specs claim acquire 1")
         got = self.specs()
         self.assertEqual(got, {sid: "" for sid in aimed} | {"home": "1"})
+
+    def test_a_call_from_a_removed_slot_of_this_repository_is_still_evidence(self):
+        slot = f"{self.repo}-slot-3"
+        for sid, root in (("slot", slot), ("folder", f"{slot}/quenching"), ("gone", f"{self.repo}-gone"),
+                          ("theirs", f"{self.other}-slot-3")):
+            self.session(sid)
+            self.claim(sid, "1", root=root)
+        got = self.specs()
+        self.assertEqual((got["slot"], got["folder"], got["gone"], got["theirs"]), ("1", "1", "", ""))
+        self.assertTrue(agent_time._ran_in(slot, pathlib.Path(self.repo), {}))
+        self.assertFalse(agent_time._ran_in(f"{self.repo}-gone", pathlib.Path(self.repo), {}))
 
 
 class ClaudeTests(unittest.TestCase):

@@ -71,7 +71,7 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
     """Whether a call aimed at `target` is about the repository of `here`. No target is the
     session's own directory; one that cannot be read (a variable with no value) is doubt. A
     directory no longer on disk is judged by its nearest ancestor that is."""
-    from quenching.session.worktrees import same_repository
+    from quenching.session.worktrees import removed_slot, same_repository
 
     if target is None or here is None:
         return True
@@ -80,9 +80,10 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
     if (target, here) not in known:
         where = Path(os.path.expanduser(target))
         where = where if where.is_absolute() else Path(here) / where
+        slot = removed_slot(where, here)
         while not where.exists() and where != where.parent:
             where = where.parent
-        known[target, here] = same_repository(where, here)
+        known[target, here] = slot or same_repository(where, here)
     return known[target, here]
 
 
