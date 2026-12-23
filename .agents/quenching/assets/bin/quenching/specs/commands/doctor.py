@@ -169,7 +169,9 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
+    # `declaredMilestones` is `milestone-set`'s working copy, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k != "declaredMilestones"}
+    out.emit(args.json, {"ok": True, **front_fields(root), **shown}, "\n".join(lines))
     return 0
 
 
