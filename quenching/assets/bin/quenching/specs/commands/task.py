@@ -13,11 +13,19 @@ from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
 from quenching.specs.parse.epics import parse_items
-from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, scalar_break
+from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_break
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
                                          SUBJECT_RE, verify_pipe_masked)
+
+
+def _email_refusal(args, out: Emitter, what: str) -> int:
+    msg = (f"{what} carries no e-mail: it is stored in the spec and is public where the store "
+           "is; name the person another way")
+    out.emit(args.json, {"ok": False, "code": "sp-email-in-text", "message": msg},
+             f"error: {msg}")
+    return 2
 
 
 def _find_task(tasks: list[dict], ident: str) -> dict | None:
@@ -65,6 +73,9 @@ def _flag_refusal(args, out: Emitter) -> int | None:
                        "--commit takes a git sha (hex, 7-40 characters), not free text",
                        "error: --commit takes a git sha (hex, 7-40 characters), not free text",
                        commit=args.commit)
+    # Ahead of every refusal that quotes part of the reason: the address is never repeated back.
+    if has_email(args.reason or ""):
+        return _email_refusal(args, out, "--reason")
     # A reason is spliced into `## Outcome` / `## Discoveries` / the task line: a `## ` line of its
     # own would open a second top-level section there.
     bad = nested_heading(args.reason or "")
@@ -341,6 +352,8 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    if has_email(args.text):
+        return _email_refusal(args, out, "the finding")
     bad = nested_heading(args.text)
     if bad:
         msg = f"the finding carries `{bad}` — it would open a second top-level section"

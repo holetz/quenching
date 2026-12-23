@@ -14,9 +14,9 @@ from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
-from quenching.specs.okrs import has_email, printable, writable
+from quenching.specs.okrs import printable, writable
 from quenching.specs.parse.epics import presentation_level
-from quenching.specs.parse.fields import scalar_break
+from quenching.specs.parse.fields import has_email, scalar_break
 from quenching.specs.projects import LINKS, STATES, links, problems, with_elements
 from quenching.specs.roles import is_agent_run
 
@@ -201,10 +201,10 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
 
     def write(current: dict | None, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.
-        # The list in effect stands in only for a key the store does not declare: a value that
+        # The repository file stands in only for a key the store does not declare: a value that
         # is no list is left as it is, never written over.
         listed = specs.get("projects")
-        listed = cfg["projects"] if listed is None else listed
+        listed = cfg["fileDeclared"].get("projects") if listed is None else listed
         said.pop("declared", None)         # this runs again after a lost push
         problem = declared_problem("projects", listed)
         if problem:
@@ -216,6 +216,14 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
                      for e in dropped]
         moved = current is None and bool(dropped)
         before = current or (dict(listed_as[0]) if moved else {"id": ident})
+        held = {*links(before, "epics"), *links(before, "specs")}
+        stray = [i for i in asked.get("remove", []) if i not in held]
+        stray += [m for m in asked.get("remove_milestones", [])
+                  if m not in links(before, "milestones")]
+        if stray:
+            raise BackendRefusal(_refusal(
+                "sp-not-linked", f"project `{ident}` does not link "
+                f"`{printable(', '.join(stray))}`: nothing was written", given=stray))
         changes = {k: given[k] or None for k in _SET_FLAGS if k in given}
         changes.update(linked(before))
         if current is None and not before.get("state"):

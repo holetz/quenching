@@ -22,7 +22,8 @@ SITUATION = {"delivered": ("Entregue", "ok"), "late": ("Atrasado", "critical"),
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
+# The ids the CLI accepts (`specs/elements.py` `ID_RE`).
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
 
 
 def today() -> str:
