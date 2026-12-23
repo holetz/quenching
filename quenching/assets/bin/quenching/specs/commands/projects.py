@@ -9,7 +9,7 @@ from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
-from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, scope_view, unknown
+from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, scope_steps, scope_view, unknown
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -19,6 +19,7 @@ from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse.fields import has_email, scalar_break
 from quenching.specs.projects import LINKS, STATES, links, problems, with_elements
 from quenching.specs.roles import is_agent_run
+from quenching.specs.steps import HOLDING, said
 
 _SET_FLAGS = ("name", "goal", "owner", "state", "text")
 _LINK_FLAGS = ("add", "remove", "add_milestones", "remove_milestones")
@@ -104,6 +105,7 @@ def cmd_projects(args, root: str, out: Emitter) -> int:
     obj = {"ok": True, "project": item, **view, "reasons": reasons,
            "unresolved": sorted(index.unresolved_of(item)), "foreign": index.foreign(scope),
            "unresolvedMilestones": [m for m in links(item, "milestones") if m not in declared],
+           **scope_steps(backend, scope, links(item, "milestones"), [ident]),
            **extra}
     if args.json:
         return _emit_json(obj, "projectDetail", args)
@@ -117,6 +119,7 @@ def cmd_projects(args, root: str, out: Emitter) -> int:
     lines += [f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
               f"({r['via'] + (' of ' + str(r['because']) if r['because'] else '')})"
               + (" · done" if r["done"] else "") for r in view["specs"]]
+    lines += [f"  waits for {said(row)}" for row in obj.get("steps", ()) if row["state"] in HOLDING]
     for key, label in (("unresolved", "not in the store"),
                        ("foreign", "in another repository, not counted"),
                        ("unresolvedMilestones", "milestones not read or not declared")):

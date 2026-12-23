@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
 maintainer: quenching
 ---
 
@@ -61,7 +61,8 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 `contributions` of `keyResult` and the `count`, `progress` and `abandoned` of its `totals`; `1.23.0`
 with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
-`effort.human`).
+`effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
+milestones, projects and the waiting list).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -527,6 +528,51 @@ required, and there is no project inside a project.
   written over, and only the git store writes, as for objectives (§Objectives and key results).
   `specs.projects` is the list a tracker carries after a move from the git store.
 
+## Human steps
+
+A **human step** is work no agent does and somebody waits for: a definition from another area, an
+access, an acceptance, a meeting's decision. A spec cannot hold it, since it has no task to build
+and no PR to close it, and a note has no date and holds nothing.
+
+- **The element.** One JSON file per step, `specs/artifacts/_steps/<id>.json`, on the same base as
+  the milestone element (§The milestone element): `id`, `name`, `owner`, `due`, `specs`,
+  `milestones`, `projects`, `closed` and `history`. **The link lives in the step alone**, many to
+  many, and at least one is required.
+- **The state is derived.** `proposed` (an agent wrote it, no person confirmed), `open`, `done` and
+  `dropped`. The first two hold what is linked. The closing is one object, `{outcome, by, date,
+  result}`, so two writers never mix two closings; the `result` is one line that a later reader
+  can act on.
+- **Who writes.** `cq specs step-set <id> [--name] [--owner] [--due] [--add ids] [--remove ids]
+  [--add-milestones] [--add-projects] …`, role action `capture`. An agent run proposes a step and
+  edits one that is still proposed. `--remove` (a spec), `--confirm`, `--done RESULT`, `--drop
+  REASON` and `--reopen` are a person's; an agent writes them only as the person's literal answer in the conversation, with
+  `--by human-in-context`, the rule of §Notes. No text takes an e-mail address, and the store is as
+  public as its repository.
+- **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
+  `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
+  `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's
+  `--allow-open-deps --reason`, which serves the worktree and not the claim. A step linked to an
+  epic or a feature holds its stories, and an agent's `link remove` there is refused
+  (`sp-step-needs-person`); one linked to a milestone or a project holds no spec and shows there.
+- **A build under way goes on.** Where this machine holds a live reservation, the claim, the
+  worktree and `next` pass a step that appeared or was reopened, and `next` still names it. Another
+  machine's reservation is not that, and a build whose reservation lapsed waits for the step: `claim
+  acquire`, `renew` and `take` answer `waits-step` alike, and reservations that cannot be read
+  exempt nothing.
+- **A file nobody can read holds nothing**, since nobody can tell whom it held and refusing would
+  stop the whole store: `claim acquire`, `worktree acquire`, `next` and `status` proceed and say it
+  (`stepsUnread`), naming the file and `cq specs doctor`.
+- **Its date.** `due` enters the schedule as a node of its own
+  ([spec-dependencies.md](spec-dependencies.md) §Human steps in the schedule). A step is no spec:
+  it enters no count, forecast or effort total.
+- **Reading.** `cq specs steps [id] [--open] [--spec id]` (kind `stepList`); `status` of a spec,
+  `milestones <id>` and `projects <id>` carry `steps` when there are any, closed ones with their
+  result. The portal draws a step as a hollow diamond, never as a bar. MCP:
+  `specs_write(verb="step_set")`, `specs_read(verb="steps")`.
+- **Nothing is dropped in silence.** The links are joined as sets between two writers; `doctor`
+  names an unreadable step and one linked to something gone; a move to a tracker counts the steps it
+  leaves (`steps`), since only the git store holds them.
+
 ## Notes
 
 A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
@@ -796,11 +842,12 @@ of it; `cq specs effort <id>` is the read that estimates, and only the agent's m
 `cq specs waiting [--person P]` (`specs_read(verb="waiting")`) is the one rule. The portal's
 decision list and inbox show its answer, each entry once whoever it waits for, notes on a milestone,
 a project or an archived spec included. It lists an open spec that is `ready` and not approved
-(`approval`), one with a blocked task or a task line nothing reads (`blocked`), and every
-`question` or `decision` note no person has replied to (§Notes).
+(`approval`), one with a blocked task or a task line nothing reads (`blocked`), every
+`question` or `decision` note no person has replied to (§Notes), and every human step nobody has
+closed (`step`, §Human steps).
 
 - **Who.** An approval waits for who holds a role that may `approve` (§Roles and the write policy);
-  the rest for the spec's `owner`, else every assignee; a note on a milestone for its owner. What
+  a step for its `owner`; the rest for the spec's `owner`, else every assignee; a note on a milestone for its owner. What
   names nobody, and everything where the directory is empty, is one group, "sem pessoa definida".
 - **Minutes.** A group's `minutes` are the recorded attention of its specs, each spec once, whole
   (not only the part that is waiting); `noBasis` counts those with none. The agent's time is not in it.
@@ -892,7 +939,7 @@ the honest slip — a developer reordering another team's backlog, someone outsi
 stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
-  maps each invocation to one: `capture` (`new`, `type`, the portal's capture and note), `prioritize` (the
+  maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
   `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`, the portal's rank), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or

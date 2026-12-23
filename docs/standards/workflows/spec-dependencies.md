@@ -2,9 +2,9 @@
 type: standard
 title: Spec dependencies contract
 description: A spec may declare the specs it depends on with a first-level `dependsOn` key written only by `cq specs depends`; `cq specs schedule` derives start, finish, slip and the critical path from that graph and the existing `start`/`target`, and validate raises four dependency findings
-resource: quenching/assets/bin/quenching/specs/parse/deps.py, quenching/assets/bin/quenching/specs/commands/deps.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/specs/schema.json
+resource: quenching/assets/bin/quenching/specs/parse/deps.py, quenching/assets/bin/quenching/specs/commands/deps.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, dependencies, schedule]
-timestamp: 2026-12-21
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: spec 2039 (dependencies between any specs and a derived schedule)
@@ -67,6 +67,15 @@ has one (`end` first, then `target`), even when one of its own dependencies is o
 being `done` (dropped) stays in `nodes` but is left out of the critical path. The critical path
 follows, from the latest known `earliestFinish`, the dependency that fixed each `earliestStart`.
 Durations are calendar days.
+
+## Human steps in the schedule
+
+A human step ([management-model.md](management-model.md) §Human steps) is a node of the same graph,
+with the id `step:<id>`, `kind: step` and the `step` itself, so no reader takes it for a spec. A spec
+that waits for one carries `afterSteps`; `dependsOn` stays a list of spec ids. An open step finishes
+on its `due` and a done one on the day it was closed. One with no date leaves the start of what it
+holds unknown, and a dropped one constrains nothing. The critical path names a step when its date is
+what fixes the next start. In a store without steps the answer is unchanged.
 
 ## The scope of a milestone
 

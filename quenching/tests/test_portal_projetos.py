@@ -55,6 +55,22 @@ class Screen(ProjectCase):
         self.assertEqual(([m["id"] for m in alone["milestones"]], [s["id"] for s in alone["loose"]]),
                          ([], [self.loose]))
 
+    def test_the_human_steps_of_the_project_stand_apart_from_its_specs(self):
+        before = self.read()
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        rows = [{"id": "regra", "name": "Definir a regra", "due": "2099-01-02", "specs": [self.both]},
+                {"id": "inicio", "name": "Combinar o início", "projects": ["programa"],
+                 "closed": {"outcome": "done", "by": "ana", "date": "2098-12-01", "result": "em janeiro"}},
+                {"id": "alheia", "name": "De outra spec", "specs": [self.loose]}]
+        self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
+        data = self.read()
+        self.assertEqual([("regra", "open", "2099-01-02"), ("inicio", "done", "2098-12-01")],
+                         [(s["id"], s["state"], s["day"]) for s in data["steps"]])
+        self.assertEqual("em janeiro", data["steps"][1]["result"])
+        self.assertEqual((before["totals"], before["loose"]), (data["totals"], data["loose"]))
+        self.assertEqual({"regra", "inicio"}, {s["id"] for s in self.panel.gantt(
+            self.ctx, {"project": "programa"})["steps"]})
+
     def test_the_first_active_project_opens_and_a_store_with_none_says_so(self):
         self.assertEqual(self.panel.projeto(self.ctx, {})["selected"]["id"], "programa")
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:

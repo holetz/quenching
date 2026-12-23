@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.25.0",
+  "x-version": "1.26.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects), `noteList` (cq specs notes); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects), `noteList` (cq specs notes), `stepList` (cq specs steps); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -40,6 +40,7 @@
       "description": "One spec on a listing. Lean rows (MCP, `list --json`), full rows (`list --json --full`) and portal rows (`/api/specs`) share the three required keys; the CLI and MCP rows also carry `path`.",
       "required": ["id", "title", "phase"],
       "properties": {
+        "waitsFor": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when the open spec waits for a human step nobody has closed (spec 2889)"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "phase": {"type": "string"},
@@ -175,6 +176,8 @@
         },
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when any human step is linked to the spec, itself or through a composite: the open ones it waits for and the closed ones with their result (spec 2889)"},
+        "stepsUnread": {"type": "object", "required": ["files", "message"], "properties": {"files": {"type": "array", "items": {"type": "string"}}, "message": {"type": "string"}}, "description": "present when a step file cannot be read, so it holds nothing (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},
@@ -291,6 +294,7 @@
       "description": "One milestone and the specs that deliver it (`cq specs milestones <id>`, spec 753).",
       "required": ["schema", "version", "kind", "ok", "milestone", "count", "specs"],
       "properties": {
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when a human step is linked to the milestone, to one of its specs: open ones first, each with the `specs`, `milestones` and `projects` it holds (spec 2889)"},
         "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
@@ -875,6 +879,7 @@
       "description": "One project and every spec its links reach (`cq specs projects <id>`, spec 2788).",
       "required": ["schema", "version", "kind", "ok", "project", "specs", "totals"],
       "properties": {
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when a human step is linked to the project, to one of its milestones or specs: open ones first, each with the `specs`, `milestones` and `projects` it holds (spec 2889)"},
         "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
@@ -889,6 +894,55 @@
         "unresolved": {"type": "array", "items": {"type": "string"}},
         "foreign": {"type": "array", "items": {"type": "string"}, "description": "members of another repository the scope lists and does not count"},
         "unresolvedMilestones": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "step": {
+      "type": "object",
+      "description": "A human step: work no agent builds and a spec, a milestone or a project waits for (spec 2889). `state` is derived: `proposed` (an agent's, no person confirmed it) and `open` hold what waits, `done` and `dropped` do not.",
+      "required": ["id", "name", "state"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "owner": {"type": ["string", "null"], "description": "the person who answers for it"},
+        "due": {"type": ["string", "null"], "description": "the day it is expected"},
+        "state": {"type": "string", "enum": ["proposed", "open", "done", "dropped"]},
+        "specs": {"type": "array", "items": {"type": "string"}, "description": "the specs that do not start before it; a composite stands for its stories"},
+        "milestones": {"type": "array", "items": {"type": "string"}},
+        "projects": {"type": "array", "items": {"type": "string"}},
+        "proposed": {"type": "boolean"},
+        "closed": {"type": "object", "description": "`{outcome, by, date, result, via?}`: who closed it, when and what came of it in one line; `via` is `human-in-context` when an agent wrote the person's word"},
+        "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field"}
+      },
+      "additionalProperties": true
+    },
+    "stepRef": {
+      "type": "object",
+      "description": "A human step as what waits for it shows it (spec 2889); `by`, `date` and `result` once it is closed.",
+      "required": ["id", "name", "state", "owner", "due"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "state": {"type": "string", "enum": ["proposed", "open", "done", "dropped"]},
+        "owner": {"type": ["string", "null"]},
+        "due": {"type": ["string", "null"]},
+        "by": {"type": ["string", "null"]},
+        "date": {"type": ["string", "null"]},
+        "result": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "stepList": {
+      "type": "object",
+      "description": "The store's human steps (`cq specs steps`, spec 2889).",
+      "required": ["schema", "version", "kind", "ok", "count", "steps"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "stepList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}}
       },
       "additionalProperties": true
     },

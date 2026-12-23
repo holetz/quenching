@@ -43,6 +43,22 @@ def scope(verb: marcos.Verb, ctx: PortalContext, ident: str) -> set[str] | None:
     return {str(r["id"]) for r in _detail(verb, ctx, ident).get("specs") or ()}
 
 
+def step_rows(found: object, people: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The human steps a verb answered, with the owner's name and the day each is drawn on: its due, or the day it
+    was closed."""
+    return [{"id": str(s["id"]), "name": str(s.get("name") or s["id"]), "state": s["state"],
+             "owner": people.get(str(s["owner"]), s["owner"]) if s.get("owner") else None,
+             "due": s.get("due") or None, "day": s.get("date") or s.get("due") or None,
+             "by": people.get(str(s["by"]), s["by"]) if s.get("by") else None,
+             "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()]}
+            for s in found or ()]
+
+
+def step_ids(verb: marcos.Verb, ctx: PortalContext, ident: str) -> set[str]:
+    """The human steps of one project, as `cq specs projects <id>` answers them."""
+    return {str(s["id"]) for s in _detail(verb, ctx, ident).get("steps") or ()}
+
+
 def effort_totals(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict[str, Any]:
     """The effort totals `cq specs projects <id>` answers, asked apart from the screen."""
     found = _detail(verb, ctx, ident)
@@ -115,6 +131,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         "owner": people.get(str(owner), owner) if owner else None, "state": item.get("state") or "active",
         "totals": {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")},
         "milestones": found, "loose": loose, "composites": composites,
+        "steps": step_rows(detail.get("steps"), people),
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],
         "foreign": [str(i) for i in detail.get("foreign") or ()],
         "cli": shell_line(["cq", "specs", "projects", item["id"], "--json"]),

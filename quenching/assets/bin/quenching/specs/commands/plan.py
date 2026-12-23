@@ -298,6 +298,21 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
     return view
 
 
+def scope_steps(backend, scope, milestones, projects=()) -> dict:
+    """`{steps: [...]}`, or `{}`: the human steps of a milestone or a project (`steps.of_scope`),
+    with the specs, milestones and projects each one holds."""
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    held = read("step")[0] if read else []
+    if not held:
+        return {}
+    from quenching.specs import steps
+    from quenching.specs.projects import links
+    found = [{**steps.brief(i), **{k: links(i, k) for k in steps.LINKS if links(i, k)}}
+             for i in steps.of_scope(held, scope, milestones, projects)]
+    found.sort(key=lambda r: (r["state"] not in steps.HOLDING, r["due"] or "9999", r["id"]))
+    return {"steps": found} if found else {}
+
+
 def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
     """`(view, None)` of one milestone's scope, or `(None, exit)`."""
     backend, err = open_backend(root)
@@ -305,7 +320,9 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
         return None, out.emit_err(as_json, err)
     infos = read_infos(backend)
     index = ScopeIndex(infos, cfg)
-    return scope_view(backend, root, cfg, infos, index, index.of(ident), ident), None
+    scope = index.of(ident)
+    return {**scope_view(backend, root, cfg, infos, index, scope, ident),
+            **scope_steps(backend, scope, [ident])}, None
 
 
 def _emit_json(obj: dict, kind: str, args) -> int:
@@ -353,6 +370,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
             print(f"  impeded by {r['id']} ({r['why']}"
                   + (f", awaited by {', '.join(r['waiting'])}" if r["waiting"] else "") + ")"
                   + (f" · also {', '.join(r['otherMilestones'])}" if r["otherMilestones"] else ""))
+        for row in view.get("steps", ()):
+            print(f"  step {row['id']} [{row['state']}] {row['name']}  owner: {row['owner'] or '—'}"
+                  f"  due: {row['due'] or '—'}")
         if view["unresolved"]:
             print(f"  not in the store: {', '.join(view['unresolved'])}")
         if not view["specs"]:

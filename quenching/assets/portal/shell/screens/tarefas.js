@@ -15,6 +15,7 @@ const PLACE = { before: "antes da", after: "depois da" };
 function Marker({ card }) {
   if (card.blocked) return html`<${Pill} tone="critical" data-test="blocked" title=${card.waiting_on.length ? "espera " + card.waiting_on.join(", ") : undefined}>
     ${card.waiting_on.length ? "Em espera" : "Bloqueada"}<//>`;
+  if ((card.waits_for || []).length) return html`<${Pill} tone="strong" data-test="waits-step" title=${"espera " + card.waits_for.join(", ")}>Espera pessoa<//>`;
   if (card.waits) return html`<${Pill} tone="strong">Decidir<//>`;
   if (card.claimed) return html`<${Pill} tone="accent" data-test="claimed" title=${"reservada por " + card.claimed}>Agente ativo<//>`;
   return null;

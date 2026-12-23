@@ -15,6 +15,7 @@ from quenching.specs import iterations
 from quenching.specs.iterations import unread_milestone
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
 from quenching.specs.completeness import derive
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
@@ -27,6 +28,7 @@ from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
 from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
+from quenching.specs.steps import said
 
 
 def _descend(index: ScopeIndex, root: str) -> list[str]:
@@ -59,10 +61,10 @@ def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
 
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
               autonomous: bool, within: set[str], remote_open: list[str] = (),
-              history=None) -> dict:
+              history=None, steps: dict[str, list[dict]] | None = None) -> dict:
     """`{order, ready, leftOut, remaining, cycle}` over the stories of `scope`
     (`{id: {via, because}}`). `within` names the specs whose composites order and hold the stories.
-    Pure: `prs` carries the PR states the caller read."""
+    `steps` is `{id: the human steps it waits for}`. Pure: `prs` carries the PR states the caller read."""
     day = iterations.today()
     reach = index if cfg.get("milestones") else None
 
@@ -115,6 +117,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
             left[k] = ("blocked", [])
         elif not (approved or info["stage"] == "executing" or autonomous):
             left[k] = ("needs-approval" if ready_report(info)["ok"] else "needs-design", [])
+        elif steps and k in steps:
+            left[k] = ("waiting", [])
         else:
             candidates.append(k)
 
@@ -153,6 +157,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
            for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
     for row in out:
         _say_abandoned(index, above, row)
+        if steps and row["spec"] in steps:
+            row["waitsFor"] = steps[row["spec"]]
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],
              "via": "epic", "because": ""} for ref in remote_open]
     return {"order": order, "ready": [r for r in rows if not r["after"]], "rows": rows,
@@ -196,6 +202,13 @@ def _prs(index: ScopeIndex, within: set[str], root: str) -> dict[str, str]:
     return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)
 
 
+def _name_waits(built: dict, waits: dict[str, list[dict]]) -> None:
+    """A row that runs although a step names it (this machine's build) says the step."""
+    for row in built["rows"]:
+        if row["spec"] in waits:
+            row["waitsFor"] = waits[row["spec"]]
+
+
 def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> dict:
     """`build_set` over everything a declared epic reaches, members of other repositories named
     as waiting."""
@@ -210,8 +223,10 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
         remote = [r for r in dict.fromkeys(remote)
                   if r in unreadable or not _settled(members.get(r), states.get(r))]
     within = {epic_id, *scope}
+    waits = waits_by_spec(backend, index.infos)
     built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote,
-                      agent_history(backend))
+                      agent_history(backend), holding_waits(root, waits))
+    _name_waits(built, waits)
     return _with_open(built, backend, index, epic_id, root)
 
 
@@ -248,8 +263,10 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     """`(set, scoped)`: `scoped` is False when the milestone reaches no spec."""
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
+    waits = waits_by_spec(backend, index.infos)
     built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope),
-                      history=agent_history(backend))
+                      history=agent_history(backend), steps=holding_waits(root, waits))
+    _name_waits(built, waits)
     # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
     built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
@@ -287,6 +304,7 @@ def emit(args, out: Emitter, head: dict, built: dict, scoped: bool) -> int:
     for row in built["leftOut"]:
         print(f"  left out spec {row['spec']}: {row['reason']}"
               + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else "")
+              + (f" for {'; '.join(map(said, row['waitsFor']))}" if row.get("waitsFor") else "")
               + (f" — {row['exit']}" if "exit" in row else ""))
     return 0
 

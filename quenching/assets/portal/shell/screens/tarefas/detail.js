@@ -125,6 +125,15 @@ function Findings({ spec, limit }) {
   return all.slice(0, limit || all.length).map(([kind, text]) => html`<div class="finding" data-test=${kind === "Decisão" ? "decision" : "discovery"}><strong>${kind}</strong> · ${inline(text)}</div>`);
 }
 
+// As etapas humanas da spec: o que ela espera de uma pessoa e, das concluídas, quem concluiu e o que saiu dali.
+const STEP = { proposed: ["Proposta", "neutral"], open: ["Em aberto", "accent"], done: ["Concluída", "ok"], dropped: ["Dispensada", "neutral"] };
+function Steps({ items }) {
+  if (!items.length) return null;
+  return html`<div data-test="spec-steps"><h3>Etapas humanas</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
+    <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || "sem autor"}, ${shortDate(s.day)}: ${s.result}`
+      : `${s.owner || "sem responsável"}, ${s.due ? shortDate(s.due) : "sem data"}`}</span></span></li>`)}</ul></div>`;
+}
+
 // Os marcos que a spec atende (por que, e a situação de cada um), de quem depende e quem espera por ela.
 function Marcos({ spec, onLink }) {
   const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
@@ -136,6 +145,7 @@ function Marcos({ spec, onLink }) {
       <span class="muted">${m.why}</span>
       ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? ` · ${m.forecast.chance}% de chance na data` : ""}</span>` : null}</div>`)}</div>`
       : html`<p class="note">Não atende a nenhum marco.</p>`}
+    <${Steps} items=${spec.steps} />
     <div class="split"><${Links} title="Depende de" items=${spec.depends_on} none="Não depende de outra spec." />
       <${Links} title="Quem espera por esta" items=${spec.dependents} none="Nenhuma spec espera por esta." /></div><//>`;
 }
@@ -407,7 +417,7 @@ export function DecideView({ tick }) {
   const row = (d, item, group) => {
     const open = noting === `${group}/${item.id}`;
     return html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
-      <${Tag} tone=${item.kind === "approval" ? "accent" : "critical"}>${item.kind === "approval" ? "Aprovar" : "Decidir"}<//>
+      <${Tag} tone=${item.kind === "approval" ? "accent" : item.kind === "step" ? "neutral" : "critical"}>${item.kind === "approval" ? "Aprovar" : item.kind === "step" ? "Etapa humana" : "Decidir"}<//>
       <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
       ${item.spec ? html`<span class="note" data-test="minutes">atenção: ${minutesText(item.minutes)}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
@@ -419,7 +429,7 @@ export function DecideView({ tick }) {
     </li>`;
   };
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Esperando" }]} title="Esperando"
-      lead="O que espera por uma pessoa: specs prontas sem aprovação, bloqueadas e perguntas sem resposta, com os minutos de atenção registrados.">
+      lead="O que espera por uma pessoa: specs prontas sem aprovação, bloqueadas, perguntas sem resposta e etapas humanas em aberto, com os minutos de atenção registrados.">
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => {
       const byId = Object.fromEntries(d.items.map((item) => [item.id, item]));

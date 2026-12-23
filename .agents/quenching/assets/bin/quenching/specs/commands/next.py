@@ -27,6 +27,8 @@ from quenching.specs.commands.read import scope_filters
 from quenching.specs.config import load_config
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.commands import promote
+from quenching.specs.commands.steps import (holding_waits, unheld, unread_note, waits_by_spec,
+                                            waits_of)
 from quenching.specs.members import read_members
 from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
@@ -38,6 +40,7 @@ from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
 from quenching.specs.schema import load_schema
+from quenching.specs.steps import said
 
 
 CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "normal": 2, "low": 3}
@@ -214,6 +217,8 @@ def _rank_reason(c: dict) -> str:
 
 def _dominant(c: dict) -> str:
     t = c["tasks"]
+    if c.get("waitsFor"):
+        return f"waits for {'; '.join(map(said, c['waitsFor']))}"
     if c["branch"]["current"]:
         return f"you are on this branch ({c['branch']['work']})"
     if c["branch"]["live"]:
@@ -355,6 +360,13 @@ def _next_front(args, root: str, out: Emitter) -> int:
     # A declared epic is never a build unit, so it is no candidate.
     cands = [c for c in cands if not is_declared_epic(c["_info"])]
     cands.sort(key=_order_key(getattr(args, "order", "rank")))
+    # What waits for a person stays in the list, named, after everything that can start.
+    if waits := waits_by_spec(backend, {str(c["id"]): c["_info"] for c in cands}):
+        for c in cands:
+            if held := waits.get(str(c["id"])):
+                c.update(waitsFor=held, state=c["state"] or f"waits for {held[0]['name']}")
+        cands.sort(key=lambda c: "waitsFor" in c)
+    unread = unread_note(backend, args.json)
     ranked = []
     merged_not_archived = []
     claim_snap = claims.snapshot(root)
@@ -396,10 +408,10 @@ def _next_front(args, root: str, out: Emitter) -> int:
     needs_triage = bool(ranked) and not prioritized and not in_flight and len(ranked) > 1
 
     obj = {"ok": True, **front_fields(root), "count": len(ranked),
-           "top": ranked[0]["id"] if ranked else None,
+           "top": ranked[0]["id"] if ranked and "waitsFor" not in ranked[0] else None,
            "needsTriage": needs_triage,
            "mergedNotArchived": merged_not_archived,
-           "claimsAvailable": claim_snap["available"],
+           "claimsAvailable": claim_snap["available"], **unread,
            "claimedExcluded": claimed_excluded,
            "unreadableExcluded": unreadable_excluded,
            **({"scope": flt} if flt else {}),
@@ -514,6 +526,15 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     and all(d in done for d in t.get("after") or [])]
         if epic:
             openable = []                           # an epic's own task is never handed over
+        waits = waits_of(backend, info["id"]) if openable else []
+        if openable:
+            base.update(unread_note(backend, args.json))
+        if waits and holding_waits(root, {str(info["id"]): waits}):
+            obj = {"ok": True, "action": "blocked", **base, "waitsFor": waits,
+                   "message": f"waits for {'; '.join(map(said, waits))} — a person closes it: "
+                              "`cq specs step-set <id> --done \"<result>\"`"}
+            out.emit(args.json, obj, obj["message"])
+            return 0
         if openable:
             t = openable[0]
             bad = [e for e in t["files"] if _files_bad_annotation(e)]
@@ -542,19 +563,25 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                    "cwd": t["cwd"], "operational": t["operational"],
                    "parallel": t["parallel"], **base,
                    "message": f"implement task {t['id']}: {t['text']}"}
+            if waits:     # this machine's build: it goes on, and the step is named
+                obj["waitsFor"] = waits
+                obj["message"] += f" (under way; the spec waits for {'; '.join(map(said, waits))})"
             out.emit(args.json, obj, obj["message"])
             return 0
         if derived is not None:
             # The document's own tasks are done (or there were none), so the composition is
             # the next question: a ready member goes to the orchestrator, everything else is
             # reported with the member state that holds it.
-            ready = derived["ready"]
+            ready, waits = unheld(backend, root, derived["ready"])
+            if derived["ready"]:
+                base.update(unread_note(backend, args.json))
             # A composite is closed over its given-up members: they are not what keeps it open.
             remaining = still_open(derived)
             gone = any(map(given_up, derived["items"]))
             if ready:
                 obj = {"ok": True, "action": "orchestrate", **base,
-                       "ready": [_composition_row(i) for i in ready],
+                       "ready": [{**_composition_row(i), **({"waitsFor": waits[str(i["spec"])]}
+                                 if str(i["spec"]) in waits else {})} for i in ready],
                        "remaining": len(remaining),
                        "message": f"composition — {len(ready)} member spec(s) ready to run"}
                 out.emit(args.json, obj, obj["message"])
@@ -564,6 +591,10 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                        "members": [_composition_row(i) for i in remaining],
                        "message": f"composition — no member ready; {len(remaining)} still "
                                   f"open"}
+                if waits:     # every ready member is held by a step
+                    obj["waitsFor"] = list({s["id"]: s for found in waits.values()
+                                            for s in found}.values())
+                    obj["message"] += f"; waits for {'; '.join(map(said, obj['waitsFor']))}"
                 out.emit(args.json, obj, obj["message"] + "".join(
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
                 return 0

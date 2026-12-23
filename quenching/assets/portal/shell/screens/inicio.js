@@ -6,7 +6,7 @@ import {
 } from "/static/js/kit.js";
 
 const WEEKDAY = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-const KIND = { approval: ["Aprovar", "accent"], decision: ["Decidir", "accent"], note: ["Notas", "accent"] };
+const KIND = { approval: ["Aprovar", "accent"], decision: ["Decidir", "accent"], note: ["Notas", "accent"], step: ["Etapa humana", "neutral"] };
 const STATE = { critical: ["Crítico", "critical"], attention: ["Atenção", "attention"], running: ["Em curso", "neutral"] };
 const FIRST = 8;
 

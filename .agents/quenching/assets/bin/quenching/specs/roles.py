@@ -36,7 +36,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign", "effort": "assign", "type": "capture",
                   "okr-set": "prioritize", "project-set": "plan", "place": "plan",
-                  "okr-link": "assign"}
+                  "okr-link": "assign", "step-set": "capture"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
@@ -49,7 +49,7 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "note", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
+COVERS = {"capture": ["new", "note", "step-set", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
                       "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
@@ -143,6 +143,12 @@ def action_of(cmd: str | None, args) -> str | None:
         writes = any(getattr(args, k, None) is not None
                      for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
                                "add_milestones", "remove_milestones"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "step-set":
+        writes = any(getattr(args, k, None) not in (None, False)
+                     for k in ("name", "owner", "due", "add", "remove", "add_milestones",
+                               "remove_milestones", "add_projects", "remove_projects", "confirm",
+                               "done", "drop", "reopen"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "okr-set":
         writes = any(getattr(args, k, None) is not None

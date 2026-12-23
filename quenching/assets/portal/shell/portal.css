@@ -609,6 +609,9 @@ h3 + .rows { margin-top: 6px; }
 :root[data-theme="dark"] .gantt-epic { background: #8f8f8f; }
 .gantt-goal { position: absolute; top: 12px; width: 14px; height: 14px; border: 2px solid var(--surface); background: var(--text); transform: rotate(45deg); }
 .gantt-slip { position: absolute; top: 11px; font-size: 11px; font-weight: 700; color: var(--critical-fg); white-space: nowrap; }
+.gantt-step { position: absolute; top: 12px; width: 14px; height: 14px; border: 2px solid var(--text); background: var(--surface); transform: rotate(45deg); }
+.gantt-step.closed { border-color: var(--muted); }
+.step-mark { display: inline-block; flex: none; width: 9px; height: 9px; border: 2px solid var(--text); background: var(--surface); transform: rotate(45deg); }
 .gantt-today { position: absolute; top: 48px; bottom: 0; z-index: 1; width: 2px; background: var(--primary); pointer-events: none; }
 .gantt-today span { position: absolute; top: 2px; left: 4px; padding: 0 3px; border-radius: 3px; background: var(--surface); color: var(--accent-ink); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .swatch-epic { width: 22px; height: 8px; border-radius: 2px; background: var(--pressed); }

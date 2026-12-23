@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 
+from quenching.specs import steps
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.commands.steps import read_steps
 from quenching.specs.okrs import printable
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle_through, schedule
 from quenching.specs.parse.epics import reverse_index
@@ -90,8 +92,15 @@ def cmd_schedule(args, root: str, out: Emitter) -> int:
     # `--all` is the reader that needs both directions of the graph: the specs waiting for a
     # node are the nodes that name it, and an archived dependent or a spec with no edge of
     # its own is outside the default selection.
-    selected = list(infos) if every else ([spec] if spec is not None else None)
-    result = schedule(infos, selected)
+    items = read_steps(backend)[0]
+    nodes, waits = {}, {}
+    if items:
+        nodes = steps.nodes(items)
+        waits = {key: [steps.NODE + i["id"] for i in held]
+                 for key, held in steps.by_spec(items, lambda ids: {
+                     i: infos.get(i) for i in ids}).items()}
+    selected = [*infos, *nodes] if every else ([spec] if spec is not None else None)
+    result = schedule(infos, selected, nodes, waits)
     cycle = result["cycle"]
     human = ("dependency cycle: " + " -> ".join(cycle)) if cycle else "\n".join(
         f"{node['id']} — start: {node['start']}, target: {node['target']}, end: {node['end']}; "

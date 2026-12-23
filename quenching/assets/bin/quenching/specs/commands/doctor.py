@@ -209,6 +209,30 @@ def _project_findings(root: str, cfg: dict) -> list[dict]:
             for issue in projects.issues(cfg.get("projects"), held, unreadable)]
 
 
+def _step_findings(root: str, cfg: dict) -> list[dict]:
+    """The same for the human steps (`quenching.specs.steps`), and the links to nothing."""
+    if cfg["backend"] != "git":
+        return []
+    backend, err = open_backend(root)
+    if err:
+        return []
+    held, unreadable = backend.read_elements("step")
+    if not held and not unreadable:
+        return []
+    from quenching.specs import steps
+    try:
+        specs = {str(s["id"]) for s in backend.list_specs(None)}
+    except BackendRefusal:
+        specs = None
+    known, lost = backend.read_elements("project")
+    named = {p["id"] for p in projects.with_elements(cfg.get("projects"), known)} | set(lost)
+    found = steps.issues(held, unreadable, specs, {m["id"] for m in cfg["milestones"]}, named)
+    return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
+                     remedy=f"`{_element_command('step-set', issue['id'])}` changes the links or "
+                            "closes it, or edit the file under `specs/artifacts/_steps/`")
+            for issue in found]
+
+
 def cmd_config(args, root: str, out: Emitter) -> int:
     """The workspace's declared parameters, as data. Exit 0 even with nothing declared —
     a missing config is the normal case, and `doctor` is where a malformed one is judged."""
@@ -471,6 +495,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     findings.extend(_integration_findings(root, cfg))
     findings.extend(_okr_findings(root, cfg))
     findings.extend(_project_findings(root, cfg))
+    findings.extend(_step_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

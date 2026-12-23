@@ -10,6 +10,14 @@ targets an active `measure` result gets a `files: (operational)` task, ordered f
 baseline before the change, and after the sections the link
 `specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, status="planned", why="<one line>")`.
 
+**Only when the design rests on work no agent does and somebody outside this conversation owes** (a
+definition from another area, an access, an acceptance, a meeting's decision), propose a human step,
+unless `status.steps` already names it:
+`specs_write(verb="step_set", step=<slug>, name="<what has to happen>", add=[<id>], due=<date the person gave>)`.
+It is born `proposed`, holds the build like an open one, and only a person confirms, closes or drops
+it. A question this conversation answers goes to `## Open Decisions`, another spec to `depends`, and
+the text is public: no person, company or meeting content.
+
 Then send the whole application in one turn, in this order.
 
 **1. The sections**, all in one write, which creates or replaces each heading in canonical position:
