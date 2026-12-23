@@ -126,9 +126,9 @@ Checkboxes `- [ ] <id> <text>` under `### N. <Section>` headings, parsed by
 (`sp-task-malformed`). `specs_write(verb="task", spec=<id>, action="check", task=<id>)` flips a box.
 
 After `approved` the section is append-only: a write that drops an id or changes its text, `verify:`,
-`files:` or `cwd:` is refused (`sp-tasks-frozen`). Scope leaves through
-`specs_write(verb="task", action="descope", reason=…)`, with `replaced_by=<id>` when another task
-delivers the work.
+`files:` or `cwd:` is refused (`sp-tasks-frozen`). An open task only gains paths, by
+`specs_write(verb="task", action="add-files", files=[…], reason=…)`; scope leaves by
+`action="descope"`, with `replaced_by=<id>` when another task delivers the work.
 
 Shape it so `/quenching-specs execute` can walk it top to bottom:
 

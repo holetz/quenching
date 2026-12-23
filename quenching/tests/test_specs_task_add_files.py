@@ -18,7 +18,7 @@ SPEC = APPROVED_SPEC.replace("files: a.py\n", "files: src/a.py\n") + (
     "- [x] 2.2 Pronta\n      files: src/b.py\n"
     "- [x] 2.3 Fora — descoped: não vale\n      files: src/c.py\n"
     "- [ ] 2.4 Sem repositório\n      files: (operational)\n"
-    "- [ ] 2.5 Na linha — files: docs/x.md\n")
+    "- [ ] 2.5 Na linha — files: man/x.md\n")
 
 
 class AddFiles(_Workspace):
@@ -47,15 +47,15 @@ class AddFiles(_Workspace):
                       self.run_section(heading="Discoveries")[1]["body"])
 
     def test_an_inline_declaration_keeps_its_entries_and_text(self):
-        code, obj = self.add("2.5", ("docs/y.md",))
+        code, obj = self.add("2.5", ("man/y.md",))
         self.assertEqual(code, 0, obj)
-        self.assertEqual(self.files_of("2.5"), ["docs/x.md", "docs/y.md"])
+        self.assertEqual(self.files_of("2.5"), ["man/x.md", "man/y.md"])
 
     def test_refusals_write_nothing(self):
         cases = (("2.2", "src/d.py"), ("2.3", "src/d.py"), ("2.4", "src/d.py"),
                  ("2.1", "../x.py"), ("2.1", "/etc/passwd"), ("2.1", "~/x"),
                  ("2.1", "src/../../x"), ("2.1", "*"), ("2.1", "**/*.py"), ("2.1", "src*/x"),
-                 ("2.1", "docs/*"), ("2.1", "docs/"), ("2.1", "."), ("2.1", "s?c/x"),
+                 ("2.1", "man/*"), ("2.1", "man/"), ("2.1", "."), ("2.1", "s?c/x"),
                  ("2.1", "src/x.py — verify: true"), ("2.1", "src/x.py, y.py"),
                  ("2.1", "src/x (operational)"), ("2.1", "src/x\ny"))
         for ident, path in cases:
@@ -93,8 +93,8 @@ class TheFrozenRefusalHandsTheCall(_Workspace):
         self.assertIn('action="add-files"', obj["message"])
 
     def test_added_files_on_an_inline_declaration(self):
-        obj = self.rewrite("files: docs/x.md", "files: docs/x.md, docs/y.md")
-        self.assertEqual([c["files"] for c in obj["calls"]], [["docs/y.md"]])
+        obj = self.rewrite("files: man/x.md", "files: man/x.md, man/y.md")
+        self.assertEqual([c["files"] for c in obj["calls"]], [["man/y.md"]])
 
     def test_anything_else_gets_no_call(self):
         for label, old, new in (

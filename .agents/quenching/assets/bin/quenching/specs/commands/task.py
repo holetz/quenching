@@ -2,10 +2,14 @@
 
 `task` flips a checkbox MECHANICALLY and records the anchor of the commit that implements it;
 `--uncheck --reason` reopens a task and records why in `## Discoveries`;
+`--add-files` only adds paths to the `files:` of an open task;
 `--descope` closes a task as deliberately out of scope and records why in `## Outcome`;
 `discover` appends one line to `## Discoveries`. Both are written during a build, and both exist
 so nothing does string surgery on a spec from the caller's side."""
 from __future__ import annotations
+
+import os
+import posixpath
 
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
@@ -17,7 +21,8 @@ from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_b
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
-                                         SUBJECT_RE, verify_pipe_masked,
+                                         FILES_ANNOTATION_RE, SUBJECT_RE, TASK_META_RE,
+                                         verify_pipe_masked,
                                          PIPE_FORM)
 
 
@@ -40,6 +45,95 @@ def _refuse(args, out: Emitter, code: str, message: str, text: str, status: int 
             **extra) -> int:
     out.emit(args.json, {"ok": False, "code": code, **extra, "message": message}, text)
     return status
+
+
+_WILD = "*?[{"
+
+
+def _fixed_dir(entry: str) -> str:
+    """The directory an entry cannot leave: the segments before its first wildcard one, or the
+    parent of a literal path."""
+    parts = entry.split("/")
+    wild = next((n for n, p in enumerate(parts) if any(c in p for c in _WILD)), len(parts) - 1)
+    return "/".join(parts[:wild])
+
+
+def _path_refusal(entry: str, declared: list[str], root: str) -> str | None:
+    """Why `entry` may not be added to a task declaring `declared`, or None."""
+    bare = entry[:-1] if entry.endswith("/") else entry
+    if (entry != entry.strip() or scalar_break(entry) or any(c in entry for c in ",()`\"'\\—:")
+            or entry.count("[") != entry.count("]") or has_email(entry)):
+        return "carries a character a `files:` entry cannot hold"
+    if (bare.startswith("~") or any(p in ("", ".", "..", ".git") for p in bare.split("/"))):
+        return "is not a relative path inside the repository"
+    wild = any(c in bare for c in _WILD)
+    fixed = _fixed_dir(entry)
+    real = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(real, fixed if wild else bare))
+    if target != real and not target.startswith(real + os.sep):
+        return "resolves outside the repository"
+    if wild or entry.endswith("/") or os.path.isdir(target):
+        here = fixed if wild else bare
+        areas = {_fixed_dir(FILES_ANNOTATION_RE.sub("", f)) for f in declared} - {""}
+        if not any(here == a or here.startswith(a + "/") for a in map(posixpath.normpath, areas)):
+            return "is a directory or glob wider than the directories the task already declares"
+    return None
+
+
+def add_files_refusal(t: dict, entries: list[str], root: str) -> tuple[str, str] | None:
+    """`(code, message)` when `entries` may not be added to the task `t`, or None."""
+    if t["state"] == "x" or t["dropped"] or t["operational"]:
+        return ("sp-task-not-open", f"task {t['id']} is checked, dropped or `(operational)` — "
+                "`files:` grows only on an open task that writes files; append a task instead")
+    if not entries:
+        return ("sp-files-none", "name at least one path the task does not declare yet")
+    declared = {FILES_ANNOTATION_RE.sub("", f) for f in t["files"]}
+    for entry in entries:
+        why = ("is already declared" if entry in declared
+               else _path_refusal(entry, t["files"], root))
+        if why:
+            return ("sp-files-path-refused", f"`{entry}` {why}; nothing was written")
+    return None
+
+
+def _with_files(lines: list[str], t: dict, entries: list[str]) -> list[str]:
+    added = ", ".join(entries)
+    lines = list(lines)
+    n = t["filesLineno"]
+    if n is None:
+        at = t["metaInsertAt"]
+        if not lines[at - 1].endswith("\n"):
+            lines[at - 1] += "\n"
+        lines.insert(at, f"{t['metaIndent']}files: {', '.join(t['files'] + entries)}\n")
+        return lines
+    line = lines[n].rstrip("\r\n")
+    end, value = lines[n][len(line):], TASK_META_RE.match(line).group(3)
+    line = line.rstrip()
+    if value.startswith("[") and value.endswith("]"):
+        line = f"{line[:-1]}, {added}]"
+    else:
+        line = f"{line}, {added}"
+    lines[n] = line + end
+    return lines
+
+
+def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, root: str) -> int:
+    entries = list(dict.fromkeys(args.file or []))
+    if refusal := add_files_refusal(t, entries, root):
+        code, message = refusal
+        return _refuse(args, out, code, message, f"error: {message}", status=2, task=ident)
+    lines = _with_files(split_lines(info["text"], keepends=True), t, entries)
+    edited = derive_info(info, "".join(lines))
+    after = _find_task(edited["tasks"], ident)
+    if not after or after["files"] != t["files"] + entries:
+        message = f"the `files:` of task {ident} cannot be extended mechanically"
+        return _refuse(args, out, "sp-line-drift", message, f"error: {message}", task=ident)
+    entry = f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()}"
+    backend.write_spec(info, "".join(_record_discovery(info, lines, entry)))
+    out.emit(args.json,
+             {"ok": True, "id": info["id"], "task": ident, "action": "files-added",
+              "added": entries, "files": after["files"]}, entry)
+    return 0
 
 
 def _flag_refusal(args, out: Emitter) -> int | None:
@@ -102,6 +196,16 @@ def _flag_refusal(args, out: Emitter) -> int | None:
                            f"error: --reason carries the marker `{found}` — rewrite it without "
                            f"a `— <key>:` (an em dash, a word, a colon)",
                            status=2, field="reason", marker=found)
+    add = getattr(args, "add_files", None)
+    if add and (args.check or args.uncheck or args.block or args.descope):
+        return _refuse(args, out, "sp-flag-mismatch", "--add-files takes no other action",
+                       "error: --add-files takes no other action")
+    if getattr(args, "file", None) and not add:
+        return _refuse(args, out, "sp-flag-mismatch", "--file goes with --add-files",
+                       "error: --file goes with --add-files")
+    if add and not (args.reason or "").strip():
+        return _refuse(args, out, "sp-no-reason", "--add-files requires --reason",
+                       "error: --add-files requires --reason (written into ## Discoveries)")
     if args.block and not args.reason:
         return _refuse(args, out, "sp-no-reason", "--block requires --reason",
                        "error: --block requires --reason (a blocked task without a reason is "
@@ -158,14 +262,14 @@ def _upsert_anchors(lines: list[str], t: dict, args) -> tuple[str | None, str | 
     return subject, commit
 
 
-def _record_uncheck(info: dict, lines: list[str], ident: str, reason: str) -> list[str]:
+def _record_discovery(info: dict, lines: list[str], entry: str) -> list[str]:
     # Anchor removal may shift every section below the task. Re-derive before the splice;
     # using the first read's line numbers here would insert the discovery into the wrong
     # section whenever the task carried metadata and `## Discoveries` followed it.
     edited_info = derive_info(info, "".join(lines))
     discoveries = edited_info["sections"].get("Discoveries")
     prior = discoveries["body"].rstrip() if discoveries and discoveries["filled"] else ""
-    entry = f"- task {ident} unchecked: {reason}"
+    entry = f"- {entry}"
     discovery_body = f"## Discoveries\n{prior}\n{entry}\n" if prior else \
         f"## Discoveries\n\n{entry}\n"
     edited, _ = upsert_section(edited_info, "Discoveries", discovery_body)
@@ -224,7 +328,8 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
-    ident = args.check or args.uncheck or args.block or args.descope
+    add = getattr(args, "add_files", None)
+    ident = args.check or args.uncheck or args.block or args.descope or add
     if ident and any(str(i["label"]) == str(ident) for i in parse_items(info)):
         # A spec item is DERIVED from its member — a box written here would be a second,
         # stale copy of a fact the member already holds. Ordinary tasks in the same
@@ -236,8 +341,9 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                        f"(`cq specs status --spec {info['id']}`)"})
     if not ident:
         out.emit(args.json, {"ok": False, "code": "sp-no-action",
-                             "message": "pass --check, --uncheck, --block or --descope"},
-                 "error: pass --check, --uncheck, --block or --descope")
+                             "message": "pass --check, --uncheck, --block, --descope or "
+                                        "--add-files"},
+                 "error: pass --check, --uncheck, --block, --descope or --add-files")
         return 1
     refused = _flag_refusal(args, out)
     if refused is not None:
@@ -246,6 +352,8 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if not t:
         return _refuse(args, out, "sp-unknown-task", f"no task '{ident}' in {info['id']}",
                        f"error: no task '{ident}' in {info['id']}", task=ident)
+    if add:
+        return _add_files(args, out, backend, info, t, ident, root)
 
     # A `verify:` behind a pipe returns the last stage's exit, so a green tick would rest on a
     # command whose own exit nobody read (spec 750, commit 397b23e). The tick is refused until
@@ -282,7 +390,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
 
     subject, commit = _upsert_anchors(lines, t, args)
     if args.uncheck:
-        lines = _record_uncheck(info, lines, ident, args.reason.strip())
+        lines = _record_discovery(info, lines, f"task {ident} unchecked: {args.reason.strip()}")
     if args.descope:
         lines = _record_descope(info, lines, ident, args.reason.strip())
     # THE FAILURE-REPORTING CONTRACT: this call is the one that can fail out from under a

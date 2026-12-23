@@ -63,12 +63,13 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    path another commit also touched.
    Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
    below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
-   Compare the remaining paths with the union of the tasks' `files:` (plus spec records).
+   Compare the remaining paths with the union of the tasks' `files:` (plus spec records),
+   quoting each `files-added:` line of `## Discoveries`; it never clears check 9 or 10.
    The `tasks` list of `specs_read(verb="show", spec=<id>)` carries no `files:`: read it per task with
    `specs_read(verb="show", spec=<id>, tasks=[<t>])` (`tasks` repeats). An operational task
    contributes no path to the union, so a file it wrote is outside and FAIL.
    Every remaining path outside the union is FAIL, including when the union is empty; list each
-   one. A non-empty `changed` containing only proven generated copies passes scope. An authored file, and a derived output the manifest does not list, stay listed.
+   one. A non-empty `changed` containing only proven generated copies passes scope.
 5. Hygiene: the payload's `stash` and `status` are both empty. Counts: only those two fields. Does not count: the
    worker's `GIT AUDIT:` line.
 6. Delivery: when the worker reported a PR, `git_read(verb="pr_view", number=<n>)` is `ok` and its
