@@ -1,10 +1,12 @@
 """`agent-time` — the active time the agent spent building a spec, from this machine's sessions.
 
 The measure is written to the `agentTime` record, session by session, so a measure from one
-machine is added to what another stored and never erases it. A record with no `bySession` cannot
-be added to: it is kept, unless `--replace` rewrites it from at least as many sessions as it
-counted. A spec with no session here, or whose store cannot be read, gets no record and the reason,
-never a zero. `--all` covers the concluded (archived) specs in one local write."""
+machine is added to what another stored and never erases it. A plain write adds a session or grows
+it; lowering or dropping one of this machine's takes `--replace`. A record with no `bySession` does
+not name its sessions: `--replace` rewrites it only when this machine reproduces its numbers, and
+`--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
+with no session here, or whose store cannot be read, gets no record and the reason, never a zero.
+`--all` covers the concluded (archived) specs in one local write."""
 from __future__ import annotations
 
 import hashlib
@@ -26,11 +28,18 @@ from quenching.specs.parse.records import record_of
 MEASURED = ("total", "elapsed", "sessions", "runtime")
 COMPARED = (*MEASURED, "permissionWait", "bySession")
 RUNTIMES = {"o": "opencode", "c": "claude"}
+KEPT = {"no-detail": "no per-session detail (--replace rewrites it when reproduced here)",
+        "not-reproduced": "not reproduced here (--overwrite ID discards the stored numbers)",
+        "unreadable-detail": "unreadable per-session detail",
+        "no-session-here": "no measurable session on this machine",
+        "session-read-shorter": "a session reads shorter or empty here (--replace lowers it)",
+        "unchanged": "unchanged"}
 
 
 def _opencode(path: Path, root: Path) -> list:
-    """`(spec, session, intervals, unseen)` of every attributed OpenCode session of this
-    repository. The store says nothing about approvals, so any call of work leaves `unseen` true."""
+    """`(spec, session, intervals, unseen, before)` of every attributed OpenCode session of this
+    repository. The store says nothing about approvals, so any call of work leaves `unseen` true.
+    `before` is what a record with no `bySession` counted: aborted calls left in their messages."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         tables = cache._tables(db)
@@ -42,8 +51,10 @@ def _opencode(path: Path, root: Path) -> list:
         for sid in spec_sessions.opencode_repository(db, tables, root):
             if specs.get(sid):
                 messages, tools = opencode_timeline(db, tables, sid)
+                before = [call for call in tools if call[0] != active_time.ABORTED]
                 found.append((specs[sid], sid, active_time.active(messages, tools),
-                              any(active_time.is_work(name) for name, _, _ in tools)))
+                              any(active_time.is_work(name) for name, _, _ in tools),
+                              active_time.active(messages, before)))
         return found
     finally:
         db.close()
@@ -75,7 +86,7 @@ def _claude(root: Path) -> list:
 
 
 def measure(root: Path, database: Path) -> tuple[dict, dict]:
-    """`(spec -> [(harness, session, intervals, unseen)], source -> why it could not be read)`.
+    """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     unavailable: dict = {}
@@ -99,11 +110,11 @@ def measure(root: Path, database: Path) -> tuple[dict, dict]:
     except (sqlite3.Error, OSError) as exc:
         unavailable["claude"] = str(exc)
     by_spec: dict = {}
-    for spec, sid, intervals, unseen in opencode:
-        by_spec.setdefault(spec, []).append(("opencode", sid, intervals, unseen))
+    for spec, sid, intervals, unseen, before in opencode:
+        by_spec.setdefault(spec, []).append(("opencode", sid, intervals, unseen, before))
     for spec, path, role, _, intervals, unseen in claude:
         name = path.stem if role == "main" else f"{path.parent.parent.name}/{path.stem}"
-        by_spec.setdefault(spec, []).append(("claude", name, intervals, unseen))
+        by_spec.setdefault(spec, []).append(("claude", name, intervals, unseen, intervals))
     return by_spec, unavailable
 
 
@@ -115,10 +126,16 @@ def session_key(harness: str, session: str) -> str:
 def entries(sessions: list) -> tuple[dict, set]:
     """`(key -> (seconds, elapsed seconds, runtime, unseen), every key seen)`.
 
-    A session's elapsed seconds are those of its intervals no earlier session covered, so the
-    entries of one machine add up to the clock they cover."""
+    Copies of one session (the same transcript under two project folders) are one session, the
+    union of what each holds. A session's elapsed seconds are those of its intervals no earlier
+    session covered, so the entries of one machine add up to the clock they cover."""
+    copies: dict = {}
+    for harness, session, intervals, unseen, _ in sessions:
+        held = copies.setdefault(session_key(harness, session), [[], harness, False])
+        held[0] += intervals
+        held[2] = held[2] or unseen
     found, seen, covered = {}, set(), []
-    keyed = [(sorted(i), session_key(h, s), h, unseen) for h, s, i, unseen in sessions]
+    keyed = [(active_time.merge(i), key, h, unseen) for key, (i, h, unseen) in copies.items()]
     for intervals, key, harness, unseen in sorted(keyed):
         seen.add(key)
         if not intervals:
@@ -160,28 +177,53 @@ def record(found: dict) -> dict | None:
                                   for key, (s, w, r, u) in sorted(found.items()))}
 
 
-def combine(old: dict, sessions: list, replace: bool) -> tuple[str, dict | None]:
-    """What this machine's sessions make of a stored record: `("write", record)`, `("kept", None)`,
-    `("partial", None)` for a record without `bySession` they cannot safely rewrite, or
-    `("none", None)` when there is neither a record nor measurable time."""
+def reproduces(old: dict, sessions: list) -> bool:
+    """Whether this machine's sessions give a record with no `bySession` its exact numbers, counted
+    as they were then: every copy a session, aborted calls left in their messages."""
+    timed = [(harness, before) for harness, _, _, _, before in sessions if before]
+    if not timed:
+        return False
+    total = round(sum(end - start for _, i in timed for start, end in i) / 60, 1)
+    elapsed = active_time.minutes(active_time.merge(pair for _, i in timed for pair in i))
+    runtime = "+".join(sorted({harness for harness, _ in timed}))
+    return ((str(total), str(elapsed), str(len(timed)), runtime)
+            == tuple(str(old.get(k)) for k in MEASURED))
+
+
+def combine(old: dict, sessions: list, replace: bool, overwrite: bool) -> tuple:
+    """`(record to write or None, why the stored one stays, sessions held above this reading)`."""
     local, seen = entries(sessions)
     if not old:
-        new = record(local)
-        return ("write", new) if new else ("none", None)
+        return record(local), None, 0
     stored = stored_entries(old)
+    held = 0
     if stored is None:
-        # Unreadable detail is never rewritten: whose sessions it holds is unknown.
-        if "bySession" in old or not replace or not local:
-            return "kept", None
-        count = str(old.get("sessions", ""))
-        if not count.isdigit() or len(local) < int(count):
-            return "partial", None
+        if "bySession" in old:
+            # Unreadable detail is never rewritten: whose sessions it holds is unknown.
+            return None, "unreadable-detail", 0
         new = record(local)
+        if new is None:
+            return None, "no-session-here", 0
+        if not overwrite:
+            if not replace:
+                return None, "no-detail", 0
+            if not reproduces(old, sessions):
+                return None, "not-reproduced", 0
     else:
-        new = record({**{k: v for k, v in stored.items() if k not in seen}, **local}) if local else None
+        merged = dict(stored)
+        for key in seen:
+            was, now = stored.get(key), local.get(key)
+            if was and not replace and (now is None or now[0] < was[0]):
+                held += 1
+            elif now is None:
+                merged.pop(key, None)
+            else:
+                # A wait once declared stays declared until the measure is replaced.
+                merged[key] = now if replace or not was else (*now[:3], max(now[3], was[3]))
+        new = record(merged) if local else None
     if new is None or all(str(new[k]) == str(old.get(k)) for k in COMPARED):
-        return "kept", None
-    return "write", new
+        return None, "unchanged", held
+    return new, None, held
 
 
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
@@ -197,23 +239,37 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
     if spec and not infos.get(str(spec)):
         return out.emit_err(args.json, {"code": "sp-unknown-id", "exit": 2, "id": spec,
                                         "message": f"no spec with id '{spec}'"})
+    overwrite = {sid.strip() for value in args.overwrite or [] for sid in value.split(",") if sid.strip()}
+    if unnamed := sorted(overwrite - set(ids)):
+        return out.emit_err(args.json, {"code": "sp-agent-time-scope", "exit": 2,
+                                        "message": "--overwrite names specs outside this run: "
+                                                   + ", ".join(unnamed)})
     sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db))
-    measured, kept, partial, pending = [], [], [], []
+    measured, kept, pending = [], [], []
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
         old = record_of(info, "agentTime") if info else {}
-        what, new = (("none", None) if unavailable or not info
-                     else combine(old, sessions.get(sid, []), args.replace))
-        if old and what != "write":
-            (partial if what == "partial" else kept).append(sid)
-        elif new is None:
-            why = ("unreadable-spec" if not info else "unreadable-source" if unavailable
-                   else "no-time" if sessions.get(sid) else "no-session")
-            unmeasured.setdefault(why, []).append(sid)
-        else:
-            measured.append({"id": sid, **{k: new[k] for k in (*MEASURED, "permissionWait")}})
+        new, why, held = ((None, "unreadable-source" if unavailable else None, 0)
+                          if unavailable or not info
+                          else combine(old, sessions.get(sid, []), args.replace, sid in overwrite))
+        if old and (new is None or held):
+            local = entries(sessions.get(sid, []))[0]
+            kept.append({"id": sid, "why": "session-read-shorter" if held else why, "held": held,
+                         "total": old.get("total"), "sessions": old.get("sessions"),
+                         "here": {"total": round(sum(e[0] for e in local.values()) / 60, 1),
+                                  "sessions": len(local)},
+                         "permissionWait": old.get("permissionWait") or "unknown"})
+        if new:
+            row = {"id": sid, **{k: new[k] for k in (*MEASURED, "permissionWait")}}
+            if old:
+                row["was"] = {k: old.get(k) for k in ("total", "sessions")}
+            measured.append(row)
             pending.append((info, set_frontmatter_record(info["text"], "agentTime", new)))
+        elif not old:
+            reason = ("unreadable-spec" if not info else "unreadable-source" if unavailable
+                      else "no-time" if sessions.get(sid) else "no-session")
+            unmeasured.setdefault(reason, []).append(sid)
     written = 0
     if args.write and pending:
         try:
@@ -228,14 +284,18 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, {"code": "sp-agent-time-write-failed", "exit": 2,
                                             "message": str(exc)})
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
-               "kept": kept, "partial": partial, "unmeasured": unmeasured, "unavailable": unavailable}
+               "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
+             + (f"  (was {m['was']['total']} min, {m['was']['sessions']} session(s))" if "was" in m else "")
              + ("  (permission wait not discounted)" if m["permissionWait"] != "none" else "")
              for m in measured]
+    lines += [f"  {k['id']:<8}kept, {KEPT[k['why']]}: stored {k['total']} min / {k['sessions']} "
+              f"session(s), here {k['here']['total']} min / {k['here']['sessions']}"
+              + ("  (permission wait unknown)" if k["permissionWait"] == "unknown" else "")
+              for k in kept if k["why"] != "unchanged"]
     lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
-                 f"already measured: {len(kept)}; fewer sessions here than stored: {len(partial)}; "
-                 "unmeasured: "
+                 f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))
     lines += [f"  ! {name} unreadable: {why}" for name, why in unavailable.items()]
     out.emit(args.json, payload, "\n".join(lines))

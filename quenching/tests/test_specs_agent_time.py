@@ -84,7 +84,7 @@ class AgentTimeTests(unittest.TestCase):
         before = dict(self.backend.docs)
         for extra in ((), ("--replace",)):
             _, got = self.run_verb("--all", "--write", *extra)
-            self.assertEqual((got["written"], got["kept"]), (0, [self.ids[0]]), got)
+            self.assertEqual((got["written"], [k["id"] for k in got["kept"]]), (0, [self.ids[0]]), got)
         self.assertEqual(before, self.backend.docs)
 
     def test_a_second_machine_adds_its_sessions_and_a_second_run_counts_nothing_twice(self):
@@ -97,23 +97,48 @@ class AgentTimeTests(unittest.TestCase):
         self.assertNotIn("s0", rec["bySession"])
         self.assertNotIn(str(self.repo), rec["bySession"])
 
-    def test_a_session_measured_again_replaces_its_own_entry(self):
+    def test_a_plain_write_grows_a_session_and_only_replace_lowers_or_drops_it(self):
         self.run_verb(self.ids[0], "--write")
         self.store([(0, 12)])
         self.run_verb(self.ids[0], "--write")
-        rec = self.stored(self.ids[0])
-        self.assertEqual((rec["total"], rec["sessions"]), ("22.0", "2"))
+        self.assertEqual(self.stored(self.ids[0])["total"], "22.0")
+        for spans in ([(0, 3)], [(0, 0)]):
+            self.store(spans)
+            _, got = self.run_verb(self.ids[0], "--write")
+            self.assertEqual((got["written"], got["kept"][0]["why"], got["kept"][0]["held"]),
+                             (0, "session-read-shorter", 1), got)
+            self.assertEqual(self.stored(self.ids[0])["total"], "22.0")
+        self.store([(0, 3), (5, 15)])
+        self.run_verb(self.ids[0], "--write", "--replace")
+        self.assertEqual(self.stored(self.ids[0])["total"], "13.0")
 
-    def test_a_record_without_detail_is_rewritten_only_from_as_many_sessions(self):
+    def test_two_copies_of_one_session_are_one_session(self):
+        one = ("claude", "s", [(0, 600)], False, [(0, 600)])
+        longer = ("claude", "s", [(0, 900)], False, [(0, 900)])
+        for copies, total in (([one, one], 10.0), ([one, longer], 15.0)):
+            rec = agent_time.record(agent_time.entries(copies)[0])
+            self.assertEqual((rec["total"], rec["elapsed"], rec["sessions"]), (total, total, 1))
+
+    def old_record(self, body):
         info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
-        self.backend.write_spec(info, info["text"].replace(
-            "outcome: done", "outcome: done\nagentTime: {total: 90.0, sessions: 3}"))
-        for extra, where in (((), "kept"), (("--replace",), "partial")):
+        self.backend.write_spec(info, info["text"].replace("outcome: done", f"outcome: done\nagentTime: {body}"))
+
+    def test_a_record_without_detail_is_rewritten_when_reproduced_or_named(self):
+        # Another machine's: as many sessions as this one holds, other numbers.
+        self.old_record("{total: 90.0, elapsed: 90.0, sessions: 2, runtime: opencode}")
+        for extra, why in (((), "no-detail"), (("--replace",), "not-reproduced")):
             _, got = self.run_verb(self.ids[0], "--write", *extra)
-            self.assertEqual((got["written"], got[where]), (0, [self.ids[0]]), got)
-        self.store([(0, 1), (2, 3), (4, 5)])
+            row = got["kept"][0]
+            self.assertEqual((got["written"], row["why"], row["total"], row["here"]["total"],
+                              row["permissionWait"]), (0, why, "90.0", 20.0, "unknown"), got)
+        _, got = self.run_verb(self.ids[0], "--write", "--overwrite", self.ids[0])
+        self.assertEqual((got["written"], got["measured"][0]["was"]["total"]), (1, "90.0"), got)
+
+    def test_replace_rewrites_a_record_this_machine_reproduces(self):
+        self.old_record("{total: 20.0, elapsed: 15.0, sessions: 2, runtime: opencode}")
         _, got = self.run_verb(self.ids[0], "--write", "--replace")
-        self.assertEqual((got["written"], self.stored(self.ids[0])["total"]), (1, "3.0"), got)
+        self.assertEqual(got["written"], 1, got)
+        self.assertIn("bySession", self.stored(self.ids[0]))
 
     def test_an_opencode_call_leaves_the_permission_wait_declared(self):
         self.run_verb(self.ids[0], "--write")
