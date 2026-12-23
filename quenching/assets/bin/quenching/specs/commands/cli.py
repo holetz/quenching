@@ -417,6 +417,7 @@ def _add_section_and_fields(sub) -> None:
 
     _add_okr_set(sub)
     _add_project_set(sub)
+    _add_place(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -476,6 +477,14 @@ def _add_okrs(sub) -> None:
                                               "results"))
     sp.add_argument("okr", nargs="?", help="id of one objective")
     _add_contract(sp)
+
+
+def _add_place(sub) -> None:
+    sp = add_json(sub.add_parser("place", help="link several specs to milestones and projects in "
+                                               "one commit, all or none"))
+    sp.add_argument("--batch", required=True,
+                    help='a JSON list of {"spec": id, "milestones": [ids], "project": id}; a row '
+                         "takes a milestone, a project or both, and adds to what the spec has")
 
 
 def _add_project_set(sub) -> None:
@@ -1040,6 +1049,7 @@ DISPATCH: dict = _LazyDispatch({
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
+    "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "note": "quenching.specs.commands.notes:cmd_note",

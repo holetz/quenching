@@ -449,6 +449,80 @@ class Verbs(VerbFixture):
                          (code, said["code"], self.remote_tip()), said)
 
 
+class Place(VerbFixture):
+    """`place --batch`: several specs to milestones and projects in one commit (spec 2794)."""
+
+    def setUp(self):
+        super().setUp()
+        backends_mod._BACKEND_CACHE.clear()
+        self.one, self.two = self.spec("um"), self.spec("dois")
+        for argv in (["milestone-set", "m1", "--name", "Um"],
+                     ["milestone-set", "m2", "--name", "Dois"],
+                     ["milestone", self.one, "m1"],
+                     ["project-set", "p1", "--name", "Portal"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        GitBackend(self.path).push()
+
+    def place(self, *rows, **kw):
+        return self.cli("place", "--batch", json.dumps(list(rows)), **kw)
+
+    def milestones(self, ident):
+        return self.fresh("milestone", ident)[1]["milestones"]
+
+    def test_the_batch_links_all_of_it_in_one_commit(self):
+        with mock.patch.object(GitBackend, "_push", autospec=True,
+                               side_effect=GitBackend._push) as push:
+            code, said = self.place({"spec": self.one, "milestones": ["m2"], "project": "p1"},
+                                    {"spec": int(self.two), "milestones": "m1"})
+        self.assertEqual((0, 2, 1), (code, said["count"], push.call_count), said)
+        self.assertEqual(["m1", "m2"], self.milestones(self.one))
+        self.assertEqual(["m1"], self.milestones(self.two))
+        self.assertEqual([self.one], self.shown()["project"]["specs"])
+
+    def test_one_bad_row_refuses_the_whole_batch_and_names_the_spec(self):
+        tip = self.remote_tip()
+        good = {"spec": self.two, "milestones": ["m1"], "project": "p1"}
+        for row, code in (({"spec": "999", "milestones": ["m1"]}, "sp-not-found"),
+                          ({"spec": self.one, "milestones": ["nope"]}, "sp-unknown-milestone"),
+                          ({"spec": self.one, "project": "nope"}, "sp-unknown-project"),
+                          ({"spec": self.one}, "sp-place-invalid"),
+                          ({"spec": self.two, "milestones": ["m2"]}, "sp-place-invalid"),
+                          ({"spec": self.one, "due": "2027-01-01"}, "sp-place-invalid")):
+            status, said = self.place(good, row)
+            self.assertEqual((2, code), (status, said["code"]), said)
+            self.assertIn(str(row["spec"]), said["message"], said)
+        for batch in ("[]", "{}", "not json"):
+            status, said = self.cli("place", "--batch", batch)
+            self.assertEqual((2, "sp-place-invalid"), (status, said["code"]), batch)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual([], self.milestones(self.two))
+
+    def test_an_archived_spec_refuses_the_batch(self):
+        backend = GitBackend(self.path)
+        backend.move_spec(backend.read_spec(int(self.two))[0], "archive")
+        backend.push()
+        status, said = self.place({"spec": self.one, "milestones": ["m2"]},
+                                  {"spec": self.two, "milestones": ["m2"]})
+        self.assertEqual((2, "sp-place-closed"), (status, said["code"]), said)
+        self.assertEqual(["m1"], self.milestones(self.one))
+
+    def test_a_refused_push_leaves_neither_half(self):
+        with mock.patch.object(GitBackend, "_push", return_value=(1, "fatal: unreachable")):
+            status, said = self.place({"spec": self.two, "milestones": ["m1"], "project": "p1"})
+        self.assertEqual(2, status, said)
+        self.assertEqual([], self.milestones(self.two))
+        self.assertEqual([], self.shown()["project"].get("specs") or [])
+
+    def test_the_mcp_takes_the_batch_and_a_store_without_it_refuses(self):
+        failed, said = self.mcp("specs_write", "place",
+                                batch=json.dumps([{"spec": self.two, "project": "p1"}]))
+        self.assertFalse(failed, said)
+        with mock.patch("quenching.specs.commands.plan.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            status, said = self.place({"spec": self.two, "project": "p1"})
+        self.assertEqual((2, "sp-place-unsupported"), (status, said["code"]), said)
+
+
 class Roles(unittest.TestCase):
     PEOPLE = [{"id": "ana", "roles": ["dev"]}]
 

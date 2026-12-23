@@ -1373,7 +1373,7 @@ class GitBackend(SpecBackend):
         """Write spec documents and project elements in ONE commit sent at once: all of them or
         none.
 
-        `documents` is `{spec id: edit(text) -> text}`; `projects` is `{id: change(element,
+        `documents` is `{open spec id: edit(text) -> text}`; `projects` is `{id: change(element,
         specs)}`, read as `update_element` reads it. Both run again on a lost push, over the
         newer view, so nothing read before the call is written back over it."""
         def apply(snapshot):
@@ -1383,7 +1383,10 @@ class GitBackend(SpecBackend):
                 if spec_id not in index:
                     raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
                                    f"'{self.branch}'", id=spec_id)
-                path = index[spec_id][1]
+                phase, path = index[spec_id]
+                if phase != "plans":
+                    raise _refusal("sp-place-closed", f"spec {spec_id} is closed; nothing was "
+                                   "written", id=spec_id)
                 text = snapshot[path][1]
                 new = guard_store_write(edit(text), self.repo_root, text, BackendRefusal)
                 if new != text:
