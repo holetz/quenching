@@ -29,7 +29,7 @@ from quenching.specs.parse.records import (record_of, terminal, unreadable_evide
 from quenching.specs.parse.sections import section_state
 
 
-def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
+def _release_slot(root: str, branch: dict, remote: str, spec: str) -> dict | None:
     """Give back the slot holding the archived spec's work branch, through `release` itself, so
     a dirty slot stays held and is reported. None when no slot holds it (a legacy worktree is
     conclude's `retire`)."""
@@ -43,7 +43,7 @@ def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
     if not held:
         return None
     return _release_path(root, held[0]["path"], branch.get("base"), remote,
-                         branch=branch.get("work"))
+                         branch=branch.get("work"), spec=spec)
 
 
 def _release_path(root: str, path: str, base: str | None, remote: str,
@@ -229,7 +229,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 code, result = 2, refusal.err
             if code == 0:
                 row["action"] = "archived"
-                row["slot"] = _release_slot(root, fm["branch"], remote)
+                row["slot"] = _release_slot(root, fm["branch"], remote, str(info["id"]))
             else:
                 # The provider went silent in between; `unmerged` says it beside the open tasks.
                 if result.get("code") == "sp-not-merged" or result.get("unmerged"):
