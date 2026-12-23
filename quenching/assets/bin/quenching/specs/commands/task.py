@@ -284,7 +284,10 @@ def cmd_task(args, root: str, out: Emitter) -> int:
             "blocked" if args.block else "descoped")
     anchor_lines = ((f"\n  subject: {subject}" if subject else "") +
                     (f"\n  commit: {commit}" if commit else ""))
-    warnings = _no_files_warning(t, ident) if args.check else []
+    warnings = []
+    if args.check:
+        warnings = (_no_files_warning(t, ident)
+                    or ([] if args.commit or args.subject else _no_commit_warning(t, ident)))
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": verb,
               "state": mark, "text": body, "subject": subject, "commit": commit,
@@ -309,6 +312,21 @@ def _no_files_warning(t: dict, ident: str) -> list[dict]:
                         f"every path its commit touched",
              "remedy": "append a task declaring the paths (or `files: (operational)` when it "
                        "wrote none) and descope this one with `--replaced-by <id>`"}]
+
+
+def _no_commit_warning(t: dict, ident: str) -> list[dict]:
+    """A task that declares paths and is ticked with no anchor owes the verifier a sha it does
+    not have. The approved `files:` cannot be rewritten, so the warning names the way out that
+    keeps `## Tasks` append-only."""
+    if (not any(f.strip() != "[]" for f in t["files"])
+            or t["subjectLineno"] is not None or t["commitLineno"] is not None):
+        return []
+    return [{"code": "sp-task-no-commit", "task": ident,
+             "message": f"task {ident} declares `files:` and was ticked with no commit — the "
+                        f"verifier FAILs a sha it owes",
+             "remedy": "tick it again with `--commit <sha>`; when it wrote no file, append a "
+                       "`files: (operational)` task, tick it, and run `task --descope "
+                       f"{ident} --reason <why> --replaced-by <new-id>`"}]
 
 
 def cmd_discover(args, root: str, out: Emitter) -> int:

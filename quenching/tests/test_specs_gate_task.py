@@ -1,12 +1,19 @@
 """A task that only runs the repository gate but declares globbed `files:` commits nothing, and
-the verifier FAILs it for the missing sha. `validate` names it before `approved`."""
+the verifier FAILs it for the missing sha. `validate` names it before `approved`, and the tick
+names the way out after it."""
+import argparse
+import contextlib
+import io
 import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import task as task_module
+from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.validate import validate_spec
 from quenching.specs.schema import capture_form
 
@@ -52,6 +59,36 @@ class GateTaskWithGlobFiles(unittest.TestCase):
                                    ("tests/**", GATE, "x")):
             with self.subTest(files=files, verify=verify, box=box):
                 self.assertEqual(self.findings(files, verify, box), [])
+
+
+class TickWithNoCommit(unittest.TestCase):
+    def check(self, body: str, *anchor: str) -> list[dict]:
+        backend = MemoryBackend()
+        backend.create_spec("plans", _doc(body))
+        ident = backend.list_specs()[0]["id"]
+        out = io.StringIO()
+        with mock.patch.object(task_module, "open_backend", return_value=(backend, None)), \
+                contextlib.redirect_stdout(out):
+            args = argparse.Namespace(spec=str(ident), check="1.1", uncheck=None, block=None,
+                                      descope=None, subject=None, commit=None, reason=None,
+                                      replaced_by=None, json=True)
+            for flag in anchor:
+                setattr(args, flag, {"commit": "abc1234", "subject": "a subject"}[flag])
+            self.assertEqual(task_module.cmd_task(args, ".", Emitter()), 0)
+        return json.loads(out.getvalue())["warnings"]
+
+    def test_a_task_with_paths_and_no_commit_names_the_way_out(self):
+        found = self.check("- [ ] 1.1 Gate\n      files: tests/**\n")
+        self.assertEqual([w["code"] for w in found], ["sp-task-no-commit"])
+        for part in ("(operational)", "--descope 1.1", "--replaced-by"):
+            self.assertIn(part, found[0]["remedy"])
+
+    def test_an_anchored_or_operational_tick_is_quiet(self):
+        paths = "- [ ] 1.1 Gate\n      files: tests/**\n"
+        self.assertEqual(self.check(paths, "commit"), [])
+        self.assertEqual(self.check(paths, "subject"), [])
+        self.assertEqual(self.check(paths + "      commit: abc1234\n"), [])
+        self.assertEqual(self.check("- [ ] 1.1 Gate\n      files: (operational)\n"), [])
 
 
 if __name__ == "__main__":
