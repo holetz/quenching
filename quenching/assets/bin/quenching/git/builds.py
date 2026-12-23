@@ -3,8 +3,10 @@ outside the repository. By default a listing: each folder's immediate children, 
 keeps them and what this user does not own. `--delete` removes only the listed paths named one by
 one, each inspected again right before its removal.
 
-Nothing here follows a symlink, raises a privilege or fetches. A child holding uncommitted or
-unpushed git work stays, and so does everything another user (root) owns: it is only reported.
+Nothing here follows a symlink, raises a privilege or fetches an object; a repository that has
+tags has its remotes asked which of them they hold. A child holding uncommitted or unpushed git
+work stays, in any of its git directories (submodules and linked worktrees included), and so does
+one whose processes or mounts cannot be read. What another user (root) owns is only reported.
 Removal walks by directory descriptors, so a platform without them (Windows) only lists.
 
 Exit 0 listed or removed · 1 something named was kept or could not be removed · 2 refusal."""
@@ -90,29 +92,103 @@ def _enclosing_repo(path: str) -> bool:
         path = parent
 
 
-def _mount_points() -> list[str]:
+def _mount_points() -> list[str] | None:
+    """Every mount point, or None where the table cannot be read."""
     try:
         with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as handle:
             fields = [line.split(" ")[4] for line in handle]
     except (OSError, IndexError):
-        return []
+        return None
     for escape, char in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
         fields = [f.replace(escape, char) for f in fields]
     return fields
 
 
-def _repo_blockers(checkout: str, child: str, common_here: str | None,
-                   rules: list[str]) -> list[str]:
-    """What the git checkout at `checkout`, inside `child`, holds that removing `child` would
-    lose. Every read is inert: no hook, fsmonitor, filter or transport of that repository runs."""
+def _is_gitdir(names: set[str]) -> bool:
+    """A git directory: a repository's own, a submodule's, or a linked worktree's."""
+    return "HEAD" in names and ({"objects", "refs"} <= names or {"commondir", "gitdir"} <= names)
+
+
+def _reader(cwd: str, *where: str):
+    """`git` reads under `cwd`, inert: no hook, fsmonitor, filter or transport of that repository
+    runs, and no variable of the caller's shell points them elsewhere."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    env = {**env, **{k: v for k, v in _inert_env(checkout).items() if k.startswith("GIT_")}}
+    env = {**env, **{k: v for k, v in _inert_env(cwd).items() if k.startswith("GIT_")}}
 
-    def read(*argv):
-        code, out, _err = _git_run(checkout, *SAFE, *argv, env=env)
+    def read(*argv, config=(), over=None):
+        code, out, _err = _git_run(cwd, *SAFE, *config, *where, *argv, env={**env, **(over or {})})
         return code, out
+
+    return read
+
+
+def _tag_blockers(read) -> list[str]:
+    """A tag is pushed only when a remote advertises the same name on the same object; git keeps
+    no local trace of that, so the remotes are asked. The repository's own config chooses no
+    command of that conversation: only the user's credential helpers and ssh command run."""
+    code, out = read("for-each-ref", "--format=%(objectname)\t%(refname)", "refs/tags")
+    if code != 0:
+        return ["git-unreadable"]
+    local = {line for line in out.split("\n") if line}
+    if not local:
+        return []
+    config = ["-c", "credential.helper="]
+    for scope in ("--system", "--global"):
+        code, out = read("config", scope, "-z", "--get-regexp", r"^credential\..*helper$")
+        for item in out.split("\0") if code == 0 else []:
+            if item:
+                config += ["-c", item.replace("\n", "=", 1)]
+    code, ssh = read("config", "--global", "core.sshCommand")
+    over = {"GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_PROXY_COMMAND": "",
+            "GIT_SSH_COMMAND": os.environ.get("GIT_SSH_COMMAND")
+            or (ssh.strip() if code == 0 and ssh.strip() else "ssh -oBatchMode=yes")}
+    code, remotes = read("remote")
+    if code != 0:
+        return ["git-unreadable"]
+    held: set[str] = set()
+    for name in remotes.split():
+        code, out = read("ls-remote", "--tags", "--upload-pack=git-upload-pack", "--", name,
+                         config=config, over=over)
+        if code != 0:
+            return ["tags-unverified"]
+        held.update(out.split("\n"))
+    return ["unpushed-tags"] if local - held else []
+
+
+def _gitdir_blockers(gitdir: str) -> list[str]:
+    """What a git directory holds by itself, read with no checkout of its own: a deinitialised
+    or removed submodule lives only here."""
+    read = _reader(gitdir, f"--git-dir={gitdir}", f"--work-tree={gitdir}")
+    found = ["index-lock"] if os.path.lexists(os.path.join(gitdir, "index.lock")) else []
+    # `--all` covers HEAD, the stash and every worktree's HEAD.
+    code, count = read("rev-list", "--count", "--all", "--not", "--remotes")
+    if code != 0:
+        return found + ["git-unreadable"]
+    if count.strip() != "0":
+        found.append("unpushed-commits")
+    if os.path.exists(os.path.join(gitdir, "index")):
+        if read("rev-parse", "--verify", "-q", "HEAD")[0] == 0:
+            code = read("diff-index", "--cached", "--quiet", "HEAD")[0]
+        else:
+            code, staged = read("ls-files", "--cached")
+            code = code or int(bool(staged))
+        if code:
+            found.append("uncommitted-changes" if code == 1 else "git-unreadable")
+    return found + _tag_blockers(read)
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _repo_blockers(checkout: str, child: str, common_here: str | None,
+                   rules: list[str]) -> list[str]:
+    """What the git checkout at `checkout`, inside `child`, holds that removing `child` would
+    lose."""
+    read = _reader(checkout)
 
     code, top = read("rev-parse", "--show-toplevel")
     if code != 0 or os.path.realpath(top.strip()) != os.path.realpath(checkout):
@@ -125,9 +201,17 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
     gitdir = real_git_path(checkout, gitdir.strip())
     if common_here and os.path.realpath(common) == os.path.realpath(common_here):
         return ["worktree-of-this-repository"]
-    found = []
+    found = ["index-lock"] if os.path.lexists(os.path.join(gitdir, "index.lock")) else []
     own = _within(common, child)
+    if not own:
+        # Its submodules are stored beside its own git directory, outside what the walk reads.
+        modules = os.path.join(gitdir, "modules")
+        if os.path.isdir(modules):
+            for root, dirs, files in os.walk(modules, onerror=_raise):
+                if _is_gitdir({*dirs, *files}):
+                    found += _gitdir_blockers(root)
     if own:
+        found += _tag_blockers(read)
         listed = worktree_list(checkout)
         if any(os.path.exists(w["path"]) and not _within(w["path"], child) for w in listed):
             found.append("worktrees-outside-it")
@@ -171,7 +255,7 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
              "bytes": 0, "modified": None, "blockers": [],
              "notOwned": {"count": 0, "paths": []}}
     blockers: set[str] = set()
-    newest, seen, repos = top.st_mtime, set(), []
+    newest, seen, repos, stored = top.st_mtime, set(), [], []
 
     def foreign(where, info) -> bool:
         if euid is None or info.st_uid == euid:
@@ -209,6 +293,8 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
             repos.append(where)
         elif not in_git and {"HEAD", "objects", "refs"} <= names:
             blockers.add("bare-repository")
+        if in_git and os.path.basename(where) != ".git" and _is_gitdir(names):
+            stored.append(where)
         for name, item, info in items:
             count(info)
             if foreign(item, info):
@@ -217,13 +303,21 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
                 blockers.add("mount-point")
             elif stat.S_ISDIR(info.st_mode):
                 pending.append((item, in_git or name == ".git"))
-    if any(m == path or m.startswith(path + os.sep) for m in _mount_points()):
+    mounts = _mount_points()
+    if mounts is None:
+        blockers.add("mount-lookup-unavailable")
+    elif any(m == path or m.startswith(path + os.sep) for m in mounts):
         blockers.add("mount-point")
     if entry["kind"] == "directory":
-        if processes_in(path):
+        processes = processes_in(path)
+        if processes is None:
+            blockers.add("process-lookup-unavailable")
+        elif processes:
             blockers.add("process-inside")
         for checkout in repos:
             blockers.update(_repo_blockers(checkout, path, common_here, rules))
+        for gitdir in stored:
+            blockers.update(_gitdir_blockers(gitdir))
     entry["modified"] = time.strftime("%Y-%m-%d", time.localtime(newest))
     entry["blockers"] = sorted(blockers)
     return entry
@@ -258,8 +352,10 @@ def survey(cwd: str, only: set[str] | None = None) -> dict:
                     continue
                 try:
                     entry = _inspect(os.path.join(real, name), common, rules)
-                except OSError:
-                    continue
+                except Exception:   # noqa: BLE001 — what cannot be inspected is kept
+                    entry = {"path": os.path.join(real, name), "kind": "unknown", "bytes": 0,
+                             "modified": "-", "blockers": ["inspection-failed"],
+                             "notOwned": {"count": 0, "paths": []}}
                 if enclosed:
                     entry["blockers"] = sorted({*entry["blockers"], "inside-a-repository"})
                 folder["entries"].append(entry)
@@ -283,29 +379,65 @@ def _open_nofollow(path: str) -> int:
 
 def _remove(parent: int, name: str, device: int, path: str, result: dict) -> None:
     """Remove `name` under the descriptor `parent`: a symlink as the link itself, a directory
-    after its contents, and nothing another user owns or another device holds."""
+    after its contents, and nothing another user owns or another device holds. No recursion and
+    one open descriptor whatever the depth: the way back up is `..`, checked by inode."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+    def identity(fd):
+        info = os.fstat(fd)
+        return info.st_dev, info.st_ino
+
+    def held() -> int:
+        return len(result["kept"]) + len(result["failed"])
+
+    fd = os.dup(parent)
+    stack: list[tuple] = []
+    todo = [name]
     try:
-        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        if info.st_uid != _euid() or info.st_dev != device:
-            result["kept"].append(path)
-            return
-        if not stat.S_ISDIR(info.st_mode):
-            os.unlink(name, dir_fd=parent)
-            if info.st_nlink == 1:
-                result["freedBytes"] += info.st_blocks * 512
-            return
-        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-        try:
-            before = len(result["kept"]) + len(result["failed"])
-            for child in os.listdir(fd):
-                _remove(fd, child, device, os.path.join(path, child), result)
-        finally:
+        while todo or stack:
+            if todo:
+                child = todo.pop()
+                where = os.path.join(stack[-1][1], child) if stack else path
+                try:
+                    info = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                    if info.st_uid != _euid() or info.st_dev != device:
+                        result["kept"].append(where)
+                        continue
+                    if not stat.S_ISDIR(info.st_mode):
+                        os.unlink(child, dir_fd=fd)
+                        result["unlinked"] += 1
+                        if info.st_nlink == 1:
+                            result["freedBytes"] += info.st_blocks * 512
+                        continue
+                    down = os.open(child, flags, dir_fd=fd)
+                    try:
+                        os.stat(".", dir_fd=down)   # searchable, so `..` will open
+                        names = os.listdir(down)
+                    except OSError:
+                        os.close(down)
+                        raise
+                except OSError as error:
+                    result["failed"].append({"path": where, "error": error.strerror or str(error)})
+                    continue
+                stack.append((child, where, info, todo, held(), identity(fd)))
+                os.close(fd)
+                fd, todo = down, names
+                continue
+            child, where, info, todo, before, above = stack.pop()
+            up = os.open("..", flags, dir_fd=fd)
             os.close(fd)
-        if before == len(result["kept"]) + len(result["failed"]):
-            os.rmdir(name, dir_fd=parent)
-            result["freedBytes"] += info.st_blocks * 512
-    except OSError as error:
-        result["failed"].append({"path": path, "error": error.strerror or str(error)})
+            fd = up
+            if identity(fd) != above:
+                raise OSError(f"{where} moved while being removed")
+            if before == held():
+                try:
+                    os.rmdir(child, dir_fd=fd)
+                    result["unlinked"] += 1
+                    result["freedBytes"] += info.st_blocks * 512
+                except OSError as error:
+                    result["failed"].append({"path": where, "error": error.strerror or str(error)})
+    finally:
+        os.close(fd)
 
 
 def _supported() -> bool:
@@ -324,27 +456,41 @@ def delete(cwd: str, paths: list[str]) -> tuple[dict | None, dict]:
     if unknown:
         return {"code": "git-builds-not-listed", "paths": unknown,
                 "message": "not a path `cq git builds` lists: " + ", ".join(unknown)}, {}
-    result = {"removed": [], "refused": [], "kept": [], "failed": [], "freedBytes": 0}
+    result = {"removed": [], "partial": [], "refused": [], "kept": [], "failed": [],
+              "freedBytes": 0, "unlinked": 0}
     for path in dict.fromkeys(paths):
-        # Read again, now: the declaration, the folder and the child as they are at this moment.
-        entry = next((e for f in survey(cwd, {path})["folders"] for e in f["entries"]), None)
-        if entry is None or entry["blockers"]:
-            result["refused"].append({"path": path, "blockers": entry["blockers"] if entry
-                                      else ["no-longer-listed"]})
-            continue
+        before = result["unlinked"]
         try:
-            parent = _open_nofollow(os.path.dirname(path))
-        except OSError as error:
-            result["failed"].append({"path": path, "error": error.strerror or str(error)})
-            continue
-        try:
-            name = os.path.basename(path)
-            _remove(parent, name, os.fstat(parent).st_dev, path, result)
-            if not os.path.lexists(path):
-                result["removed"].append(path)
-        finally:
-            os.close(parent)
+            _delete_one(cwd, path, result)
+        except Exception as error:   # noqa: BLE001 — what was already removed must be reported
+            result["failed"].append({"path": path, "error": f"{type(error).__name__}: {error}"})
+        if result["unlinked"] > before:
+            result["removed" if not os.path.lexists(path) else "partial"].append(path)
+    del result["unlinked"]
     return None, result
+
+
+def _delete_one(cwd: str, path: str, result: dict) -> None:
+    # Read again, now: the declaration, the folder and the child as they are at this moment.
+    entry = next((e for f in survey(cwd, {path})["folders"] for e in f["entries"]), None)
+    if entry is None or entry["blockers"]:
+        result["refused"].append({"path": path, "blockers": entry["blockers"] if entry
+                                  else ["no-longer-listed"]})
+        return
+    parent = _open_nofollow(os.path.dirname(path))
+    try:
+        _remove(parent, os.path.basename(path), os.fstat(parent).st_dev, path, result)
+    finally:
+        os.close(parent)
+
+
+def _clean(value):
+    """A payload that always prints: a name that is not UTF-8 is shown escaped."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {key: _clean(item) for key, item in value.items()}
+    return [_clean(item) for item in value] if isinstance(value, list) else value
 
 
 def _size(number: int) -> str:
@@ -375,14 +521,17 @@ def _listing_text(report: dict) -> str:
 def cmd_builds(args) -> int:
     cwd = os.getcwd()
     if not args.delete:
-        report = survey(cwd)
+        report = _clean(survey(cwd))
         emit(args.json, {"ok": True, **report}, _listing_text(report))
         return OK
     refusal, result = delete(cwd, args.delete)
     if refusal:
-        return refuse(refusal, args.json)
+        return refuse(_clean(refusal), args.json)
+    result = _clean(result)
     ok = not (result["refused"] or result["kept"] or result["failed"])
     lines = [f"removed {printable(p)}" for p in result["removed"]]
+    lines += [f"partly removed {printable(p)}: other files in it may already be gone"
+              for p in result["partial"]]
     lines += [f"kept {printable(r['path'])}: {', '.join(r['blockers'])}" for r in result["refused"]]
     lines += [f"kept (not owned by you) {printable(p)}" for p in result["kept"]]
     lines += [f"failed {printable(f['path'])}: {f['error']}" for f in result["failed"]]
