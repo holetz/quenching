@@ -826,11 +826,15 @@ stamping an approval.
   (`{decision, why, action, actor, actorRoles, allowed, agent}`) and on the text output as one
   `roles:` line on stderr; a silent allow adds nothing.
 - **Agents.** An agent acts under the identity `resolve_actor` resolves — `QUENCHING_ACTOR`
-  first, so a person of the directory may stand for the agent. An **agent run** is
-  `QUENCHING_AGENT` true; without that variable, any of `CLAUDECODE`, `AI_AGENT` or
-  `OPENCODE_SESSION_ID` in the environment; `QUENCHING_AGENT=0` declares a person. By default an
-  orchestrator or an executor is never stopped by the policy; `agents: enforce` holds agents to
-  it too.
+  first, so a person of the directory may stand for the agent. An **agent run** is every MCP
+  tool call, whatever the server's environment says; else `QUENCHING_AGENT` true or, without that
+  variable, any of `CLAUDECODE`, `AI_AGENT` or `OPENCODE_SESSION_ID` in the environment
+  (`QUENCHING_AGENT=0` declares a person). One function answers it for the role check and for
+  every authorship stamp (`agent` on notes, contributions and element histories, `via` on
+  effort). By default an orchestrator or an executor whose environment says it is an agent is
+  never stopped by the policy; a tool call from a server with none of those variables gets the
+  same warning only where `agents: allow` is **declared**. `agents: enforce` holds every agent
+  run to it too.
 - **The override.** `--as-role <role> --reason <text>` on every guarded verb (`as_role` and
   `reason` on the MCP write tools, `specs_record` and `specs_create` included) writes in spite of
   the policy. Both go together, the role is one of the directory's and one the action admits,
