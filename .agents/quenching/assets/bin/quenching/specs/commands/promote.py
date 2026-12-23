@@ -396,6 +396,44 @@ def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -
             f"is: {closing}, which names whatever is still missing (open tasks, the sweep)")
 
 
+def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int:
+    """The `outcome` an archived spec is missing, and nothing else: no move, no other record, no
+    entry gate. `done` needs a recorded or checkable delivery, which `--force` does not waive."""
+    sid, outcome = info["id"], args.outcome
+    held = str(info["frontmatter"].get("outcome") or "").strip()
+    if held:
+        code = "sp-same-phase" if args.to else "sp-terminal-phase"
+        message = f"'{sid}' is already in archive/ with outcome '{held}', which is never replaced"
+        out.emit(args.json, {"ok": False, "code": code, "id": sid, "phase": "archive",
+                             "outcome": held, "message": message}, f"refused: {message}")
+        return 2
+    if outcome == "done":
+        merged, reason = merge_evidence(info, root, getattr(args, "remote", None) or "origin")
+        # With no isolated work ref the evidence has nothing to check: only the record proves it.
+        if merged and not isolated(info) and not merge_strategy(info):
+            merged, reason = False, "it has no `merge` record and no work ref to check"
+        if not merged:
+            message = (f"cannot record `done` on archived '{sid}' without a proven merge — "
+                       f"{reason}; record the delivery (`cq specs record {sid} merge --set "
+                       f"strategy=<strategy> --set subject=<merge subject>`) and retry, or "
+                       f"`cq specs promote {sid} --outcome abandoned`")
+            out.emit(args.json, {"ok": False, "code": "sp-not-merged", "id": sid,
+                                 "reason": reason, "message": message}, f"refused: {message}")
+            return 2
+    if args.dry_run:
+        out.emit(args.json, {"ok": True, "dryRun": True, "id": sid, "from": info["folder"],
+                             "to": "archive", "outcome": outcome, "warn": []},
+                 f"dry-run: would record outcome: {outcome} on {sid}")
+        return 0
+    backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
+    failures = card_failures(backend)
+    out.emit(args.json, {"ok": True, "id": sid, "from": info["folder"], "to": "archive",
+                         "outcome": outcome, "warn": [],
+                         **({"cardFailures": failures} if failures else {})},
+             f"recorded on {sid}: outcome: {outcome}" + card_warnings(failures))
+    return 0
+
+
 def cmd_promote(args, root: str, out: Emitter) -> int:
     """The one remaining transition: `plans/` -> `archive/`, closing a spec out.
 
@@ -403,6 +441,9 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     recorded that a human said go, and that is now `approved:` in frontmatter — with `by:`
     naming whose authority it carries — which no file move is needed to express. What is left refuses (exit 2) with the missing list
     rather than warning, because a gate that warns is not a gate.
+
+    On a spec already in the archive, `--outcome` records the one it is missing
+    (`_complete_outcome`).
 
     The file is MOVED, never renamed: the date prefix was stamped at capture and the
     basename is the spec's identity for its whole lifecycle. Git detects the rename by
@@ -413,6 +454,8 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
+    if info["phase"] == "archive" and args.outcome and args.to in (None, "archive"):
+        return _complete_outcome(args, backend, info, root, out)
     dest = args.to or _next_phase(info["phase"])
     if not dest:
         out.emit(args.json,
