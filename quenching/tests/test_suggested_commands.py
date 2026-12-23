@@ -16,6 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401
 
 from quenching.git import backmerge, build_policy, pull, window
+from quenching.mcp import catalog, coverage
 from quenching.mcp import cli as mcp_cli
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import doctor, runset
@@ -371,11 +372,16 @@ def composed(node) -> list | None:
     return None
 
 
+def _command_constants(tree) -> dict[str, str]:
+    """The names a module gives to a command word, as `CQ = "cq specs"`."""
+    return {target.id: node.value.value for node in getattr(tree, "body", [])
+            if isinstance(node, ast.Assign) and _is_text(node.value) and _COMMAND.match(node.value.value)
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
 def suggested_values(tree) -> list[tuple[str, str]]:
     """(the command as written, the value) for each value a command interpolates without a helper."""
-    commands = {target.id: node.value.value for node in getattr(tree, "body", [])
-                if isinstance(node, ast.Assign) and _is_text(node.value) and _COMMAND.match(node.value.value)
-                for target in node.targets if isinstance(target, ast.Name)}
+    commands = _command_constants(tree)
     found, pending = [], [tree]
     while pending:
         node = pending.pop()
@@ -403,6 +409,38 @@ def suggested_values(tree) -> list[tuple[str, str]]:
                     continue
                 seen.add(index)
                 found.append((shown, ast.unparse(value)))
+    return found
+
+
+_CALLED = re.compile(r"(?:^|`|/bin/)cq ([a-z][\w-]*(?: [a-z][\w-]*)*)(?![\w:-])")   # `x:` is a label
+
+
+def _exists(words: list[str]) -> bool:
+    """Whether the group and the verb that open `words` are ones the launcher takes."""
+    if words[0] == "doctor" or words[0] in coverage.ROUTER_VERBS:
+        return True
+    if words[0] not in catalog.router().PILLARS:
+        return False
+    verbs = catalog._subparsers(catalog._pillar_parser(words[0]))
+    return len(words) == 1 or verbs is None or words[1] in verbs.choices
+
+
+def unknown_commands(tree) -> list[str]:
+    """Each `cq` command a string of the module names that the launcher does not take."""
+    commands, found, pending = _command_constants(tree), [], [tree]
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr)}
+    while pending:
+        node = pending.pop()
+        parts = composed(node) or ([node.value] if _is_text(node) and id(node) not in docstrings else None)
+        if parts is None:
+            pending += ast.iter_child_nodes(node)
+            continue
+        parts = [commands.get(p.id, p) if isinstance(p, ast.Name) else p for p in parts]
+        pending += [p for p in parts if not isinstance(p, str)]
+        text = "".join(p if isinstance(p, str) else "\0" for p in parts)
+        found += [f"cq {m[1]}" for m in _CALLED.finditer(text) if not _exists(m[1].split())]
     return found
 
 
@@ -447,6 +485,24 @@ class NoCommandIsBuiltByHand(unittest.TestCase):
         self.assertEqual({}, {key: found[key] for key in found.keys() - _EXCEPTIONS},
                          "Quote each value with `shell_line`, or add the line to `_WHY` with a reason.")
         self.assertEqual(set(), _EXCEPTIONS - found.keys(), "an exception nothing needs")
+
+
+class EverySuggestedCommandExists(unittest.TestCase):
+    """Read: `cq` opening a string or a backtick, or called by its launcher path. Only the group and
+    the verb are checked, not options or arguments; a command named mid-sentence is not read."""
+
+    def test_the_check_sees_an_unknown_command(self):
+        code = ('CQ = "cq specs"\nf"`cq record {a} approved`"; "cq specs recrd x"; f"`{CQ} recorde`"\n'
+                '"`cq doctor --x`, `cq deploy --write`, `cq specs` and `cq specs record`"')
+        self.assertEqual(["cq record", "cq specs recorde", "cq specs recrd x"],
+                         sorted(unknown_commands(ast.parse(code))))
+
+    def test_the_source(self):
+        root = pathlib.Path(pull.__file__).parents[1]
+        found = {(path.relative_to(root).as_posix(), command)
+                 for path in sorted(root.rglob("*.py"))
+                 for command in unknown_commands(ast.parse(path.read_text(encoding="utf-8")))}
+        self.assertEqual(set(), found, "Name a group and a verb that `cq <group> --help` lists.")
 
 
 if __name__ == "__main__":
