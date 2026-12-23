@@ -2,7 +2,7 @@
 
 The portal pillar never imports `specs` (`quenching.common.lent`): it borrows this module, which
 opens the store through the same layer the verbs use, says whether the store takes writes, and
-runs the role policy for a person clicking in the browser."""
+runs the role policy for the portal's writes."""
 from __future__ import annotations
 
 import contextlib
@@ -184,6 +184,6 @@ def writes_blocked() -> str:
 
 
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:
-    """`(warning, refusal)` of the role policy for `action`: a person clicking, never an agent run,
-    and no override from the browser."""
-    return roles.guard_action(action, root, agent=False)
+    """`(warning, refusal)` of the role policy for `action`, judged as the CLI judges it: a person's, unless an agent
+    runs the server; no override from the browser."""
+    return roles.guard_action(action, root)

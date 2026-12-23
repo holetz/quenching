@@ -307,7 +307,7 @@ class Writes(Case):
         with open(os.path.join(config, "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"specs": {"people": [{"id": "bruno", "name": "Bruno", "roles": ["dev"]}]}}, handle)
         portal = srv.Portal(self.path, TOKEN, lender=store_loan, port=PORT, panels=[self.panel])
-        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "bruno"}):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "bruno", roles.AGENT_ENV: "0"}):     # a person serves
             for name in ("objective", "result"):
                 status, _, body = portal.handle("POST", f"/api/panels/okrs/{name}", HEADERS, b"{}")
                 self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]), name)
