@@ -150,6 +150,20 @@ def _seconds(ms) -> float | None:
     return ms / 1000 if isinstance(ms, (int, float)) else None
 
 
+# A row that is not JSON reads as an empty one instead of failing the whole query.
+_ROW = "iif(json_valid(data), data, '{}')"
+
+
+def malformed_rows(db: sqlite3.Connection, tables: set, sids) -> int:
+    """How many rows of those sessions are not JSON, and so were passed over."""
+    found = 0
+    for table in ("session_message", "session_part"):
+        if table in tables:
+            query = f"SELECT session_id FROM {table} WHERE NOT json_valid(data)"  # noqa: S608
+            found += sum(1 for (sid,) in db.execute(query) if sid in sids)
+    return found
+
+
 def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[list, list]:
     """`(messages, tools)` of one session as `active_time` reads them: only names and instants leave
     the database. A message or a call that never finished has no end and contributes nothing, and
@@ -157,9 +171,9 @@ def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[li
     aborted call still comes out, named `active_time.ABORTED`, so the message around it loses it."""
     messages, tools = [], []
     for created, completed in db.execute(
-            "SELECT json_extract(data, '$.time.created'), json_extract(data, '$.time.completed') "
+            f"SELECT json_extract({_ROW}, '$.time.created'), json_extract({_ROW}, '$.time.completed') "
             "FROM session_message WHERE session_id = ? AND type IN ('assistant', 'compaction') "
-            "AND json_extract(data, '$.error.type') IS NOT 'aborted'", (sid,)):
+            f"AND json_extract({_ROW}, '$.error.type') IS NOT 'aborted'", (sid,)):
         start, end = _seconds(created), _seconds(completed)
         if start is not None and end is not None:
             messages.append((start, end))
@@ -168,12 +182,13 @@ def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[li
              "json_extract({0}, '$.time.created')), json_extract({0}, '$.time.completed')")
     rows = list(db.execute(
         f"SELECT {calls.format('block.value')} FROM session_message AS m, "  # noqa: S608 — fixed text
-        "json_each(CASE WHEN json_type(m.data, '$.content') = 'array' THEN json_extract(m.data, '$.content') "
+        f"json_each(CASE WHEN json_type(iif(json_valid(m.data), m.data, '{{}}'), '$.content') = 'array' "
+        "THEN json_extract(iif(json_valid(m.data), m.data, '{}'), '$.content') "
         "ELSE '[]' END) AS block WHERE m.session_id = ? AND m.type = 'assistant' "
         "AND json_extract(block.value, '$.type') = 'tool'", (sid,)))
     if "session_part" in tables:
-        rows += db.execute(f"SELECT {calls.format('data')} FROM session_part "  # noqa: S608
-                           "WHERE session_id = ? AND json_extract(data, '$.type') = 'tool'", (sid,))
+        rows += db.execute(f"SELECT {calls.format(_ROW)} FROM session_part "  # noqa: S608
+                           f"WHERE session_id = ? AND json_extract({_ROW}, '$.type') = 'tool'", (sid,))
     for name, ran, completed in rows:
         start, end = _seconds(ran), _seconds(completed)
         if start is not None and end is not None:

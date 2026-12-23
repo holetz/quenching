@@ -17,7 +17,7 @@ from pathlib import Path
 from quenching.common.output import FINDINGS, OK
 from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
-from quenching.session.opencode_transcript import opencode_timeline
+from quenching.session.opencode_transcript import malformed_rows, opencode_timeline
 from quenching.session.transcript import claude_timeline, started_in
 from quenching.session.worktrees import same_repository
 from quenching.specs.backends import open_backend
@@ -41,19 +41,23 @@ IGNORED = {"no-record": "there is no stored record to overwrite",
            "unreadable-spec": "the spec could not be read"}
 
 
-def _opencode(path: Path, root: Path) -> list:
+def _opencode(path: Path, root: Path, seen: dict) -> list:
     """`(spec, session, intervals, unseen, before)` of every attributed OpenCode session of this
     repository. The store says nothing about approvals, so any call of work leaves `unseen` true.
-    `before` is what a record with no `bySession` counted: aborted calls left in their messages."""
+    `before` is what a record with no `bySession` counted: aborted calls left in their messages.
+    `seen` takes every session of the repository, attributed or not, and the rows passed over."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         tables = cache._tables(db)
         if "session_message" not in tables:
             raise sqlite3.DatabaseError("no session_message table this reader knows")
         parents = {sid: row[0] for sid, row in cache._sessions(db, tables).items()}
-        specs = spec_sessions.opencode_specs(db, tables, parents)
+        specs = spec_sessions.opencode_specs(db, tables, parents, root)
         found = []
-        for sid in spec_sessions.opencode_repository(db, tables, root):
+        here = spec_sessions.opencode_repository(db, tables, root)
+        seen["skipped"] = malformed_rows(db, tables, here)
+        for sid in here:
+            seen["sessions"][session_key("opencode", sid)] = [("opencode", sid)]
             if specs.get(sid):
                 messages, tools = opencode_timeline(db, tables, sid)
                 before = [call for call in tools if call[0] != active_time.ABORTED]
@@ -63,6 +67,27 @@ def _opencode(path: Path, root: Path) -> list:
         return found
     finally:
         db.close()
+
+
+def clock_of(keys: set, seen: dict) -> dict:
+    """`key -> intervals` this machine holds of sessions a record counts, whoever they are now."""
+    found: dict = {}
+    db = None
+    try:
+        for key in keys:
+            for harness, where in seen["sessions"].get(key, []):
+                if harness == "claude":
+                    spans = active_time.active(*claude_timeline(where))
+                else:
+                    if db is None:
+                        db = sqlite3.connect(f"file:{seen['database']}?mode=ro", uri=True)
+                        tables = cache._tables(db)
+                    spans = active_time.active(*opencode_timeline(db, tables, where))
+                found[key] = active_time.merge([*found.get(key, []), *spans])
+    finally:
+        if db is not None:
+            db.close()
+    return found
 
 
 def _ran_in(where: str | None, root: Path, known: dict) -> bool:
@@ -75,7 +100,7 @@ def _ran_in(where: str | None, root: Path, known: dict) -> bool:
     return known[where]
 
 
-def _claude(root: Path) -> list:
+def _claude(root: Path, seen: dict) -> list:
     """`(spec, path, role, agent, intervals, unseen)` of every attributed Claude Code transcript."""
     files, _, _ = cache.claude_files(None)
     found, known = [], {}
@@ -83,32 +108,38 @@ def _claude(root: Path) -> list:
         main = path if role == "main" else path.parent.parent.with_suffix(".jsonl")
         if not _ran_in(started_in(main if main.is_file() else path), root, known):
             continue
-        if spec := spec_sessions.claude_spec(path):
+        name = path.stem if role == "main" else f"{path.parent.parent.name}/{path.stem}"
+        seen["sessions"].setdefault(session_key("claude", name), []).append(("claude", path))
+        # A verifier is not a builder, whatever spec its transcript names.
+        if not spec_sessions.is_verifier(agent) and (spec := spec_sessions.claude_spec(path, root)):
             asked: list = []
             intervals = active_time.active(*claude_timeline(path, asked))
             found.append((spec, path, role, agent, intervals, any(map(active_time.is_work, asked))))
     return found
 
 
-def measure(root: Path, database: Path) -> tuple[dict, dict]:
+def measure(root: Path, database: Path, seen: dict | None = None) -> tuple[dict, dict]:
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
+    `seen` is filled for `clock_of`, and with the count of rows passed over.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     unavailable: dict = {}
     opencode, claude = [], []
+    seen = {} if seen is None else seen
+    seen.update(sessions={}, skipped=0, database=database)
     try:
         if database.is_file():
-            opencode = _opencode(database, root)
+            opencode = _opencode(database, root, seen)
     except (sqlite3.Error, OSError) as exc:
         unavailable["opencode"] = str(exc)
     try:
-        claude = _claude(root)
+        claude = _claude(root, seen)
         if opencode and claude:
             # One harness running through the other writes both stores: count the session once.
             anomalies: list = []
-            requests = cache.opencode_requests(database, None, anomalies)[0]
+            requests = cache.opencode_requests(database, None, anomalies, attributed=False)[0]
             for _, path, role, agent, _, _ in claude:
-                requests += cache._claude_file(path, role, agent, anomalies)
+                requests += cache._claude_file(path, role, agent, anomalies, attributed=False)
             kept = {r.session for r in cache.dedupe(requests)[0] if r.harness == "claude"}
             mirrored = {r.session for r in requests if r.harness == "claude"} - kept
             claude = [row for row in claude if str(row[1]) not in mirrored]
@@ -126,6 +157,25 @@ def measure(root: Path, database: Path) -> tuple[dict, dict]:
 def session_key(harness: str, session: str) -> str:
     """The opaque name of one session in the public store: a digest of its random id."""
     return hashlib.sha256(f"{harness}:{session}".encode()).hexdigest()[:12]
+
+
+def _length(intervals) -> float:
+    return sum(end - start for start, end in intervals)
+
+
+def shares(merged: dict, local: dict, clock: dict) -> dict:
+    """`merged` with each elapsed share computed over every session the record keeps. A session this
+    machine reads whole takes the clock no earlier one covered; any other keeps its stored share,
+    what is left of its clock here counting as covered."""
+    spans = {key: active_time.merge([*local.get(key, []), *clock.get(key, [])]) for key in merged}
+    whole = {key for key in merged if spans[key] and round(_length(spans[key])) >= merged[key][0]}
+    covered = active_time.merge(pair for key in merged if key not in whole for pair in spans[key])
+    found = dict(merged)
+    for intervals, key in sorted((spans[key], key) for key in whole):
+        before = _length(covered)
+        covered = active_time.merge([*covered, *intervals])
+        found[key] = (merged[key][0], round(_length(covered) - before), *merged[key][2:])
+    return found
 
 
 def entries(sessions: list) -> tuple[dict, set]:
@@ -195,7 +245,7 @@ def reproduces(old: dict, sessions: list) -> bool:
             == tuple(str(old.get(k)) for k in MEASURED))
 
 
-def combine(old: dict, sessions: list, replace: bool, overwrite: bool) -> tuple:
+def combine(old: dict, sessions: list, replace: bool, overwrite: bool, clock=lambda keys: {}) -> tuple:
     """`(record to write or None, why the stored one stays, sessions held above this reading)`."""
     local, seen = entries(sessions)
     if not old:
@@ -227,6 +277,15 @@ def combine(old: dict, sessions: list, replace: bool, overwrite: bool) -> tuple:
                 merged[key] = now if replace or not was else (*now[:3], max(now[3], was[3]))
         if not local and not held:
             return None, "no-session-here", 0
+        came_in = replace or any(key not in stored or merged[key][0] != stored[key][0] for key in merged)
+        mine: dict = {}
+        for harness, session, intervals, _, _ in sessions:
+            mine.setdefault(session_key(harness, session), []).extend(intervals)
+        if not came_in:
+            # A plain write moves no number unless a builder's time came in: at most a wait is declared.
+            merged = {key: (*stored[key][:3], merged[key][3]) for key in merged}
+        elif local:
+            merged = shares(merged, mine, clock(set(merged)))
         new = record(merged) if local else None
     if new is None or all(str(new[k]) == str(old.get(k)) for k in COMPARED):
         return None, "unchanged", held
@@ -250,6 +309,16 @@ def _was(was: dict) -> str:
     return f"  ({text})"
 
 
+def held_elsewhere(backend) -> dict:
+    """session key -> the specs whose stored record already counts it."""
+    ids = [str(row["id"]) for row in backend.list_specs()]
+    held: dict = {}
+    for sid, info in backend.read_specs(ids).items():
+        for key in (stored_entries(record_of(info, "agentTime") if info else {}) or {}):
+            held.setdefault(key, set()).add(sid)
+    return held
+
+
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
     spec = args.spec or args.spec_id
     if bool(spec) == args.all:
@@ -268,15 +337,29 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, {"code": "sp-agent-time-scope", "exit": 2,
                                         "message": "--overwrite names specs outside this run: "
                                                    + ", ".join(unnamed)})
-    sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db))
+    seen: dict = {"sessions": {}, "skipped": 0}
+    sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db), seen)
     measured, kept, pending, overwritten = [], [], [], []
+    held_by = held_elsewhere(backend) if sessions else {}
+    elsewhere: list = []
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
         old = record_of(info, "agentTime") if info else {}
+        own = sessions.get(sid, [])
+        # One session is counted once: a record of another spec that already holds it keeps it.
+        mine = stored_entries(old) or {} if old else {}
+        others = {key: held_by.get(key, set()) - {sid} for key in entries(own)[1] if key not in mine}
+        others = {key: specs for key, specs in others.items() if specs}
+        if others:
+            own = [row for row in own if session_key(row[0], row[1]) not in others]
+            sessions[sid] = own
+            elsewhere.append({"id": sid, "sessions": len(others),
+                              "in": sorted(set().union(*others.values()))})
         new, why, held = ((None, "unreadable-source" if unavailable else None, 0)
                           if unavailable or not info
-                          else combine(old, sessions.get(sid, []), args.replace, sid in overwrite))
+                          else combine(old, own, args.replace, sid in overwrite,
+                                       lambda keys: clock_of(keys, seen)))
         if sid in overwrite:
             if new and old and "bySession" not in old:
                 overwritten.append({"id": sid, "discarded": changes(old, new)})
@@ -299,6 +382,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             pending.append((info, set_frontmatter_record(info["text"], "agentTime", new)))
         elif not old:
             reason = ("unreadable-spec" if not info else "unreadable-source" if unavailable
+                      else "held-elsewhere" if others and not sessions.get(sid)
                       else "no-time" if sessions.get(sid) else "no-session")
             unmeasured.setdefault(reason, []).append(sid)
     written = 0
@@ -321,7 +405,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                             "message": str(exc)})
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
                "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable,
-               "overwrite": overwritten}
+               "overwrite": overwritten, "elsewhere": elsewhere, "skipped": seen["skipped"]}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
              + (_was(m["was"]) if "was" in m else "")
@@ -336,9 +420,13 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
               f"  {o['id']:<8}--overwrite {'discarded' if args.write else 'would discard'} "
               f"the stored numbers{_was(o['discarded'])}"
               for o in overwritten]
+    lines += [f"  {e['id']:<8}{e['sessions']} session(s) left out, already in the record of "
+              + ", ".join(e["in"]) for e in elsewhere]
     lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
                  f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))
+    if seen["skipped"]:
+        lines.append(f"  ! {seen['skipped']} malformed row(s) of the OpenCode store skipped")
     lines += [f"  ! {name} unreadable: {why}" for name, why in unavailable.items()]
     out.emit(args.json, payload, "\n".join(lines))
     return FINDINGS if unavailable else OK
