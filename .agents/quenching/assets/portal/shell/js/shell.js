@@ -292,6 +292,11 @@ function App() {
   const [updated, setUpdated] = useState(0);
   const shell = useResource("/api/shell", tick);
   const data = shell.data;
+  // Uma tela que gravou pede a leitura agora, sem esperar o próximo ciclo.
+  useEffect(() => {
+    window.addEventListener("portal:changed", shell.reload);
+    return () => window.removeEventListener("portal:changed", shell.reload);
+  }, []);
   useEffect(() => {
     if (!data) return;
     if (data.refresh_seconds && data.refresh_seconds !== seconds) setSeconds(data.refresh_seconds);

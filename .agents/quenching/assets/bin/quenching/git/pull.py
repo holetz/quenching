@@ -9,7 +9,11 @@ option at all, so no policy is bypassed and nothing completes on its own, and a 
 Azure's 4000-character description limit goes in cut at a section boundary and whole as the PR's
 first comment thread (`az devops invoke`, argv built here too). Where the specs or their cards
 live on Azure Boards, `create` first proves the identity reads those Boards (`boards_gate`) and
-opens nothing otherwise. `probe` reads the
+opens nothing otherwise. Before either opens a PR,
+`create` reads the head on the remote (`git ls-remote`): a head on no readable remote is refused
+(`git-pr-head-not-on-remote`), and `create` never pushes it. GitHub's "Head sha can't be blank"
+refusal of a head that is there is retried once, after a short wait, unless an open PR of that
+head already stands. `probe` reads the
 provider's route and `view` one PR's state, base and head; neither writes. `checks` reads a
 GitHub pull URL through `gh` and an Azure web URL through `az` policies, in one vocabulary.
 `merge` dispatches Azure web URLs to `azure_pull` (build validation policies, pinned head, no-fast-forward,
@@ -41,6 +45,7 @@ from quenching.common.config import (alias_remedy, azure_detect, azure_repositor
                                      check_flow_branches, config_name_for, declared_backend,
                                      declared_promotion)
 from quenching.common.config import load_config as load_flow_config
+from quenching.common.git import SAFE, _git_run
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
@@ -69,6 +74,10 @@ GH_TIMEOUT_S = 120
 # Azure DevOps refuses a PR description longer than this, in characters, markdown or not.
 AZURE_DESCRIPTION_MAX = 4000
 AZURE_BODY_NOTE = "Corpo completo no primeiro comentário deste PR."
+# GitHub's answer when it does not see the head branch; seen once right after a push.
+HEAD_UNSEEN = re.compile(r"Head sha can't be blank, Base sha can't be blank, No commits between "
+                         r"[^\n]+? and [^\n]+?, Head ref must be a branch")
+RETRY_PAUSE_S = 5
 
 
 def _tool(tool: str, *argv: str, stdin: str | None = None) -> tuple[int, str, str]:
@@ -687,6 +696,74 @@ def _open_azure(args) -> tuple[int, str, dict] | str:
     return number, pr["webUrl"], extra
 
 
+def _ls_head(cwd: str, remote: str, head: str) -> tuple[str | None, str | None]:
+    """`(sha, None)`, `(None, None)` when the remote answered and has no such branch, or
+    `(None, message)` when it did not answer. Never prompts."""
+    ref = f"refs/heads/{head}"
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    code, out, err = _git_run(cwd, *SAFE, "ls-remote", "--", remote, ref, env=env)
+    if code != 0:
+        lines = err.strip().splitlines()
+        return None, shown_error(lines[0] if lines else f"git exited {code}")
+    return next((line.split("\t")[0] for line in out.splitlines()
+                 if line.split("\t")[1:] == [ref]), None), None
+
+
+def _head_on_remote(cwd: str, head: str) -> dict:
+    """What the remote holds of `head`: `remote` (`origin`, else the only one), its `sha`, the
+    `error` of an unreadable one and, when the head is absent there, the other remotes that
+    publish it (`elsewhere`, a fork). Empty when no single remote can be chosen."""
+    remotes = _git_run(cwd, *SAFE, "remote")[1].split()
+    if "origin" in remotes:
+        remote = "origin"
+    elif len(remotes) == 1:
+        remote = remotes[0]
+    else:
+        return {}
+    sha, error = _ls_head(cwd, remote, head)
+    elsewhere = [] if sha or error else [
+        other for other in remotes if other != remote and _ls_head(cwd, other, head)[0]]
+    return {"remote": remote, "sha": sha, "error": error, "elsewhere": elsewhere}
+
+
+def _head_missing(head: str, remote: str) -> dict:
+    call = (f'git_external(verb="push", branch="{head}")' if remote == "origin"
+            else f"cq git push --branch {head} --remote {remote}")
+    return {"code": "git-pr-head-not-on-remote",
+            "message": f"branch {head} is not on remote {remote}: push it, then open the PR "
+                       f"(pr_create never pushes): {call}",
+            "remedy": call}
+
+
+def _behind_warning(cwd: str, head: str, found: dict) -> str | None:
+    sha = found.get("sha")
+    code, local, _ = _git_run(cwd, *SAFE, "rev-parse", "--verify", "--quiet",
+                              f"refs/heads/{head}")
+    if not sha or code != 0 or local.strip() == sha:
+        return None
+    if _git_run(cwd, *SAFE, "merge-base", "--is-ancestor", sha, local.strip())[0] != 0:
+        return None
+    return (f"{found['remote']}/{head} is behind the local branch: the PR does not carry the "
+            "unpushed commits")
+
+
+def _retry_github(args, refused: str) -> tuple[int, str, dict] | str:
+    """One more create after `HEAD_UNSEEN` on a head the remote holds. An open PR of the same
+    head and base is adopted instead, and a list that cannot be read means no retry."""
+    time.sleep(RETRY_PAUSE_S)
+    code, out, err = _gh("pr", "list", f"--head={args.head}", f"--base={args.base}",
+                         "--state=open", "--json", "number,url,isCrossRepository")
+    try:
+        found = json.loads(out) if code == 0 else None
+        own = [(int(pr["number"]), str(pr["url"])) for pr in found
+               if pr["isCrossRepository"] is False]
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return f"{refused}; not retried: open PRs unreadable: {(err or out).strip()}"
+    if own:
+        return (*own[0], {"adopted": True})
+    return _open_github(args)
+
+
 def _is_json(body: str) -> bool:
     """True when the whole body is a JSON object or array — a pasted tool payload, never markdown."""
     text = body.strip()
@@ -753,15 +830,29 @@ def _create(args) -> int:
     gate = boards_gate(cwd)
     if stops_publication(gate):   # the PR and its `pr` record go together: neither is opened when the card cannot follow
         return refuse(gate, args.json)
+    found = _head_on_remote(cwd, args.head)
+    if found and not (found["sha"] or found["error"] or found["elsewhere"]):
+        return refuse(_head_missing(args.head, found["remote"]), args.json)
+    unread = (f"head not checked: could not read remote {found['remote']}: {found['error']}"
+              if found.get("error") else None)
+    warnings = [note for note in (unread, _behind_warning(cwd, args.head, found)) if note]
     opened = _open_azure(args) if provider == "azure-boards" else _open_github(args)
+    if (isinstance(opened, str) and provider == "github" and found.get("sha")
+            and HEAD_UNSEEN.search(opened)):
+        opened = _retry_github(args, opened)
     if isinstance(opened, str):
+        if found.get("elsewhere"):
+            opened += (f"; branch {args.head} is on remote {', '.join(found['elsewhere'])}, "
+                       f"not on {found['remote']}")
+        opened += f"; {unread}" if unread else ""
         emit(args.json, {"ok": False, "provider": provider, "reason": "create-refused",
                          "message": opened}, f"PR not created: {opened}")
         return FINDINGS
     number, url, extra = opened
     payload = {"ok": True, "provider": provider, "url": url, "number": number,
                "base": args.base, "head": args.head, **extra,
-               **({"boards": gate} if gate else {})}
+               **({"boards": gate} if gate else {}),
+               **({"warnings": warnings} if warnings else {})}
     if args.spec:
         payload["pr"] = stamp = _stamp(args.spec, number, url)
         if not stamp["ok"]:
@@ -776,6 +867,7 @@ def _create(args) -> int:
                                  f"spec store not synced: {specs.get('message', '')}")
         return FINDINGS
     notes = "".join(f"\nfinding: {f['message']}" for f in payload.get("findings", []))
+    notes += "".join(f"\nwarning: {w}" for w in warnings)
     emit(args.json, payload, f"PR #{number}: {url}" + _specs_note(specs)
          + boards_note(gate) + notes)
     return OK
