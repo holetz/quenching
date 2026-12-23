@@ -139,6 +139,14 @@ class Undone(unittest.TestCase):
                 self.assertEqual([(edited, ["101", "102", "103"])], self.read()[1])
         self.assertTrue(c)
 
+    def test_a_control_byte_in_a_message_breaks_no_read(self):
+        revert = self.revert(self.promote(), "-m", "1")
+        self.amend(f"take\x1e it\x1f back\x1d\n\nThis reverts commit {self.flow.head('HEAD^1')}.")
+        self.flow.hotfix({"h.txt": "h\n"}, "fix: a\x1eb")
+        undone, _, out = self.read()
+        self.assertEqual(self.both(), undone)
+        self.assertNotEqual(revert, out["undone"][0]["reverts"][0]["sha"])
+
     def test_a_revert_that_names_no_commit_is_a_doubt(self):
         self.revert(self.promote(), "-m", "1")
         for message in ('Revert "Merge pull request #2 from x/develop"', "take the release back",

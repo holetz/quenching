@@ -142,10 +142,15 @@ def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
     return rows, merges
 
 
+def _bodies(repo: str, *argv: str, stdin: str | None = None) -> list[tuple[str, str]]:
+    """`(sha, message)` of a `log`, apart by NUL, the one byte a message cannot hold."""
+    fields = _read(repo, "log", "-z", "--format=%H%x00%B", *argv, "--", stdin=stdin).split("\0")
+    return list(zip(fields[0::2], fields[1::2]))
+
+
 def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     """`(sha, message)` of `revs`, a child before its parent."""
-    out = _read(repo, "log", "--topo-order", "--format=%x1e%H%x1f%B", *revs, "--")
-    return [(sha, body) for sha, _, body in (r.partition("\x1f") for r in out.split("\x1e")[1:])]
+    return _bodies(repo, "--topo-order", *revs)
 
 
 def copied_from(repo: str, body: str) -> set[str]:
@@ -293,10 +298,9 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set
 
 def _history(repo: str, tip: str) -> dict[str, dict]:
     """Every commit `tip` reaches, with its parents and message."""
-    out = _read(repo, "log", "--topo-order", "--format=%x1e%H%x1f%P%x1f%B", tip, "--")
+    fields = _read(repo, "log", "-z", "--topo-order", "--format=%H%x00%P%x00%B", tip, "--").split("\0")
     found = {}
-    for record in out.split("\x1e")[1:]:
-        sha, parents, body = record.split("\x1f", 2)
+    for sha, parents, body in zip(fields[0::3], fields[1::3], fields[2::3]):
         found[sha] = {"parents": parents.split(), "body": body, "subject": body.partition("\n")[0]}
     return found
 
