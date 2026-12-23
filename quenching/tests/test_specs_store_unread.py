@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from test_specs_git_backend import GitStoreFixture
+from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.specs import backends as backends_mod
 from quenching.specs import roles
@@ -97,6 +97,19 @@ class Unread(GitStoreFixture):
             with self.subTest(name), self.only_while_reading_config(matches):
                 code, out, _ = self.approve()
                 self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
+
+    def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
+        store = GitBackend(self.path)
+        blob = _sh(self.path, "rev-parse", f"{store.tracking_ref}:quenching.json").strip()
+        os.remove(os.path.join(self.path, ".git", "objects", blob[:2], blob[2:]))
+        code, out, _ = self.approve()
+        self.assertEqual((2, "sp-role-policy-unread"), (code, json.loads(out)["code"]), out)
+        for argv in (("status", "1", "--json"), ("config", "--json"), ("list", "--json")):
+            with self.subTest(argv[0]):
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual(0, code, out + err)
+                self.assertIn("quenching.json could not be read", err)
+                self.assertEqual(1, err.count("quenching.json could not be read"), err)
 
     def test_reads_answer_from_the_pushed_tip_and_say_pending_is_unknown(self):
         with self.silent(self.FAILURES["pending"]):

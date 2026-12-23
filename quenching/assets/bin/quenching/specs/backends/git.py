@@ -404,6 +404,7 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     pending_unread: str | None = None    # why the last read could not tell what is pending
+    _config_warned = False
 
     def _pending_for_read(self) -> str | None:
         """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
@@ -623,7 +624,11 @@ class GitBackend(SpecBackend):
             pos = 0
             for blob in missing:
                 newline = out.index(b"\n", pos)
-                size = int(out[pos:newline].split(b" ")[2])
+                header = out[pos:newline].split(b" ")
+                if len(header) != 3:            # `<oid> missing`: one line, no content
+                    raise _refusal("sp-git-object-missing", f"object {blob} of branch "
+                                   f"'{self.branch}' is not in this clone; fetch it again")
+                size = int(header[2])
                 self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
                 pos = newline + 1 + size + 1
         return {blob: self._blob_text[blob] for blob in blobs}
@@ -1054,7 +1059,14 @@ class GitBackend(SpecBackend):
     # -- configuration on the branch ------------------------------------------ #
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
-        return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+        try:
+            return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+        except BackendRefusal as refused:
+            if not self._config_warned:             # one command asks several times
+                self._config_warned = True
+                print("warning: the store's quenching.json could not be read, so what it sets is "
+                      f"not applied: {refused.err['message']}", file=sys.stderr)
+            raise
 
     def _config_text(self, _snapshot=None) -> str | None:
         """The raw `quenching.json` at the current tracking tip, an unsent local edit laid over
@@ -1076,10 +1088,8 @@ class GitBackend(SpecBackend):
                 theirs = self._snapshot(tip).blobs.get(CONFIG_PATH)
                 held = str(self._merged_config(was, mine, theirs) or theirs)
                 return self._texts([held])[held]
-        if tip is None:
-            return None
-        code, out, _ = self._git("cat-file", "blob", f"{tip}:{CONFIG_PATH}")
-        return out.decode("utf-8") if code == 0 else None
+        blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
+        return self._texts([blob])[blob] if blob else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
