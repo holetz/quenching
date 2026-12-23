@@ -55,6 +55,16 @@ express it in one manifest or several workflow files. The delivery front follows
 equivalent when it can identify the same trigger, job, stage and release relationships; it does
 not invent a `.github/workflows/` directory for a target that uses another provider.
 
+**An Azure pipeline is recognized by its content, in any folder and under any name**, because Azure
+DevOps takes the YAML path from each pipeline definition. `quenching/common/azure_yaml.py` is the
+only recognizer, and its readers lean to opposite sides:
+
+- `cq git audit` reports. A changed YAML file is left out only when it cannot be a pipeline, and one
+  it cannot rule out is listed as `(pipeline not ruled out)`.
+- `cq delivery` and `cq proof` ask for positive evidence and skip test, fixture, example and
+  dependency folders, since a file taken for CI by mistake would hide a missing one. A template is
+  read as part of the pipeline that includes it, never as a workflow of its own.
+
 ## Admission test
 
 The front is admitted only when its pipeline tree has statically verifiable drift and repairable
