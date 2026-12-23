@@ -270,7 +270,7 @@ def _open(args, repo: str) -> int:
     held = [row for row in inventory["doubtful"] if row["spec"] in ids]
     if held:
         doubted = [row["spec"] for row in held]
-        return _refuse(args, "git-window-doubtful-spec", "an equal patch on the primary is a doubt, "
+        return _refuse(args, "git-window-doubtful-spec", "what the primary has of it is a doubt, "
                        f"not a proof; a person decides: {', '.join(doubted)}", specs=doubted,
                        remedy="; ".join(doubt_text(row) for row in held))
     missing = [i for i in ids if i not in listed]

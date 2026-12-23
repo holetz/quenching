@@ -11,7 +11,7 @@ flow already holds; its back-merge is step 6 here.
 - **`signal.reverted` lists a member** → stop before anything else, stamping none. It has a revert in its
   history, and the human decides: promote it by hand, by the `remedy` of `git_read(verb="inventory")`, or
   take it out of the release spec's `## Tasks`. A sub-agent returns `STATE: blocked`, `NOTE: needs-human:`.
-- **`signal.doubtful` lists a member** → it matches the primary by patch alone: report its `remedy` of
+- **`signal.doubtful` lists a member** → it is in doubt (an equal patch, or a copy in part): report its `remedy` of
   `git_read(verb="inventory")` and stop, stamping none; a person picks the way out (a sub-agent returns
   `needs-human:`). The promote is not done while it is listed.
 - **`promotion: merge`** → its steps 2 and 3, the whole integration branch.
