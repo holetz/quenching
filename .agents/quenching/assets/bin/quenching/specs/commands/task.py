@@ -114,6 +114,8 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
     # When and by whom, as the store's events and element history write them; `author()` never
     # answers an e-mail, and the feed's `actor` is null without a people directory.
     who = getattr(backend, "author", lambda: None)()
+    if who and (scalar_break(who) or "(" in who or ")" in who):
+        who = None      # git's name is free text: one that breaks the line or mimics a stamp is left out
     entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
              f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
     backend.write_spec(info, "".join(_record_discovery(info, lines, entry)))

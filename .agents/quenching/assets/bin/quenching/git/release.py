@@ -25,7 +25,7 @@ from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_
 from quenching.common.config import infer_release_branch, load_config
 from quenching.common.git import _git, _git_run, origin_head_branch, status_records
 from quenching.common.io import read_text, write_text
-from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
+from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
 from quenching.common.remote import azure_target
 from quenching.common.workref import branch_spec, merged_spec
 
@@ -170,7 +170,7 @@ def cmd_tag(args) -> int:
     text = read_text(os.path.join(repo, CHANGELOG)) or ""
     if not has_entry(text, version):
         return _refuse(args.json, "git-release-no-entry", f"CHANGELOG.md has no entry ## {version}",
-                       remedy=f"cq git release draft {version} --write")
+                       remedy=shell_line(["cq", "git", "release", "draft", version, "--write"]))
     if _git_run(repo, "rev-parse", "-q", "--verify", f"refs/tags/{version}")[0] == 0:
         return _refuse(args.json, "git-release-tag-exists", f"the tag {version} already exists")
     env = {**os.environ, "QUENCHING_RELEASE": "1"}
@@ -193,7 +193,7 @@ def cmd_tag(args) -> int:
                        step="tag", partial=committed and not undone, commit=commit)
     emit(args.json, {"ok": True, "version": version, "tag": version, "branch": primary,
                      "commit": commit, "committed": committed, "notes": body},
-         f"tagged {version} on {primary} ({commit[:7]}); push it, then `cq git release publish {version}`")
+         f"tagged {version} on {primary} ({commit[:7]}); push it, then `{shell_line(['cq', 'git', 'release', 'publish', version])}`")
     return OK
 
 
@@ -242,13 +242,14 @@ def cmd_publish(args) -> int:
     if not notes:
         return _refuse(args.json, "git-release-no-notes",
                        f"neither CHANGELOG.md ## {tag} nor the tag message carries notes",
-                       remedy=f"cq git release draft {tag} --write")
+                       remedy=shell_line(["cq", "git", "release", "draft", tag, "--write"]))
     present, annotated = _remote_tag(repo, args.remote, tag)
     if present is None:
         return _refuse(args.json, "git-release-remote-unreadable", f"git could not read the tags of {args.remote}")
     if not present:
         return _refuse(args.json, "git-release-tag-unpushed", f"{args.remote} has no tag {tag}",
-                       remedy=f"QUENCHING_RELEASE=1 git push {args.remote} <primary> {tag}")
+                       remedy=(f"QUENCHING_RELEASE=1 {shell_line(['git', 'push', args.remote])} <primary> "
+                               f"{shell_line([tag])}"))
     base = {"tag": tag, "provider": provider, "annotated": annotated, "notes": notes}
     if provider == "azure-boards":
         target = azure_target(_remote_url(repo, args.remote))

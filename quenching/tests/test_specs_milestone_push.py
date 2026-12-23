@@ -46,6 +46,14 @@ class GoneMilestone(Store):
         self.assertIn("Renamed", self.remote_file("specs/2.md"))
         self.assertNotIn("m9", self.remote_file("specs/1.md"))
 
+    def test_doctor_names_the_stuck_queue_and_the_milestone(self):
+        self.refusal()
+        _, got = self.run_cli(self.a, "doctor", "--json")
+        found = [f for f in got["findings"] if f["code"] == "sp-milestone-gone"]
+        self.assertEqual(1, len(found), got)
+        for said in ("spec 1", "m9", "nothing", "cq specs milestone 1 --remove m9"):
+            self.assertIn(said, found[0]["message"])
+
     def refusal(self) -> str:
         self.ok(self.a, "milestone", "1", "m9")
         self.ok(self.a, "title", "2", "Renamed")

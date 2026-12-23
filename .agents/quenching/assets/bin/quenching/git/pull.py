@@ -46,7 +46,7 @@ from quenching.common.config import (alias_remedy, azure_detect, azure_repositor
                                      declared_promotion)
 from quenching.common.config import load_config as load_flow_config
 from quenching.common.git import SAFE, _git_run
-from quenching.common.output import FINDINGS, OK, emit, refuse
+from quenching.common.output import (FINDINGS, OK, emit, flag_value, mcp_call, refuse, shell_line)
 from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
@@ -726,9 +726,11 @@ def _head_on_remote(cwd: str, head: str) -> dict:
     return {"remote": remote, "sha": sha, "error": error, "elsewhere": elsewhere}
 
 
-def _head_missing(head: str, remote: str) -> dict:
-    call = (f'git_external(verb="push", branch="{head}")' if remote == "origin"
-            else f"cq git push --branch {head} --remote {remote}")
+def _head_missing(head: str, remote: str, root: str | None = None) -> dict:
+    call = (mcp_call("git_external", verb="push", branch=head, **({"root": root} if root else {}))
+            if remote == "origin" else
+            shell_line(["cq", "git", "push", *flag_value("--branch", head),
+                        *flag_value("--remote", remote)]))
     return {"code": "git-pr-head-not-on-remote",
             "message": f"branch {head} is not on remote {remote}: push it, then open the PR "
                        f"(pr_create never pushes): {call}",
@@ -832,7 +834,8 @@ def _create(args) -> int:
         return refuse(gate, args.json)
     found = _head_on_remote(cwd, args.head)
     if found and not (found["sha"] or found["error"] or found["elsewhere"]):
-        return refuse(_head_missing(args.head, found["remote"]), args.json)
+        from quenching.mcp.server import CALLER_ROOT    # deferred: only this refusal asks
+        return refuse(_head_missing(args.head, found["remote"], CALLER_ROOT.get()), args.json)
     unread = (f"head not checked: could not read remote {found['remote']}: {found['error']}"
               if found.get("error") else None)
     warnings = [note for note in (unread, _behind_warning(cwd, args.head, found)) if note]
