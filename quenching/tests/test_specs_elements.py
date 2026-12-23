@@ -19,6 +19,7 @@ import test_specs_git_backend as store
 from quenching.config.effective import effective
 from quenching.specs import elements
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
@@ -243,6 +244,26 @@ class Reads(store.GitStoreFixture):
         self.assertEqual({"2027-02-02", "2027-03-03"},
                          {r["from"] for r in _read(GitBackend(path))["history"]
                           if r["why"] and "dropped" in r["why"]})
+
+    def test_every_json_verb_says_a_refused_read_and_an_answered_one_says_nothing(self):
+        path = self._repo("a")
+
+        def ask(*argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["--root", path, *argv, "--json"])
+            return code, json.loads(out.getvalue())
+        verbs = (["rank"], ["flow"], ["context"], ["forecast", "--dues"], ["list"],
+                 ["milestones"])
+        for verb in verbs:
+            self.assertNotIn("storeRead", ask(*verb)[1], verb)
+        os.rename(self.remote, self.remote + ".gone")
+        git_mod._STORES.clear()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            for verb in verbs:
+                code, said = ask(*verb)
+                self.assertEqual((0, "sp-git-fetch-failed"),
+                                 (code, said.get("storeRead", {}).get("refusal")), verb)
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

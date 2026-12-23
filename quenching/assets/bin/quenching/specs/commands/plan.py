@@ -14,7 +14,7 @@ from quenching.specs import activity
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
-from quenching.specs.commands.output import Emitter, display_locator, read_one, store_read
+from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.common.config import config_name
@@ -151,9 +151,8 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
             "unresolved": sorted(index.unresolved.get(ident, set()))}, None
 
 
-def _emit_json(obj: dict, kind: str, args, root: str) -> int:
+def _emit_json(obj: dict, kind: str, args) -> int:
     name = getattr(args, "contract", None)
-    obj = {**obj, **store_read(root)}
     print(json.dumps(envelope(obj, kind, name) if name in CONTRACTS else obj,
                      indent=2, ensure_ascii=False))
     return 0
@@ -176,7 +175,7 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
             return code
         obj = {"ok": True, field: item, **view}
         if args.json:
-            return _emit_json(obj, f"{field}Detail", args, root)
+            return _emit_json(obj, f"{field}Detail", args)
         print(_line(field, item))
         totals = view["totals"]
         if view["specs"]:
@@ -200,7 +199,7 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         items = [i for i in items if i.get("team") == team]
     obj = {"ok": True, "count": len(items), f"{field}s": items}
     if args.json:
-        return _emit_json(obj, kind, args, root)
+        return _emit_json(obj, kind, args)
     if not items:
         print(f"no {field}s" + (" match" if team else
                                 f" declared — `specs.{field}s` in the store's quenching.json"))

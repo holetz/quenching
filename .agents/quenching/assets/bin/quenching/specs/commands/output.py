@@ -1,6 +1,9 @@
 """The specs pillar's output layer and its single resolution entry point."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
 
 from quenching.specs.config import load_config
@@ -30,13 +33,28 @@ def front_fields(root: str) -> dict:
     return {"backend": cfg.get("backend") or cfg.get("provider"), "root": None}
 
 
-def store_read(root: str | None) -> dict:
-    """`{"storeRead": …}` for a payload whose config load had a store read refused, else {}."""
-    if not root:
-        return {}
+@contextlib.contextmanager
+def said_store_read(root: str, as_json: bool):
+    """Tell whoever asked that a store read was refused, on the ONE path every verb goes through:
+    a warning on stderr, and `storeRead` added to the JSON object the verb printed, however it
+    printed it. With no refusal the output passes byte for byte."""
     from quenching.specs.backends.git import refused_read
-    refused = refused_read(root)
-    return {"storeRead": refused} if refused else {}
+    held = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(held) if as_json else contextlib.nullcontext():
+            yield
+    finally:
+        text, refused = held.getvalue(), refused_read(root)
+        if refused:
+            print(f"warning: {refused['message']}", file=sys.stderr)
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                text = json.dumps({**payload, "storeRead": refused}, indent=2,
+                                  ensure_ascii=False) + "\n"
+        sys.stdout.write(text)
 
 
 def display_locator(locator: str, root: str) -> str:
@@ -54,7 +72,6 @@ class Emitter:
     payload carries it as `roles`, the text output as one line on stderr."""
 
     roles: dict | None = None
-    root: str | None = None          # the invocation's repository, for `storeRead`
 
     def announced(self, obj: dict) -> dict:
         return obj
@@ -69,8 +86,6 @@ class Emitter:
             else:
                 from quenching.specs.roles import role_line
                 print(role_line(self.roles), file=sys.stderr)
-        if as_json:
-            obj = {**obj, **store_read(self.root)}
         _emit(as_json, obj, human)
 
     def emit_err(self, as_json: bool, err: dict) -> int:
