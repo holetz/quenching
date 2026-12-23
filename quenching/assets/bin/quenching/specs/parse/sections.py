@@ -15,6 +15,11 @@ from quenching.specs.parse.text import (BULLET_RE, FENCE_RE, HEADING_RE, PLACEHO
 from quenching.specs.schema import canonical_headings, load_schema, phase_spec
 
 
+# The line the MCP surface leaves where a long document dropped a section (`mcp/shorten.py`). A
+# write holding it would store the notice in place of the text.
+OMITTED_NOTICE = "(omitted: {chars} chars, see `{where}`)"
+OMITTED_LINE = re.compile(r"(?m)^\(omitted: \d+ chars, see `(?:rest|unreadable)`\)[ \t\r]*$")
+
 def parse_sections(text: str, compute_filled: bool = True) -> dict[str, dict]:
     """Every level-2 section of a spec file, keyed by its heading text.
 
