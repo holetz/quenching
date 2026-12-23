@@ -36,7 +36,7 @@ each on:
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
 publishes and returns. `test` needs the integration flow and a store that holds artifacts
-(`backend: git`): asked for without them it stays off, with a finding.
+(`backend: git`): without them it stays off, with a finding.
 
 **`cq git release status [--spec <id>]`** (`git_read(verb="release_status")`) answers all of it:
 `stages[] {name, enabled, why, done, signal}`, `next`, `members`, `settings` and `findings`. A stage
@@ -56,7 +56,8 @@ empty commit with its trailer.
 
 **The publication is asked, never inferred.** On GitHub `publish` needs `gh` to show the release;
 missing or failing is `unknown`. With `newCommits`, an old one is asked about, not waited for. An
-`unpushed` tag carries the push line or a person's decision: no flow moves or deletes a tag. A tag
+`unpushed` tag (on the local primary's own line; others are just `otherTags`) carries the push line
+or a person's decision: no flow moves or deletes a tag. A tag
 with members `unstamped` is still pending.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
@@ -65,11 +66,10 @@ the specs it carries, its `## Out of Scope` what stayed on the integration branc
 `specs.release.workItemType`. It holds `testCost`, `test-cost.json` and the promotion PR's `pr` and
 `merge`, and closes `done` at the end of `return`. `released` goes on the members, never on it.
 
-**The selection is closed over `dependsOn`**: a dependency still waiting enters the proposal by name.
-A probable dependency is a warning; the human decides.
+**The selection is closed over `dependsOn`**: a waiting dependency enters the proposal by name; a
+probable one is a warning. The human decides.
 
-**A failed test reopens the member.** The red consolidated test names, by `covers`, the member it
-belongs to. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
+**A failed test reopens the member.** The red test names it by `covers`. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
 window lets through, and is concluded again; `promotion-branch --resume` brings the fix, and only the
 rows covering a test of that member run again, the cost gate judging that subset anew. A fault of the
 executor or of the environment is fixed by the route that brought the executor in.

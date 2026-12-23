@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from quenching.common.changelog import entry_body
 from quenching.common.git import _git_run, path_text, status_records
 from quenching.common.io import read_text, write_text
 from quenching.common.modules import MANIFEST, distribution_findings, load_manifest, release_artifacts
@@ -103,6 +104,9 @@ def bump_release_artifacts(repo_root: str, new_version: str) -> dict:
     if changelog is None or new_version not in _CHANGELOG_ENTRY_RE.findall(changelog):
         return {"ok": False,
                 "error": f"CHANGELOG.md has no release entry: ## {new_version}",
+                "artifacts": []}
+    if not entry_body(changelog, new_version):
+        return {"ok": False, "error": f"the CHANGELOG.md entry ## {new_version} has no body",
                 "artifacts": []}
     read = _read_versions(repo_root)
     if "error" in read:
