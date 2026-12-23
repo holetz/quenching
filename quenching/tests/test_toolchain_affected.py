@@ -74,7 +74,7 @@ class Selection(unittest.TestCase):
 
     def test_a_change_under_bin_or_hooks_selects_the_scan_of_suggested_commands(self):
         for path in ("quenching/assets/bin/quenching/knowledge/cli.py",
-                     "quenching/assets/hooks/guard.py"):
+                     "quenching/assets/hooks/guard-shell.py"):
             with self.subTest(path=path):
                 self.assertIn(f"{TESTS}/test_suggested_commands.py", self.selected(path).tests)
 
