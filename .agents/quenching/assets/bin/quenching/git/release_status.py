@@ -13,8 +13,11 @@ leave behind, so any session resumes a release from the answer.
   (`undone`, `undoneDoubtful`, spec 2816); without a spec, the primary holds what the integration
   branch carries and undoes nothing a promote brought.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
-  member's `released.version`, stamped once the provider has the release, is a tag of the remote;
-  without a spec, nothing on the primary follows its last version tag.
+  member's `released.version` is a tag of the remote; without a spec, nothing on the primary follows
+  its last version tag. The provider is asked too: on GitHub a release `gh` does not show, or cannot
+  answer for, is not published (spec 2891). A tag of the local primary tip the remote lacks is
+  `unpushed`. Without a spec, a tagged tip still waiting for its push, release or back-merge is
+  `next`, whatever the integration branch received since.
 * `return` (integration flow): the integration branch holds the primary, the release's window is
   closed and the release spec is archived.
 
@@ -39,7 +42,8 @@ from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git import window
 from quenching.git.base import branch_flow
 from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory, undone_in
-from quenching.git.release import CHANGELOG, VERSION_RE
+from quenching.git.release import (CHANGELOG, VERSION_RE, no_primary_checkout, person_push,
+                                   provider_release)
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.commands.testcost import ARTIFACT
@@ -95,6 +99,38 @@ def _last_tag(repo: str, release: str, tags: dict[str, str]) -> tuple[str | None
         if sha in by_sha:
             return by_sha[sha], int(_ask(repo, "rev-list", "--count", f"{sha}..{release}")[1])
     return None, None
+
+
+def _unpushed_tag(repo: str, primary: str, tags: dict[str, str]) -> str | None:
+    """The annotated version tag on the local primary's tip that the remote lacks."""
+    ref = f"refs/heads/{primary}"
+    if _ask(repo, "rev-parse", "--verify", "--quiet", ref, answers=(0, 1))[0]:
+        return None
+    out = _ask(repo, "for-each-ref", f"--points-at={ref}", "--format=%(objecttype) %(refname:strip=2)",
+               "refs/tags")[1]
+    found = [name for kind, _, name in (line.partition(" ") for line in out.splitlines())
+             if kind == "tag" and VERSION_RE.match(name) and name not in tags]
+    return max(found, default=None)
+
+
+def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag: str | None,
+                 versions: list[str]) -> tuple[bool, dict]:
+    """What keeps a release the tags call published from being over: `(nothing does, signal)`."""
+    seen, ok = {}, True
+    for version in versions or ([tag] if tag else []):
+        state, reason = provider_release(repo, version)
+        seen["release"] = state
+        if state not in ("present", "none"):
+            seen.update(pending=version, **({"reason": reason} if reason else {}))
+            ok = False
+            break
+    local = _unpushed_tag(repo, primary, tags)
+    if local:
+        line = person_push(repo, primary, local, remote)
+        seen.update(unpushed=local, **({"push": line} if line
+                                       else {"blocked": no_primary_checkout(primary)}))
+        ok = False
+    return ok, seen
 
 
 def _promotion_branch(repo: str, remote: str, flow: dict, heads: set[str],
@@ -181,7 +217,8 @@ def _enabled(repo: str, remote: str, flow: dict, promotion: str,
 
 
 def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg: dict, flow: dict,
-             config: dict, conductor: dict | None, windowed: bool) -> dict[str, tuple[bool, dict]]:
+             config: dict, conductor: dict | None, windowed: bool,
+             publishing: bool) -> dict[str, tuple[bool, dict]]:
     """`{stage: (its own signal is there, what was seen)}`, whatever is enabled."""
     heads, tags = refs
     release, base = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
@@ -248,9 +285,13 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
     tag, after = _last_tag(repo, release, tags)
     versions = [row["version"] for row in members]
     published = bool(versions) and all(v in tags for v in versions) if conductor else after == 0
-    signals["publish"] = (published,
-                          {"tag": tag, "commitsAfter": after,
-                           "unstamped": [row["spec"] for row in members if not row["version"]]})
+    seen = {"tag": tag, "commitsAfter": after,
+            "unstamped": [row["spec"] for row in members if not row["version"]]}
+    if publishing:
+        settled, found = _publication(repo, remote, flow["releaseBranch"], tags, tag,
+                                      sorted(set(versions)) if published and conductor else [])
+        published, seen = published and settled, seen | found
+    signals["publish"] = (published, seen)
 
     held = holder == str(conductor["info"]["id"]) if conductor else holder is not None
     closed = not (conductor and conductor["composite"]) or conductor["info"]["phase"] == "archive"
@@ -287,13 +328,22 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
                             remedy="declare shared.git.releaseBranch")
     enabled, findings = _enabled(repo, remote, flow, promotion, config)
     conductor = _conductor(repo, spec) if spec else None
-    signals = _signals(repo, remote, refs, cfg, flow, config, conductor, window.REMOTE in remotes)
+    signals = _signals(repo, remote, refs, cfg, flow, config, conductor, window.REMOTE in remotes,
+                       enabled["publish"][0])
     stages, reached = [], True
     for name, (on, why) in enabled.items():
         own, seen = signals[name]
         done = on and reached and own
         reached = reached and (done or not on)
         stages.append({"name": name, "enabled": on, "why": why, "done": done, "signal": seen})
+    pending = next((s["name"] for s in stages if s["enabled"] and not s["done"]), None)
+    pub = signals["publish"][1]
+    if not conductor:   # a release under way comes before what reached the integration branch since
+        if "unpushed" in pub or (pub["commitsAfter"] == 0 and "pending" in pub):
+            pending = "publish"
+        elif (flow["flow"] == "integration" and pub["commitsAfter"] == 0
+              and not signals["return"][1]["contained"]):
+            pending = "return"
     run, templates = release_commands({"run": config["run"]},
                                       str(conductor["info"]["id"]) if conductor else None)
     settings = {k: config[k] for k in ("testIndex", "executorRoot", "run", "workItemType")} | run
@@ -301,7 +351,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
             "members": conductor["members"] if conductor else [],
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],
             "releaseBranch": flow["releaseBranch"], "stages": stages,
-            "next": next((s["name"] for s in stages if s["enabled"] and not s["done"]), None),
+            "next": pending,
             "settings": settings | ({"templates": templates} if templates else {}),
             "findings": findings}
 
@@ -312,6 +362,12 @@ def _human(payload: dict) -> str:
     seen = next(s["signal"] for s in payload["stages"] if s["name"] == "promote")
     lines += [f"{said} on the primary: {', '.join(seen[key])} (`cq git inventory` says how)"
               for key, said in (("undone", "undone"), ("undoneDoubtful", "maybe undone")) if key in seen]
+    pub = next(s["signal"] for s in payload["stages"] if s["name"] == "publish")
+    if "unpushed" in pub:
+        lines.append(f"tag {pub['unpushed']} is not on the remote: {pub.get('push') or pub.get('blocked')}")
+    if "pending" in pub:
+        lines.append(f"provider release of {pub['pending']}: {pub['release']}"
+                     + (f" ({pub['reason']})" if "reason" in pub else ""))
     lines.append(f"next: {payload['next'] or 'nothing: the release is over'}")
     return "\n".join([*lines, *(f"finding: {f['message']}" for f in payload["findings"])])
 
