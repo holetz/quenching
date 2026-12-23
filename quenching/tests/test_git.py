@@ -3762,7 +3762,10 @@ class PullRequestVerbs(RepoCase):
         # The Boards gate resolves the fake project and caches its name: keep it in the tmp.
         self.env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_GH_LOG": str(self.log),
-                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache"))}
+                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache")),
+                    # A hosted `origin` URL stays unreadable: no test reaches a real host.
+                    "GIT_ALLOW_PROTOCOL": "file"}
+        os.chdir(self.repo)   # in-process calls read this fixture's remotes, never the checkout's
 
     def _calls(self) -> list[dict]:
         if not self.log.exists():
@@ -3871,13 +3874,14 @@ class PullRequestVerbs(RepoCase):
                 mock.patch.object(pull, "_view",
                                   return_value=("abc", "CLEAN", "main", "plan/x", False)), \
                 contextlib.redirect_stderr(io.StringIO()) as err, \
-                mock.patch.object(pull.time, "sleep") as sleep, \
+                mock.patch.object(pull, "time",   # not the global `sleep`: `subprocess` polls on it
+                                  mock.Mock(monotonic=pull.time.monotonic)) as clock, \
                 contextlib.redirect_stdout(io.StringIO()):
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=self.URL, wait=60, json=True))
         self.assertEqual(code, 0)
         self.assertIn("pending", err.getvalue())
         gh.assert_called_with("pr", "merge", self.URL, "--merge", "--match-head-commit=abc")
-        sleep.assert_called_once_with(pull.POLL_S)
+        clock.sleep.assert_called_once_with(pull.POLL_S)
 
     def test_create_names_base_and_head_and_sends_the_body_on_stdin(self):
         payload = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
@@ -3913,6 +3917,8 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
+            _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs
 
     def test_create_with_spec_stamps_the_pr_record_through_cmd_record(self):
