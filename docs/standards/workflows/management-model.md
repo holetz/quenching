@@ -54,7 +54,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
-`workItemType` of rank rows).
+`workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -605,6 +605,23 @@ forecast does not read them.
   is `late` (already past), `on-track` (≥ 0.85), `at-risk` (≥ 0.5) or `off-track`. `--dues`
   forecasts every open spec with an effective due at its place in the `rank` queue, under the
   written `assumption` that the scope pulls in `rank` order.
+- **The what-if** (spec 2791) asks what a change would do before it is written. `--what-if` is one
+  item, repeatable: `order=A,B` (replaces the milestones' order, as `milestone-order` would),
+  `due:M=D`, `add:M=N` (N more specs in M) or `new=N@D` (a demand of N specs with a due, judged as
+  a milestone `new`, `new-2`… that `order=` may name). `add` and `new` take 1 to 1000 specs; an
+  unknown or delivered milestone is refused. The scenario lives in memory only: **no path of it
+  writes**, and the human confirms with the normal verbs.
+  - Each milestone not delivered is judged at the `rank` place of its last spec to do, under the
+    same written `assumption` as `--dues`, against its own `due`.
+  - **One draw for both sides.** `before` and `after` read the same simulated runs; separate draws
+    would differ by chance, since what is drawn depends on how far the queue goes. The runs draw to
+    the last dated place of the queue as `--dues` does and only then extend, so under one `--seed`
+    the places up to it read what `--dues` reads, and a change that changes nothing differs by zero.
+  - Per milestone: `before`/`after` (`position`, `items`, `due`, `p50`, `p85`, and with a due
+    `probabilityByDue` and `risk`), `moved` (places later, negative sooner), `delta` of the chance,
+    `riskChanged` (the situation, not every point of chance) and `worse` (less chance, else a later
+    p85). `forecast.worse` lists the losers. A side with nothing to do is null. Below `minSamples`
+    the answer is `insufficient-history` with no number.
 - **The cycle start** is `specs.flow.cycleStart`: `commitment` (default — the earliest of an
   `approved` record event and `approved.date`), `execute` (the earliest of a `branch` or `run`
   record event, a `## Tasks` write after the approval event and `run.date`, else the
@@ -618,7 +635,7 @@ forecast does not read them.
   of service.
 - **The verbs.** `cq specs flow [--team] [--area]` (kind `flow`: `history`, `throughput`, `sle`,
   `production`, `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D
-  | --dues [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
+  | --dues | --what-if ITEM… [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
   `forecast`), one question per call, refused `sp-forecast-target` otherwise. Each takes `--json`
   and `--contract management/v1`; the MCP serves them as `specs_read(verb="flow"|"forecast")`.
   `capacity` and `--by-iteration` left with the iterations (spec 2613). Percentiles are the `percentiles` entity,

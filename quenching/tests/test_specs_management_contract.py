@@ -37,6 +37,11 @@ class PublishedSchema(unittest.TestCase):
         for name in ENTITIES:
             self.assertIn(name, schema["$defs"])
 
+    def test_the_forecast_declares_the_what_if_comparison(self):
+        with open(contract.schema_path(), encoding="utf-8") as fh:
+            block = json.load(fh)["$defs"]["forecast"]["properties"]["forecast"]["properties"]
+        self.assertLessEqual({"scenario", "milestones", "worse"}, set(block))
+
     def test_the_iterations_stay_declared_and_marked_deprecated(self):
         """Spec 2613: nothing emits them any more, and v1 keeps them optional and says so."""
         schema = contract.load_contract()

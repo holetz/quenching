@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 REFS = Path(__file__).resolve().parents[1] / "skills" / "quenching-specs" / "references"
-QUESTION = re.compile(r"\b(items|epic|milestone|by|dues)=")
+QUESTION = re.compile(r"\b(items|epic|milestone|by|dues|what_if)=")
 
 
 class ForecastProse(unittest.TestCase):
