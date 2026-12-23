@@ -119,18 +119,14 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
     return 0
 
 
-def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
-    """`(view, None)` of one milestone's scope — every spec in it, the story totals and what is
-    missing — or `(None, exit)`."""
-    backend, err = open_backend(root)
-    if err:
-        return None, out.emit_err(as_json, err)
-    infos = read_infos(backend)
-    index = ScopeIndex(infos, cfg)
+def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
+               milestone: str | None = None) -> dict:
+    """Every spec of one `scope` (`{id: {via, because}}`) with the story totals and what is
+    missing — the view a milestone and a project share. `milestone` is the one it is the scope of."""
     live = {m["id"] for m in cfg["milestones"] if not m.get("delivered")}
     listed = {str(s["id"]): s for s in backend.list_specs(None)}
     rows = []
-    for key, why in index.of(ident).items():
+    for key, why in scope.items():
         info, s = infos[key], listed[key]
         checked, blocked, total = spec_progress(info)
         rows.append({"id": s["id"], "title": info["frontmatter"].get("title", ""),
@@ -143,7 +139,7 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
                      "milestones": declared_milestones(info["frontmatter"]),
                      **why,
                      "otherMilestones": sorted(m for m in index.for_spec(key)
-                                               if m != ident and m in live),
+                                               if m != milestone and m in live),
                      "story": index.is_story(key), "done": index.done(key),
                      "blocked": index.blocked(key)})
     rows.sort(key=lambda r: (not str(r["id"]).isdigit(), int(r["id"]) if
@@ -153,13 +149,25 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
     totals = {"total": len(stories), "done": len(stories) - len(missing),
               "remaining": len(missing), "blocked": sum(1 for r in missing if r["blocked"])}
     keys = ("id", "title", "stage", "via", "because", "otherMilestones", "blocked")
-    held = index.impediments(ident)
-    return {"count": len(rows), "specs": rows, "totals": totals,
-            "missing": [{k: r[k] for k in keys} for r in missing],
-            "impediments": [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
-                             "waiting": held[str(r["id"])][1]}
-                            for r in missing if str(r["id"]) in held],
-            "unresolved": sorted(index.unresolved.get(ident, set()))}, None
+    held = index.impediments(milestone) if milestone else {}
+    view = {"count": len(rows), "specs": rows, "totals": totals,
+            "missing": [{k: r[k] for k in keys} for r in missing]}
+    if milestone:
+        view["impediments"] = [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
+                                "waiting": held[str(r["id"])][1]}
+                               for r in missing if str(r["id"]) in held]
+        view["unresolved"] = sorted(index.unresolved.get(milestone, set()))
+    return view
+
+
+def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
+    """`(view, None)` of one milestone's scope, or `(None, exit)`."""
+    backend, err = open_backend(root)
+    if err:
+        return None, out.emit_err(as_json, err)
+    infos = read_infos(backend)
+    index = ScopeIndex(infos, cfg)
+    return scope_view(backend, root, cfg, infos, index, index.of(ident), ident), None
 
 
 def _emit_json(obj: dict, kind: str, args) -> int:
