@@ -355,6 +355,23 @@ class Inventory(unittest.TestCase):
         self.assertEqual((out["unowned"], [u["sha"] for u in out["unownedDoubtful"]]), ([], [sha]))
         self.assertIn(f"doubtful unowned: {sha[:9]}", _human(out))
 
+    def test_line_endings_and_bytes_that_are_not_utf8_count(self):
+        for spec, ours, theirs in (("101", b"x\r\n", b"x\n"), ("102", b"caf\xe9\n", b"caf\xe8\n")):
+            with self.subTest(spec=spec):
+                flow = self.flow = Flow(self)
+                git(flow.repo, "config", "core.autocrlf", "false")
+                for branch, data in ((f"plan/{spec}-a", ours), ("main", theirs)):
+                    git(flow.repo, "checkout", "-q", *(["-b", branch, "develop"] if branch != "main" else [branch]))
+                    pathlib.Path(flow.repo, "t.txt").write_bytes(data)
+                    git(flow.repo, "add", "t.txt")
+                    flow.commit(f"{branch}: 1.1 work")
+                git(flow.repo, "checkout", "-q", "develop")
+                git(flow.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                    f"Merge pull request #1 from o/plan/{spec}-a", f"plan/{spec}-a")
+                flow.push()
+                out = flow.inventory()
+                self.assertEqual((ids(out), doubtful(out)), ([spec], []))
+
     def test_merge_mode_does_not_read_the_back_merged_copy(self):
         self.hotfix_copy(undone=True)
         self.flow.back_merge()

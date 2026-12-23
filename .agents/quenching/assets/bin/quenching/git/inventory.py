@@ -47,11 +47,6 @@ _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge 
                   "a commit of one parent is never promoted")
 _UNKNOWN_REMEDY = ("name the spec in the merged branch (`plan/<id>-…`), in `Related work items: "
                    "#<id>` or in the commits' subjects")
-_DECLARE = ("already promoted → declare it by a commit on the primary, through a PR, empty is enough "
-            "(`git commit --allow-empty`), with one `(cherry picked from commit <sha>)` line per sha")
-_ON_PURPOSE = ("to promote it on purpose, on a branch cut from the primary run `git cherry-pick -x "
-               "--allow-empty --keep-redundant-commits <sha>…` and open its PR; this may restore what "
-               "the primary deleted")
 _REVERTED_REMEDY = ("a spec with a revert in its history is promoted by hand: on a branch cut from the "
                     "primary, bring what the integration branch has of it, with one `(cherry picked "
                     "from commit <sha>)` line per sha in `commits`, and open its PR")
@@ -149,6 +144,17 @@ def copied_from(repo: str, body: str) -> set[str]:
         code, text, _ = _git_run(repo, "log", "-1", "--format=%B", source, "--")
         own -= set(TRAILER_RE.findall(text) if code == 0 else found[:at])
     return own
+
+
+def _ways(who: str, doubted: list[str], pending: list[str]) -> str:
+    """The remedy of a doubt, as commands to follow to the letter: only the shas in doubt are
+    declared promoted, while promoting on purpose takes every pending one."""
+    lines = " ".join(f'-m "(cherry picked from commit {sha})"' for sha in doubted)
+    return ("an equal patch on the primary proves nothing. Already promoted → on a branch cut from "
+            f'the primary run `git commit --allow-empty -m "declare {who} already promoted" {lines}` '
+            "and open its PR. To promote it on purpose, on a branch cut from the primary run "
+            f"`git cherry-pick -x --allow-empty --keep-redundant-commits {' '.join(pending)}` and open "
+            "its PR; this may restore what the primary deleted")
 
 
 def _patches(repo: str, *revs: str) -> list[list[str]]:
@@ -361,7 +367,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
         maybe = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
         payload["unownedDoubtful"] = [
             {**u, "primary": maybe[u["sha"]],
-             "remedy": f"an equal patch on the primary proves nothing: {_DECLARE}; {u['remedy']}"}
+             "remedy": f"{_ways('commit ' + u['sha'][:9], [u['sha']], [u['sha']])}; else {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] in maybe]
         payload["unowned"] = [u for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
@@ -385,8 +391,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             row["doubts"] = [{"sha": c["sha"], "primary": doubts[c["sha"]]}
                              for c in pending if c["sha"] in doubts]
             if row["doubts"]:
-                row["remedy"] = (f"an equal patch on the primary proves nothing: {_DECLARE}; "
-                                 f"{_ON_PURPOSE}")
+                row["remedy"] = _ways(f"spec {spec}", [d["sha"] for d in row["doubts"]],
+                                      [c["sha"] for c in pending])
             (payload["doubtful"] if len(row["doubts"]) == len(pending) else listed).append(row)
     for row, mine in waiting:
         last = {p: c["at"] for c in mine for p in c["paths"]}
@@ -413,8 +419,7 @@ def doubt_text(row: dict) -> str:
     matched = "; ".join(f"{d['sha'][:9]} has the same patch as "
                         + ", ".join(p[:9] for p in d["primary"]) + " on the primary" for d in row["doubts"])
     return (f"spec {row['spec']} in doubt, {len(row['doubts'])} of {len(row['commits'])} pending "
-            f"commits: {matched}: {row['remedy']}; shas of spec {row['spec']}: "
-            + " ".join(c["sha"] for c in row["commits"]))
+            f"commits: {matched}: {row['remedy']}")
 
 
 def _human(payload: dict) -> str:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import stat
@@ -149,6 +150,35 @@ class PromotionBranch(unittest.TestCase):
             "Merge pull request #1 from o/plan/101-a", "plan/101-a")
         self.flow.hotfix({"m.txt": "m\n"})
         return first, second
+
+    def follow(self, remedy: str, verb: str) -> None:
+        """Run the `git <verb>` command the remedy prints, to the letter, on a branch cut from the
+        primary, and merge it there."""
+        command = next(c for c in re.findall(r"`([^`]+)`", remedy) if c.startswith(f"git {verb}"))
+        git(self.repo, "checkout", "-q", "-B", "out", "origin/main")
+        git(self.repo, *shlex.split(command)[1:])
+        git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge pull request #9 from o/out", "out")
+        self.flow.push()
+
+    def test_the_printed_remedy_followed_to_the_letter_loses_nothing(self):
+        for partial in (True, False):
+            for verb in ("commit", "cherry-pick"):
+                with self.subTest(partial=partial, verb=verb):
+                    self.flow = Flow(self)
+                    self.repo = self.flow.repo
+                    first, second = self.two_commits()
+                    self.flow.copy(first, trailer=False)
+                    if not partial:
+                        self.flow.copy(second, trailer=False)
+                    out = self.flow.inventory()
+                    row = (out["specs"] + out["doubtful"])[0]
+                    self.follow(row["remedy"], verb)
+                    after = self.flow.inventory()
+                    left = [c["sha"] for r in after["specs"] + after["doubtful"] for c in r["commits"]]
+                    self.assertEqual(left, [second] if partial and verb == "commit" else [])
+                    there = git(self.repo, "ls-tree", "--name-only", "origin/main").split()
+                    self.assertEqual("b.txt" in there, not partial or verb == "cherry-pick")
 
     @unittest.skipIf(os.name == "nt", "the wrapper is a shell script")
     def test_a_git_without_the_newer_options_keeps_the_doubt_and_never_prints_usage(self):
