@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Turn the fixture into a git spec store over a local bare origin, next to the workspace.
 set -euo pipefail
+# The fixture's writes are a person's: an agent's would be answered with the hints under test.
+export QUENCHING_AGENT=0
 origin="$(dirname "$EVAL_WORKSPACE")/origin.git"
 git init -q --bare "$origin"
 git remote add origin "$origin"
