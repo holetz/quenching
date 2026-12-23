@@ -206,9 +206,10 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
                                            "cacheRead": 0, "cacheWrite": 0, "output": 0})
         for k in ("requests", "input", "cacheRead", "cacheWrite", "output"):
             m[k] += g[k]
-    agents = agent_peaks(transcripts)
+    from quenching.session.commands.context import effective_budgets  # context imports this module
+    agents = agent_peaks(transcripts, effective_budgets(Path.cwd()))
     return {"groups": rows, "byModel": sorted(models.values(), key=lambda m: m["model"]),
-            "agents": agents, "overBudget": [a["agentId"] for a in agents if a["exceeded"]],
+            "agents": agents, **over_budget(agents),
             "anomalies": anomalies}
 
 
@@ -223,21 +224,53 @@ def price_rows(out: dict) -> None:
                       "basis": "list price estimate; cache writes at the 5-minute rate"}
 
 
-def agent_peaks(transcripts: list) -> list:
+def agent_peaks(transcripts: list, budgets: dict) -> list:
     """Each agent's recorded context peak against its role budget, whole transcript.
 
-    `exceeded` is None where no reliable peak or no role budget exists: unmeasured, never within."""
-    from quenching.session.commands.context import measure_context  # context imports this module
+    `exceeded` is None where no role budget exists or neither verdict is proven: unmeasured, never
+    within. Without full `usage.iterations` coverage a message's own `usage` still bounds its windows
+    from above (it can sum several iterations), so it proves within and never over; `peakSource`
+    names a verdict reached that way, and is absent where the iterations measured the peak."""
+    from quenching.session.commands.context import ROLES, measure_context  # context imports this module
     rows = []
     for tr in transcripts:
         try:
-            m = measure_context(tr)
+            m = measure_context(tr, budgets)
         except (OSError, UnicodeError):
-            m = {"agentType": _agent_type(tr), "role": "unknown", "peakContext": None,
-                 "budget": None, "exceeded": None}
-        rows.append({"agentId": _agent_id(tr), "agentType": m["agentType"], "role": m["role"],
-                     "peakContext": m["peakContext"], "budget": m["budget"], "exceeded": m["exceeded"]})
+            agent_type = _agent_type(tr)
+            role = ROLES.get(bare_agent(agent_type), "unknown")
+            m = {"agentType": agent_type, "role": role, "peakContext": None,
+                 "budget": budgets.get(role), "exceeded": None}
+        row = {"agentId": _agent_id(tr), "agentType": m["agentType"], "role": m["role"],
+               "peakContext": m["peakContext"], "budget": m["budget"], "exceeded": m["exceeded"]}
+        if row["exceeded"] is None and row["budget"] is not None:
+            _bound(row, m)
+        rows.append(row)
     return rows
+
+
+def _bound(row: dict, m: dict) -> None:
+    """The verdict that partial iteration coverage still proves, written into `row`."""
+    observed, upper = m.get("observedIterationPeak"), m.get("peakUpperBound")
+    if observed is not None and observed > row["budget"]:
+        row.update(peakContext=observed, exceeded=True, peakSource="observed-iteration")
+    elif (upper is not None and upper <= row["budget"] and not m["anomalies"]
+          and m["measuredTurns"] == m["turns"]):
+        row.update(peakContext=upper, exceeded=False, peakSource="usage-upper-bound")
+
+
+def over_budget(agents: list) -> dict:
+    """`overBudget`, never an empty list where nothing was compared; the count of those left out."""
+    budgeted = [a for a in agents if a["budget"] is not None]
+    compared = [a for a in budgeted if a["exceeded"] is not None]
+    if not compared:
+        reason = (f"no peak was compared: {len(budgeted)} budgeted agent(s) without a measured one"
+                  if budgeted else "no agent in scope has a role budget to compare with")
+        return {"overBudget": None, "overBudgetReason": reason}
+    out: dict = {"overBudget": [a["agentId"] for a in compared if a["exceeded"]]}
+    if len(compared) < len(budgeted):
+        out["overBudgetUnmeasured"] = len(budgeted) - len(compared)
+    return out
 
 
 def _since(args):
@@ -272,6 +305,12 @@ def _print(out: dict, args, how: str) -> int:
                   f" cacheRead={m['cacheRead']} cacheWrite={m['cacheWrite']} output={m['output']}")
         if out["overBudget"] is None:
             print(f"over budget: not measured — {out['overBudgetReason']}")
+        elif "overBudgetUnmeasured" in out:
+            print(f"over budget: {', '.join(out['overBudget']) or 'none measured'}; "
+                  f"{out['overBudgetUnmeasured']} budgeted agent(s) not measured")
+        bounded = sum(a.get("peakSource") == "usage-upper-bound" for a in out["agents"] or [])
+        if bounded:
+            print(f"{bounded} peak(s) taken from message usage (an upper bound, within budget)")
         for a in out["anomalies"]:
             print(f"  ! {a['file']} line {a['line']}: {a['message']}")
     return FINDINGS if out["anomalies"] else OK
@@ -316,8 +355,8 @@ def _cost_opencode(args) -> int:
     out.update(ok=True, subagents=f"{path}#{root}", resolvedBy=how)
     if marker:
         out["measured"] = {"scope": "descendants", "session": root, "selfMarker": "ignored", "note":
-                           f"{measured}; context peaks are not measured on OpenCode, so an empty "
-                           "overBudget proves nothing"}
+                           f"{measured}; context peaks are not measured on OpenCode, so overBudget "
+                           "is null"}
     if getattr(args, "usd", False):
         price_rows(out)
     return _print(out, args, how)
@@ -459,12 +498,10 @@ def _cost_copilot(args) -> int:
     groups, models = _copilot_rows(rows, agents)
     measured = _copilot_agents(rows, agents, budgets)
     out = {"groups": groups, "byModel": models, "agents": measured,
-           "overBudget": [a["agentId"] for a in measured if a["exceeded"]],
+           **over_budget(measured),
            "anomalies": [*facts.pop("anomalies", []), *anomalies],
            "session": {"id": session, "client": facts.get("client"), "producer": facts.get("producer"),
                        "cwd": facts.get("cwd"), "gitRoot": facts.get("gitRoot")}}
-    if all(a["exceeded"] is None for a in measured):
-        out.update(overBudget=None, overBudgetReason="no agent in scope has a role budget to compare with")
     out.update(ok=True, subagents=f"{copilot.store(home)}#{session}", resolvedBy=how)
     if getattr(args, "usd", False):
         price_rows(out)

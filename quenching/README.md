@@ -409,8 +409,9 @@ One human decision, asked once: `approved` is the only gated write. The server a
 through the client (MCP `elicitation/create`) and runs the verb only on an accept — no argument
 confirms anything, a client without the `elicitation` capability gets
 `mcp-confirmation-unavailable`, a decline or cancel gets `mcp-confirmation-refused`, and nothing
-changes. `approved` takes no fields: the server writes `date` and `by=human` after the accept, and
-only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question). `by=human-in-context`
+changes. The server writes `approved`'s `date` and `by=human` after the accept (`fields` may only
+repeat `by` or today's `date`), and only on a spec that met the ready gate (`mcp-not-ready`
+otherwise, before the question). `by=human-in-context`
 is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
 it writes without asking, so the same go is never asked twice, still only on a ready spec.
 
