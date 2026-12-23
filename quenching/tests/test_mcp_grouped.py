@@ -211,7 +211,7 @@ class StringArguments(unittest.TestCase):
         for group, verb, key, text, expected in (
                 ("git_read", "history_log", "revs", "develop..HEAD", ["develop..HEAD"]),
                 ("git_read", "history_log", "range", "HEAD", ["HEAD"]),
-                ("git_read", "history_diff", "path", "docs/a b.md", ["docs/a b.md"]),
+                ("git_read", "history_diff", "path", "my dir/a b.txt", ["my dir/a b.txt"]),
                 ("specs_read", "status", "specs", "2865", ["2865"])):
             with self.subTest(verb=verb, key=key):
                 self.assertEqual(expected, self.sent(group, {"verb": verb, key: text})[key])
