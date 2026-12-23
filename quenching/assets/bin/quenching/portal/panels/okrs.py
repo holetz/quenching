@@ -75,6 +75,11 @@ def _number(body: Mapping[str, Any], name: str) -> int | float | None:
     return value
 
 
+def _lost_race(code: str) -> Refused:
+    return Refused(409, code, "outra pessoa gravou antes de você; nada foi gravado. A tela foi recarregada: "
+                              "confira e tente de novo")
+
+
 def _nothing_new() -> Refused:
     return Refused(422, "sp-portal-nothing-new", "nada mudou: nada foi gravado")
 
@@ -111,8 +116,7 @@ class Okrs(Panel):
             name = str(payload.get("code") or "sp-portal-verb")
             message = str(payload.get("message") or payload.get("error") or name)
             if any(m in name for m in CONFLICT_MARKERS) and name != "sp-scope-conflict":
-                raise Refused(409, name, "outra pessoa gravou antes de você; nada foi gravado. A tela foi "
-                                         "recarregada: confira e tente de novo")
+                raise _lost_race(name)
             if "read-only" in name or "role" in name:
                 raise Refused(403, name, message)
             raise Refused(422, name, message)
@@ -283,12 +287,15 @@ class Okrs(Panel):
     def _correction(self, ctx: PortalContext, body: Mapping[str, Any], spec: str, okr: str, kr: str,
                     version: str) -> list[str]:
         """The flags of the fields that changed. A cleared one is refused, and so is a number beside a situation that
-        holds none: the verb would keep the old value or drop the new one without saying."""
+        holds none: the verb would keep the old value or drop the new one without saying. All of it is judged from the
+        row the screen read: without that row the write is a lost race."""
         results = (self._held(ctx, okr) or {}).get("keyResults") or ()
         rows = next((r.get("contributions") or () for r in results if isinstance(r, dict) and r.get("id") == kr), ())
         row = next((r for r in rows if str(r.get("spec")) == spec and r.get("version") == version), None)
+        if row is None:
+            raise _lost_race("sp-okr-changed")
         given: dict[str, Any] = {f: _text(body, f) for f in _WORDS if f in body}
-        valued = given.get("status", (row or {}).get("status")) == "valued"
+        valued = given.get("status", row.get("status")) == "valued"
         if not valued:
             if any(given.get(f) for f in ("value", "unit", "basis", "evidence")):
                 raise Refused(422, "sp-portal-bad-input",
@@ -301,7 +308,7 @@ class Okrs(Panel):
                               "use Retirar")
         if "value" in given:
             given["value"] = _number(body, "value")
-        if row and all(row.get(f) == v for f, v in given.items()) or not given:
+        if all(row.get(f) == v for f, v in given.items()):
             raise _nothing_new()
         return [f"--{f}={json.dumps(v) if f == 'value' else v}" for f, v in given.items()]
 

@@ -248,6 +248,33 @@ class Writes(Case):
                      {"spec": spec, "objective": "cadastro-rapido", "result": "espera", "version": held,
                       "motive": "revisão", **VALUE})
 
+    def test_a_lost_race_is_409_whatever_the_one_field_edited(self):
+        """The screen sends only what changed, so no refusal may be judged from a row that is no longer there."""
+        self.declare()
+        spec = self.spec()
+        self.link(spec)
+        seen = {"spec": spec, "objective": "cadastro-rapido", "result": "espera", "version": self.row(spec)["version"],
+                "motive": "revisão"}
+        self.link(spec, "--value", "31")
+        for delta in ({"value": "40", "unit": "min/mês"}, {"evidence": "relatório Y"}, {"basis": "estimated"},
+                      {"why": "outra parcela"}, {"status": "pending"}, {"evidence": ""}, {}, {"remove": True}):
+            with self.subTest(delta=delta):
+                self.refused(409, "sp-okr-changed", "contribution", {**seen, **delta})
+        self.assertEqual(0, self.cli("okr-link", spec, "cadastro-rapido", "espera", "--remove")[0])
+        self.refused(409, "sp-okr-changed", "contribution", {**seen, "value": "40", "unit": "min/mês"})
+
+    def test_a_lost_race_on_one_field_of_an_objective_or_a_result_is_409(self):
+        self.declare()
+        seen = self.objective()["version"]
+        self.cli("okr-set", "cadastro-rapido", "--name", "Outro nome")
+        for field in ({"name": "Meu"}, {"end": "2027-12-31"}, {"text": "novo"}, {"state": "closed"}):
+            with self.subTest(objective=field):
+                self.refused(409, "sp-okr-changed", "objective", {"id": "cadastro-rapido", "version": seen, **field})
+        for field in ({"name": "Fila"}, {"target": "50"}, {"baseline": ""}, {"when": "sempre"}, {"combine": "latest"}):
+            with self.subTest(result=field):
+                self.refused(409, "sp-okr-changed", "result",
+                             {"objective": "cadastro-rapido", "id": "espera", "version": seen, **field})
+
     def test_a_correction_and_a_retirement_keep_their_reason(self):
         self.declare()
         spec = self.spec()
