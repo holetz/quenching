@@ -114,11 +114,11 @@ def action_of(cmd: str | None, args) -> str | None:
     """The action one `cq specs` invocation takes, or None when it reads or is not guarded."""
     if cmd == "new":
         return "capture"
+    if cmd == "milestone-order":      # its list is no `value`: it always writes
+        return SETTER_ACTIONS[cmd]
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None)
         return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
-    if cmd == "milestone-order":      # its list is no `value`: it always writes
-        return SETTER_ACTIONS[cmd]
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None
