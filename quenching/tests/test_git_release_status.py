@@ -365,6 +365,10 @@ class UndoneOnThePrimary(ReleaseOfTwo):
         self.flow.push()
         self.assertNotIn("undone", self.signal(self.status(), "promote"))
 
+    def test_without_a_spec_only_what_was_undone_is_read(self):
+        with mock.patch.object(release_status, "build_inventory", side_effect=AssertionError("whole")):
+            self.assertEqual(["11", "12", "13"], self.signal(self.status(), "promote")["undone"])
+
     def test_the_text_names_the_undone_specs(self):
         payload = release_status.release_status(self.repo, "origin", None)
         self.assertIn("undone on the primary: 11, 12, 13", release_status._human(payload))

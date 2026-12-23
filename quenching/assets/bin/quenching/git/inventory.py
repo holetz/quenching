@@ -297,39 +297,54 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set
 
 
 def _history(repo: str, tip: str) -> dict[str, dict]:
-    """Every commit `tip` reaches, with its parents and message."""
-    fields = _read(repo, "log", "-z", "--topo-order", "--format=%H%x00%P%x00%B", tip, "--").split("\0")
+    """The graph `tip` reaches, a child before its parent, with the merges' messages; the others
+    are read by `_load` where one is asked for."""
     found = {}
-    for sha, parents, body in zip(fields[0::3], fields[1::3], fields[2::3]):
-        found[sha] = {"parents": parents.split(), "body": body, "subject": body.partition("\n")[0]}
+    for line in _read(repo, "log", "--topo-order", "--format=%H %P", tip, "--").splitlines():
+        sha, *parents = line.split()
+        found[sha] = {"parents": parents}
+    for sha, body in _bodies(repo, "--merges", tip):
+        _keep(found, sha, body)
     return found
 
 
-def _changes(repo: str, history: dict, shas, paths=()) -> dict[str, set]:
-    """Of each of `shas` that changes something, under `paths` when given, the `(path, old blob, new
-    blob)` against its first parent. `diff-tree` with the parent named, not `log --diff-merges`,
-    which git 2.30 lacks."""
-    stdin = "".join(" ".join([sha, *history[sha]["parents"][:1]]) + "\n" for sha in shas)
-    if not stdin:
-        return {}
+def _keep(history: dict, sha: str, body: str) -> None:
+    if sha in history:
+        history[sha].update(body=body, subject=body.partition("\n")[0])
+
+
+def _load(repo: str, history: dict, shas) -> None:
+    missing = [sha for sha in shas if "body" not in history[sha]]
+    if missing:
+        for sha, body in _bodies(repo, "--no-walk", "--stdin", stdin="".join(f"{s}\n" for s in missing)):
+            _keep(history, sha, body)
+
+
+def _changes(repo: str, history: dict, shas, paths=(), keep=None) -> dict[str, set]:
+    """Of each of `shas`, the `(path, old blob, new blob)` against its first parent, those under
+    `paths` when given and those `keep` takes: a commit with none is left out. `diff-tree` with the
+    parent named, not `log --diff-merges`, which git 2.30 lacks."""
+    lines = [" ".join([sha, *history[sha]["parents"][:1]]) + "\n" for sha in shas]
     # a list too long for a command line is filtered here instead
     wanted = set(paths)
     limit = [f":(literal){path}" for path in paths] if sum(map(len, paths)) < 20000 else []
-    code, out, err = _git_run(repo, "diff-tree", "--stdin", "-r", "-z", "--root", "--no-renames",
-                              "--no-abbrev", "--", *limit, stdin=stdin, raw=True)
-    if code != 0:
-        raise _refusal("git-inventory-git-failed",
-                       f"git diff-tree failed: {err.strip() or f'exit {code}'}")
     found: dict[str, set] = {}
-    commit, fields = "", iter(out.split("\0"))
-    for field in fields:
-        if field.startswith(":"):
-            _, _, old, new, _ = field.split()
-            path = next(fields)
-            if not wanted or path in wanted:
-                found.setdefault(commit, set()).add((path, old, new))
-        elif field:
-            commit = field
+    for start in range(0, len(lines), 500):   # in batches, so only what is kept stays in memory
+        code, out, err = _git_run(repo, "diff-tree", "--stdin", "-r", "-z", "--root", "--no-renames",
+                                  "--no-abbrev", "--", *limit, stdin="".join(lines[start:start + 500]),
+                                  raw=True)
+        if code != 0:
+            raise _refusal("git-inventory-git-failed",
+                           f"git diff-tree failed: {err.strip() or f'exit {code}'}")
+        commit, fields = "", iter(out.split("\0"))
+        for field in fields:
+            if field.startswith(":"):
+                _, _, old, new, _ = field.split()
+                change = (next(fields), old, new)
+                if (not wanted or change[0] in wanted) and (keep is None or keep(change)):
+                    found.setdefault(commit, set()).add(change)
+            elif field:
+                commit = field
     return found
 
 
@@ -372,6 +387,7 @@ def _deliveries(repo: str, history: dict[str, dict], release: str,
         line.append(sha)
         sha = next(iter(history[sha]["parents"]), "")
     shared = set(_read(repo, "rev-list", "--first-parent", integration, "--").split())
+    _load(repo, history, shared.intersection(line))
     entries, at, seen = [], {}, set()
     for index, sha in enumerate(reversed(line)):
         row = history[sha]
@@ -396,16 +412,22 @@ def _unsaid(repo: str, history: dict, entries: list, at: dict[str, int],
            if index > first and not promote and not new & told]
     if not own:
         return []
+    _load(repo, history, [c for _, _, new in own for c in new])
     mine = _changes(repo, history, [sha for _, sha, _ in own])
-    paths = sorted({path for changes in mine.values() for path, _, _ in changes})
-    if not paths:
+    if not mine:
         return []
+    # all that can matter of the other commits: the exact inverses, and every change to a path of an
+    # own entry that says it reverts
+    needed = set().union(*map(_inverse, mine.values()))
+    saying = {sha for _, sha, new in own if sha in mine and not new & resolved
+              and any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new)}
+    watched = {path for sha in saying for path, _, _ in mine[sha]}
     # what a promote brought as a whole, what each of its commits did, and what came after. A merge
     # inside it is left out: its first-parent diff is what the primary sent back, not a delivery
     single = [c for c in at if len(history[c]["parents"]) == 1]
-    theirs = _changes(repo, history, dict.fromkeys(
-        [sha for index, (sha, _, promote) in enumerate(entries) if promote or index > first] + single),
-        paths)
+    theirs = _changes(repo, history, list(dict.fromkeys(
+        [sha for index, (sha, _, promote) in enumerate(entries) if promote or index > first] + single)),
+        keep=lambda change: change in needed or change[0] in watched)
     brought: list[set] = [set() for _ in entries]
     for commit in single:
         brought[at[commit]] |= theirs.get(commit, set())
@@ -424,17 +446,15 @@ def _unsaid(repo: str, history: dict, entries: list, at: dict[str, int],
         touched = {path for path, _, _ in mine[sha]}
         if undoing <= delivered:
             reason = "its diff is the exact inverse of what a promote delivered"
-        elif (not new & resolved and touched & shipped
-              and any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new)):
+        elif sha in saying and touched & shipped:
             reason = "it says it reverts, names no commit and changes what a promote delivered"
         else:
             continue
         if any(undoing <= theirs.get(later, set()) for later, _, _ in entries[index + 1:]) \
                 or settled(sha, {sha}):
             continue
-        found.append((sha, reason, {c for c, i in at.items()
-                                    if i < index and len(history[c]["parents"]) == 1
-                                    and touched & {p for p, _, _ in theirs.get(c, set())}}))
+        found.append((sha, reason, set(_changes(repo, history, [c for c in single if at[c] < index],
+                                                sorted(touched)))))
     return found
 
 
@@ -489,12 +509,18 @@ def _undone(repo: str, release: str, integration: str,
         if revert["sha"] not in cancelled:
             cancelled |= revert["hits"] & reverting
             live.append(revert)
-    named = {sha: copied_from(repo, row["body"]) for sha, row in history.items()
-             if TRAILER_RE.search(row["body"])}
+    trailed = {sha: body for sha, body in _bodies(repo, "--grep=cherry picked from commit", release)
+               if TRAILER_RE.search(body)}
+    copies: dict[str, set[str]] = {}
+
+    def named(sha: str) -> set[str]:
+        if sha not in copies:
+            copies[sha] = copied_from(repo, trailed[sha]) if sha in trailed else set()
+        return copies[sha]
 
     def settled(by: str, shas: set[str]) -> set[str]:
-        return {s for d, copies in named.items() if copies & shas and d != by
-                and by in _reaches(history, d, set()) for s in copies & shas}
+        return {s for d, body in trailed.items() if d != by and shas & set(TRAILER_RE.findall(body))
+                and named(d) & shas and by in _reaches(history, d, set()) for s in named(d) & shas}
 
     order = {sha: index for index, (_, new, _) in enumerate(entries) for sha in new}
     hits: dict[str, list[dict]] = {}
@@ -502,7 +528,7 @@ def _undone(repo: str, release: str, integration: str,
         sha = revert["sha"]
         # a copy of the integration's own revert follows the integration, as in `_reverts`
         if sha in at or any(source in at or source not in history and _ancestor(repo, source, integration)
-                            for source in named.get(sha, ())):
+                            for source in named(sha)):
             continue
         undone = {h for h in revert["hits"] if h in at and at[h] < order[sha]
                   and len(history[h]["parents"]) == 1}
@@ -514,6 +540,7 @@ def _undone(repo: str, release: str, integration: str,
     unsure = _unsaid(repo, history, entries, at, resolved, aimed | cancelled, settled)
 
     wanted = set(hits).union(*(commits for _, _, commits in unsure))
+    _load(repo, history, wanted | {sha for sha, _, _ in unsure})
     brought = _bringers(repo, (release, integration), wanted) if wanted else {}
 
     def specs_of(commit: str) -> set[str | None]:
@@ -671,6 +698,11 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 row["probableDependencies"].append({"spec": other["spec"], "paths": sorted(shared)})
     payload["specs"] = listed
     return payload
+
+
+def undone_in(repo: str, release: str, integration: str) -> tuple[list[dict], list[dict]]:
+    """`_undone` alone, for who asks nothing about what still waits on the integration branch."""
+    return _undone(repo, release, integration, _reverts(repo, release, integration)[1])
 
 
 def reverted_text(row: dict) -> str:
