@@ -407,6 +407,7 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--remove", action="store_true")
 
     _add_okr_set(sub)
+    _add_okr_link(sub)
     _add_project_set(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
@@ -460,6 +461,22 @@ def _add_okr_set(sub) -> None:
                                                  "participation, name, when, how, unit, "
                                                  "direction, combine, baseline, target")
     sp.add_argument("--why", help="why this change, kept in its history")
+
+
+def _add_okr_link(sub) -> None:
+    sp = add_json(sub.add_parser("okr-link", help="record, correct or retire what one spec gave "
+                                                  "one key result"))
+    sp.add_argument("spec")
+    sp.add_argument("okr", help="objective id")
+    sp.add_argument("kr", help="key result id")
+    sp.add_argument("--status", choices=("planned", "linked", "pending", "valued"),
+                    help="default: valued with --value, else pending (measure) or linked")
+    sp.add_argument("--value", help="the number, in the unit of the key result")
+    sp.add_argument("--unit", help="the unit of the value, as the key result declares it")
+    sp.add_argument("--basis", choices=("measured", "estimated"))
+    sp.add_argument("--evidence", help="the command, report or calculation behind the value")
+    sp.add_argument("--why", help="one line: what this spec's share is")
+    sp.add_argument("--remove", action="store_true", help="retire the contribution")
 
 
 def _add_okrs(sub) -> None:
@@ -993,6 +1010,7 @@ DISPATCH: dict = _LazyDispatch({
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "okrs": "quenching.specs.commands.okrs:cmd_okrs",
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
+    "okr-link": "quenching.specs.commands.okrs:cmd_okr_link",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "rank": "quenching.specs.commands.service:cmd_rank",

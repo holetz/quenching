@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.17.0",
+  "x-version": "1.18.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -727,7 +727,8 @@
         "direction": {"type": "string", "enum": ["up", "down"]},
         "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
         "baseline": {"type": "number"},
-        "target": {"type": "number", "description": "of a participation: a number of specs"}
+        "target": {"type": "number", "description": "of a participation: a number of specs"},
+        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and `otherUnit` when a stored value is in another unit"}
       },
       "additionalProperties": true
     },

@@ -1240,14 +1240,17 @@ class GitBackend(SpecBackend):
         return ([row for _, row in rows if row is not None],
                 [ident for ident, row in rows if row is None])
 
-    def update_element(self, kind: str, ident: str, change, sync: bool = True) -> None:
+    def update_element(self, kind: str, ident: str, change, sync: bool = True,
+                       reads: str | None = None) -> None:
         """Write one element, and the `specs` configuration with it, in ONE commit.
 
         `change(element, specs)` gets the element (None when there is none) and the `specs`
         namespace of the branch's `quenching.json`, and returns `(element, specs)`: an element
         of None removes the file, a `specs` of None leaves the configuration alone. It runs
         again on a lost push, over the newer view, so it must derive everything from its
-        arguments. `sync=False` leaves the write pending, like a spec's."""
+        arguments. `sync=False` leaves the write pending, like a spec's. With `reads`, the name
+        of a spec artifact, `change` also gets `{spec id: text}` of that artifact, from the same
+        view the write lands on."""
         path = elements.element_path(kind, ident)
 
         def apply(snapshot):
@@ -1257,7 +1260,8 @@ class GitBackend(SpecBackend):
                 raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is "
                                "no JSON object; nothing was written")
             document = self._config_document(snapshot)
-            element, specs = change(current, dict(document.get("specs") or {}))
+            extra = (self._spec_artifacts(snapshot, reads),) if reads else ()
+            element, specs = change(current, dict(document.get("specs") or {}), *extra)
             changes: dict[str, str | None] = {}
             self._element_change(changes, path, ident, previous, current, element)
             self._config_change(changes, document, specs)
@@ -1267,6 +1271,67 @@ class GitBackend(SpecBackend):
             self._send_at_once(apply, f"element {kind} {ident}", "an element write")
         else:
             self._store(apply, f"element {kind} {ident}", sync=False)
+
+    # -- one artifact across the specs ------------------------------------------ #
+    def _spec_artifacts(self, snapshot, name: str) -> dict[int, str]:
+        """`{spec id: text}` of the artifact `name` of every spec that has one."""
+        found = {owner: snapshot.blobs[path] for path in snapshot
+                 if (owner := _path_owner(path)) is not None
+                 and path == self._artifact_path(owner, name)}
+        texts = self._texts(list(found.values()))
+        return {owner: texts[blob] for owner, blob in found.items()}
+
+    def read_spec_artifacts(self, name: str) -> dict[int, str] | None:
+        """`_spec_artifacts` over what a read sees, never raising: None when git cannot give it,
+        which `read_notice` then says."""
+        try:
+            rows = self._spec_artifacts(self._view(), name)
+        except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-git-fetch-failed":
+                self.read_refusal = refused.err
+            else:
+                self._element_read(name, refused.err)
+            return None
+        self._element_read(name, None)
+        return rows
+
+    def update_spec_artifact(self, spec_id: int, name: str, change) -> None:
+        """One spec's document and one of its artifacts, in ONE commit sent at once.
+
+        `change(document, artifact, held, specs)` gets the document, the artifact's text (None
+        when there is none), the objectives the store holds as elements and the `specs`
+        namespace of the branch, and returns `(document, artifact)`, or None to write nothing.
+        It runs again on a lost push, over the newer view, so two writers of one artifact keep
+        both rows."""
+        path = self._artifact_path(spec_id, name)
+
+        def apply(snapshot):
+            index = self._index(snapshot)
+            if int(spec_id) not in index:
+                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                               f"'{self.branch}'", id=spec_id)
+            doc_path = index[int(spec_id)][1]
+            document = snapshot[doc_path][1]
+            previous = snapshot[path][1] if path in snapshot else None
+            paths = [(ident, p) for p in snapshot
+                     if (ident := elements.ident_of("okr", p))]
+            held = [elements.parse(snapshot[p][1], ident) for ident, p in paths]
+            wrote = change(document, previous, [e for e in held if e is not None],
+                           dict(self._config_document(snapshot).get("specs") or {}))
+            if wrote is None:
+                return {}, None
+            text, artifact = wrote
+            changes: dict[str, str | None] = {}
+            if text != document:
+                changes[doc_path] = guard_store_write(text, self.repo_root, document,
+                                                      BackendRefusal)
+            if artifact != previous:
+                check_artifact(name, artifact)
+                changes[path] = guard_store_write(artifact, self.repo_root, previous,
+                                                  BackendRefusal)
+            return changes, None
+
+        self._send_at_once(apply, f"artifact {int(spec_id)} {name}", "a contribution")
 
     def update_elements(self, kind: str, change, label: str) -> None:
         """Write any number of elements, and the `specs` configuration with them, in ONE commit
