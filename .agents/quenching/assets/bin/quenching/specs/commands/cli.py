@@ -275,13 +275,16 @@ def _add_section_and_fields(sub) -> None:
         sp.set_defaults(field=field)
 
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
-                                                        "milestone of the store's config"))
+                                                        "milestone of the store"))
     sp.add_argument("milestone")
     sp.add_argument("--name")
     sp.add_argument("--due", help="YYYY-MM-DD")
     sp.add_argument("--owner", help="a person id")
     sp.add_argument("--done-when", action="append", metavar="TEXT", help="`[x] `: done")
     sp.add_argument("--delivered", metavar="DAY", help="YYYY-MM-DD")
+    sp.add_argument("--motive", help="why it matters")
+    sp.add_argument("--text", help="free text")
+    sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
     # The class of service and the committed due date (spec 758); the cost of delay is the

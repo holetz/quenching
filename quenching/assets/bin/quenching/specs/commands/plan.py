@@ -4,24 +4,28 @@
 (comma-separated), `--add`/`--remove` edit it, `--clear` empties it; the older `milestone:` key is
 read and dropped from the spec on any write. `milestones` lists the declared milestones with their
 state on today's UTC day or, given an id, its whole scope (`milestone_scope`) and what is still
-missing. `milestone-set` creates, edits, delivers and removes a milestone in the store's config."""
+missing. `milestone-set` creates, edits, delivers and removes a milestone's element in the store."""
 from __future__ import annotations
 
 import json
 import re
 
+from quenching.specs import activity
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import SpecBackend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.common.config import config_name
 from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
+from quenching.specs.elements import revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
+from quenching.specs.roles import is_agent_run
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 
@@ -216,22 +220,31 @@ def cmd_milestones(args, root: str, out: Emitter) -> int:
     return _plan_view(args, root, out, "milestone")
 
 
-_SET_FLAGS = ("name", "due", "owner", "done_when", "delivered")
+_SET_FLAGS = ("name", "due", "owner", "done_when", "delivered", "motive", "text")
+_EMAIL = r"[^\s@<>]+@[^\s@<>]+\."
 
 
 def cmd_milestone_set(args, root: str, out: Emitter) -> int:
-    """Create or edit one milestone of the store's config, deliver it (`--delivered`) or
-    remove it; no flag reads it. An empty `--due`, `--owner`, `--name` or `--delivered` clears
-    that field, and `--done-when` SETS the list (`[x] text` marks one done)."""
+    """Create or edit one milestone, deliver it (`--delivered`) or remove it; no flag reads it.
+    An empty `--due`, `--owner`, `--name`, `--delivered`, `--motive` or `--text` clears that field,
+    and `--done-when` SETS the list (`[x] text` marks one done).
+
+    The milestone is written as a store element with its history (`--why` says why it changed),
+    and its `specs.milestones` entry leaves in the same commit. An id that cannot name a file, of
+    a milestone declared before elements, is still edited in that list."""
     args.field = "milestone"
     ident = args.milestone.strip()
     cfg = load_config(root)
     held = next((m for m in cfg["milestones"] if m["id"] == ident), None)
     given = {k: getattr(args, k, None) for k in _SET_FLAGS}
     given = {k: v for k, v in given.items() if v is not None}
+    why = (getattr(args, "why", None) or "").strip() or None
     remove = bool(getattr(args, "remove", False))
-    if remove and given:
+    if remove and (given or why):
         return _refuse(args, out, "sp-scope-conflict", "--remove takes no other flag")
+    if why and not given:
+        return _refuse(args, out, "sp-scope-conflict",
+                       "--why explains a change: give the field that changes")
     if not given and not remove:
         if held is None:
             refusal = unknown("milestone", ident, cfg)
@@ -241,21 +254,28 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": True, "milestone": item}, _line("milestone", item))
         return 0
     # The shape of an id binds creation only: a declared one must stay deliverable and removable.
-    if not ident or (held is None and not remove
-                     and (scalar_break(ident) or any(c in ident for c in ",[] "))):
-        return _refuse(args, out, "sp-bad-scalar", "a milestone id is one word, with no comma")
+    if held is None and not remove and not valid_id(ident):
+        return _refuse(args, out, "sp-bad-scalar", "a milestone id is one word of letters, "
+                       "digits, `.`, `_` and `-`, starting with a letter or digit: it names a file")
     if remove and held is None:
         refusal = unknown("milestone", ident, cfg)
         out.emit(args.json, refusal, f"error: {refusal['message']}")
         return 2
+    element = valid_id(ident)
+    if not element and (why or "motive" in given or "text" in given):
+        return _refuse(args, out, "sp-milestone-id-format",
+                       f"`{ident}` is an id of the old format, which no element can take: "
+                       "create the milestone under a new id to give it `--motive`, `--text` "
+                       "or `--why`")
     changes: dict = {}
-    for key in ("name", "due", "owner", "delivered"):
+    for key in ("name", "due", "owner", "delivered", "motive", "text"):
         if key not in given:
             continue
         value = given[key].strip()
-        if scalar_break(value) or re.search(r"[^\s@<>]+@[^\s@<>]+\.", value):
-            return _refuse(args, out, "sp-bad-scalar",
-                           f"`--{key}` takes one line with no e-mail")
+        prose = key in ("motive", "text")
+        if (not prose and scalar_break(value)) or re.search(_EMAIL, value):
+            return _refuse(args, out, "sp-bad-scalar", f"`--{key}` takes "
+                           + ("text" if prose else "one line") + " with no e-mail")
         if value and key in ("due", "delivered") and not _day(value):
             return _refuse(args, out, "sp-bad-due", f"'{value}' is not a real YYYY-MM-DD date",
                            given=value)
@@ -267,18 +287,16 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                                f"`{value}` is no person of `specs.people`", given=value)
             value = person
         changes[key] = value or None
-    if "done_when" in given:
-        before = {r["text"]: r["done"] for r in (held or {}).get("doneWhen") or []}
-        rows = done_when(given["done_when"])
-        for row in rows:
-            row["done"] = row["done"] or before.get(row["text"], False)
-        changes["doneWhen"] = rows or None
+    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+        return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    if not hasattr(backend, "update_config"):
+    writes = type(backend).update_element is not SpecBackend.update_element if element \
+        else hasattr(backend, "update_config")
+    if not writes:
         return _refuse(args, out, "sp-milestone-unsupported",
-                       "only the git store holds a writable config: declare the milestone in "
+                       "only the git store holds a writable milestone: declare it in "
                        f"`specs.milestones` of {config_name(cfg.get('path'))}")
     if remove:
         listed = backend.list_specs("plans")
@@ -289,30 +307,71 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-milestone-in-use",
                            f"open specs still cite `{ident}`: {', '.join(citing)}", specs=citing)
 
-    def apply(specs: dict) -> dict:
-        # A list the branch does not hold yet is seeded from the one in effect, never emptied.
-        listed = specs.get("milestones")
-        if not isinstance(listed, list):
-            listed = [{k: v for k, v in m.items() if v not in (None, [])}
-                      for m in cfg["milestones"]]
-        entries, found = [], False
-        for entry in listed:
-            if not (isinstance(entry, dict) and str(entry.get("id", "")).strip() == ident):
-                entries.append(entry)
-                continue
-            found = True
-            if not remove:
-                entries.append({k: v for k, v in {**entry, **changes}.items() if v is not None})
-        if not found and not remove:
-            entries.append({"id": ident, **{k: v for k, v in changes.items() if v is not None}})
-        return {**specs, "milestones": entries}
+    def edited(before: dict) -> dict:
+        """`changes` over `before`, with a `--done-when` list keeping what was already done."""
+        if "done_when" not in given:
+            return changes
+        done = {r["text"]: r["done"] for r in done_when(before.get("doneWhen"))}
+        rows = done_when(given["done_when"])
+        for row in rows:
+            row["done"] = row["done"] or done.get(row["text"], False)
+        return {**changes, "doneWhen": rows or None}
 
-    backend.update_config(apply)
+    said: dict = {"created": False, "replaced": {}}
+    if element:
+        at = activity.stamp(activity.now_utc())
+        author, agent = backend.author(), is_agent_run()
+
+        def write(current: dict | None, specs: dict):
+            # Runs again over a newer view after a lost push: everything is read from it.
+            listed = specs.get("milestones")
+            listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
+            entry = next((e for e in listed if _is_entry(e, ident)), None)
+            without = None if entry is None else \
+                {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
+            if remove:
+                return None, without
+            before = current
+            if before is None and entry is not None:
+                before = {k: v for k, v in entry.items() if v not in (None, "", [])}
+                before["id"] = ident
+                if "doneWhen" in before:
+                    before["doneWhen"] = done_when(before["doneWhen"])
+            item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at,
+                                    actor=author, agent=agent, why=why)
+            said.update(created=before is None, replaced=replaced)
+            if current is None and entry is not None and item == before:
+                return None, None          # nothing changes: the entry stays where it is
+            return item, without
+
+        backend.update_element("milestone", ident, write)
+    else:
+        def apply(specs: dict) -> dict:
+            # A list the branch does not hold yet is seeded from the one in effect, never emptied.
+            listed = specs.get("milestones")
+            listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
+            entries = []
+            for entry in listed:
+                if not _is_entry(entry, ident):
+                    entries.append(entry)
+                elif not remove:
+                    new = edited(entry)
+                    said["replaced"] = {k: entry[k] for k, v in new.items()
+                                        if entry.get(k) not in (None, v)}
+                    entries.append({k: v for k, v in {**entry, **new}.items() if v is not None})
+            return {**specs, "milestones": entries}
+
+        backend.update_config(apply)
     if remove:
         out.emit(args.json, {"ok": True, "removed": ident}, f"milestone {ident}: removed")
         return 0
     item = next(m for m in load_config(root)["milestones"] if m["id"] == ident)
     item = {**item, "state": milestone_state(item)}
-    out.emit(args.json, {"ok": True, "milestone": item, "created": held is None},
-             _line("milestone", item))
+    out.emit(args.json, {"ok": True, "milestone": item, **said},
+             "\n".join([_line("milestone", item)]
+                       + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]))
     return 0
+
+
+def _is_entry(entry, ident: str) -> bool:
+    return isinstance(entry, dict) and str(entry.get("id", "")).strip() == ident
