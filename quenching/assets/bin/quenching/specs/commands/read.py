@@ -399,13 +399,17 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "pendingReason", "claim", "composition", "objectives")
 
 
-def _effort(info: dict) -> dict:
+def _effort(info: dict, history=None) -> dict:
     """The spec's effort. With no record it is the constant "no basis", so a common `status`
-    imports nothing for it."""
+    imports nothing for it. `history` comes only where `service` states an agent time, and stands
+    where none is fixed, as it does there."""
     fm = info.get("frontmatter") or {}
     if fm.get("agentEffort") or fm.get("humanEffort"):
         from quenching.specs.effort import effort_of
-        return effort_of(info)
+        held = effort_of(info)
+        if history and held["agent"]["minutes"] is None:
+            return effort_of(info, {"agent": history(info)})
+        return held
     none = dict.fromkeys(("origin", "by", "why", "date"))
     return {"agent": {"minutes": None, **none},
             "human": {**dict.fromkeys(("decide", "review", "act", "total")), **none}}
@@ -547,8 +551,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
     scope = spec_scope(info, specs_cfg)
     reach = load_scope(backend, specs_cfg)
     plan = spec_plan(info, specs_cfg, scope=reach)
-    service = spec_service(info, specs_cfg, scope=reach,
-                           history=history or _agent_history(backend))
+    history = history or _agent_history(backend)
+    service = spec_service(info, specs_cfg, scope=reach, history=history)
     obj = {
         "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
         # The one line that answers "what is this spec" without opening it.
@@ -580,7 +584,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
         # Agent time and human attention, side by side and never summed.
-        "effort": _effort(info),
+        "effort": _effort(info, history if "attention" in service else None),
         "path": display_locator(info["path"], root),
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
