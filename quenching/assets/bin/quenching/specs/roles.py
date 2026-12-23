@@ -33,7 +33,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
                   "milestone-order": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
-                  "assignees": "assign", "type": "capture",
+                  "assignees": "assign", "effort": "assign", "type": "capture",
                   "okr-set": "prioritize"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
@@ -50,7 +50,7 @@ COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal ch
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
           "scope": ["team", "area", "owner", "portal epic-team"],
-          "assign": ["assignees"]}
+          "assign": ["assignees", "effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
@@ -124,6 +124,10 @@ def action_of(cmd: str | None, args) -> str | None:
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None
             for k in ("name", "due", "owner", "done_when", "delivered", "motive", "text", "why"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "effort":
+        writes = getattr(args, "clear", False) or any(
+            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "okr-set":
         writes = any(getattr(args, k, None) is not None

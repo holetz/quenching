@@ -414,6 +414,20 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
         sp.set_defaults(field=verb)
 
+    sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "
+                                                "attention, two fields never added"))
+    sp.add_argument("spec")
+    sp.add_argument("--agent", type=int, help="the agent's minutes")
+    for part, what in (("decide", "to decide"), ("review", "to review"),
+                       ("act", "to act outside the system")):
+        sp.add_argument(f"--{part}", type=int,
+                        help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
+    sp.add_argument("--why", help="why this value, one line")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="a person said it in the conversation")
+    sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
+    sp.add_argument("--only", choices=["agent", "human"], help="withdraw one of the two")
+
     sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "
                                               "`workItemTypes`"))
     sp.add_argument("spec")
@@ -908,6 +922,7 @@ DISPATCH: dict = _LazyDispatch({
     "milestone": "quenching.specs.commands.plan:cmd_plan_field",
     "service": "quenching.specs.commands.service:cmd_service_field",
     "due": "quenching.specs.commands.service:cmd_service_field",
+    "effort": "quenching.specs.commands.effort:cmd_effort",
     "type": "quenching.specs.commands.fields:cmd_type",
     "start": "quenching.specs.commands.fields:cmd_field",
     "target": "quenching.specs.commands.fields:cmd_field",

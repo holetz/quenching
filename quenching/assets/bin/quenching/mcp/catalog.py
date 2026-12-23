@@ -148,6 +148,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "okrs"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
+    # Agent time and human attention: reads with no value, fixes or withdraws with one.
+    **_rows("specs", "write", "effort"),
     # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
     **_rows("specs", "write", "type"),
     **_rows("specs", "read", "rank"),

@@ -111,6 +111,16 @@ class TheAction(unittest.TestCase):
         self.assertEqual("prioritize", action_of("milestone-order", ns(ids="b,a")))
         self.assertIn("milestone-order", roles.OVERRIDE_VERBS)
 
+    def test_effort_is_an_assignment_to_write_or_clear_and_nothing_to_read(self):
+        def effort(**given):
+            return action_of("effort", ns(**{"agent": None, "decide": None, "review": None,
+                                             "act": None, "clear": False, **given}))
+
+        for given in ({"agent": "5"}, {"decide": "5"}, {"review": "0"}, {"act": "5"},
+                      {"clear": True}):
+            self.assertEqual("assign", effort(**given), given)
+        self.assertIsNone(effort())
+
     def test_capture_and_the_unguarded(self):
         self.assertEqual("capture", action_of("new", ns(name="x")))
         for cmd in ("task", "section", "promote", "tags", "assignee", "list", "status", None):
@@ -401,6 +411,35 @@ class TheChokePoint(GitStoreFixture):
     def test_capture_admits_every_role_and_assign_a_dev(self):
         code, obj, _ = self.run_cli("assignees", "1", "bruno", "--json")
         self.assertEqual(0, code, obj)
+
+    def test_effort_asks_the_role_of_assigning_and_reading_asks_none(self):
+        self.configure({"people": [*PEOPLE, {"id": "dora", "name": "Dora Luz",
+                                             "roles": ["reviewer"]}]})
+        fix = ("effort", "1", "--agent", "30", "--why", "w", "--json")
+        clear = ("effort", "1", "--clear", "--why", "redo", "--json")
+        code, obj, _ = self.run_cli(*fix)                               # bruno, a dev
+        self.assertEqual(0, code, obj)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "dora"}):
+            for argv in (fix, clear):
+                code, obj, _ = self.run_cli(*argv)
+                self.assertEqual((2, "sp-role-forbidden", "assign"),
+                                 (code, obj["code"], obj["action"]), obj)
+            code, obj, _ = self.run_cli("effort", "1", "--json")
+            self.assertEqual((0, 30), (code, obj["effort"]["agent"]["minutes"]), obj)
+            self.assertNotIn("roles", obj)
+        code, obj, _ = self.run_cli(*clear)
+        self.assertEqual((0, None), (code, obj["effort"]["agent"]["minutes"]), obj)
+
+    def test_effort_writes_nothing_under_a_policy_that_could_not_be_read(self):
+        from quenching.specs import config as config_mod
+        unread = {"code": "sp-git-config-unread", "exit": 2, "message": "the policy was not read"}
+        real = config_mod.load_config
+        with mock.patch.object(config_mod, "load_config",
+                               lambda root: {**real(root), "configUnread": unread}):
+            code, obj, _ = self.run_cli("effort", "1", "--agent", "30", "--why", "w", "--json")
+        self.assertEqual((2, unread["code"]), (code, obj["code"]), obj)
+        code, obj, _ = self.run_cli("effort", "1", "--json")
+        self.assertIsNone(obj["effort"]["agent"]["minutes"], obj)
 
     def test_the_mcp_carries_the_override(self):
         from quenching.specs import mcp as specs_mcp
