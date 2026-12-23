@@ -191,6 +191,13 @@ class MovedStory(Runs):
         b.create_spec("plans", doc("new home", "", "- [ ] S1 A — spec: #9"))
         b.create_spec("plans", doc("epic", "level: epic\nmilestone: far", "- [ ] S1 F — spec: #11"))
 
+    def test_it_stays_held_when_only_a_release_lists_it(self):
+        self.write(11, "title: new home", "title: Release 2026-12-01")
+        self.write(12, "spec: #11", "spec: #10")
+        for flags in ({"milestone": "far"}, {"epic": "12"}):
+            (left,) = [r for r in self.next(**flags)["leftOut"] if r["spec"] == "9"]
+            self.assertEqual(["8"], left["waitingOn"], flags)
+
     def test_the_abandoned_dependency_does_not_hold_it(self):
         for flags in ({"milestone": "far"}, {"epic": "12"}):
             self.assertIn("9", [r["spec"] for r in self.next(**flags)["ready"]], flags)

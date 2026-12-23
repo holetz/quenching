@@ -33,6 +33,9 @@ MAX_ITEMS = 100
 # The title the release flow writes on the composite that conducts it: the one mark of a release.
 RELEASE_TITLE = re.compile(r"Release \d{4}-\d{2}-\d{2}\b")
 
+# The title autopilot writes on its own composites, a round or "decide with the human": queues of stories that
+# stay with the epics they belong to.
+AUTOPILOT_TITLE = re.compile(r"Autopilot \d{4}-\d{2}-\d{2}\b")
 _LABEL_NUM_RE = re.compile(r"(\d+)$")
 
 
@@ -349,6 +352,12 @@ def declared_level(info: dict) -> str:
 
 def is_declared_epic(info: dict) -> bool:
     return declared_level(info) in DECLARED_LEVELS
+
+
+def organises_work(title: object) -> bool:
+    """Whether a composite of this title can be a story's new home: a release ships it and an autopilot composite
+    queues it, neither takes it from where it was."""
+    return not (RELEASE_TITLE.match(str(title or "")) or AUTOPILOT_TITLE.match(str(title or "")))
 
 
 def presentation_level(info: dict) -> str:

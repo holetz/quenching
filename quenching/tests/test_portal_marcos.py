@@ -405,6 +405,29 @@ class Abandoned(MarcosCase):
         (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
         self.assertEqual(feature["stories"], [])
 
+    def test_a_release_or_an_autopilot_composite_is_no_new_home(self):
+        for title, delivered, closed in (("Release 2026-12-01", True, False), ("Release 2026-12-01", True, True),
+                                         ("Release 2026-12-01", False, False), ("Release 2026-12-01", False, True),
+                                         ("Autopilot 2026-12-01 — rodada 3", False, False)):
+            with self.subTest(title=title, delivered=delivered, closed=closed):
+                self.setUp()
+                lister = self.add(spec(title, tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+                if delivered:
+                    self.close(self.story, "done")
+                if closed:
+                    self.close(lister, "done")
+                self.close(self.feature, "abandoned")
+                self.cli("milestone", self.epic, "--add", "primeiro")
+
+                self.assertIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+                left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
+                self.assertEqual(left, self.cli("milestones", "primeiro")["totals"]["remaining"])
+                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (int(delivered), 2))
+                (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+                self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
+                self.assertEqual(self.panel.gantt(self.ctx, {})["items"][lister]["home"], False)
+
     def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
         self.close(self.base, "abandoned")
         (dep,) = self.tasks.spec(self.ctx, {"id": self.story})["depends_on"]

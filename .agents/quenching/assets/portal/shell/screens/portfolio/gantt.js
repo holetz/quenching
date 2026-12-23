@@ -65,7 +65,8 @@ function groupsOf(data, mode, filters) {
     });
   }
   // Uma story que uma composição viva lista segue essa, não a feature abandonada.
-  const held = (i) => i.epics.length > 0 || i.features.some((f) => items[f] && items[f].state !== "dropped");
+  const home = (id) => items[id] && items[id].state !== "dropped" && items[id].home !== false;
+  const held = (i) => i.epics.some(home) || i.features.some(home);
   // Épicos e times mostram features; uma story fora de feature entra como ela mesma.
   const features = new Map();
   Object.values(items).forEach((i) => { if (i.level === "feature") features.set(i.id, []); });

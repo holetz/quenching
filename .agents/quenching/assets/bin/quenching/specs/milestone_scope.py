@@ -15,7 +15,7 @@ from __future__ import annotations
 from quenching.specs.iterations import declared_milestones
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import member_state, parse_items, presentation_level
+from quenching.specs.parse.epics import member_state, organises_work, parse_items, presentation_level
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.schema import is_abandoned, is_done
 
@@ -68,11 +68,16 @@ class ScopeIndex:
                 and presentation_level(info) == "feature")
 
     def moved(self, holder: str, key: str) -> bool:
-        """`holder` is an abandoned feature and a live composite lists `key`: it follows that one."""
+        """`holder` is an abandoned feature and a live composite that organises work lists `key`:
+        it follows that one."""
         return self.passes(holder) and any(
-            key in members and c in self.infos and not is_abandoned(
-                self.infos[c].get("phase"), (self.infos[c].get("frontmatter") or {}).get("outcome"))
-            for c, members in self.members.items())
+            key in members and self._home(c) for c, members in self.members.items())
+
+    def _home(self, key: str) -> bool:
+        info = self.infos.get(key) or {}
+        fm = info.get("frontmatter") or {}
+        return (bool(info) and not is_abandoned(info.get("phase"), fm.get("outcome"))
+                and organises_work(fm.get("title")))
 
     def _walk(self, milestone: str, seeds: list[str]) -> dict[str, dict]:
         scope: dict[str, dict] = {}

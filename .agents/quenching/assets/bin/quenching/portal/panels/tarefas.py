@@ -717,7 +717,6 @@ class Tarefas(Panel):
         archived = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
         composites = self._composites(ctx) or {}
-        gone = {i for i, r in archived.items() if abandoned(r)}
 
         def story(member: dict) -> dict:
             spec = member["spec"]
@@ -751,7 +750,7 @@ class Tarefas(Panel):
                 if item.get("spec") is None:
                     continue
                 child = str(item["spec"])
-                if moved(child, spec, composites, gone):
+                if moved(child, spec, composites, archived):
                     continue
                 row = rows.get(child) or {}
                 done = item.get("status") == "done"

@@ -279,7 +279,8 @@ repeated in another.
   counted; a feature or an epic is a reason. An abandoned spec is outside the scope. A walk that reaches
   an abandoned feature through an epic or another composite still goes into its stories, and its
   `dependsOn` keeps holding them in a run; a milestone linked on that feature itself brings none. A story
-  that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. An id the store does not hold
+  that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. A
+  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. An id the store does not hold
   is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,

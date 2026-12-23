@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
 from quenching.portal.panel import Refused
+from quenching.specs.parse.epics import organises_work
 from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
@@ -48,9 +49,15 @@ def abandoned(row: Mapping[str, Any]) -> bool:
     return is_abandoned(row.get("phase"), row.get("outcome"))
 
 
-def moved(spec: str, holder: str, composites: Mapping[str, list[dict]], gone: set[str]) -> bool:
-    """`holder` is abandoned (in `gone`) and a live composite lists `spec`: it follows that one."""
-    return holder in gone and any(str(c["epic"]) not in gone for c in composites.get(spec) or ())
+def home(row: Mapping[str, Any]) -> bool:
+    """A live composite that organises work: one a story can move to."""
+    return not abandoned(row) and organises_work(row.get("title"))
+
+
+def moved(spec: str, holder: str, composites: Mapping[str, list[dict]], rows: Mapping[str, dict]) -> bool:
+    """`holder` is abandoned and a `home` lists `spec`: it follows that one. `rows` are every spec, by id."""
+    return abandoned(rows.get(holder) or {}) and any(
+        home(rows.get(str(c["epic"])) or {}) for c in composites.get(spec) or ())
 
 
 def marked(records: object) -> set[str]:

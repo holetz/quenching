@@ -145,6 +145,16 @@ const groups = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []},
 assert.deepEqual(groups.map((g) => [g.key, g.rows.map((r) => r.item.id)]), [["7", ["1"]], ["none", ["3"]]]);
 """)
 
+    def test_the_gantt_keeps_a_story_listed_by_a_composite_that_is_no_home(self):
+        run("portfolio/gantt.js", """
+const item = (id, extra) => ({id, level: "story", state: "design", features: [], epics: [],
+  start: "2026-01-05", end: "2026-01-09", ...extra});
+const items = {1: item("1", {level: "feature", state: "dropped", epics: ["7"]}), 2: item("2", {features: ["1", "3"]}),
+               3: item("3", {level: "feature", home: false})};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(group.rows.map((r) => r.item.id).sort(), ["1", "2"]);
+""")
+
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
         run("tarefas/epic.js", """
 const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];

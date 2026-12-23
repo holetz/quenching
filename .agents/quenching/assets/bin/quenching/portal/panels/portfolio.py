@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, tarefas
+from quenching.specs.parse.epics import organises_work
 from quenching.portal.panels.reading import (abandoned, lane, marked, membership, moved, partial, person_of, progress, spec_ref,
                                               wave_title)
 
@@ -326,11 +327,12 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
         members = {m["spec"] for r in rows for m in r["members"]}
+        everything = self._everything(ctx)
         # The epics' own members, and the stories of the features among them.
         inside = members | {spec for spec, listed in composites.items()
                             if any(c["level"] == "feature" and str(c["epic"]) in members
-                                   and not moved(spec, str(c["epic"]), composites, gone) for c in listed)}
-        stories_of = self._stories_of(composites, gone)
+                                   and not moved(spec, str(c["epic"]), composites, everything) for c in listed)}
+        stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         for row in rows:
             listed = [m["spec"] for m in row["members"] if m["spec"]]
@@ -491,12 +493,12 @@ class Portfolio(Panel):
             raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
 
     @staticmethod
-    def _stories_of(composites: Mapping[str, list[dict]], gone: set[str]) -> dict[str, list[str]]:
+    def _stories_of(composites: Mapping[str, list[dict]], rows: Mapping[str, dict]) -> dict[str, list[str]]:
         """`{feature id: its story ids}`; a story that moved out of an abandoned feature is not its own."""
         found: dict[str, list[str]] = {}
         for spec, listed in composites.items():
             for c in listed:
-                if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, gone):
+                if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows):
                     found.setdefault(str(c["epic"]), []).append(spec)
         return found
 
@@ -515,8 +517,9 @@ class Portfolio(Panel):
         spans, slips = self._spans(nodes), self._slips(nodes)
         specs = self._open_specs(ctx)
         releases = self._releases(schedule.get("composites") or {})
-        gone = {i for i, r in self._everything(ctx).items() if abandoned(r)}
-        stories_of = self._stories_of(schedule.get("composites") or {}, gone)
+        everything = self._everything(ctx)
+        gone = {i for i, r in everything.items() if abandoned(r)}
+        stories_of = self._stories_of(schedule.get("composites") or {}, everything)
         return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of, releases, gone)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
@@ -661,6 +664,7 @@ class Portfolio(Panel):
                 "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
+                "home": organises_work(row.get("title")),
             }
         return found
 
