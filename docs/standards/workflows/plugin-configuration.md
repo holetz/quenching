@@ -583,8 +583,9 @@ announces, or dates a typo would silently move.
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
-`window.close` accept it: the literal `{id}`, and nothing else, becomes the release's id, only when
-the id is all digits, with no quoting or expansion of the command. The release is the one of
+`window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when
+the id is all digits, with no quoting or expansion of the command. `${id}`, a shell variable, and
+`{{id}}` are left alone, and a command carrying only those comes back as declared. The release is the one of
 `cq git release status --spec <id>` (`run`) and the one holding the open window (`cq git window
 show`, `open` and `close`). With no such release, the command carrying `{id}` comes back `null`
 and its declared text under `templates`: a template, never a command ready to run.

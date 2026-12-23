@@ -32,6 +32,8 @@ WINDOW_COMMANDS = ("open", "close")
 WINDOW_KEYS = (*WINDOW_COMMANDS, "ignore")
 DEFAULT_TIMEOUT_SECONDS = 600
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
+# `{id}` alone: `${id}` is the shell's and `{{id}}` another template's
+_PLACEHOLDER = re.compile(r"(?<!\$)(?!(?<=\{)\{id\}\})\{id\}")
 
 
 def _refusal(message: str) -> tuple[None, dict]:
@@ -135,14 +137,14 @@ def resolve_window(raw: Any) -> tuple[dict | None, dict]:
 
 def release_commands(declared: dict[str, str | None],
                      release: str | None) -> tuple[dict[str, str | None], dict[str, str]]:
-    """`(ready, templates)` of the commands a release announces. The literal `{id}` becomes
-    `release`, only when that is digits; otherwise a command carrying it is None in `ready` and
-    goes to `templates` as declared, so it is never read as ready to run."""
+    """`(ready, templates)` of the commands a release announces. A bare `{id}` (neither `${id}`
+    nor `{{id}}`) becomes `release`, only when that is digits; otherwise a command carrying it is
+    None in `ready` and goes to `templates` as declared, so it is never read as ready to run."""
     known = release if release and re.fullmatch(r"[0-9]+", release) else None
     ready, templates = dict(declared), {}
     for key, command in declared.items():
-        if command and "{id}" in command:
-            ready[key] = command.replace("{id}", known) if known else None
+        if command and _PLACEHOLDER.search(command):
+            ready[key] = _PLACEHOLDER.sub(known, command) if known else None
             if not known:
                 templates[key] = command
     return ready, templates

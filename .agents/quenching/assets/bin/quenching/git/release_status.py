@@ -296,7 +296,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
         stages.append({"name": name, "enabled": on, "why": why, "done": done, "signal": seen})
     run, templates = release_commands({"run": config["run"]},
                                       str(conductor["info"]["id"]) if conductor else None)
-    settings = {k: config[k] for k in ("testIndex", "executorRoot", "workItemType")} | run
+    settings = {k: config[k] for k in ("testIndex", "executorRoot", "run", "workItemType")} | run
     return {"ok": not findings, "spec": spec,
             "members": conductor["members"] if conductor else [],
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],

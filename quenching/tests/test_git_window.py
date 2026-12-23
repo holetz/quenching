@@ -120,6 +120,11 @@ class TheRef(WindowRepo):
         self.assertEqual({"open": "make shadow R=90", "close": "make unshadow R=90"},
                          shown["commands"])
         self.assertNotIn("templates", shown)
+        shell = {"open": "make shadow R=${id}", "close": "make unshadow"}
+        self.declare({**DOC, "specs": {"release": {"window": shell}}})
+        shown = self.cq("window", "show")[1]
+        self.assertEqual((shell, False), (shown["commands"], "templates" in shown))
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
         for ident in ("90;id", "abc", "\u0663"):   # the ref comes from the remote
             document = {"spec": ident, "members": ["11"], "files": []}
             self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
