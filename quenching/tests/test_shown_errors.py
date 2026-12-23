@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import random
 import time
 import unittest
 from unittest import mock
@@ -15,6 +16,8 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.common import leak
+from quenching.common import remote as remotes
 from quenching.common.leak import normalize_paths, shown_error
 from quenching.components import bench_cycle
 from quenching.git import commit, preflight, promotion, pull
@@ -143,6 +146,30 @@ class BareTokens(unittest.TestCase):
         for text in ("password: não informado", "password: (empty)", "password: <value>",
                      'password: "$VAR"', "'password=' is not set", "password: ***"):
             self.assertEqual(text, shown_error(text))
+
+    def test_a_token_glued_to_another_is_hidden_with_it(self):
+        self.assertEqual("***", shown_error("glpat-" + "A" * 8 + "-ghp_" + "B" * 36))
+
+    def test_tokens_glued_together_show_nothing_the_patterns_hid_one_by_one(self):
+        def as_before(text):                # every token read on the text as it came, then the names
+            text = leak._masked(text, leak._BARE_TOKENS)
+            for pattern in leak._NAMED_SECRETS:
+                text = pattern.sub(r"\1***", text)
+            hidden = bytearray(len(text))
+            remotes._logins(text, hidden)
+            return "".join(c for c, gone in zip(text, hidden) if not gone)
+
+        def inside(shown, before):
+            left = iter(before.replace("*", ""))
+            return all(char in left for char in shown.replace("*", ""))
+
+        heads = ("ghp_", "github_pat_", "AKIA", "sk-ant-", "sk-proj-", "xoxb-", "glpat-")
+        pieces = heads + ("A" * 8, "B" * 16, "c1" * 18, "-", "_", ".", " ", "password=", "token ",
+                          "Authorization: ", "https://", "@", ":", "/", "'", '"')
+        rng = random.Random(2847)
+        for _ in range(3000):
+            text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
+            self.assertTrue(inside(shown_error(text), as_before(text)), repr(text))
 
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
         def took(text):

@@ -245,8 +245,16 @@ def secret_mask(text: str) -> tuple[str, bytearray]:
         hidden[start:match.end()] = b"\1" * (match.end() - start)
         return match.string[match.start():start] + "*" * (match.end() - start)
 
-    filled = text
-    for pattern in (*_BARE_TOKENS.values(), *_NAMED_SECRETS):
+    # Every token is read on the text as it came: filling one first takes the start of the next
+    # when the two are glued.
+    chars = list(text)
+    for pattern in _BARE_TOKENS.values():
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            hidden[start:end] = b"\1" * (end - start)
+            chars[start:end] = "*" * (end - start)
+    filled = "".join(chars)
+    for pattern in _NAMED_SECRETS:
         filled = pattern.sub(fill, filled)
     for pattern in _WHOLE_PASSWORDS:
         pattern.sub(fill, text)     # only `hidden` is wanted
