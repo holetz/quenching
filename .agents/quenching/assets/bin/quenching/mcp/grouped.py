@@ -22,6 +22,7 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
 from __future__ import annotations
 
 import json
+import shlex
 
 from quenching.mcp import catalog, server
 
@@ -34,6 +35,10 @@ PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "c
 
 
 _CONTAINERS = {"array": list, "object": dict}
+# Lists whose items are the words of ONE command: a text is never a list of one of these (it would
+# name a program after the whole line), so it is refused with the call spelled out.
+COMMAND_WORDS = frozenset({("config_host", "command")})
+_SHELL = frozenset(";&|<>$`()*?~\n")
 
 
 def _unique(pairs: list) -> dict:
@@ -109,8 +114,36 @@ def _typed(name: str, args: dict) -> dict:
     """The call's arguments, each decoded by the schema of the name it is read as."""
     props = _accepts(name).get("properties", {})
     synonyms = catalog.SYNONYMS.get(name, {})
-    return {key: decode(value, props.get(synonyms.get(key, key), {}))
-            for key, value in args.items()}
+
+    def read(key, value):
+        own = synonyms.get(key, key)
+        if (name, own) in COMMAND_WORDS:   # only a JSON list converts
+            return _parse(value, "array") if isinstance(value, str) else value
+        return decode(value, props.get(own, {}))
+
+    return {key: read(key, value) for key, value in args.items()}
+
+
+def _words_refusal(name: str, args: dict) -> dict | None:
+    """The refusal of a command sent as one text where its words are asked, or None."""
+    key = next((k for k, v in args.items() if (name, k) in COMMAND_WORDS and isinstance(v, str)),
+               None)
+    if key is None:
+        return None
+    text = args[key]
+    message = f"`{key}` is a list of the words of one command, one item per word"
+    words = []
+    if not text.lstrip().startswith("["):
+        try:   # a shell operator needs a shell: splitting would pass it on as a word
+            words = ["bash", "-c", text] if _SHELL & set(text) else shlex.split(text)
+        except ValueError:
+            pass
+    if words:
+        pillar, verb = split(name)
+        given = "".join(f", {k}={json.dumps(v, ensure_ascii=False)}"
+                        for k, v in {**args, key: words}.items())
+        message += f'; call {pillar}_{logical_class(name)}(verb="{verb}"{given})'
+    return {"ok": False, "code": "mcp-bad-arguments", "message": message}
 
 
 def logical_class(name: str) -> str | None:
@@ -297,7 +330,9 @@ class GroupedSurface:
             if target is None:
                 return self._unknown(name, verb, args)
         rest = _typed(target, {key: value for key, value in args.items() if key != "verb"})
-        payload, failed = self.inner.call_tool(target, rest, root, session)
+        refused = _words_refusal(target, rest)
+        payload, failed = ((refused, True) if refused is not None
+                           else self.inner.call_tool(target, rest, root, session))
         if failed and isinstance(payload, dict) and payload.get("code") == "mcp-bad-arguments":
             tool = self._described().get(target)
             if tool is not None:
