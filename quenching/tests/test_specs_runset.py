@@ -141,6 +141,32 @@ class DeclaredEpic(Runs):
         self.assertEqual("plans", self.backend.read_spec(8)[0]["phase"])
 
 
+class AbandonedHolder(Runs):
+    """8 blocks 10, an abandoned feature of epic 11 (cites `far`) that lists the open story 9."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("blocker", APPROVED))
+        b.create_spec("plans", doc("story", APPROVED))
+        b.create_spec("archive", doc("given up", "outcome: abandoned\ndependsOn: [8]", "- [ ] S1 A — spec: #9"))
+        b.create_spec("plans", doc("epic", "level: epic", "- [ ] S1 F — spec: #10"))
+
+    def held(self, **flags) -> tuple:
+        got = self.next(**flags)
+        self.assertNotIn("9", [r["spec"] for r in got["ready"]])
+        return next((r["reason"], r["waitingOn"]) for r in got["leftOut"] if r["spec"] == "9")
+
+    def test_its_dependency_holds_the_story_in_both_runs(self):
+        self.write(11, "date:", "milestone: far\ndate:")
+        self.assertEqual(("waiting", ["8"]), self.held(milestone="far"))
+        self.assertEqual(("waiting", ["8"]), self.held(epic="11"))
+
+    def test_it_holds_a_story_that_cites_the_milestone_itself(self):
+        self.write(9, "date:", "milestone: far\ndate:")
+        self.assertEqual(("waiting", ["8"]), self.held(milestone="far"))
+
+
 class DependencyOutsideTheEpic(Runs):
     """An epic over one story that depends on a delivered feature the epic does not hold."""
 
