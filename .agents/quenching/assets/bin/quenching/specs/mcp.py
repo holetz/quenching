@@ -108,6 +108,13 @@ def _int(args: dict, key: str, default: int, low: int, high: int) -> int:
     return value
 
 
+def _flag(args: dict, key: str) -> bool:
+    value = args.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise ToolArgs(f"`{key}` must be true or false")
+    return bool(value)
+
+
 def _page(args: dict) -> tuple[int, int]:
     return _int(args, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT), _int(args, "offset", 0, 0, 10**9)
 
@@ -141,6 +148,7 @@ def _scope(args: dict) -> list[str]:
 
 
 def _list(args: dict) -> list[str]:
+    _page(args)   # refused before the read, not on the slice of its answer
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
@@ -174,7 +182,8 @@ def _status(args: dict) -> list[str]:
 
 def _show(args: dict) -> list[str]:
     argv = ["show", _id(args, "spec", True)]
-    tasks = args.get("tasks") or []
+    tasks = args.get("tasks")
+    tasks = [] if tasks is None else tasks
     if not isinstance(tasks, list) or len(tasks) > 20:
         raise ToolArgs("`tasks` must be a list of at most 20 task ids")
     for task in tasks:
@@ -230,14 +239,14 @@ def _next(args: dict) -> list[str]:
     milestone = _text(args, "milestone", False)
     if sum(x is not None and x != "" for x in (epic, spec, milestone)) > 1:
         raise ToolArgs("give one of `epic`, `spec` or `milestone`")
-    scope = _scope(args)
+    scope, autonomous = _scope(args), _flag(args, "autonomous")
+    limit, offset = _page(args)
     if scope and (epic or spec or milestone):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
     if epic or milestone:
-        limit, offset = _page(args)
         asked = ["--epic", epic] if epic else ["--milestone", milestone]
         return ["next", *asked, "--limit", str(limit), "--offset", str(offset),
-                *(["--autonomous"] if args.get("autonomous") else [])]
+                *(["--autonomous"] if autonomous else [])]
     if spec:
         return ["next", "--spec", spec]
     return ["next", "--front", *scope]
@@ -499,7 +508,7 @@ def _w_epic_add(args: dict) -> list[str]:
         value = _text(args, key)
         if value:
             argv += [f"--{key}", value]
-    return argv + (["--move"] if args.get("move") is True else [])
+    return argv + (["--move"] if _flag(args, "move") else [])
 
 
 MAX_MEMBERS = 50
@@ -527,7 +536,12 @@ def _members(args: dict) -> list[dict] | None:
                 entry[key] = value
         after = item.get("after")
         if after is not None:
-            if isinstance(after, str):
+            if isinstance(after, str) and after.lstrip().startswith("["):
+                try:   # the list sent serialized: never split into bracketed labels
+                    after = json.loads(after)
+                except ValueError:
+                    raise ToolArgs("a member's `after` is not a valid JSON list") from None
+            elif isinstance(after, str):
                 after = [a for a in after.split(",") if a.strip()]
             if not isinstance(after, list):
                 raise ToolArgs("a member's `after` is a list of labels or member spec ids")
