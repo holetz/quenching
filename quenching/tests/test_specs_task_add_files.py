@@ -1,0 +1,80 @@
+"""`task --add-files` — the one way the `files:` of an approved, still open task grows: it only
+adds, records why in `## Discoveries`, and the `sp-tasks-frozen` refusal hands the ready call."""
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.specs.commands import task as task_module
+from quenching.specs.commands.output import Emitter
+from quenching.specs.mcp import _w_task
+from quenching.specs.parse.tasks import parse_tasks
+from test_specs_section_write import APPROVED_SPEC, _Workspace
+
+SPEC = APPROVED_SPEC.replace("files: a.py\n", "files: src/a.py\n") + (
+    "- [x] 2.2 Pronta\n      files: src/b.py\n"
+    "- [x] 2.3 Fora — descoped: não vale\n      files: src/c.py\n"
+    "- [ ] 2.4 Sem repositório\n      files: (operational)\n"
+    "- [ ] 2.5 Na linha — files: docs/x.md\n")
+
+
+class AddFiles(_Workspace):
+    spec_text = SPEC
+
+    def add(self, ident="2.1", files=("src/d.py",), reason="o teste mora ali", **kw):
+        self.write_spec(SPEC)
+        values = dict(spec="1", json=True, check=None, uncheck=None, block=None, descope=None,
+                      add_files=ident, file=list(files), reason=reason, subject=None,
+                      commit=None, replaced_by=None)
+        buf = io.StringIO()
+        with mock.patch.object(task_module, "open_backend", lambda _r: (self.backend, {})), \
+                redirect_stdout(buf):
+            code = task_module.cmd_task(SimpleNamespace(**{**values, **kw}), self.root, Emitter())
+        return code, json.loads(buf.getvalue())
+
+    def files_of(self, ident):
+        text = self.run_section(heading="Tasks")[1]["body"]
+        return next(t["files"] for t in parse_tasks(f"## Tasks\n\n{text}\n") if t["id"] == ident)
+
+    def test_adds_and_records_in_discoveries(self):
+        code, obj = self.add(files=("src/d.py", "src/sub/*.py"))
+        self.assertEqual(code, 0, obj)
+        self.assertEqual(self.files_of("2.1"), ["src/a.py", "src/d.py", "src/sub/*.py"])
+        self.assertIn("files-added: task 2.1 + src/d.py, src/sub/*.py — o teste mora ali",
+                      self.run_section(heading="Discoveries")[1]["body"])
+
+    def test_an_inline_declaration_keeps_its_entries_and_text(self):
+        code, obj = self.add("2.5", ("docs/y.md",))
+        self.assertEqual(code, 0, obj)
+        self.assertEqual(self.files_of("2.5"), ["docs/x.md", "docs/y.md"])
+
+    def test_refusals_write_nothing(self):
+        cases = (("2.2", "src/d.py"), ("2.3", "src/d.py"), ("2.4", "src/d.py"),
+                 ("2.1", "../x.py"), ("2.1", "/etc/passwd"), ("2.1", "~/x"),
+                 ("2.1", "src/../../x"), ("2.1", "*"), ("2.1", "**/*.py"), ("2.1", "src*/x"),
+                 ("2.1", "docs/*"), ("2.1", "docs/"), ("2.1", "."), ("2.1", "s?c/x"),
+                 ("2.1", "src/x.py — verify: true"), ("2.1", "src/x.py, y.py"),
+                 ("2.1", "src/x (operational)"), ("2.1", "src/x\ny"))
+        for ident, path in cases:
+            with self.subTest(ident=ident, path=path):
+                code, obj = self.add(ident, (path,))
+                self.assertNotEqual(code, 0, obj)
+                self.assertNotIn("files-added",
+                                 self.run_section(heading="Discoveries")[1].get("body", ""))
+
+    def test_reason_is_required(self):
+        code, obj = self.add(reason=None)
+        self.assertEqual(obj["code"], "sp-no-reason")
+
+    def test_the_tool_passes_each_file(self):
+        argv = _w_task({"spec": 1, "action": "add-files", "task": "2.1", "reason": "r",
+                        "files": ["src/d.py", "src/e.py"]})
+        self.assertEqual(argv[3:], ["--add-files", "2.1", "--reason", "r",
+                                    "--file=src/d.py", "--file=src/e.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()
