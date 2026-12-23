@@ -52,7 +52,6 @@ _CREDENTIAL_RE = re.compile(
     r"|gh[pousr]_|github_pat_|glpat-|[sr]k[-_](?:live|test|ant|proj)|AKIA|ASIA|AIza|npm_|xox[a-z]-"
     r"|ya29\.|eyJ|PRIVATE KEY|\*\*\*")
 _RUN_RE = re.compile(r"[A-Za-z0-9+=]{16,}")     # a path or a name is broken by `/ . - _`
-_URLSAFE_RE = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
 _SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
@@ -93,18 +92,12 @@ def claim_minutes(root: str) -> int:
     return coerce_autonomy(block)[0]["claimMinutes"]
 
 
-def _mixed(run: str, *kinds) -> bool:
-    return all(any(map(kind, run)) for kind in kinds)
-
-
 def _secret_like(line: str) -> bool:
     word = _WORD_RE.search(line)
     if (word and _VALUE_RE.search(line, word.end())) or _CREDENTIAL_RE.search(line):
         return True
-    return (any(_mixed(run, str.isalpha, str.isdigit) and not _SHA_RE.fullmatch(run)
-                for run in _RUN_RE.findall(line))
-            or any(_mixed(run, str.islower, str.isupper, str.isdigit)
-                   for run in _URLSAFE_RE.findall(line)))
+    return any(any(map(str.isalpha, run)) and any(map(str.isdigit, run)) and not _SHA_RE.fullmatch(run)
+               for run in _RUN_RE.findall(line))
 
 
 def _shown_lines(text: str) -> tuple[list[str], int]:

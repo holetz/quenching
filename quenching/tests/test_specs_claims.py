@@ -388,7 +388,9 @@ class WhatARefusalShows(unittest.TestCase):
     def test_ordinary_lines_and_commit_shas_are_shown(self):
         for text in ("SyntaxError: invalid syntax", 'File "common/leak.py", line 3',
                      "commit " + "0123456789abcdef" * 2 + "01234567 refused",
-                     "error: failed to push some refs to '/srv/r.git'", "3 tests failed in test_x"):
+                     "error: failed to push some refs to '/srv/r.git'", "3 tests failed in test_x",
+                     "error: failed to push some refs to '/tmp/quenching-gate-4242-aB3xY9/r.git'",
+                     "To https://host.invalid/Owner-Name/Repo2-Service_v10.git"):
             with self.subTest(text=text):
                 self.assertEqual([text], claims._tail(text))
 
