@@ -2,6 +2,8 @@
 `release..integration`, so `cq git inventory` names them apart, over real throwaway repositories."""
 from __future__ import annotations
 
+import os
+import re
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -153,6 +155,39 @@ class Undone(unittest.TestCase):
         self.flow.back_merge()
         with failing_git("--diff-merges"):
             self.assertEqual([(edited, ["101", "102"])], self.read()[1])
+
+    def run_the_printed_revert(self, remedy: str) -> None:
+        """On a branch cut from the primary, the command exactly as printed, then its PR."""
+        command = re.search(r"`git (revert [^`]+)`", remedy)[1]
+        git(self.flow.repo, "checkout", "-q", "-B", "again", "main")
+        git(self.flow.repo, *command.split(), env={**os.environ, "GIT_EDITOR": "true"})
+        self.promote("again", "Merge pull request #9 from x/again")
+
+    def test_the_printed_command_runs_when_the_revert_prs_merge_repeats_the_line(self):
+        promote = self.promote()
+        git(self.flow.repo, "checkout", "-q", "-b", "undo", "main")
+        git(self.flow.repo, "revert", "--no-edit", "-m", "1", promote)
+        inner = self.flow.head()
+        self.promote("undo", f"Merge pull request #4 from x/undo\n\nThis reverts commit {promote}.")
+        undone, _, out = self.read()
+        self.assertEqual(self.both(), undone)
+        self.assertEqual([inner], [r["sha"] for r in out["undone"][0]["reverts"]])
+        self.run_the_printed_revert(out["undone"][0]["remedy"])
+        self.assertEqual(({}, []), self.read()[:2])
+
+    def test_the_printed_command_runs_when_only_the_merge_names_the_commit(self):
+        promote = self.promote()
+        git(self.flow.repo, "checkout", "-q", "-b", "undo", "main")
+        git(self.flow.repo, "revert", "--no-edit", "-m", "1", promote)
+        self.amend_local("take the release back")
+        self.promote("undo", f"Merge pull request #4 from x/undo\n\nThis reverts commit {promote}.")
+        out = self.read()[2]
+        self.assertIn("git revert -m 1 ", out["undone"][0]["remedy"])
+        self.run_the_printed_revert(out["undone"][0]["remedy"])
+        self.assertEqual(({}, []), self.read()[:2])
+
+    def amend_local(self, message: str) -> None:
+        git(self.flow.repo, "commit", "-q", "--amend", "--no-verify", "-m", message)
 
     def test_a_revert_that_names_no_commit_is_a_doubt(self):
         self.revert(self.promote(), "-m", "1")

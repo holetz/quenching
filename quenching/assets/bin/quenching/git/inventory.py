@@ -452,6 +452,24 @@ def _settle(who: str, shas: list[str]) -> str:
     return f'`git commit --allow-empty -m "settle {who}" {lines}`'
 
 
+def _echoes(history: dict, revert: dict, reverts: list[dict]) -> bool:
+    """Whether `revert` is a merge whose message repeats what a commit it brought already says."""
+    parents = history[revert["sha"]]["parents"]
+    if len(parents) < 2:
+        return False
+    inside = _reaches(history, revert["sha"], _reaches(history, parents[0], set())) - {revert["sha"]}
+    said = [name for other in reverts if other["sha"] in inside for name in other["undoes"]]
+    return all(any(a.startswith(b) or b.startswith(a) for b in said) for a in revert["undoes"])
+
+
+def _revert_command(history: dict, shas: list[str]) -> str:
+    """The `git revert` that runs as written: a child before its parent, and `-m 1` when a merge is
+    among them (git takes it for a commit of one parent too)."""
+    order = [sha for sha in history if sha in set(shas)]
+    mainline = "-m 1 " if any(len(history[sha]["parents"]) > 1 for sha in order) else ""
+    return f"`git revert {mainline}{' '.join(order)}`"
+
+
 def _undone(repo: str, release: str, integration: str,
             reverts: list[dict]) -> tuple[list[dict], list[dict]]:
     """`(undone, doubtful)`: by spec, what a promote delivered and a revert of the primary's own
@@ -463,6 +481,7 @@ def _undone(repo: str, release: str, integration: str,
     if not at:
         return [], []
     on = [r for r in reverts if r["on"] == release]
+    on = [r for r in on if not _echoes(history, r, on)]
     reverting = {r["sha"] for r in on}
     cancelled: set[str] = set()
     live = []
@@ -512,14 +531,14 @@ def _undone(repo: str, release: str, integration: str,
         row["remedy"] = (
             "merging the integration branch again brings nothing back, the commits are already "
             "ancestors of the primary. To promote it again, on a branch cut from the primary run "
-            f"`git revert {' '.join(r['sha'] for r in row['reverts'])}` and open its PR. If the "
+            f"{_revert_command(history, [r['sha'] for r in row['reverts']])} and open its PR. If the "
             f"primary already has it some other way, declare that there: "
             f"{_settle(who, [c['sha'] for c in row['commits']])}")
     doubtful = [{"sha": sha, "subject": history[sha]["subject"], "reason": reason,
                  "specs": sorted({s for c in commits for s in specs_of(c) if s}),
-                 "remedy": "a person reads it. If it undid a promote, revert it (`git revert`, with "
-                           "`-m 1` on a merge) through a PR; if it did not, declare that on the "
-                           f"primary: {_settle('commit ' + sha[:9], [sha])}"}
+                 "remedy": "a person reads it. If it undid a promote, run "
+                           f"{_revert_command(history, [sha])} through a PR; if it did not, declare "
+                           f"that on the primary: {_settle('commit ' + sha[:9], [sha])}"}
                 for sha, reason, commits in unsure]
     return list(rows.values()), doubtful
 
