@@ -51,8 +51,11 @@ git_read(verb="window_show")                                   # commands.open
 While it is open, a PR into `<base>` waits when it changes a file the release also changes;
 `git_read(verb="window_check", base=<base>, head=<ref>)` tells beforehand whether one would.
 
-Announce `commands.open` and then `settings.run` verbatim and run each yourself; `cq` never does.
-`run` undeclared → ask how the executor runs.
+Announce `commands.open` and then `settings.run` as returned and run each yourself; `cq` never does.
+Read `run` from `git_read(verb="release_status", spec=<id>, remote="<remote>")`: `cq` has put the
+release id where `{id}` was. A command under `templates` is not ready: never run it, nor fill it by
+hand; read again with the release known, and if it stays there, stop and report it. `run` `null`
+with no `templates.run` is undeclared → ask how the executor runs.
 
 **e. All green** → the actual cost: `specs_external(verb="test_cost", spec=<id>, actual=true,
 run=<ref>)` when its reader is declared, else what the executor printed. On `unknown`, fill only

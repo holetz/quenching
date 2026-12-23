@@ -39,6 +39,10 @@ h. **At a section boundary, keep the task commits and continue.** The branch is 
 
 i. **A red that is not this spec's has its own route, never a dismissal.** Run it from [step-5i-preexisting-red.md](.agents/skills/quenching-specs/references/specs-execute/step-5i-preexisting-red.md) — read that file whole when this sub-step runs, and not before.
 
+**The PO's note on a task blocked, scope grown or a date at risk**, only where they can act on it:
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
+A run that pauses right after publishes it: `specs_external(verb="push")`.
+
 **Pause if:** a task is unclear; implementation reveals a design problem (→ `/quenching-specs develop`); a
 task contradicts a `/docs/standards/` contract (surface it and let the human pick — revise the
 standard via `/quenching-knowledge add`, or the spec via `/quenching-specs develop`); attempts stop converging; or the user
