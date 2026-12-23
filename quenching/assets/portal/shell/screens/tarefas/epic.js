@@ -1,7 +1,7 @@
 // A vista de um épico: selos, título, os números dele, o objetivo e o critério de pronto nas palavras da própria spec,
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
-  html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, TypeTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
+  html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
   ago, plural, shortDate, dayMonth, waveName,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
@@ -173,7 +173,7 @@ export function EpicView({ id, tick }) {
         ${health ? html`<${Pill} tone=${health[1]}>${health[0]}<//>` : null}
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="dark">${e.team} lidera<//>` : null}
         ${e.teams.filter((t) => !t.lead).map((t) => html`<${Tag} tone="outline">${t.name}<//>`)}`}
-      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(e.features.length, "feature", "features"), plural(stories.length, "story", "stories"), e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
+      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(e.features.length, "feature", "features"), plural(stories.length, "story", "stories"), e.releases.length ? plural(e.releases.length, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
       actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${e.writable ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
           <button type="button" class="btn" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>Nova story</button>` : null}
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>
@@ -202,7 +202,9 @@ export function EpicView({ id, tick }) {
               <button type="button" class="btn btn-small" onClick=${() => setClosed(groups.map((g) => g.id))}>Recolher tudo</button></span></div>
           <div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} open=${!closed.includes(g.id)} selected=${Boolean(g.feature && picked && picked.spec === g.id)}
             onPick=${() => g.feature && setChosen(g.id)}
-            onAdd=${e.writable ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null} onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}</div></div>
+            onAdd=${e.writable ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null} onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}
+            ${e.releases.length ? html`<div class="wave" data-releases><${LevelTag} level="release" /><span class="note">não contam como story nem feature</span></div>
+              ${e.releases.map((r) => html`<${Member} m=${r} key=${r.label} />`)}` : null}</div></div>
         </section>
         ${e.edges.length ? html`<${Card} title="Dependências" note=${e.critical_path.length ? `caminho crítico ${e.critical_path.join(" → ")}` : ""}><${EpicGraph} epic=${{ ...e, groups: waves }} /><//>` : null}
       </div>

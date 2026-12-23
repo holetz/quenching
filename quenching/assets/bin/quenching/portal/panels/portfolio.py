@@ -91,9 +91,11 @@ def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
 
 def _units(members: list[dict]) -> dict[str, tuple[str, bool]]:
     """What the progress of `members` counts, `{key: (state, stuck)}`: each story once, a member that lists stories
-    (`stories`, a feature) standing for them."""
+    (`stories`, a feature) standing for them. A release is neither a story nor a feature and counts for nothing."""
     found: dict[str, tuple[str, bool]] = {}
     for m in members:
+        if m.get("release"):
+            continue
         found.update(m.get("stories") or {m["spec"] or m["label"]: (m["state"], m["state"] != "done" and _blocked(m))})
     return found
 
@@ -216,7 +218,7 @@ class Portfolio(Panel):
 
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int,
-             stories_of: Mapping[str, list[str]]) -> dict[str, Any]:
+             stories_of: Mapping[str, list[str]], releases: set[str]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
@@ -227,7 +229,7 @@ class Portfolio(Panel):
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "undated", "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        members = [{**m, "state": _state(m, specs)} for m in epic["members"]]
+        members = [{**m, "state": _state(m, specs), "release": m["spec"] in releases} for m in epic["members"]]
         for m in members:
             under = stories_of.get(m["spec"] or "", ())
             states = {s: "done" if s not in specs else _state(
@@ -306,9 +308,11 @@ class Portfolio(Panel):
         for row in rows:
             own = [m["spec"] for m in row["members"] if m["spec"]]
             below = [s for f in own for s in stories_of.get(f, ())]
-            kinds = [specs[s].get("workItemType") for s in {*own, *below} if s in specs]
+            releases = self._releases(composites)
+            kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
+            stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
             row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
-                           "stories": len({*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")})}
+                           "stories": len(stories), "releases": len(releases.intersection(own))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
             row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
@@ -468,13 +472,20 @@ class Portfolio(Panel):
                     found.setdefault(str(c["epic"]), []).append(spec)
         return found
 
+    @staticmethod
+    def _releases(composites: Mapping[str, list[dict]]) -> set[str]:
+        """The ids of the releases that list a member, open or archived."""
+        return {str(c["epic"]) for listed in composites.values() for c in listed if c["level"] == "release"}
+
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict]]:
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
         stories_of = self._stories_of(schedule.get("composites") or {})
         spans, slips = self._spans(nodes), self._slips(nodes)
         specs = self._open_specs(ctx)
-        return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of) for n, e in enumerate(self._epics_of(specs), 1)]
+        releases = self._releases(schedule.get("composites") or {})
+        return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of, releases)
+                       for n, e in enumerate(self._epics_of(specs), 1)]
 
     def _flow(self, ctx: PortalContext) -> dict:
         """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive."""

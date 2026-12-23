@@ -125,7 +125,7 @@ class Seals(MarcosCase):
         data = self.panel.portfolio(self.ctx, {})
         (row,) = data["rows"]
         self.assertEqual((row["next_milestone"]["id"], row["next_milestone"]["more"]), ("primeiro", 1))
-        self.assertEqual(row["size"], {"features": 1, "stories": 2})
+        self.assertEqual(row["size"], {"features": 1, "stories": 2, "releases": 0})
         # The waves the row opens count what the row counts: the feature stands for its stories.
         self.assertEqual(sum(w["total"] for w in row["waves"]), sum(row["segments"].values()))
         self.assertEqual(sum(row["segments"].values()), 2)
@@ -257,6 +257,34 @@ class Writes(MarcosCase):
                 action.run(ctx, {})
             self.assertEqual(caught.exception.status, 403)
 
+
+class Releases(MarcosCase):
+    """A release is a composition of its own level (spec 2814): no screen counts it as a story or a feature."""
+
+    def numbers(self):
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        epic = self.tasks.epic(self.ctx, {"id": self.epic})
+        return (row["size"]["features"], row["size"]["stories"], row["segments"],
+                [w["total"] for w in row["waves"]], [f["spec"] for f in epic["features"]],
+                [s["spec"] for s in epic["loose_stories"]], epic["teams"],
+                self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"])
+
+    def test_a_release_changes_no_story_or_feature_count_and_keeps_its_own_label(self):
+        before = self.numbers()
+        shipped = self.add(spec("Entregue"))
+        release = self.add(spec("Release 2026-12-01 #1", "milestones: [primeiro]\n",
+                                f"\n## Tasks\n\n- [ ] S1 Entregue — spec: #{shipped}\n"))
+        alone = self.add(spec("Release 2026-12-02 #2", tasks=f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n"))
+        self.cli("link", "add", self.epic, release)
+        after = self.numbers()
+        # The story the release ships joins the milestone's scope; the release itself does not.
+        self.assertEqual(after[:-1], before[:-1])
+        self.assertEqual(after[-1]["total"], before[-1]["total"] + 1)
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual(row["size"]["releases"], 1)
+        self.assertEqual([s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["releases"]], [release])
+        loose = {s["id"]: s["level"] for s in self.panel.portfolio(self.ctx, {})["loose"]}
+        self.assertEqual(loose[alone], "release")
 
 if __name__ == "__main__":
     unittest.main()

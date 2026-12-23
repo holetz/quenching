@@ -662,7 +662,7 @@ class Tarefas(Panel):
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
         epic_id = str(status["id"])
-        features, loose_stories = self._features(ctx, members, rows)
+        features, loose_stories, releases = self._features(ctx, members, rows)
         nodes = self._schedule_nodes(ctx)
         self._detail(ctx, features, loose_stories, nodes, waits)
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
@@ -679,7 +679,7 @@ class Tarefas(Panel):
             "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in ready_rows if m],
-            "waiting": waits, "features": features, "loose_stories": loose_stories,
+            "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
             "teams": self._epic_teams(ctx, team, features, loose_stories, rows, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
             **self._rights(ctx),
@@ -699,9 +699,9 @@ class Tarefas(Panel):
         }
 
     def _features(self, ctx: PortalContext, members: list[dict],
-                  rows: Mapping[str, dict]) -> tuple[list[dict], list[dict]]:
-        """The epic's members split into features, each with its stories, and the stories with no feature. A story
-        carries its type, the milestones it serves, its team and person."""
+                  rows: Mapping[str, dict]) -> tuple[list[dict], list[dict], list[dict]]:
+        """The epic's members split into features, each with its stories, the stories with no feature and the
+        releases, which are neither. Each carries its type, the milestones it serves, its team and person."""
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
         labels, people, teams = (marcos.type_names(config), marcos.people_names(config),
@@ -717,15 +717,16 @@ class Tarefas(Panel):
                     "assignee": people.get(who, who) if who else None,
                     "tasks": member.get("tasks") or (progress(row.get("tasks")) if row.get("tasks") else None)}
 
-        features, loose = [], []
+        features, loose, releases = [], [], []
         for member in members:
             spec = member["spec"]
             if not spec:   # a member with no spec yet still counts as the epic's own
                 loose.append({**member, "type": None, "type_id": None, "milestones": [], "team": None,
                               "assignee": None, "tasks": None})
                 continue
-            if (rows.get(spec) or archived.get(spec) or {}).get("level") != "feature":
-                loose.append(story(member))
+            level = (rows.get(spec) or archived.get(spec) or {}).get("level")
+            if level != "feature":
+                (releases if level == "release" else loose).append(story(member))
                 continue
             comp = self._verb(ctx, "status", spec).get("composition") or {}
             inside = []
@@ -743,7 +744,7 @@ class Tarefas(Panel):
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             features.append({**story(member), "stories": inside,
                              "progress": {"done": sum(1 for s in inside if s["done"]), "total": len(inside)}})
-        return features, loose
+        return features, loose, releases
 
     def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
         _code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
