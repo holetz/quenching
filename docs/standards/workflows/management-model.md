@@ -317,6 +317,13 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   panel reads carry `storeRead`. Every `--json` answer is held until the verb returns
   or first flushes, so one that serves or streams must flush what it wants read. The message's
   paths under the repository and the home are rewritten (`normalize_paths`).
+  A ref of the store that git does not answer for (tracking or pending) is said the same way
+  (`refusal: sp-git-ref-unread`), so an empty `list` or an `sp-unknown-id` built on it is not read
+  as an empty store, and the portal keeps no answer carrying `storeRead`.
+- **Unread is not undeclared.** A guarded write tells three cases apart: no store yet (the remote
+  answered without the branch) and a store declaring no policy go on; a store that could not be
+  read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
+  whose fetch was refused. With a local ref, offline work is judged by it.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 

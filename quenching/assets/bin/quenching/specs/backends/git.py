@@ -381,11 +381,15 @@ class GitBackend(SpecBackend):
             found[name] = sha
             self._parents[sha] = parents[0] if parents and parents[0] else None
         if code != 0:
-            code, out, _ = self._git("rev-parse", "--verify", "--quiet",
-                                     f"{self.tracking_ref}^{{commit}}")
+            code, out, err = self._git("rev-parse", "--verify", "--quiet",
+                                       f"{self.tracking_ref}^{{commit}}")
+            # 1 is `--quiet` saying there is no such ref; anything else is no answer at all.
+            self.tip_unread = None if code in (0, 1) else (
+                f"git did not say what '{self.tracking_ref}' holds ({err.strip() or code})")
             return (out.decode().strip() or None) if code == 0 else None
+        self.tip_unread = None
         if not self.read_only:
-            self._seen_pending = (found.get(self.pending_ref),)
+            self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
 
     def has_local_ref(self) -> bool:
@@ -406,6 +410,7 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     pending_unread: str | None = None    # why the last read could not tell what is pending
+    tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
 
     def _pending_for_read(self) -> str | None:
@@ -421,8 +426,9 @@ class GitBackend(SpecBackend):
 
     def held_config(self) -> dict:
         """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
-        pushed), from the local refs. Refuses when git does not answer, so {} means the store
-        declares nothing."""
+        pushed), from the local refs. Refuses when git does not answer, or when there is no local
+        ref and the remote was not read either, so {} means no store yet or one declaring
+        nothing."""
         for ref in (self.tracking_ref, self.pending_ref):
             code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
             if code == 0:
@@ -431,6 +437,11 @@ class GitBackend(SpecBackend):
                 raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
                                f"{err.strip() or code}")
         else:
+            if self.read_refusal:       # no local copy and no answer from the remote: unknown
+                raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
+                               f"'{self.branch}', so whether the repository has a store, and what "
+                               f"it allows, is unknown; restore access to remote '{self.remote}' "
+                               f"and run it again. Tried: {self.read_refusal['message']}")
             return {}
         blob = self._snapshot(out.decode().strip()).blobs.get(CONFIG_PATH)
         return _specs_namespace(self._texts([blob])[blob] if blob else None)
@@ -494,10 +505,17 @@ class GitBackend(SpecBackend):
             self.read_refusal = refused.err
 
     def read_notice(self) -> dict | None:
-        """What to tell a reader while the last store read stands refused; None otherwise."""
+        """What to tell a reader while the last store read stands refused, or a ref of the store
+        went unread; None otherwise."""
         err = self.read_refusal
         if not err:
-            return None
+            unread = self.tip_unread or self.pending_unread
+            if not unread:
+                return None
+            return {"code": "sp-store-read-refused", "refusal": "sp-git-ref-unread",
+                    "message": "a ref of the store could not be read, so specs may be missing "
+                               "from this answer or out of date: "
+                               + normalize_paths(unread, self.repo_root)}
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
                 "message": "the store read was refused, so what the store branch holds "
                            "(configuration, milestones) may be missing or out of date: "
@@ -526,7 +544,8 @@ class GitBackend(SpecBackend):
         tip = self._local_tip()
         pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
         # An unanswered read is never memoized: a write inside the window would trust the None.
-        self._tip_memo = None if self.pending_unread else (time.monotonic(), tip, pending)
+        self._tip_memo = None if self.pending_unread or self.tip_unread \
+            else (time.monotonic(), tip, pending)
         self._memo_own = False
         return tip, pending
 

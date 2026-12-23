@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -18,7 +19,7 @@ except ModuleNotFoundError:
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.specs import backends as backends_mod
-from quenching.specs import roles
+from quenching.specs import roles, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
@@ -142,6 +143,93 @@ class Unread(GitStoreFixture):
         self.assertIn("cq specs push", obj["block"])
         self.assertIsNone(obj["spec"])
         self.assertIn("git did not say", obj["specUnread"])
+
+    def test_an_unread_ref_reaches_the_json_and_never_reads_as_an_empty_store(self):
+        tip = GitBackend(self.path).tracking_ref
+        unread = {
+            "pending": self.FAILURES["pending"],
+            "tip": lambda argv: argv[0] == "for-each-ref"
+            or (argv[0] == "rev-parse" and any(tip in a for a in argv)),
+        }
+        for name, matches in unread.items():
+            for argv in (("list", "--json"), ("status", "1", "--json"), ("status", "9", "--json")):
+                with self.subTest(name, argv=argv), self.silent(matches):
+                    _, out, _ = self.run_cli(*argv)
+                    notice = json.loads(out)["storeRead"]
+                    self.assertEqual("sp-git-ref-unread", notice["refusal"], out)
+        self.assertNotIn("storeRead", json.loads(self.run_cli("list", "--json")[1]))
+
+    def test_the_portal_asks_again_after_a_read_that_failed(self):
+        with self.silent(self.FAILURES["pending"]):
+            self.assertIn("storeRead", store_loan.verb(self.path, ["list"])[1])
+        code, payload = store_loan.verb(self.path, ["list"])
+        self.assertEqual((0, 1), (code, payload["count"]), payload)
+        self.assertNotIn("storeRead", payload)
+
+
+class NeverRead(GitStoreFixture):
+    """A clone with no local ref of the store: only a remote that answered says there is none."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0", "QUENCHING_ACTOR": "bruno",
+                                           git_mod.NO_FETCH_ENV: ""})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def checkout(self, name):
+        path = self.clone(name)
+        os.makedirs(os.path.join(path, ".agents"))
+        with open(os.path.join(path, ".agents", "quenching.json"), "w") as fh:
+            json.dump({"backend": "git"}, fh)
+        return path
+
+    def capture(self, path, name):
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO()), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", path, "new", name, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def refuse_fetches(self, path):
+        _sh(path, "config", "remote.origin.uploadpack", "false")
+
+    def test_a_refused_fetch_with_no_local_ref_refuses_the_write_and_says_what_was_tried(self):
+        seed = self.checkout("seed")
+        store = GitBackend(seed)
+        store.create_spec("plans", DOC)
+        store.write_config({"people": PEOPLE,
+                            "rolePolicy": {"mode": "enforce", "actions": {"capture": ["po"]}}})
+        store.push()
+        _sh(seed, "commit", "--quiet", "--allow-empty", "-m", "seed")
+        _sh(seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+        path = os.path.join(self.tmp, "b")
+        _sh(self.tmp, "clone", "--quiet", "--single-branch", "--branch", "main", self.remote, path)
+        os.makedirs(os.path.join(path, ".agents"))
+        shutil.copy(os.path.join(seed, ".agents", "quenching.json"),
+                    os.path.join(path, ".agents"))
+        self.refuse_fetches(path)
+        code, payload = self.capture(path, "x")
+        self.assertEqual((2, "sp-role-policy-unread"), (code, payload["code"]), payload)
+        for said in ("holds no copy", "restore access", "could not fetch"):
+            self.assertIn(said, payload["message"])
+        self.assertEqual("", _sh(path, "for-each-ref", "refs/quenching").strip())
+
+    def test_a_new_repository_and_offline_work_with_a_local_ref_go_on(self):
+        path = self.checkout("a")
+        code, payload = self.capture(path, "first")          # the remote answers: no store yet
+        self.assertEqual(0, code, payload)
+        self.refuse_fetches(path)
+        code, payload = self.capture(path, "pending-only")   # offline, the pending ref is there
+        self.assertEqual(0, code, payload)
+        _sh(path, "config", "--unset", "remote.origin.uploadpack")
+        GitBackend(path).push()
+        self.refuse_fetches(path)
+        shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)    # past the fetch window
+        code, payload = self.capture(path, "pushed")         # offline, the tracking ref is there
+        self.assertEqual(0, code, payload)
 
 
 if __name__ == "__main__":
