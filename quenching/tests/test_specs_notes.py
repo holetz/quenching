@@ -209,7 +209,20 @@ class Mcp(Store):
                                             ids=[note["id"]])["marked"])
 
 
-class Open(Store):
+class Status(Store):
+    def test_open_questions_and_answers(self):
+        asked = self.note(self.a, "1", "which one?", "question", agent=True)
+        self.note(self.a, "1", "the agent guesses", "question", "--reply", asked["id"],
+                  agent=True)
+        got = self.run_cli(self.a, "status", "1", "--json")[1]["notes"]
+        self.assertIn(asked["id"], [n["id"] for n in got["open"]])
+        self.note(self.a, "1", "the first", "decision", "--reply", asked["id"])
+        got = self.run_cli(self.a, "status", "1", "--json")[1]["notes"]
+        self.assertNotIn(asked["id"], [n["id"] for n in got["open"]])
+        self.assertEqual(["the agent guesses", "the first"], [n["text"] for n in got["answers"]])
+        self.assertIn("the first", self.run_cli(self.a, "status", "1")[1])
+        self.assertNotIn("notes", self.run_cli(self.a, "status", "2", "--json")[1])
+
     def test_a_read_question_stays_open(self):
         asked = self.note(self.a, "1", "which one?", "question")
         self.run_cli(self.a, "note-read", asked["id"], "--json")
