@@ -136,6 +136,29 @@ class Contributions(unittest.TestCase):
         self.assertIsNone(okrs.locked_change([MEASURE], {**MEASURE, "target": 1}, [7]))
 
 
+class Racing(store.GitStoreFixture):
+    def test_two_clones_writing_the_artifact_of_one_spec_keep_both_rows(self):
+        a, b = GitBackend(self.clone("a")), GitBackend(self.clone("b"))
+        ident = int(a.create_spec("plans", "---\ntitle: t\ndate: 2026-01-01\n---\n").rsplit(
+            "/", 1)[1].split(".")[0])
+        b.refresh_remote()
+
+        def add(kr, then=None):
+            def change(document, artifact, held, specs):
+                rows = okrs.contributions(artifact)["contributions"]
+                if then:
+                    then.pop()()                        # the other clone writes in between
+                return document, json.dumps({"contributions": [*rows, {"kr": kr}]})
+            return change
+
+        a.update_spec_artifact(ident, "okr.json",
+                               add("a", [lambda: b.update_spec_artifact(ident, "okr.json",
+                                                                        add("b"))]))
+        held = GitBackend(self.clone("c")).read_spec_artifacts("okr.json")
+        self.assertEqual(["b", "a"],
+                         [r["kr"] for r in okrs.contributions(held[ident])["contributions"]])
+
+
 class Join(unittest.TestCase):
     BASE = {"id": "o1", "keyResults": [{"id": "a", "target": 1}, {"id": "b", "target": 1}]}
 
