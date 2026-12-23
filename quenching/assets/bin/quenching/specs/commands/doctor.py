@@ -148,13 +148,8 @@ def _okr_findings(root: str, cfg: dict) -> list[dict]:
     held, unreadable = [], []
     if cfg["backend"] == "git":
         backend, err = open_backend(root)
-        if not err:
-            try:
-                held, unreadable = backend.list_elements("okr")
-            except BackendRefusal as refusal:
-                return [_finding(refusal.err["code"], "warn", refusal.err["message"],
-                                 remedy="the store branch could not be read, so no objective "
-                                        "was checked")]
+        if not err:                   # what is left out is said by `read_notice`
+            held, unreadable = backend.read_elements("okr")
     return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
                      remedy=f"`cq specs okr-set {issue['id'] or '<id>'}` (git store), or edit "
                             "`specs.okrs` / the file under `specs/artifacts/_okrs/`")

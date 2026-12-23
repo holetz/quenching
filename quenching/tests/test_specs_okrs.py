@@ -19,6 +19,8 @@ except ModuleNotFoundError:
 import test_specs_git_backend as store
 from quenching.mcp import cli as mcp_cli
 from quenching.specs import contract, elements, okrs, roles
+from quenching.specs import backends as backends_mod
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 from quenching.specs.backends.memory import MemoryBackend
@@ -314,6 +316,131 @@ class MalformedResults(VerbFixture):
                 self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
                 backend.write_config({"okrs": [{**stored, "id": "o1", field: value}]})
                 self.assertIn(self.cli("okr-set", "o1", "--start", "2027-02-01")[0], (0, 2))
+
+
+class SharedBase(VerbFixture):
+    """What the milestones got on the element base, over objectives."""
+
+    def fresh(self, *argv, root=None):
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return self.cli(*argv, root=root)
+
+    def lose(self, ident: str) -> None:
+        sha = store._sh(self.path, "rev-parse", "refs/remotes/origin/quenching:"
+                        + elements.element_path("okr", ident)).strip()
+        os.remove(os.path.join(self.path, ".git", "objects", sha[:2], sha[2:]))
+
+    def test_the_same_objective_created_in_two_clones_loses_nothing_in_silence(self):
+        other = self._repo("b", {})
+        self.cli("okrs")                                    # `a` holds a view with no objective
+        store_b = GitBackend(other)
+
+        def change(current, specs):
+            element, _ = elements.revise({"id": "o1"}, {"name": "de b", "keyResults": [SHARE]},
+                                         at="t", actor="bo", agent=False)
+            return element, None
+        store_b.update_element("okr", "o1", change)
+        code, said = self.cli("okr-set", "o1", "--name", "de a", "--kr", json.dumps(MEASURE))
+        self.assertEqual((0, False, "de b"), (code, said["created"], said["replaced"]["name"]),
+                         said)
+        self.assertEqual(["adesao", "tempo"], [r["id"] for r in said["okr"]["keyResults"]])
+        self.assertIn("de b", [r["to"] for r in said["okr"]["history"] if r["field"] == "name"])
+
+    def test_pending_creations_of_one_objective_are_merged_and_warned(self):
+        a, b = GitBackend(self.clone("m")), GitBackend(self.clone("n"))
+        b.refresh_remote()
+        _write(a, sync=False, name="local", keyResults=[MEASURE])
+        _write(b, name="remoto", keyResults=[SHARE])
+        with contextlib.redirect_stderr(io.StringIO()) as warned:
+            a.push()
+        element = GitBackend(self.clone("z")).list_elements("okr")[0][0]
+        self.assertEqual("local", element["name"])
+        self.assertIn("remoto", warned.getvalue())
+        self.assertEqual({"adesao", "tempo"}, {r["id"] for r in element["keyResults"]})
+        self.assertEqual({"local", "remoto"},
+                         {r["to"] for r in element["history"] if r["field"] == "name"})
+
+    def test_entries_dropped_by_a_write_are_said_as_discarded(self):
+        self.cli("okr-set", "o1", "--name", "do elemento")
+        GitBackend(self.path).update_config(lambda specs: {**specs, "okrs": [
+            {"id": "o1", "name": "um"}, {"id": "o1", "name": "dois"}]})
+        _, doctor = self.fresh("doctor")
+        self.assertIn("sp-okr-duplicate-id", [f["code"] for f in doctor["findings"]])
+        code, said = self.fresh("okr-set", "o1", "--state", "closed")
+        self.assertEqual((0, ["um", "dois"]), (code, said["discarded"]["name"]), said)
+        self.assertEqual({"um", "dois"}, {r["from"] for r in said["okr"]["history"]
+                                          if r["why"] and "dropped" in r["why"]})
+        self.assertEqual([], GitBackend(self.path).read_config()["okrs"])
+
+    def test_a_read_that_failed_is_told_through_store_read(self):
+        path = self._repo("c", {})
+        self.cli("okr-set", "o1", "--name", "n")
+        os.rename(self.remote, self.remote + ".gone")
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            code, said = self.cli("okrs", root=path)
+            self.assertEqual((0, 0, "sp-git-fetch-failed"),
+                             (code, said["count"], said["storeRead"]["refusal"]), said)
+            code, said = self.cli("okrs", "o1", root=path)
+            self.assertIn("could not be read", said["message"])
+
+    def test_one_unreadable_objective_is_named_and_the_others_answered(self):
+        self.cli("okr-set", "o1", "--name", "um")
+        self.cli("okr-set", "o2", "--name", "dois")
+        self.lose("o1")
+        code, said = self.fresh("okrs")
+        self.assertEqual((0, ["o2"]), (code, [o["id"] for o in said["okrs"]]), said)
+        self.assertIn("`o1`", said["storeRead"]["message"])
+        tip = self.remote_tip()
+        for argv in (["okrs", "o1"], ["okr-set", "o1", "--name", "outro"]):
+            self.assertEqual(2, self.fresh(*argv)[0], argv)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertIn("`o1`", self.fresh("doctor")[1]["storeRead"]["message"])
+        self.assertEqual(0, self.fresh("okr-set", "o2", "--state", "closed")[0])
+
+    def test_an_objective_that_is_no_object_is_named_and_not_written_over(self):
+        self.cli("okr-set", "o2", "--name", "dois")
+        path = elements.element_path("okr", "o1")
+        GitBackend(self.path)._store(lambda view: ({path: "not json"}, None), "hand edit")
+        _, said = self.fresh("okrs")
+        self.assertEqual((["o1"], ["o2"]),
+                         (said["unreadable"], [o["id"] for o in said["okrs"]]), said)
+        code, said = self.fresh("okr-set", "o1", "--name", "n")
+        self.assertEqual((2, "sp-element-unreadable"), (code, said["code"]), said)
+
+    def test_reading_the_objectives_keeps_what_the_milestones_could_not_read(self):
+        self.cli("milestone-set", "r1", "--name", "M")
+        self.cli("okr-set", "o1", "--name", "um")
+        sha = store._sh(self.path, "rev-parse", "refs/remotes/origin/quenching:"
+                        + elements.element_path("milestone", "r1")).strip()
+        os.remove(os.path.join(self.path, ".git", "objects", sha[:2], sha[2:]))
+        _, said = self.fresh("okrs")
+        self.assertEqual(["o1"], [o["id"] for o in said["okrs"]], said)
+        self.assertIn("`r1`", said["storeRead"]["message"])
+        backend = git_mod.open_git_backend(self.path)[0]
+        backend.refresh_remote()
+        self.assertIn("`r1`", backend.read_notice()["message"])
+
+    def test_the_read_only_lock_refuses_before_acting(self):
+        self.cli("okr-set", "o1", "--name", "um")
+        tip = self.remote_tip()
+        with mock.patch.dict(os.environ, {"QUENCHING_SPECS_READ_ONLY": "1"}):
+            code, said = self.fresh("okr-set", "o1", "--name", "outro")
+        self.assertEqual((2, "sp-read-only", tip), (code, said["code"], self.remote_tip()), said)
+
+    def test_an_unread_role_policy_refuses_the_write(self):
+        self.cli("okr-set", "o1", "--name", "um")
+        GitBackend(self.path).write_config({"rolePolicy": {"mode": "enforce"}})
+        GitBackend(self.path).push()
+        tip = self.remote_tip()
+        blob = store._sh(self.path, "rev-parse",
+                         "refs/remotes/origin/quenching:quenching.json").strip()
+        os.remove(os.path.join(self.path, ".git", "objects", blob[:2], blob[2:]))
+        code, said = self.fresh("okr-set", "o1", "--name", "outro")
+        self.assertEqual((2, "sp-role-policy-unread", tip),
+                         (code, said["code"], self.remote_tip()), said)
 
 
 class Roles(unittest.TestCase):

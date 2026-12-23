@@ -386,13 +386,21 @@ write no client, person or confidential goal in them.
 - **Two writers.** `keyResults` is joined by the `id` of each result and, inside one, field by field,
   so two clones editing different results keep both; the same field of the same result keeps the
   local value and warns. History names the result and the field (`keyResults.espera.target`).
+- **Nothing is dropped in silence.** A write that finds entries of the objective in `specs.okrs`
+  removes them in the same commit: the element wins, each differing value goes to `history` and is
+  answered in `discarded` and `replaced`. A second creation of one id in another clone is an edit of
+  the first, or a merge at sync, and says what it replaced.
+- **A failed read is said.** One objective git cannot give is left out and named in `storeRead`, the
+  others are answered, and a write over it is refused; one whose file is no JSON object is listed in
+  `unreadable`. The read-only lock (`sp-read-only`) and an unread role policy
+  (`sp-role-policy-unread`) refuse `okr-set` as any write.
 - **Only the git store writes.** The others refuse `okr-set` (`sp-element-unsupported`) and save
   nothing. `specs.okrs`, a list of objectives, is what they can carry: it is read together with the
   elements, the element winning by id, and the first `okr-set` of a listed objective moves it into
   an element. A move from the git store to a tracker prints the objectives there, beside the
   milestones; a move to git copies back no entry an element holds.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
-  list entry), `sp-okr-malformed` and `sp-element-unreadable`.
+  list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
 ## Classes of service, due dates and the cost of delay
 

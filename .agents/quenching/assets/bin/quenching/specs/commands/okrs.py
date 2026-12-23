@@ -14,7 +14,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import render, revise, valid_id
+from quenching.specs.elements import absorb, render, revise, valid_id
 from quenching.specs.okrs import (STATES, apply_result, described, objective_problems, printable,
                                   result_problems, results_of, with_elements, writable)
 from quenching.specs.parse.fields import scalar_break
@@ -27,18 +27,16 @@ def _refusal(code: str, message: str, **extra) -> dict:
     return {"ok": False, "code": code, "exit": 2, "message": message, **extra}
 
 
-def _objectives(root: str, cfg: dict) -> tuple[list[dict], list[str], dict | None]:
-    """`(objectives, unreadable ids, err)`; a store that holds no elements has the list alone."""
+def _objectives(root: str, cfg: dict) -> tuple[list[dict], list[str], bool, dict | None]:
+    """`(objectives, unreadable ids, short, err)`; a store that holds no elements has the list
+    alone. `short`: the git store could not give something, which `storeRead` says."""
     backend, err = open_backend(root)
     if err:
-        return [], [], err
-    try:
-        held, unreadable = backend.list_elements("okr")
-    except BackendRefusal as refused:
-        if refused.err.get("code") != "sp-element-unsupported":
-            raise
-        held, unreadable = [], []
-    return with_elements(cfg["okrs"], held), unreadable, None
+        return [], [], False, err
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    held, unreadable = read("okr") if read else ([], [])
+    short = bool(read) and bool(backend.read_refusal or backend.element_refusals.get("okr"))
+    return with_elements(cfg["okrs"], held), unreadable, short, None
 
 
 def _line(item: dict) -> str:
@@ -67,16 +65,18 @@ def _emit(args, out: Emitter, obj: dict, kind: str, human: str) -> int:
     return 0
 
 
-def _unknown(ident: str, items: list[dict]) -> dict:
+def _unknown(ident: str, items: list[dict], unread: bool) -> dict:
     known = [o["id"] for o in items]
     ident = printable(ident)
-    return _refusal("sp-unknown-okr", f"`{ident}` is no objective of the store (known: "
-                    f"{', '.join(known) or 'none'})", given=ident, known=known)
+    why = ("could not be read from the store (see `storeRead` or `cq specs doctor`), so it may "
+           "exist and nothing was written") if unread else "is no objective of the store"
+    return _refusal("sp-unknown-okr", f"`{ident}` {why} (known: {', '.join(known) or 'none'})",
+                    given=ident, known=known)
 
 
 def cmd_okrs(args, root: str, out: Emitter) -> int:
     """Every objective, or one with its key results."""
-    items, unreadable, err = _objectives(root, load_config(root))
+    items, unreadable, short, err = _objectives(root, load_config(root))
     if err:
         return out.emit_err(args.json, err)
     extra = {"unreadable": unreadable} if unreadable else {}
@@ -84,11 +84,17 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
     if ident:
         item = next((o for o in items if o["id"] == ident), None)
         if item is None:
-            return out.emit_err(args.json, _unknown(ident, items))
+            return out.emit_err(args.json, _unknown(ident, items, short or ident in unreadable))
         return _emit(args, out, {"ok": True, "okr": item, **extra}, "okrDetail",
                      "\n".join([_line(item)] + [_result_line(r) for r in results_of(item)]))
     return _emit(args, out, {"ok": True, "count": len(items), "okrs": items, **extra}, "okrList",
-                 "\n".join(_line(o) for o in items) or "no objectives — `cq specs okr-set`")
+                 "\n".join(_line(o) for o in items)
+                 or ("no objective could be read" if short or unreadable
+                     else "no objectives — `cq specs okr-set`"))
+
+
+def _is_entry(entry, ident: str) -> bool:
+    return isinstance(entry, dict) and str(entry.get("id", "")).strip() == ident
 
 
 def cmd_okr_set(args, root: str, out: Emitter) -> int:
@@ -150,11 +156,14 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
         # Runs again over a newer view after a lost push: everything is read from it.
         listed = specs.get("okrs")
         listed = listed if isinstance(listed, list) else cfg["okrs"]
-        entry = next((e for e in listed if isinstance(e, dict) and e.get("id") == ident), None)
-        # An objective declared only in the list becomes an element here; one that is already
-        # both is left for `doctor` (`sp-okr-both`), so no value of the list is dropped unsaid.
-        moved = current is None and entry is not None
-        before = current or (dict(entry) if moved else {"id": ident})
+        # Every entry of the id leaves in this commit: the element wins, and what an entry holds
+        # that it does not is recorded in its history and said in `discarded`.
+        dropped = [e for e in listed if _is_entry(e, ident)]
+        without = {**specs, "okrs": [e for e in listed if not _is_entry(e, ident)]}
+        listed_as = [{**{k: v for k, v in e.items() if v not in (None, "", [])}, "id": ident}
+                     for e in dropped]
+        moved = current is None and bool(dropped)
+        before = current or (dict(listed_as[0]) if moved else {"id": ident})
         changes = {k: given[k] or None for k in ("name", "owner", "state", "text")
                    if k in given}
         if "start" in given or "end" in given:
@@ -183,19 +192,26 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
                 f"{described(missing, wrong)}", missing=missing))
         item, replaced = revise(before, changes, at=at, actor=backend.author(),
                                 agent=is_agent_run(), why=why)
+        said.pop("discarded", None)        # this runs again after a lost push
+        if moved and item == listed_as[0]:
+            said.update(created=False, replaced=replaced, item=item)
+            return None, None              # nothing changes: the entries stay where they are
+        at_write = {"at": at, "actor": backend.author(), "agent": is_agent_run()}
+        item, discarded = absorb(item, listed_as[1:] if current is None else listed_as,
+                                 **at_write)
+        if discarded:
+            said["discarded"] = discarded
+            replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
         if not writable(render(item)):     # a value kept from the list, not one given now
             raise BackendRefusal(_refusal("sp-okr-invalid", f"objective `{ident}` was not "
                                           "written: a stored value holds a lone surrogate"))
-        said.update(created=current is None and entry is None, replaced=replaced, item=item)
-        if not moved:
-            return item, None
-        if item == entry:
-            return None, None              # nothing changes: the entry stays where it is
-        return item, {**specs, "okrs": [e for e in listed if e is not entry
-                                        and not (isinstance(e, dict) and e.get("id") == ident)]}
+        said.update(created=current is None and not dropped, replaced=replaced, item=item)
+        return item, without if dropped else None
 
     backend.update_element("okr", ident, write)
     item = with_elements([], [said.pop("item")])[0]
     return _emit(args, out, {"ok": True, "okr": item, **said}, "okrDetail",
-                 "\n".join([_line(item)] + [f"  replaced {k}: {v}"
-                                            for k, v in said["replaced"].items()]))
+                 "\n".join([_line(item)]
+                           + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
+                           + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
+                              for k, v in said.get("discarded", {}).items()]))

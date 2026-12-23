@@ -165,7 +165,11 @@ def _listed(entry) -> bool:
 def with_elements(declared, held: list[dict]) -> list[dict]:
     """The objectives of the configured list and the store's elements as one list, each with its
     `state`; an entry that is no object with an id is left to `issues`."""
-    entries = [e for e in declared if _listed(e)] if isinstance(declared, list) else []
+    entries, seen = [], set()
+    for entry in declared if isinstance(declared, list) else []:
+        if _listed(entry) and entry["id"].strip() not in seen:   # the first of an id is read
+            seen.add(entry["id"].strip())
+            entries.append(entry)
     return [{**o, "state": o.get("state") or "active"} for o in unite(entries, held)]
 
 
@@ -178,6 +182,10 @@ def issues(declared, held: list[dict], unreadable: list[str]) -> list[dict]:
                                      and all(map(_listed, declared))):
         out.append({"code": "sp-okr-malformed", "id": None,
                     "message": "`specs.okrs` must be a list of objects with a text `id`"})
+    ids = [e["id"].strip() for e in declared if _listed(e)] if isinstance(declared, list) else []
+    out += [{"code": "sp-okr-duplicate-id", "id": ident,
+             "message": f"`specs.okrs` declares `{ident}` more than once; the first one is read"}
+            for ident in sorted({i for i in ids if ids.count(i) > 1})]
     out += [{"code": "sp-okr-both", "id": ident,
              "message": f"objective `{ident}` is an element of the store and also an entry of "
                         "`specs.okrs`; the element is read"}
