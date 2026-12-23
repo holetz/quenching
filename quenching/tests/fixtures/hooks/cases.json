@@ -96,7 +96,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "ask",
+    "contains": "cq git push"
    }
   },
   {
@@ -395,7 +396,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "ask",
+    "contains": "cq git push"
    }
   },
   {
@@ -443,8 +445,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
-    "contains": "/quenching-git push"
+    "decision": "ask",
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -468,8 +470,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
-    "contains": "/quenching-git push"
+    "decision": "ask",
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -518,7 +520,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -3044,7 +3046,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -3798,7 +3800,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -3823,7 +3825,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -5500,7 +5502,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -5525,7 +5527,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git cleanup"
    }
   },
@@ -5550,7 +5552,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "never `-D`"
    }
   },
@@ -5575,7 +5577,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git cleanup"
    }
   },
@@ -5601,7 +5603,7 @@
    },
    "expect": {
     "decision": "warn",
-    "contains": "/quenching-git commit"
+    "contains": "subjectPatterns"
    }
   },
   {
@@ -5626,7 +5628,7 @@
    },
    "expect": {
     "decision": "warn",
-    "contains": "/quenching-git commit"
+    "contains": "subjectPatterns"
    }
   },
   {
@@ -5651,7 +5653,7 @@
    },
    "expect": {
     "decision": "warn",
-    "contains": "/quenching-git commit"
+    "contains": "subjectPatterns"
    }
   },
   {
@@ -5675,7 +5677,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "ask",
+    "contains": "cq git push"
    }
   },
   {
@@ -5940,7 +5943,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "ask",
+    "contains": "cq git push"
    }
   },
   {
@@ -5964,7 +5968,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "ask",
+    "contains": "cq git push"
    }
   },
   {
@@ -6084,7 +6089,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6109,7 +6114,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6134,7 +6139,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6159,7 +6164,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6184,7 +6189,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6209,7 +6214,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6234,7 +6239,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6259,7 +6264,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6284,7 +6289,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6309,7 +6314,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6334,7 +6339,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git push"
    }
   },
@@ -6359,7 +6364,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git cleanup"
    }
   },
@@ -6384,7 +6389,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn",
+    "decision": "ask",
     "contains": "/quenching-git cleanup"
    }
   },
@@ -6410,7 +6415,7 @@
    },
    "expect": {
     "decision": "warn",
-    "contains": "/quenching-git commit"
+    "contains": "subjectPatterns"
    }
   },
   {
@@ -7466,7 +7471,8 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "warn", "contains": "/quenching-git push"
+    "decision": "ask",
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -7955,6 +7961,1904 @@
    },
    "files": {
     ".agents/quenching.json": "{}\n"
+   }
+  },
+  {
+   "name": "shell: consent: 'git -C ../x push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C ../x push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git --no-pager push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git --no-pager push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git -c a.b=c push origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -c a.b=c push origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git --git-dir=.git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git --git-dir=.git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push --force-with-lease origin plan/7-x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force-with-lease origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'ls && git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls && git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git status; git push origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status; git push origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'cd sub && git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd sub && git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: \"sh -c 'git push'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git push'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'bash -lc \"git add -A && git push\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -lc \"git add -A && git push\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'env git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'env -i HOME=/x git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -i HOME=/x git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'echo origin | xargs git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo origin | xargs git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'xargs -n 1 git push origin'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "xargs -n 1 git push origin"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: \"xargs sh -c 'git push'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "xargs sh -c 'git push'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'sudo -u ci git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sudo -u ci git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'nice -n 5 git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "nice -n 5 git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'timeout 60 git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "timeout 60 git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: \"eval 'git push'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "eval 'git push'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'pwsh -Command \"git push\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "PowerShell",
+    "tool_input": {
+     "command": "pwsh -Command \"git push\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'powershell -NoProfile -c git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "PowerShell",
+    "tool_input": {
+     "command": "powershell -NoProfile -c git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: '& git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "PowerShell",
+    "tool_input": {
+     "command": "& git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git.exe push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git.exe push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'echo \"$(git push)\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \"$(git push)\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: \"git push\\necho it's\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push\necho it's"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push -u origin plan/7-x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -u origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push --tags'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --tags"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'QUENCHING_RELEASE=1 git push origin main 1.2.3'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "QUENCHING_RELEASE=1 git push origin main 1.2.3"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git push"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push --delete origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --delete origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push -d origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -d origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push origin :x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin :x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git -C d push origin --delete x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C d push origin --delete x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -d x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -d x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git -C ../x branch -D x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C ../x branch -D x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch --delete x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch --delete x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -rd origin/x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -rd origin/x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -qD x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -qD x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: \"sh -c 'git branch -D x'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git branch -D x'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'env git branch -d x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env git branch -d x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch --merged | xargs git branch -d'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch --merged | xargs git branch -d"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: \"bash -c 'git branch -d x'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'git branch -d x'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: 'git fetch && git branch -d x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git fetch && git branch -d x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: \"pwsh -c 'git branch -D x'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "PowerShell",
+    "tool_input": {
+     "command": "pwsh -c 'git branch -D x'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "cq git prune"
+   }
+  },
+  {
+   "name": "shell: consent: \"sh -c 'git push -f'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git push -f'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'bash -c \"git push --force origin x\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c \"git push --force origin x\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'xargs git push --mirror'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "xargs git push --mirror"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'env -i git push origin +x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -i git push origin +x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push -f && git branch -d x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push -f && git branch -d x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -d x; git push --force'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -d x; git push --force"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "--force-with-lease"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push --dry-run'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --dry-run"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git -C d push -n origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C d push -n origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"sh -c 'git push --dry-run'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git push --dry-run'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git push --help'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --help"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git stash push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git stash push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git stash push -m x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git stash push -m x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -a'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -a"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -vv'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -vv"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"git branch --list 'fix/*'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch --list 'fix/*'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch plan/8-y'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch plan/8-y"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch --merged develop'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch --merged develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -u origin/develop'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -u origin/develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git branch -m plan/8-y'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git branch -m plan/8-y"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"echo 'git push'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo 'git push'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'echo \"git branch -d x\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo \"git branch -d x\""
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"git commit -m 'run git push later'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m 'run git push later'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "warn",
+    "contains": "subjectPatterns"
+   }
+  },
+  {
+   "name": "shell: consent: \"grep -r 'git push' docs\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "grep -r 'git push' docs"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"git log --grep='branch -d'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git log --grep='branch -d'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git status # git push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status # git push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'cat <<EOF\\ngit push\\nEOF'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <<EOF\ngit push\nEOF"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"sh -c 'echo git push'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'echo git push'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'cq git push --branch plan/7-x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cq git push --branch plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'cq git prune --branch x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cq git prune --branch x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'xargs grep -l git'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "xargs grep -l git"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'env | grep git'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env | grep git"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: \"git commit -am 'plan/7-x: y'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -am 'plan/7-x: y'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: consent: 'git config alias.p push'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git config alias.p push"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
    }
   }
  ]
