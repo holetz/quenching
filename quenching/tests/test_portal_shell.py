@@ -90,6 +90,20 @@ class Page(unittest.TestCase):
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
 
+    def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
+        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/revisao"', screen)
+        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
+        for write in ('"read"', '"message"', '"place"'):
+            self.assertIn(f"writeNote({write}", screen + kit)
+        # only a button marks: two in all (one note, the shown ones), none in an effect
+        self.assertEqual(2, (screen + kit).count('writeNote("read"'))
+        self.assertIn("ids: shown.map((n) => n.id)", screen)
+        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+            self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
+        self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
+
     def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
         text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/okrs"', text)
