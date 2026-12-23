@@ -1,8 +1,8 @@
 """`steps` and `step-set` — the store's human steps (`quenching.specs.steps`).
 
 `steps` lists them or shows one. `step-set` creates, edits, confirms, closes or reopens one. An
-agent run only proposes: what confirms, closes or changes a step a person stands behind takes a
-person, or their literal word in this conversation (`--by human-in-context`)."""
+agent run only proposes: what takes a spec off a step, or confirms, closes or changes one a person
+stands behind takes a person, or their literal word in this conversation (`--by human-in-context`)."""
 from __future__ import annotations
 
 from quenching.specs import activity, iterations
@@ -141,11 +141,12 @@ def _change(ident: str, said: dict, *, given: dict, asked: dict, move: str | Non
     def write(current: dict | None, specs: dict):
         before = current or {"id": ident}
         state = model.state_of(before) if current else None
-        if by_agent and (move or state not in (None, "proposed")):
+        if by_agent and (move or state not in (None, "proposed") or "remove" in asked):
             raise BackendRefusal(_refusal(
                 "sp-step-needs-person", f"step `{ident}` was not written: an agent proposes a step "
-                "and edits one still proposed; what confirms, closes, reopens or changes any other "
-                "is a person's, or their literal word here (`--by human-in-context`)", state=state))
+                "and edits one still proposed; what takes a spec off one, confirms, closes, reopens "
+                "or changes any other is a person's, or their literal word here "
+                "(`--by human-in-context`)", state=state))
         if move and current is None and move != "confirm":
             raise BackendRefusal(_unknown(ident, False))
         if move in ("done", "drop") and state in ("done", "dropped"):

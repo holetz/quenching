@@ -102,6 +102,15 @@ class Verbs(VerbFixture):
         code, said = self.agent("step-set", "s1", "--done", "definido", "--by", "human-in-context")
         self.assertEqual((0, "human-in-context"), (code, said["step"]["closed"].get("via")), said)
 
+    def test_an_agent_never_takes_a_spec_off_a_step_even_a_proposed_one(self):
+        one, two = self.spec("um"), self.spec("dois")
+        self.assertEqual(0, self.agent("step-set", "s1", "--name", "n", "--add", f"{one},{two}")[0])
+        tip = self.remote_tip()
+        code, said = self.agent("step-set", "s1", "--remove", one)
+        self.assertEqual((2, "sp-step-needs-person"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual([two], self.step("s1", "--remove", one)["specs"])
+
     def test_the_mcp_is_an_agent_whatever_the_environment_says(self):
         one = self.spec("um")
         failed, said = self.mcp("specs_write", "step_set", step="s1", name="n", add=one)

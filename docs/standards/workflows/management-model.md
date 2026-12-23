@@ -544,8 +544,8 @@ and no PR to close it, and a note has no date and holds nothing.
   can act on.
 - **Who writes.** `cq specs step-set <id> [--name] [--owner] [--due] [--add ids] [--remove ids]
   [--add-milestones] [--add-projects] …`, role action `capture`. An agent run proposes a step and
-  edits one that is still proposed. `--confirm`, `--done RESULT`, `--drop REASON` and `--reopen` are
-  a person's; an agent writes them only as the person's literal answer in the conversation, with
+  edits one that is still proposed. `--remove` (a spec), `--confirm`, `--done RESULT`, `--drop
+  REASON` and `--reopen` are a person's; an agent writes them only as the person's literal answer in the conversation, with
   `--by human-in-context`, the rule of §Notes. No text takes an e-mail address, and the store is as
   public as its repository.
 - **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
