@@ -157,7 +157,8 @@ class Identification(unittest.TestCase):
         for subject in ("Merge pull request #12 from owner/plan/101-a",
                         "Merge pull request 12 from plan/101-a into develop",
                         "Merge branch 'plan/101-a' into develop",
-                        "Merge pull request #3 from org/feat/101-thing"):
+                        "Merge pull request #3 from org/feat/101-thing",
+                        "plan/101-a: merge (merge)", "fix/101-thing: merge (merge)"):
             with self.subTest(subject=subject):
                 self.assertEqual(identify(subject, "", []), ("101", "branch"))
 
@@ -229,6 +230,16 @@ class Inventory(unittest.TestCase):
         out = self.flow.inventory()
         self.assertEqual(ids(out), [])
         self.assertEqual([u["reason"] for u in out["unowned"]], ["unidentified"])
+
+    def test_a_semantic_local_merge_is_the_specs(self):
+        git(self.flow.repo, "checkout", "-q", "-b", "feat/107-x", "develop")
+        self.flow.write("src/107.txt", "1\n")
+        self.flow.commit("feat(git): 1.1 work")
+        git(self.flow.repo, "checkout", "-q", "develop")
+        git(self.flow.repo, "merge", "-q", "--no-ff", "-m", "feat/107-x: merge (merge)", "feat/107-x")
+        self.flow.push()
+        payload = self.flow.inventory()
+        self.assertEqual((["107"], []), (ids(payload), payload["unowned"]))
 
     def test_an_azure_merge_names_its_work_item(self):
         self.flow.spec("users/someone/work", {"w.txt": "w\n"}, subject="Merged PR 7: Some title",

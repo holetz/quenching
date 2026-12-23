@@ -397,6 +397,21 @@ so a change takes effect at the next `cq deploy --write`; `cq git conventions` s
 cannot judge is warned about and judges nothing. What the hook judges is owned by
 [hooks.md](../automation/hooks.md) §The test-beside-code check.
 
+## The `shared.git.branchNaming` key
+
+`shared.git.branchNaming` is `plan` (the default) or `semantic`, a project key. `semantic` declares
+the whole convention at once: `cq git conventions` answers, in `config`, the directives
+`branchName` (`<type>/<id>-<handle>`), `commitSubject` (`<type>(<scope>): <task-id> <task title>`),
+`prTitle` (`<type>(<scope>): <spec title>`) and `mergeSubject` (`<branch>: merge (<strategy>)`) that
+the target did not write itself in `shared.gitConventions`; a directive it wrote wins. The type is
+the spec's main effect, and `hotfix` is chosen only when a human asked for a hotfix, because it
+changes the base ([branching.md](../git/branching.md) §Hotfix and the return to the integration
+branch). A `plan/<id>-…` branch already cut keeps its name and its subjects.
+
+The key widens no hook: `branchPattern` and `subjectPatterns` accept what they declare and nothing
+else. A pattern that would refuse the convention is named in `namingRefusedBy`, and the target edits
+it. An unknown value is reported in `configBad` and reads as `plan`.
+
 ## The `shared.git.branchPattern` key
 
 `shared.git.branchPattern` is one Python regex a new branch name must match (`re.search`, so anchor

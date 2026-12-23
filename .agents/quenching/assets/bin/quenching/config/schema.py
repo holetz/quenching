@@ -230,6 +230,14 @@ _k("shared.git.hotfix", "object", None, "git", "project", "cq git hotfix-checks"
    ("Preflight do hotfix", "Objeto com `preflight`, uma lista de `{paths, run}`: quando um hotfix "
     "toca um glob de `paths`, o comando `run` é anunciado ao agente antes do PR para a primária; o "
     "`cq` nunca o executa. Ausente: nada é anunciado."))
+_k("shared.git.branchNaming", "enum", "plan", "git", "project",
+   "cq git conventions, read by every git flow",
+   ("Branch naming convention", "plan: plan/<id>-<handle>; semantic: <type>/<id>-<handle> branches, "
+    "<type>(<scope>): commit subjects and PR titles. A shared.gitConventions directive still wins."),
+   ("Convenção de nome de branch", "plan: plan/<id>-<handle>; semantic: branches <tipo>/<id>-<handle>, "
+    "assuntos de commit e títulos de PR <tipo>(<escopo>):. Uma diretiva de shared.gitConventions "
+    "ainda vence."),
+   choices=["plan", "semantic"])
 _k("shared.git.branchPattern", "string", None, "git", "project", "the guard-shell hook",
    ("Branch name pattern", "Regex a new branch name must match; the guard-shell hook warns on a "
     "branch created outside it. Unset: nothing is judged."),

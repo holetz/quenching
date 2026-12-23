@@ -595,8 +595,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("find", help="resolve a branch, a commit, or a PR back to "
                                               "the spec that owns it"))
     sp.add_argument("--branch", help="an exact `branch.work` value")
-    sp.add_argument("--commit", help="a commit sha, resolved to its subject and matched "
-                                     "against each task's recorded `subject:`")
+    sp.add_argument("--commit", help="a commit sha, matched against each task's recorded "
+                                     "`commit:`, the branch that brought it, then `subject:`")
     sp.add_argument("--pr", help="a PR number or URL, matched against `pr`/`merge.pr`")
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "

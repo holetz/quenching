@@ -79,8 +79,12 @@ class Workflow:
     job_details: tuple[Job, ...] = ()
     permissions: tuple[str, ...] = ()
     permission_grants: tuple[str, ...] = ()
+    # The stage and job names its templates declare: evidence for a `needs`, not part of the payload.
+    included: tuple[str, ...] = ()
+    unread_templates: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
+        unread = {"unreadTemplates": list(self.unread_templates)} if self.unread_templates else {}
         return {
             "path": self.path,
             "provider": self.provider,
@@ -92,6 +96,7 @@ class Workflow:
             "jobDetails": [job.as_dict() for job in self.job_details],
             "permissions": list(self.permissions),
             "permissionGrants": list(self.permission_grants),
+            **unread,
         }
 
 

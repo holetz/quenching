@@ -122,7 +122,7 @@ def _spec_for(backend, branch: str | None) -> int | str | None:
     if backend is None or not branch:
         return None
     try:
-        hit = find_match(backend, branch=branch, commit_subject=None, pr=None)
+        hit = find_match(backend, branch=branch)
     except BackendRefusal:
         return None
     return hit["info"]["id"] if hit else None

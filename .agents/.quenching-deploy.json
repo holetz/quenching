@@ -44,6 +44,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/azure_yaml.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/brand.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
