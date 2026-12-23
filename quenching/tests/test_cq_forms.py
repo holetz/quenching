@@ -16,6 +16,8 @@ from quenching.components.commands.cli import main as components_main
 from quenching import git
 from quenching.git import pull
 from quenching.session.commands import cli as session_cli
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import fields, granular, task
 from quenching.specs.commands import cli as specs_cli
 
 
@@ -238,6 +240,86 @@ class SpecsReadAliases(Specs):
         for verb in ("create", "section-write", "pr-create"):
             with self.subTest(verb=verb):
                 self.assertNotEqual(run(self.main, [verb, "5"])[0], 0)
+
+
+class NoOptionAsValue(Forms):
+    """A flag followed by another option has no value: the call is refused and writes nothing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.backend = MemoryBackend()
+        self.backend.create_spec(
+            "plans", "---\ntitle: probe\n---\n\n# probe\n\n## Problem\n\nold\n")
+        self.id = str(max(self.backend.docs))
+        for module in (fields, granular, task):
+            patch = mock.patch.object(module, "open_backend",
+                                      lambda _root: (self.backend, {}))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def main(self, argv, stdin=""):
+        stream = io.StringIO(stdin)
+        with mock.patch("sys.stdin", stream):
+            return run(lambda a: specs_cli.main(["--root", self.root, *a]), argv)
+
+    def assert_nothing_written(self, argv, code, stdin=""):
+        before = repr(self.backend.docs)
+        got, out, err = self.main(argv, stdin)
+        self.assertEqual(got, code, (argv, out, err))
+        self.assertEqual(repr(self.backend.docs), before, argv)
+
+    def test_discover(self):
+        for argv in (["discover", self.id, "--text", "--json"],
+                     ["discover", "--spec", "--json", "a finding"],
+                     ["discover", "--spec=--json", "a finding"]):
+            with self.subTest(argv=argv):
+                self.assert_nothing_written(argv, 3)
+        self.assertEqual(self.main(["discover", self.id, "--text=--json"])[0], 0)
+        self.assertIn("- --json", repr(self.backend.docs))
+
+    def test_record(self):
+        base = ["record", self.id, "refined"]
+        for argv in ([*base, "--by", "--json"], [*base, "--field", "--json"],
+                     [*base, "mode=x", "--by", "--json"]):
+            with self.subTest(argv=argv):
+                self.assert_nothing_written(argv, 3)
+
+    def test_section(self):
+        for flag in ("--heading", "--headings"):
+            with self.subTest(flag=flag):
+                self.assert_nothing_written(["section", self.id, flag, "--write"], 3, "new\n")
+
+    def test_task(self):
+        self.assert_nothing_written(["task", "--spec", "--json", "--check", "1.1"], 3)
+
+    def test_two_titles_with_a_wrong_one_or_a_short_stream_write_nothing(self):
+        both = "## Problem\n\nnew\n\n## Proposal\n\nmore\n"
+        self.assert_nothing_written(["section", self.id, "Problem", "Nope", "--write"], 2, both)
+        self.assert_nothing_written(["section", self.id, "Problem", "Proposal", "--write"], 2,
+                                    "## Problem\n\nnew\n")
+        self.assertEqual(self.main(["section", self.id, "Problem", "Proposal", "--write"], both)[0],
+                         0)
+
+
+class GitNoOptionAsValue(Forms):
+    """The git verbs that write: the handler is never reached."""
+
+    def test_specs_push_and_merge(self):
+        for verb, argv in (("specs", ["specs", "--branch", "--json", "--add", "1"]),
+                           ("push", ["push", "--branch", "--json"]),
+                           ("pr", ["pr", "merge", "--url", "--json"])):
+            handler = mock.Mock(return_value=0)
+            with self.subTest(argv=argv), mock.patch.dict(git.DISPATCH, {verb: handler}):
+                self.assertNotEqual(run(git.main, argv)[0], 0)
+                handler.assert_not_called()
+
+
+class SessionNoOptionAsValue(Forms):
+    def test_transcript(self):
+        self.assert_usage(components_main, ["session", "digest", "--transcript", "--json"],
+                          "--transcript")
 
 
 if __name__ == "__main__":

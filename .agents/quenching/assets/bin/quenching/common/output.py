@@ -246,11 +246,13 @@ def fold_option(argv: list[str], parser: argparse.ArgumentParser, verbs, flag: s
         if tail[at] == "--":
             rest += tail[at:]
             break
-        if tail[at] == flag and at + 1 < len(tail):
+        # A value opening with `-` is another option or would read as one once positional: left
+        # unfolded, so the parser refuses the call.
+        if tail[at] == flag and at + 1 < len(tail) and not tail[at + 1].startswith("-"):
             values.append(tail[at + 1])
             at += 2
             continue
-        if tail[at].startswith(flag + "="):
+        if tail[at].startswith(flag + "=") and not tail[at][len(flag) + 1:].startswith("-"):
             values.append(tail[at][len(flag) + 1:])
         else:
             rest.append(tail[at])

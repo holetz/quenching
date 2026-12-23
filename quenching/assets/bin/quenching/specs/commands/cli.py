@@ -89,7 +89,8 @@ def _split_verb(argv: list[str], parser, verb: str, flags: tuple[str, ...]):
     rest, values, at = [], [], start
     while at < end:
         name, eq, value = argv[at].partition("=")
-        if name in flags and (eq or at + 1 < end):
+        # `--text --json` is a flag missing its value, never the value `--json`: that needs `=`.
+        if name in flags and (eq or at + 1 < end and not argv[at + 1].startswith("-")):
             at += 0 if eq else 1
             values.append((name, value if eq else argv[at]))
         else:
