@@ -86,6 +86,18 @@ class Epic(Store):
                         outcome=outcome, force=force, dry_run=True, remote=None)
 
 
+class AbandonedSubEpic(Epic):
+    def test_next_says_where_the_story_is_and_the_way_out(self):
+        b = self.backend
+        b.__init__()
+        b.create_spec("plans", epic_doc(self.LEVEL, items(2)))                        # 1
+        b.create_spec("archive", doc("sub epic", f"level: epic\n{GONE}", items(3)))   # 2
+        b.create_spec("plans", doc("still open", APPROVED))                          # 3
+        row = next(r for r in self.next(epic="1")["leftOut"] if r["spec"] == "3")
+        self.assertIn("abandoned spec 2", row["why"])
+        self.assertIn('specs_write(verb="link_add", epic=', row["why"])
+
+
 class Declared(Epic):
     def test_status_counts_the_open_story(self):
         got = self.status()
