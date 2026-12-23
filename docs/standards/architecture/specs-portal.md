@@ -226,7 +226,7 @@ list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`
 done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
 `health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
-the next step; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
+the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default

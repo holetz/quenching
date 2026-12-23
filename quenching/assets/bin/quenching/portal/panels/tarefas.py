@@ -657,7 +657,7 @@ class Tarefas(Panel):
         waits = [w for w in self._waiting(ctx, list(rows.values())) if w["spec"] in {m["spec"] for m in members}]
         for m in members:
             row = rows.get(m["spec"]) or {}
-            m.update(lane="done" if m["done"] else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+            m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
@@ -747,7 +747,7 @@ class Tarefas(Panel):
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
                     "stage": item.get("stage"), "done": done, "tasks": None,
                     "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))),
-                    "lane": "done" if done else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+                    "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
             features.append({**story(member), "stories": inside,
