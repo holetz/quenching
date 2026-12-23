@@ -46,7 +46,8 @@ from quenching.common.config import (alias_remedy, azure_detect, azure_repositor
                                      declared_promotion)
 from quenching.common.config import load_config as load_flow_config
 from quenching.common.git import SAFE, _git_run
-from quenching.common.output import (FINDINGS, OK, emit, flag_value, mcp_call, refuse, shell_line)
+from quenching.common.output import (FINDINGS, OK, emit, flag_value, mcp_call, refuse, root_arg,
+                                     shell_line)
 from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
@@ -518,7 +519,7 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
         return {"code": "git-pr-unswept",
                 "message": f"spec {sid} is approved by orchestrator-forced and carries no `swept` "
                            "record: finish conclude step 6 with specs_write(verb=\"record\", "
-                           f"spec={sid}, name=\"swept\", fields={{captured, declined, date}}) "
+                           f"spec={sid}, name=\"swept\", fields={{captured, declined, date}}{root_arg()}) "
                            "(`captured=none` when it found nothing), then open the PR"}
     return None
 
