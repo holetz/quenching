@@ -45,6 +45,7 @@ WRITES = {
     ("assignees",): ["assignees", "1", "ana"],
     ("milestone",): ["milestone", "1", "m1"],
     ("milestone-set",): ["milestone-set", "m2", "--name", "Two"],
+    ("milestone-order",): ["milestone-order", "m1"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],
     ("type",): ["type", "1", "incidente"],
