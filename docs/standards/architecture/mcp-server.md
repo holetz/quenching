@@ -73,8 +73,10 @@ an object, a list, a boolean or a number as a string. `grouped.decode` converts 
 objects too, only where the declared type leaves one reading: `true` or `false` for a boolean, plain
 digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object.
 A text where a list of texts is asked, with no comma and not opening with `[`, `{` or a quote, is a list
-of that one item, unless the items are the words of one command (`grouped.COMMAND_WORDS`), which is
-refused with the call spelled out; `status` splits a `fields` text on commas, as the CLI does, and `section` takes a list
+of that one item. Two lists are not read that way: a text with whitespace for a list of paths, ids or
+revisions is refused (only the free-text lists of `grouped.TEXT_LISTS` take it), and the words of one
+command (`grouped.COMMAND_WORDS`) are never read from a text, the refusal spelling the call only for
+a line of plain words. `status` splits a `fields` text on commas, as the CLI does, and `section` takes a list
 in `heading` as in `headings`. A field
 typed `string`, a union that admits `string` (a spec id) and an untyped one are never converted.
 Anything else stays as sent and the verb's validation refuses it, naming the argument.
