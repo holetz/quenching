@@ -231,6 +231,48 @@ class TheVerb(unittest.TestCase):
             code, _ = self.effort(clear=True)
         self.assertEqual((0, ""), (code, self.discoveries()))
 
+    def test_a_reason_with_an_e_mail_is_refused_and_not_repeated(self):
+        address = "ana.souza@example.test"
+        code, obj = self.effort(agent=5, why=f"ask {address}")
+        self.assertEqual((2, "sp-effort-bad-why"), (code, obj["code"]))
+        self.assertNotIn(address, json.dumps(obj))
+        self.assertIsNone(self.record("agentEffort"))
+        self.person_fixes()
+        code, obj = self.effort(clear=True, why=address)
+        self.assertEqual((2, "sp-effort-bad-why"), (code, obj["code"]))
+        self.assertEqual(("15", ""), (self.record("humanEffort")["decide"], self.discoveries()))
+
+    def test_the_agents_minutes_have_a_ceiling(self):
+        code, obj = self.effort(agent=effort.AGENT_MAX + 1, why="w")
+        self.assertEqual((2, "sp-effort-bad-value"), (code, obj["code"]))
+        self.assertIsNone(self.record("agentEffort"))
+        self.assertEqual(0, self.effort(agent=effort.AGENT_MAX, why="w")[0])
+
+    def test_the_cli_reads_digits_alone(self):
+        parser, _ = cli.build_parser()
+        for flag in ("--agent", "--decide"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(["effort", "1", flag, "5_000"])
+        self.assertEqual(5000, parser.parse_args(["effort", "1", "--agent", "5000"]).agent)
+
+    def test_the_mcp_refuses_an_e_mail_and_a_separated_number(self):
+        surface = mcp_cli.surface()
+        payload, failed = surface.call_tool("specs_write", {
+            "verb": "effort", "spec": "1", "agent": "5_000", "why": "w"}, self.root, None)
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+        payload, failed = surface.call_tool("specs_write", {
+            "verb": "effort", "spec": "1", "agent": 5, "why": "ana@example.test"},
+            self.root, None)
+        self.assertEqual((True, "sp-effort-bad-why"), (failed, payload["code"]))
+        self.assertNotIn("ana@", json.dumps(payload))
+
+    def test_the_help_says_the_reason_is_public(self):
+        _, sub = cli.build_parser()
+        why = next(a for a in sub.choices["effort"]._actions if a.dest == "why")
+        self.assertIn("public where the store is", why.help)
+        self.assertIn(str(effort.AGENT_MAX),
+                      next(a for a in sub.choices["effort"]._actions if a.dest == "agent").help)
+
     def test_the_record_verb_does_not_write_an_effort_record(self):
         code, out = run_verb(fields_mod.cmd_record, self.root, spec="1", name="humanEffort",
                              set=["via=agent"], supersede=None, json=True)
