@@ -60,7 +60,7 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 `by` of `note` and the `news` of `chatContext`; `1.22.0` with the `version` of `okr`, the
 `contributions` of `keyResult` and the `count`, `progress` and `abandoned` of its `totals`; `1.23.0`
 with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and
-`specRow`).
+`specRow`; `1.24.0` with the `effort` of `specRow`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -768,8 +768,11 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.
 
-The `milestoneDetail` and `projectDetail` rows of stories carry their own `effort`, so the sum can
-be checked.
+The `milestoneDetail` and `projectDetail` rows of stories carry their own `effort`
+(`specRow.effort`: `{agent, human}` in minutes, null with no basis), so the sum can be checked.
+
+Where no attention is recorded, `status` gives no basis for it (`origin` null) and never an estimate
+of it; `cq specs effort <id>` is the read that estimates, and only the agent's minutes, from the history.
 
 ### What waits for each person
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import pathlib
 import sys
 import unittest
@@ -124,6 +125,15 @@ class TheDirectory(okrs.VerbFixture):
         ready = {"1": spec({"owner": "bia"}, stage="ready")}
         self.assertEqual(["ana"], [g["person"] for g in waiting.groups(
             waiting.entries(ready, [], cfg()), cfg())])
+
+
+class Contract(unittest.TestCase):
+    def test_the_row_of_a_scope_describes_its_effort(self):
+        schema = json.loads((pathlib.Path(__file__).resolve().parents[1]
+                             / "assets" / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
+        effort = schema["$defs"]["specRow"]["properties"]["effort"]
+        self.assertEqual({"agent", "human"}, set(effort["properties"]))
+        self.assertEqual("1.24.0", schema["x-version"])
 
 
 if __name__ == "__main__":
