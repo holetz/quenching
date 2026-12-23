@@ -89,8 +89,10 @@ def bucket_of(info: dict) -> str | None:
 
 def default_attention(info: dict) -> dict:
     """The ceiling of the attention with nothing fixed: 15 to decide and 15 to review up to 3
-    tasks, else (also with none yet) 30 and 30; `act` 0."""
-    part = 15 if bucket_of(info) == BUCKETS[0][2] else 30
+    tasks, else (also with none yet) 30 and 30; `act` 0. A descoped task does not count here,
+    while it still does in the history's band."""
+    live = [t for t in info.get("tasks") or [] if not t.get("descoped")]
+    part = 15 if bucket_of({"tasks": live}) == BUCKETS[0][2] else 30
     return {"decide": part, "review": part, "act": 0}
 
 

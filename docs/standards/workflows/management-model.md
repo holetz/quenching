@@ -703,7 +703,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   | 4 or more, or none yet | 30 | 30 | 0 |
 
   It is computed on read and never written, so it follows the task count; a descoped task does not
-  count. It is a ceiling for one spec, not a measure, and **is never summed**: `status`, totals,
+  count. A reader tells this ceiling from a pinned value by `origin: default`, not by `origin`
+  being filled. It is a ceiling for one spec, not a measure, and **is never summed**: `status`, totals,
   `service`, `rank`, the WSJF and the waiting view count recorded values alone. The portal names it
   an automatic ceiling. develop records `humanEffort` only for an exception: an action outside the
   system (`act` above 0) or a written reason to pass the default.

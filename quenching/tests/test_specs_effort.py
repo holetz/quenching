@@ -574,6 +574,17 @@ class TheVerb(unittest.TestCase):
                 self.assertEqual((part, part, 0, 2 * part, "default"), self.attention())
                 self.assertEqual(before, self.backend.read_specs(["1"])["1"]["text"])
 
+    def test_a_descoped_task_does_not_count_for_the_default_and_still_counts_for_the_history(self):
+        self.tasks(4)
+        info = self.backend.read_specs(["1"])["1"]
+        band = effort.bucket_of(info)
+        self.backend.write_spec(info, info["text"].replace(
+            "- [ ] 1.4 t\n", "- [x] 1.4 t — descoped: not needed\n"))
+        info = self.backend.read_specs(["1"])["1"]
+        self.assertTrue(info["tasks"][-1]["descoped"])
+        self.assertEqual((15, 15, 0, 30, "default"), self.attention())
+        self.assertEqual(("4-7", "4-7"), (band, effort.bucket_of(info)))
+
     def test_a_fixed_attention_hides_the_default_until_it_is_withdrawn(self):
         self.tasks(2)
         self.person_fixes()
