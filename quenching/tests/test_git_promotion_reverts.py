@@ -280,7 +280,8 @@ class Reverts(History):
                     (back,), _ = self.land("plan/20-x2", self.undo(undo, {"fix.txt": "fix\n"}
                                                                   if form == "with the fix" else None))
                     self.assertRefused({"20": [back, undo]})
-                self.by_hand({"a.txt": "a\n"})
+                # a copy that leaves the fix out keeps the spec listed (spec 2776)
+                self.by_hand({"a.txt": "a\n", **({"fix.txt": "fix\n"} if form == "with the fix" else {})})
 
     def test_brought_back_by_reverting_the_merge_of_the_revert_pr(self):
         _, merge = self.land("plan/20-x", self.put({"a.txt": "a\n"}))
