@@ -446,6 +446,29 @@ class DeliveryResults(unittest.TestCase):
                     body, skip="steps:\n- checkout: none\n", own="steps:\n- checkout: self\n")
                 self.assertEqual(missing, "delivery-checkout-missing" in [f[0] for f in findings])
 
+    def test_an_azure_checkout_the_file_cannot_settle_is_said_not_to_be_known(self):
+        steps = "jobs:\n- job: a\n  steps:\n"
+        run = "  - script: make\n"
+        deployment = "jobs:\n- deployment: a\n  strategy:\n    runOnce:\n      deploy:\n        steps:\n"
+        for name, body, expected in (
+                ("expression", steps + "  - checkout: ${{ parameters.repo }}\n" + run, "warning"),
+                ("value below", steps + "  - checkout:\n      none\n" + run, "error"),
+                ("self below", steps + "  - checkout:\n      self\n" + run, None),
+                ("comment", steps + "  # {checkout: none}\n  - script: make  # - checkout: none\n", None),
+                ("comment in a deployment", deployment + "        # {checkout: self}\n        - script: make\n",
+                 "error"),
+                ("other repository's steps", steps + "  - template: s.yml@tools\n" + run, "warning"),
+                ("missing steps", steps + "  - template: gone.yml\n" + run, "warning"),
+                ("dynamic steps", steps + "  - template: ${{ parameters.s }}\n" + run, "warning"),
+                ("unread after none", steps + "  - checkout: none\n  - template: gone.yml\n" + run, "error"),
+                ("unread variables", "jobs:\n- job: a\n  variables:\n  - template: gone.yml\n  steps:\n"
+                 + run, None),
+                ("unread jobs after", steps + run + "- template: gone.yml\n", None)):
+            with self.subTest(name):
+                _workflow, findings = self._azure(body)
+                found = [f[1] for f in findings if f[0] == "delivery-checkout-missing"]
+                self.assertEqual([expected] if expected else [], found)
+
     def test_azure_named_jobs_prove_dependency_chain(self):
         payload, code = self._run({
             "azure-pipelines.yml": (

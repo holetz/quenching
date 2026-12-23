@@ -21,7 +21,8 @@ _AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment|phase):\s*([^\s#]+)")
 _AZURE_NAME = re.compile(r"""(?:^\s*-\s+|[{,]\s*)["']?(?:stage|job|deployment|phase)["']?\s*:[ \t]*"""
                          r"""((?:\$\{\{.*?\}\}|[^\n,}])*)""", re.M)
 _AZURE_DEPLOYMENT = re.compile(r"^\s*-\s*deployment:")
-_AZURE_CHECKOUT = re.compile(r"""(?:^\s*-\s*|\{\s*)["']?checkout["']?\s*:\s*["']?([\w.\-]+)""")
+_AZURE_CHECKOUT = re.compile(r"""(?:^\s*-\s*(?:\{\s*)?|[\[,]\s*\{\s*)["']?checkout["']?\s*:[ \t]*"""
+                             r"""((?:\$\{\{.*?\}\}|[^,}\]])*)""")
 _AZURE_STAGE = re.compile(r"^\s*-\s*stage:\s*([^\s#]+)")
 _AZURE_RUNTIME_TASKS = {
     "UsePythonVersion": "python",
@@ -129,14 +130,15 @@ def _azure_stage_job_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
     return result
 
 
-def _azure_templates(lines: list[str]) -> list[str]:
-    """The `template:` entries that stand for stages or jobs of this file: the ones listed under
-    `stages:`, `jobs:`, `phases:` or `extends:`, through any `${{ if }}:` between them."""
+def _azure_templates(lines: list[str],
+                     under: tuple[str, ...] = ("stages", "jobs", "phases", "extends")) -> list[str]:
+    """The `template:` entries listed under one of the `under` keys, through any `${{ if }}:` between
+    them: by default the ones that stand for stages or jobs of this file."""
     found: list[str] = []
     for index, line in enumerate(lines):
         if not (values := line_templates(line)):
             continue
-        if re.match(r"^\s*(?:-\s+)?(?:stages|jobs|phases|extends)\s*:\s*[\[{]", line):
+        if re.match(rf"^\s*(?:-\s+)?(?:{'|'.join(under)})\s*:\s*[\[{{]", line):
             found += values
             continue
         match = re.match(r"^(\s*)(-\s+)?(?:\{|[\"']?template\b)", line)
@@ -151,7 +153,7 @@ def _azure_templates(lines: list[str]) -> list[str]:
             if parent.group(3).startswith("${{"):
                 width, item = len(parent.group(1)), bool(parent.group(2))
                 continue
-            if parent.group(3) in ("stages", "jobs", "phases", "extends"):
+            if parent.group(3) in under:
                 found += values
             break
     return found
@@ -211,26 +213,47 @@ def _azure_runtime_values(lines: list[str]) -> list[str]:
     return runtimes
 
 
-def _azure_checkouts(root: Path, relative: str, lines: list[str], seen: set[str]) -> list[str]:
-    """What each `checkout:` step of a job names, the steps of the templates it includes counted."""
-    found = [match.group(1).lower() for line in lines if (match := _AZURE_CHECKOUT.search(line))]
-    for line in lines:
-        for value in line_templates(line):
-            ref = None if is_dynamic(value) else local_ref(relative, value)
-            text = _read(root / ref)[0] if ref and ref not in seen else None
-            if text is not None:
-                seen.add(ref)
-                found += _azure_checkouts(root, ref, text.splitlines(), seen)
-    return found
+def _azure_checkouts(root: Path, relative: str, lines: list[str], seen: set[str]) -> tuple[list[str], bool]:
+    """What each `checkout:` step of a job names, the steps templates it includes counted, and whether
+    one of those templates could not be read."""
+    found: list[str] = []
+    unread = False
+    code = [_strip_comment(line) for line in lines if not line.lstrip().startswith("#")]
+    for index, line in enumerate(code):
+        if not (match := _AZURE_CHECKOUT.search(line)):
+            continue
+        value = match.group(1).strip()
+        if not value or value[0] in "|>":           # the value is on the next line
+            value = next((later.strip() for later in code[index + 1:] if later.strip()), "")
+        found.append(value.strip("'\"").lower())
+    for value in _azure_templates(lines, ("steps",)):
+        ref = None if is_dynamic(value) else local_ref(relative, value)
+        if ref in seen:
+            continue
+        text = _read(root / ref)[0] if ref else None
+        if text is None:
+            unread = True
+            continue
+        seen.add(ref)
+        nested, missed = _azure_checkouts(root, ref, text.splitlines(), seen)
+        found += nested
+        unread = unread or missed
+    return found, unread
 
 
-def _azure_has_source(root: Path, relative: str, lines: list[str]) -> bool:
+def _azure_has_source(root: Path, relative: str, lines: list[str]) -> bool | None:
     """Azure's default: a job with no `checkout` step checks out `self`, a deployment job does not
-    (learn.microsoft.com/azure/devops/pipelines/yaml-schema/steps-checkout)."""
-    checkouts = _azure_checkouts(root, relative, lines, set())
-    if checkouts:
-        return "self" in checkouts
-    return not (lines and _AZURE_DEPLOYMENT.match(lines[0]))
+    (learn.microsoft.com/azure/devops/pipelines/yaml-schema/steps-checkout). `None` when what is read
+    cannot say: a checkout named by an expression, or an ordinary job with a steps template unread."""
+    checkouts, unread = _azure_checkouts(root, relative, lines, set())
+    if "self" in checkouts:
+        return True
+    if any(not re.fullmatch(r"[\w.\-]+", value) for value in checkouts):
+        return None
+    deployment = bool(lines and _AZURE_DEPLOYMENT.match(lines[0]))
+    if unread and "none" not in checkouts and not deployment:
+        return None
+    return not checkouts and not deployment
 
 
 def _provider_job_blocks(lines: list[str], kind: str) -> list[tuple[str, list[str]]]:
@@ -512,8 +535,9 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
                                    if kind == "azure-pipelines" else ([], set(), []))
     details = tuple(_job(block, name, kind) for name, block in job_blocks)
     if kind == "azure-pipelines":
-        details = tuple(replace(job, checkout=_azure_has_source(root, relative, block))
-                        for job, (_name, block) in zip(details, job_blocks))
+        sources = [_azure_has_source(root, relative, block) for _name, block in job_blocks]
+        details = tuple(replace(job, checkout=source is True, checkout_unknown=source is None)
+                        for job, source in zip(details, sources))
     jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
     return Workflow(
         relative,

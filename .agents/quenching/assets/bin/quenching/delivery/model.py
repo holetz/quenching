@@ -46,9 +46,13 @@ class Job:
     active: bool = True
     # Directories an ``actions/download-artifact`` step fills: evidence, not part of the payload.
     downloads: tuple[str, ...] = ()
+    # The file does not say whether the source is there.
+    checkout_unknown: bool = False
 
     def as_dict(self) -> dict[str, Any]:
+        unknown = {"checkoutUnknown": True} if self.checkout_unknown else {}
         return {
+            **unknown,
             "name": self.name,
             "needs": list(self.needs),
             "commands": list(self.commands),

@@ -301,9 +301,11 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 or any(action.startswith("./") for action in job.actions)):
             findings.append(_finding(
                 "delivery-checkout-missing",
-                f"job `{job.name}` runs commands without checkout provenance" + note,
+                (f"job `{job.name}` runs commands and it is not known whether the source is checked out"
+                 if job.checkout_unknown else
+                 f"job `{job.name}` runs commands without checkout provenance") + note,
                 workflow.path,
-                severity=soft,
+                severity="warning" if job.checkout_unknown else soft,
             ))
         if job.active and _needs_runtime(job.commands) and not job.setup:
             findings.append(_finding(
