@@ -12,7 +12,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, find_pipelines,
-                                         may_name, template_refs)
+                                         may_name, template_refs, templates_by_expression)
 
 
 class Classify(unittest.TestCase):
@@ -56,6 +56,25 @@ class Classify(unittest.TestCase):
             "- hosts: all\n  tasks: []\n", "extends: base\nrules: {}\n", "variables: {}\njob: x\n",
             "{{- if .x }}\napiVersion: v1\n{{- end }}\n", "list: [\n  a\n]\nother: {\n}\n",
             "/path/{id}:\n  get: {}\n", "text: |\n  steps: []\n", "url:port: x\n"))
+
+    def test_a_lone_extends_or_variables_of_strings_is_another_tools_file(self):
+        self._all(None, (
+            "extends: eslint:recommended\n", "extends: 'standard'  # note\n", "# c\n---\nextends: base\n",
+            "extends: [a, \"plugin:x/recommended\"]\n", "extends:\n- airbnb\n- plugin:x/recommended\n",
+            "extends:\n  - a\n", "variables: [a, b]\n", "variables:\n- a\n"))
+
+    def test_a_lone_extends_or_variables_in_doubt_stays_unknown(self):
+        self._all(UNKNOWN, (
+            "extends:\n", "extends: {template: a.yml}\n", "extends:\n  template: a.yml\n",
+            "extends:\n  parameters: {}\n", "extends: ${{ parameters.x }}\n", "extends: *base\n",
+            "extends: |\n  a\n", "extends:\n  a\n", "extends: [{template: a.yml}]\n", "extends: []\n",
+            "extends:\n- template: a.yml\n", "extends: a\nparameters: []\n", "extends: a\n  b\n",
+            "variables:\n- name: a\n  value: b\n", "variables:\n- group: g\n", "variables:\n- template: a.yml\n",
+            "variables:\n  a: b\n", "variables: []\n", "variables:\n- *v\n", "variables:\n- ${{ x }}\n",
+            'variables: ["group":secrets]\n', 'variables: ["template":"inc/vars2.txt"]\n',
+            "variables: [? group : g]\n", "variables:\n- ? group\n  : g\n", "variables:\n- ? group\n",
+            'variables:\n- "group":secrets\n', "variables:\n- 'group' : g\n", 'extends: "a\n', "extends: 'a\n",
+            'extends: ["a]\n', 'extends: "a" b\n', "extends: a]\n", "variables: [a]]\n", "extends: @x\n"))
 
 
 class TemplateRefs(unittest.TestCase):
@@ -131,6 +150,38 @@ class FindPipelines(unittest.TestCase):
     def test_an_included_file_with_a_trigger_is_a_pipeline_of_its_own(self):
         self.assertEqual({"a.yml": ["b.yml"], "b.yml": []}, self._find({
             "a.yml": "steps:\n- template: b.yml\n", "b.yml": "trigger: [main]\nsteps:\n- script: x\n"}))
+
+    def test_a_dynamic_path_removes_no_file_and_marks_whole_segments_only(self):
+        steps = "steps:\n- script: x\n"
+        each = "steps:\n- template: ${{ parameters.x }}/build.yml\n"
+        files = {"ci/p.yml": "trigger: [main]\n" + each, "a/build.yml": each, "b/build.yml": each,
+                 "build.yml": steps, "other/nightly-build.yml": steps, "services/api/prebuild.yml": steps,
+                 "own/build.yml": "trigger: [main]\n" + steps}
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            found = find_pipelines(root)
+            marked = templates_by_expression(root, found)
+        self.assertEqual(sorted(files), sorted(found))
+        self.assertEqual({"a/build.yml": ["b/build.yml", "ci/p.yml"], "b/build.yml": ["a/build.yml", "ci/p.yml"],
+                          "build.yml": ["a/build.yml", "b/build.yml", "ci/p.yml"]}, marked)
+
+    def test_a_dynamic_path_with_no_text_of_its_own_marks_nothing(self):
+        steps = "steps:\n- script: x\n"
+        for ref, marked in (("${{ parameters.path }}", []), ("${{ parameters.name }}.yml", []),
+                            ("steps/${{ parameters.os }}.yml", ["ci/steps/linux.yml"]),
+                            ("${{ parameters.os }}-run.yml", ["ci/linux-run.yml"]),
+                            ("run.yml@${{ parameters.r }}", []), ("../../${{ x }}/a.yml", [])):
+            files = {"ci/p.yml": f"steps:\n- template: {ref}\n", "ci/steps/linux.yml": steps,
+                     "ci/linux-run.yml": steps, "ci/steps/linux/deep.yml": steps}
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as raw:
+                root = pathlib.Path(raw)
+                for name, text in files.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text, encoding="utf-8")
+                self.assertEqual(marked, list(templates_by_expression(root, find_pipelines(root))))
 
 
 if __name__ == "__main__":

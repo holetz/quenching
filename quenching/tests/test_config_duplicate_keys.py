@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401
+import test_specs_git_backend as store
 
 from quenching.common.doctor import _config_line, config_report
 from quenching.common.jsonkeys import loads_noting_duplicates
@@ -66,6 +69,20 @@ class Readers(unittest.TestCase):
         done = self.cq("deploy", "--target", str(self.repo), "--json")
         self.assertNotEqual(2, done.returncode, done.stdout + done.stderr)
         self.assertIn("shared.hooks", " ".join(json.loads(done.stdout)["warnings"]))
+
+
+class UnreadStore(store.GitStoreFixture):
+    def test_a_repeated_key_and_a_refused_store_read_are_both_said(self):
+        path = self.clone("a")
+        config = Path(path) / ".agents" / "quenching.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('{"backend": "git", "shared": {"hooks": {}, "hooks": {}}}',
+                          encoding="utf-8")
+        os.rename(self.remote, self.remote + ".gone")
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            said = " ".join(effective(path)["warnings"])
+        self.assertIn("shared.hooks", said)
+        self.assertIn("refused", said)
 
 
 class ThisRepository(unittest.TestCase):

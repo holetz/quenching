@@ -268,6 +268,11 @@ class Portal:
             return {"state": "unknown", "waiting": 0, "text": "", "source": panel.source,
                     "reason": f"o resumo falhou: {type(exc).__name__}"}
 
+    def _store_read(self) -> dict:
+        """`{"storeRead": …}` while the store's last fetch stands refused, else {}."""
+        notice = getattr(self.store, "read_notice", lambda: None)()
+        return {"storeRead": notice} if notice else {}
+
     def shell(self) -> dict:
         ctx = self.context()
         found = brand.read(self.root)
@@ -290,7 +295,7 @@ class Portal:
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
                 "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
                 "store": getattr(self.store, "name", "") or "",
-                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY]}
+                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read()}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)
@@ -299,7 +304,11 @@ class Portal:
             return _error(404, "sp-portal-not-found", f"no read {name} on panel {panel_id}")
         try:
             with self.lock:
-                return _validated(headers, read(self.context(), query))
+                answer = read(self.context(), query)
+                notice = self._store_read()
+                if notice and isinstance(answer, dict):
+                    answer = {**answer, **notice}
+                return _validated(headers, answer)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
 

@@ -122,7 +122,9 @@ six checks (`store`, `types`, `push`, `ghAuth`, `ci`, `claims`) in the round blo
 `fail` (or `skipped`, the probe not run) → the remote refuses the reservation refs, or nothing proved it accepts them: the round runs unreserved (execute reports its
 exit 2 and builds), and the report says another machine could pick the same spec. `mergesAllowed:
 false` (CI unavailable) → steps 4–5 plan no merges and no chain that depends on a merge, and the
-report says why. Read the
+report says why. `warnings` (on Azure DevOps, the integration branch whose PRs no build policy
+validates, or whose policies could not be read) → each one goes verbatim into the round block and
+the report, before the first merge. Read the
 round record first: an `open` round whose start ref is still reachable from `main` resumes at its
 recorded next step and keeps its `launches`; any other record opens a new round. Record the
 round's start ref: `git rev-parse main`.

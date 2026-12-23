@@ -230,6 +230,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/base.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/build_policy.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
