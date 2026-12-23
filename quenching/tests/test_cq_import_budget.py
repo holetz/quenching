@@ -12,21 +12,53 @@ import unittest
 
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 
-# Unique modules of `specs status`, the larger of the two paths, with `-S`: 208 on 3.11, 206 on 3.12,
-# 209 on 3.13, 219 on 3.14. The standard library's imports are what move it; the package's own stay
-# at 80 on all four, so they get their own ceiling. Each ceiling is the worst measure plus 1.
+# Unique modules with `-S`, on 3.11 / 3.12 / 3.13 / 3.14. Each ceiling is the worst measure plus 1.
+# The standard library's imports move the total; the package's own do not vary across the four.
+# `specs status --root <empty dir>` refuses (exit 2): 208 / 206 / 209 / 219, package 80.
 MODULE_CEILING = 220
 PACKAGE_CEILING = 81
+# `specs status --spec 1` on a git store (exit 0): 213 / 211 / 214 / 224, package 83.
+STATUS_MODULE_CEILING = 225
+STATUS_PACKAGE_CEILING = 84
 FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal",
              "quenching.mcp.catalog")  # the verb suggestion's, on a usage error alone
 
 
-def imported_modules(*argv: str) -> set[str]:
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+def base_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+
+
+def scratch_store(tmp: str) -> tuple[str, dict[str, str]]:
+    """`(checkout, env)`: a git store with one spec. `origin` is a bare repository on disk and the
+    user's git configuration is off, so no URL can lead `cq` to a tracker."""
+    env = {k: v for k, v in base_env().items() if not k.startswith(("GIT_", "QUENCHING_"))}
+    env.update(XDG_CACHE_HOME=os.path.join(tmp, "cache"), LOCALAPPDATA=os.path.join(tmp, "cache"),
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_AUTHOR_NAME="fixture", GIT_AUTHOR_EMAIL="fixture@example.test",
+               GIT_COMMITTER_NAME="fixture", GIT_COMMITTER_EMAIL="fixture@example.test")
+    origin, work = os.path.join(tmp, "origin.git"), os.path.join(tmp, "work")
+
+    def run(*argv: str, cwd: str = tmp) -> None:
+        subprocess.run(argv, cwd=cwd, capture_output=True, env=env, timeout=120, check=True)
+
+    run("git", "init", "-q", "--bare", origin)
+    run("git", "init", "-q", work)
+    run("git", "remote", "add", "origin", origin, cwd=work)
+    os.makedirs(os.path.join(work, ".agents"))
+    pathlib.Path(work, ".agents", "quenching.json").write_text('{"backend": "git"}', "utf-8")
+    run(sys.executable, str(CQ), "specs", "new", "one", cwd=work)
+    return work, env
+
+
+def imported_modules(*argv: str, exit_code: int = 0, env: dict[str, str] | None = None) -> set[str]:
     # `-S` skips `site`: a bare interpreter loads `_distutils_hack`, `apport_python_hook` and
     # `usercustomize` that the gate's venv python does not, which moved the count by 2 (232 vs 230).
     result = subprocess.run([sys.executable, "-S", "-X", "importtime", str(CQ), *argv],
-                            capture_output=True, env=env, timeout=120)
+                            capture_output=True, env=env or base_env(), timeout=120)
+    # The exit says which path was measured: a refusal imports less than an answer.
+    if result.returncode != exit_code:
+        raise AssertionError(f"`cq {' '.join(argv)}` exited {result.returncode}, not {exit_code}: "
+                             f"{result.stdout.decode('utf-8', 'replace')[-500:]}")
     lines = result.stderr.decode("utf-8", "replace").splitlines()
     # A set: `importtime` prints a second line for a module imported again.
     return {line.rsplit("|", 1)[1].strip() for line in lines
@@ -35,20 +67,29 @@ def imported_modules(*argv: str) -> set[str]:
 
 
 class CqImportBudget(unittest.TestCase):
-    def assert_budget(self, modules: set[str]) -> None:
+    def assert_budget(self, modules: set[str], ceiling: int = MODULE_CEILING,
+                      package_ceiling: int = PACKAGE_CEILING) -> None:
         self.assertTrue(modules, "no `-X importtime` output was parsed")
-        self.assertLessEqual(len(modules), MODULE_CEILING, f"{len(modules)} modules imported")
+        self.assertLessEqual(len(modules), ceiling, f"{len(modules)} modules imported")
         package = [m for m in modules if m.split(".")[0] == "quenching"]
-        self.assertLessEqual(len(package), PACKAGE_CEILING, f"{len(package)} package modules imported")
+        self.assertLessEqual(len(package), package_ceiling, f"{len(package)} package modules imported")
         heavy = sorted(modules & set(FORBIDDEN))
         self.assertEqual(heavy, [], f"imported eagerly on a common call: {heavy}")
 
     def test_specs_help_stays_inside_the_budget(self):
         self.assert_budget(imported_modules("specs", "--help"))
 
-    def test_specs_status_stays_inside_the_budget(self):
+    def test_specs_status_refusal_stays_inside_the_budget(self):
         with tempfile.TemporaryDirectory() as root:
-            self.assert_budget(imported_modules("specs", "status", "--root", root, "--json"))
+            self.assert_budget(imported_modules("specs", "status", "--root", root, "--json",
+                                                exit_code=2))
+
+    def test_specs_status_of_a_spec_stays_inside_the_budget(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows: git's read-only objects
+            work, env = scratch_store(tmp)
+            modules = imported_modules("specs", "status", "--spec", "1", "--root", work, "--json",
+                                       env=env)
+        self.assert_budget(modules, STATUS_MODULE_CEILING, STATUS_PACKAGE_CEILING)
 
     def test_dispatch_resolves_each_row_to_a_function(self):
         sys.path.insert(0, str(CQ.parent))
