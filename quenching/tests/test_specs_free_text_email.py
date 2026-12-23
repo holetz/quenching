@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -65,6 +66,22 @@ class TheExemption(unittest.TestCase):
                      "git@example.com:./repo"):
             with self.subTest(text=text):
                 self.assertFalse(has_email(text))
+
+
+class TheLinearTime(unittest.TestCase):
+    SIZE = 1_000_000
+
+    def test_a_megabyte_is_checked_at_once(self):
+        half = self.SIZE // 2
+        for name, text in (("no-at", "a" * self.SIZE), ("domain", "a@" + "a" * self.SIZE),
+                           ("local", "a" * self.SIZE + "@a"), ("labels", "a@" + "a." * half),
+                           ("ats", "a@" * half), ("remotes", " git@a:" * (self.SIZE // 8)),
+                           ("dots", "git@a:" + "." * self.SIZE)):
+            with self.subTest(name=name):
+                started = time.monotonic()
+                has_email(text)
+                redact_email(text)
+                self.assertLess(time.monotonic() - started, 10)
 
 
 class TheVerbs(unittest.TestCase):

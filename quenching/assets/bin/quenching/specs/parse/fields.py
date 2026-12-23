@@ -37,14 +37,34 @@ def scalar_break(value: str) -> str | None:
 _OPENER = "[\"'`(\\[{<\u201c\u2018\u00ab]"
 _GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_OPENER}git@))"
                          r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
-_EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]*")
+# An address is looked for from each `@` outwards: no character is read by two of them, so the time
+# grows with the text and no faster, where one regex over the whole address read it quadratically.
+_RUN = re.compile(r"[^\s@<>]*")
+
+
+def _addresses(part: str):
+    """The `(start, end)` of each address of `part`, left to right and never overlapping."""
+    flipped, end = part[::-1], 0
+    at = part.find("@")
+    while at >= 0:
+        start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
+        domain = _RUN.match(part, at + 1).group()
+        if start < at and "." in domain[1:]:
+            end = at + 1 + len(domain)
+            yield start, end
+        at = part.find("@", at + 1)
 
 
 def redact_email(value: str) -> str:
     """`value` with `<e-mail>` where an address stands."""
     parts = _GIT_REMOTE.split(value)
-    return "".join(part if i % 2 else _EMAIL.sub("<e-mail>", part)
-                   for i, part in enumerate(parts))
+    for i in range(0, len(parts), 2):
+        out, last = [], 0
+        for start, end in _addresses(parts[i]):
+            out += [parts[i][last:start], "<e-mail>"]
+            last = end
+        parts[i] = "".join([*out, parts[i][last:]])
+    return "".join(parts)
 
 
 def has_email(value) -> bool:
