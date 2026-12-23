@@ -38,6 +38,71 @@ class Coverage(unittest.TestCase):
         self.assertEqual(found, [("a.md", "specs_show", "bogus"), ("b.md", "specs_show", "bogus"),
                                  ("c.md", "specs_show", "bogus")])
 
+    def test_an_option_is_checked_against_the_tool_that_runs_it(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`cq specs status 3 --fields stage`; `cq specs status --specs 3,4`; "
+                     "`cq specs status --epic 3 --contract management/v1`; "
+                     "`cq specs section 3 Tasks --write --scope global`; "
+                     "`cq specs section 3 --moment build`")]), [])
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`cq specs status --epic 3 --fields stage`"),
+            ("b.md", "`cq specs section 3 Tasks --write --moment build`"),
+            ("c.md", "`cq git commit --subject s --bogus`")]),
+            [("a.md", "specs_epic_progress", "fields"), ("b.md", "specs_section_write", "moment"),
+             ("c.md", "git_commit", "bogus")])
+
+    def test_every_hand_written_tool_runs_the_verb_and_option_it_is_paired_with(self):
+        calls = {"specs_list": {}, "specs_status": {"spec": 3}, "specs_show": {"spec": 3},
+                 "specs_section": {"spec": 3, "heading": "Tasks"}, "specs_next": {},
+                 "specs_epic_progress": {"epic": 3}, "specs_create": {"name": "n"},
+                 "specs_section_write": {"spec": 3, "heading": "Tasks"},
+                 "specs_record": {"spec": 3, "name": "run", "fields": {"state": "done"}},
+                 "specs_task": {"spec": 3, "action": "check", "task": "1.1"},
+                 "specs_epic_add": {"epic": 3, "spec": 4}, "specs_link_add": {"epic": 3, "spec": 4},
+                 "specs_link_remove": {"epic": 3, "spec": 4},
+                 "specs_discover": {"spec": 3, "text": "t"}, "specs_promote": {"spec": 3},
+                 "specs_push": {}}
+        builders = {name: row[2] for name, row in (*specs_mcp.TOOLS.items(),
+                                                   *specs_mcp.WRITES.items())}
+        self.assertEqual(set(calls), set(builders))
+        for path, names in coverage.serving().items():
+            names = [n for n in names if n in builders]
+            if not names:
+                continue
+            with self.subTest(path):
+                defaults = [n for n in names if n not in specs_mcp.SELECTS]
+                self.assertEqual(len(defaults), 1, "one default per verb path; SELECTS the rest")
+                selectors = {f"--{specs_mcp.SELECTS[n]}" for n in names if n in specs_mcp.SELECTS}
+                for name in names:
+                    argv = builders[name](calls[name])
+                    self.assertEqual(tuple(argv[:len(path) - 1]), path[1:], name)
+                    own = specs_mcp.SELECTS.get(name)
+                    self.assertEqual(selectors & set(argv), {f"--{own}"} if own else set(), name)
+
+    def test_every_cli_option_of_a_covered_verb_has_a_parameter_or_a_reason(self):
+        self.assertEqual(coverage.unpublished_options(), [], "publish it on the tool, or add it "
+                         "to OMITTED (quenching/mcp/coverage.py) with its reason")
+
+    def test_every_omitted_option_exists_and_stays_unpublished(self):
+        params, serving = coverage._tool_params(), coverage.serving()
+        for key, reason in coverage.OMITTED.items():
+            path, opt = key[:-1], key[-1]
+            with self.subTest(key):
+                self.assertTrue(reason.strip())
+                options = {}
+                for name in serving[path]:
+                    options.update(coverage._options(path, name))
+                    self.assertNotIn(options.get(opt), params[name])
+                self.assertIn(opt, options)
+
+    def test_the_front_options_reach_the_cli_and_only_the_front(self):
+        self.assertEqual(specs_mcp.TOOLS["specs_next"][2]({"order": "priority",
+                                                           "include_claimed": True}),
+                         ["next", "--front", "--order", "priority", "--include-claimed"])
+        for args in ({"epic": 3, "include_claimed": True}, {"spec": 3, "order": "rank"}):
+            with self.subTest(args), self.assertRaises(specs_mcp.ToolArgs):
+                specs_mcp.TOOLS["specs_next"][2](args)
+
     def test_specs_show_full_is_cited_and_served(self):
         self.assertEqual(coverage.uncited_options([
             ("a.md", "`cq specs show --spec 3 --full --json`; `specs_read(verb=\"show\", spec=3, full=true)`")]), [])

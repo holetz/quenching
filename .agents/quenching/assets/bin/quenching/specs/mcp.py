@@ -49,6 +49,7 @@ from quenching.specs.parse import PHASES
 
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 MOMENTS = ("decision", "build", "close")
+ORDERS = ("rank", "priority")
 SCOPES = ("global", "current")
 
 DOC_WHOLE = 24_000
@@ -240,16 +241,21 @@ def _next(args: dict) -> list[str]:
     if sum(x is not None and x != "" for x in (epic, spec, milestone)) > 1:
         raise ToolArgs("give one of `epic`, `spec` or `milestone`")
     scope, autonomous = _scope(args), _flag(args, "autonomous")
+    order = _choice(args, "order", ORDERS)
+    front = (["--order", order] if order else []) + (
+        ["--include-claimed"] if _flag(args, "include_claimed") else [])
     limit, offset = _page(args)
     if scope and (epic or spec or milestone):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
+    if front and (epic or spec or milestone):
+        raise ToolArgs("`order` and `include_claimed` belong to the front only")
     if epic or milestone:
         asked = ["--epic", epic] if epic else ["--milestone", milestone]
         return ["next", *asked, "--limit", str(limit), "--offset", str(offset),
                 *(["--autonomous"] if autonomous else [])]
     if spec:
         return ["next", "--spec", spec]
-    return ["next", "--front", *scope]
+    return ["next", "--front", *scope, *front]
 
 
 def _epic(args: dict) -> list[str]:
@@ -341,7 +347,11 @@ TOOLS: dict[str, tuple] = {
         "narrow the front to a scope.",
         _schema({"spec": SPEC, "epic": SPEC, "milestone": {"type": "string"}, **PAGE, **SCOPE,
                  "autonomous": {"type": "boolean", "description":
-                                "with `epic`/`milestone`: also the specs below approved"}}),
+                                "with `epic`/`milestone`: also the specs below approved"},
+                 "order": {"type": "string", "enum": list(ORDERS),
+                           "description": "the front's ordering (default rank)"},
+                 "include_claimed": {"type": "boolean", "description":
+                                     "the front also lists specs another machine holds"}}),
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
@@ -720,6 +730,9 @@ COVERS: dict[str, tuple[str, ...]] = {
     "specs_link_add": ("link", "add"), "specs_link_remove": ("link", "remove"),
     "specs_discover": ("discover",), "specs_promote": ("promote",), "specs_push": ("push",),
 }
+# Where two tools serve one verb path, the CLI option that sends a call to this one: its builder
+# always passes it, and the other never does.
+SELECTS = {"specs_epic_progress": "epic", "specs_section_write": "write"}
 
 
 REPAIR = ("reload the MCP server (a deploy made after it started leaves its loaded modules older "
