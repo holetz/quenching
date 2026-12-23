@@ -6,6 +6,7 @@ import contextlib
 import io
 import itertools
 import json
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -87,9 +88,10 @@ class TheVerb(unittest.TestCase):
         backend.create_spec("plans", text)
         sid = max(backend.docs)
         buf = io.StringIO()
+        # A root of its own: the checkout the suite runs in may not resolve its declared git flow.
         with patch.object(fields_module, "open_backend", return_value=(backend, {})), \
-                contextlib.redirect_stdout(buf):
-            code = cli.main(["record", str(sid), *argv, "--json"])
+                tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(buf):
+            code = cli.main(["--root", root, "record", str(sid), *argv, "--json"])
         return code, json.loads(buf.getvalue()), backend.docs[sid][1]
 
     def test_supersede_with_a_pr_number_keeps_the_whole_branch_record(self):

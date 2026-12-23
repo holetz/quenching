@@ -85,9 +85,12 @@ class TheBranchSupersede(_Workspace):
         write.assert_not_called()
 
     def test_the_worktree_stamp_of_a_resumed_branch_succeeds(self):
-        for _ in range(2):
-            stamp = worktree._stamp_branch(str(self.spec), "main", self.old)
-            self.assertEqual(stamp, {"ok": True, "value": {"base": "main", "work": self.old}})
+        # The stamp resolves its root from the cwd, and the checkout the suite runs in may not
+        # resolve its declared git flow.
+        with mock.patch.object(worktree, "find_repo_root", lambda _cwd: self.root):
+            for _ in range(2):
+                stamp = worktree._stamp_branch(str(self.spec), "main", self.old)
+                self.assertEqual(stamp, {"ok": True, "value": {"base": "main", "work": self.old}})
 
     def test_a_restamp_differing_in_one_field_is_still_write_once(self):
         self.stamp_branch()
