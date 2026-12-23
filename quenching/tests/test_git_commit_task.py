@@ -17,6 +17,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git import main as git_main
+from quenching.git.slots import has_own_work
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
@@ -198,6 +199,30 @@ class Interrupted(CommitCase):
             code, out = self.commit(*self.ARGS)
         self.assertEqual((130, self.head()), (code, out["sha"]), out)
         self.assertIn(f"--commit {self.head()}", out["retry"])
+
+    def test_the_reflog_still_reads_as_a_commit_of_the_branch(self):
+        git(self.repo, "checkout", "-qb", "plan/1-y")
+        code, _ = self.commit(*self.ARGS[:2])
+        self.assertEqual(0, code)
+        self.assertTrue(has_own_work(self.repo, "plan/1-y"))
+        entry = git(self.repo, "reflog", "show", "-1", "--format=%gs", "plan/1-y")
+        self.assertRegex(entry, rf"^commit \(quenching [0-9a-f]+\): {SUBJECT}$")
+
+    def test_the_first_commit_of_a_branch_reads_as_initial(self):
+        git(self.repo, "checkout", "-q", "--orphan", "fresh")
+        git(self.repo, "rm", "-rq", "--cached", ".")
+        code, out = self.commit(*self.ARGS[:2])
+        self.assertEqual((0, self.head()), (code, out.get("sha")), out)
+        self.assertTrue(git(self.repo, "reflog", "show", "--format=%gs", "fresh")
+                        .startswith("commit (initial) (quenching "))
+
+    def test_a_reset_a_hook_runs_is_not_taken_for_the_commit(self):
+        self.write("seed.txt", "two\n")
+        git(self.repo, "commit", "-qam", "second")
+        self.hook("pre-commit", 'git reset -q --soft "HEAD~1"')
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, " "), (code, self.task()["state"]), out)
+        self.assertNotIn("sha", out)
 
     def test_another_commit_on_head_is_not_taken_for_this_one(self):
         self.hook("post-commit", self.other_commit())

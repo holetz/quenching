@@ -145,10 +145,17 @@ def _head() -> str | None:
 def _landed(marker: str, done: subprocess.CompletedProcess | None) -> str | None:
     """The sha of the commit THIS call made, None when it made none, `""` when it made one whose
     sha cannot be read. The reflog entry carries the call's own marker, so a commit that another
-    process, or a hook, put on HEAD is never taken for it."""
-    log = _git("log", "-g", "--format=%H %gs", "-n", "200", "HEAD")
-    own = [line.split(" ", 1)[0] for line in log.stdout.splitlines()
-           if line.partition(" ")[2].startswith(marker)]
+    process, or a hook, put on HEAD is never taken for it. A hook's `git reset` inherits the marker
+    too, so the entry must also name the subject of the commit it points at."""
+    log = _git("log", "-g", "--format=%H%x1f%gs%x1f%s", "-n", "200", "HEAD")
+    own = []
+    for line in log.stdout.split("\n"):
+        sha, _, rest = line.partition("\x1f")
+        entry, _, subject = rest.partition("\x1f")
+        head, found, said = entry.partition(f"{marker}: ")
+        # git squeezes the whitespace of a reflog message.
+        if found and not head and " ".join(subject.split()).startswith(" ".join(said.split())):
+            own.append(sha)
     if own:
         return own[-1]          # the oldest: a hook that commits inherits the marker
     if done is not None and done.returncode == 0:
@@ -386,7 +393,9 @@ def cmd_commit(args) -> int:
         return _refused(args.json, bad, "git-commit-path")
     snapshot = _index_snapshot() if names else None
     before = _head()
-    marker = f"quenching-commit-{uuid.uuid4().hex}"
+    # The reflog action stays a `commit`: `has_own_work` and the audit read it by that prefix.
+    kind = "commit (initial)" if before == "" else "commit"
+    marker = f"{kind} (quenching {uuid.uuid4().hex[:12]})"
     done = sha = interrupted = None
     attempted = False
     note = ""
