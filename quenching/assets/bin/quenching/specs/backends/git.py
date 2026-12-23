@@ -431,37 +431,57 @@ class GitBackend(SpecBackend):
             print(f"warning: {self.pending_unread}", file=sys.stderr)
             return None
 
-    def _started_here(self) -> bool:
-        """Whether this repository was started here and holds nothing that came from a remote.
-        A clone or a CI checkout is not, and neither is anything this cannot tell: it takes an
-        unborn HEAD with no refs, or a HEAD whose history begins with `commit (initial)`."""
+    def _remote_sign(self) -> str | None:
+        """What says something may have come from a remote, or None for a repository started here
+        that holds nothing from one: an unborn HEAD with no refs, or a HEAD whose history begins
+        with `commit (initial)`. Whatever git does not answer is a sign too."""
         code, out, _ = self._git("rev-parse", "--git-common-dir")
         common = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
         if code != 0 or not os.path.isdir(common):
-            return False
+            return "git did not locate the repository"
         code, out, _ = self._git("for-each-ref", "--format=%(refname)")
+        if code != 0:
+            return "git did not list the refs"
         refs = out.decode("utf-8", "replace").split()
-        if code != 0 or any(ref.startswith("refs/remotes/") for ref in refs):
-            return False
+        tracked = next((ref for ref in refs if ref.startswith("refs/remotes/")), None)
+        if tracked:
+            return f"a remote-tracking ref exists ({tracked})"
+        if os.path.exists(os.path.join(common, "shallow")):
+            return "the repository is shallow"
         worktrees = os.path.join(common, "worktrees")
         linked = os.listdir(worktrees) if os.path.isdir(worktrees) else []
-        fetched = [os.path.join(common, "shallow"), os.path.join(common, "FETCH_HEAD"),
-                   *(os.path.join(worktrees, name, "FETCH_HEAD") for name in linked)]
-        if any(os.path.exists(path) for path in fetched):
-            return False
+        for folder in (common, *(os.path.join(worktrees, name) for name in linked)):
+            try:
+                # A fetch that failed leaves the file empty: nothing came with it.
+                if os.path.getsize(os.path.join(folder, "FETCH_HEAD")):
+                    return "a non-empty FETCH_HEAD exists"
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return "FETCH_HEAD could not be read"
         # A clone of an empty repository tracks a branch of it; a bare or mirror clone is bare.
         code, out, _ = self._git("config", "--local", "--get-regexp",
                                  r"^(branch\..*\.remote|remote\..*\.mirror|core\.bare)$")
-        if code not in (0, 1) or any(line != "core.bare false"
-                                     for line in out.decode("utf-8", "replace").splitlines()):
-            return False
-        try:
-            with open(os.path.join(common, "logs", "HEAD"), encoding="utf-8",
-                      errors="replace") as handle:
-                first = handle.readline()
-        except OSError:
-            return not any(ref.startswith(("refs/heads/", "refs/tags/")) for ref in refs)
-        return first.partition("\t")[2].startswith("commit (initial)")
+        if code not in (0, 1):
+            return "git did not read the configuration"
+        set_by_clone = [line for line in out.decode("utf-8", "replace").splitlines()
+                        if line != "core.bare false"]
+        if set_by_clone:
+            return f"the git configuration sets `{'`, `'.join(set_by_clone)}`"
+        code, _, _ = self._git("rev-parse", "--verify", "--quiet", "main-worktree/HEAD")
+        if code == 1:                   # unborn
+            other = next((ref for ref in refs if not ref.startswith(PENDING_PREFIX)), None)
+            return f"refs exist while HEAD is unborn ({other})" if other else None
+        if code != 0:
+            return "git did not answer for HEAD"
+        code, out, _ = self._git("log", "-g", "--no-show-signature", "--format=%gs",
+                                 "main-worktree/HEAD")
+        history = out.decode("utf-8", "replace").splitlines()
+        if code != 0 or not history:
+            return "HEAD has a commit and no reflog"
+        if not history[-1].startswith("commit (initial)"):
+            return "the HEAD history does not begin with `commit (initial)`"
+        return None
 
     def held_config(self) -> dict:
         """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
@@ -478,14 +498,16 @@ class GitBackend(SpecBackend):
         else:
             ref = None
         # No pushed tip and no answer from the remote: what it declares is unknown.
-        self.never_reached = bool(self.read_refusal and ref != self.tracking_ref
-                                  and self._started_here())
+        unread = bool(self.read_refusal) and ref != self.tracking_ref
+        sign = self._remote_sign() if unread else None
+        self.never_reached = unread and sign is None
         if ref is None:
             if self.read_refusal and not self.never_reached:
                 raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
                                f"'{self.branch}', so whether the repository has a store, and what "
                                f"it allows, is unknown; restore access to remote '{self.remote}' "
-                               f"and run it again. Tried: {self.read_refusal['message']}")
+                               f"and run it again. It is not taken for a repository started here: "
+                               f"{sign}. Tried: {self.read_refusal['message']}")
             return {}
         blob = self._snapshot(out.decode().strip()).blobs.get(CONFIG_PATH)
         return _specs_namespace(self._texts([blob])[blob] if blob else None)

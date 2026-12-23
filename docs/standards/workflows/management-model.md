@@ -332,7 +332,9 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
   whose fetch was refused. With a local ref, offline work is judged by it. A repository started here
   that holds nothing from any remote (none created yet, or unreachable) goes on, and `storeRead`
-  says the policy was not read and the remote never reached; anything in doubt refuses.
+  says the policy was not read and the remote never reached; anything in doubt refuses, and the
+  refusal names the sign that made it doubt. An empty `FETCH_HEAD`, what a failed fetch leaves, is
+  no sign.
   The policy is judged on the writer's machine only: a write left pending without reading it is not
   checked again when it is sent.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
