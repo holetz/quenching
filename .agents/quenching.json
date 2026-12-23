@@ -6,7 +6,7 @@
     },
     "gitConventions": {
       "commitSubject": "Spec work: `<type>(<scope>): <task-id> <task title>`, the type of the branch and the area changed as scope, so the commit log reads like the spec's `## Tasks`; the spec's other commits are `<type>(<scope>): record <what>` and `<type>(<scope>): conclude <kind>: <what>`. On a `plan/<id>-<handle>` branch already cut, every subject keeps `<branch>: ` as prefix instead. Outside a spec: a short imperative, no trailing period and no type prefix — `Regenerate the skill descriptions` (a release and git's own `Merge ` and `Revert \"` subjects aside). The `commit-msg` hook enforces `shared.git.subjectPatterns`.",
-      "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and at the end `Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub (`<n>` is `item.number`, from the GitHub store or the `card` record), else `Spec <id>` with no closing keyword and no bare `#<id>`. Nothing beyond what the spec carries."
+      "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and at the end `Spec <id>` with no closing keyword and no bare `#<id>`. Nothing beyond what the spec carries."
     },
     "guidance": {
       "autopilot": "Não inflar o projeto com camadas que aumentam o custo de tokens e trazem pouco retorno; tratar a economia de tokens como uma frente de trabalho."
