@@ -258,7 +258,7 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
     from quenching.specs.commands.task import _find_task
     from quenching.specs.parse.epics import parse_items
     from quenching.specs.parse.fields import scalar_break
-    from quenching.specs.parse.tasks import SUBJECT_RE, verify_pipe_masked
+    from quenching.specs.parse.tasks import PIPE_FORM, SUBJECT_RE, verify_pipe_masked
 
     head = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     bad = _spec_vs_head(spec, head)
@@ -283,7 +283,8 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
         why = ("sp-task-already-checked", f"task '{ident}' of {sid} is already checked")
     elif verify_pipe_masked(task.get("verify")):
         why = ("sp-verify-pipe-masked", f"task '{ident}' declares `verify: {task['verify']}` — "
-                                        f"{verify_pipe_masked(task['verify'])}")
+                                        f"{verify_pipe_masked(task['verify'])}; run it with no pipe or under "
+                                        f"`set -o pipefail` with {PIPE_FORM}")
     elif not SUBJECT_RE.match(subject) or scalar_break(subject):
         why = ("sp-bad-subject", "a commit subject must be one non-empty line")
     else:
