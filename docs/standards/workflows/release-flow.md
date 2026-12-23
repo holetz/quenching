@@ -43,7 +43,7 @@ publishes and returns. `test` needs the integration flow and a store that holds 
 is done only when every enabled stage before it is, so the last release's tag never reads as this
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
-whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
+whatever the release remote; a clone without `origin` has none. A branch flow declared with a wrong
 type is refused, never read as the trunk flow: an `integrationBranch` or `releaseBranch` that is not
 text answers `git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers; a release awaiting push or back-merge is `next`.
