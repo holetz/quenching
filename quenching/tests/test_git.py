@@ -3232,6 +3232,7 @@ class WorktreeRetire(RepoCase):
         root = pathlib.Path(__file__).resolve().parents[2]
         config = json.loads(_paths.repository_config(root).read_text(encoding="utf-8"))
         self.assertIn(".pytest_cache", config["shared"]["regenerablePaths"])
+        self.assertIn("quenching/uv.lock", config["shared"]["regenerablePaths"])
 
     def test_an_undeclared_ignored_file_still_stands_beside_declared_ones(self):
         self._merge_through_gh()

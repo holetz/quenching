@@ -316,8 +316,13 @@ class GitBackend(SpecBackend):
                     "then run the command again")
         found = re.search(r"(\d+)\.(\d+)", self._git("version")[1].decode("utf-8", "replace"))
         if found and (int(found[1]), int(found[2])) < (2, 36):
-            return ("this git has no `git fetch --refetch` (2.36 or newer): clone the repository "
-                    "again and run the command in the new clone; unsent writes stay in this one")
+            start = "this git has no `git fetch --refetch` (2.36 or newer): "
+            again = "clone the repository again and run the command in the new clone"
+            if self._git("rev-parse", "--verify", "--quiet", self.pending_ref)[0] == 1:
+                return start + again            # nothing is held here
+            return (f"{start}run `cq specs push` in this clone, then {again}; if that push fails "
+                    "(rejected, offline, or the tree is missing), keep this clone: the unsent "
+                    f"write is held in `{self.pending_ref}`")
         return (f"run `git fetch --refetch {self.remote} {self.branch}` in this clone, then the "
                 "command again")
 
