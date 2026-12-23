@@ -325,8 +325,8 @@ def _brief_row(info: dict) -> dict:
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
-                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending", "pendingReason",
-                 "claim", "composition")
+                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending",
+                 "pendingReason", "claim", "composition")
 
 
 def _project(obj: dict, fields: list[str]) -> dict:
@@ -631,7 +631,7 @@ def _pending(backend) -> dict:
     except BackendRefusal as refused:
         return {"pending": "unknown", "pendingReason": refused.err["message"]}
     return {"pending": {"specs": state["specs"], "artifacts": state.get("artifacts") or [],
-                        "since": state["since"]} if state else None}
+                        "since": state["since"]} if state else None, "pendingReason": None}
 
 
 def cmd_export(args, root: str, out: Emitter) -> int:
