@@ -138,10 +138,10 @@ The one home of this rule; other surfaces cite it. It holds only when all of:
 - this step opens the PR itself (`autonomous`, or the `low` chain);
 - the spec is not a hotfix, whose full-scope gate above stays local.
 
-Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>)` leaves `pending` (`none` right after a push is re-read for a few minutes).
+Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_view", number=<n>)` reports the pushed `HEAD` as `headSha` and `git_read(verb="pr_checks", url=<url>)` leaves `pending` (`none` right after a push is re-read for a few minutes). The named check is judged by its own `results` entries, never by `state` alone.
 
-- Named check green: report `GATE: ci <sha> success` and `GATE_EXIT: not-run`, `<sha>` being the PR head (`git_read(verb="history_log", revs=["origin/<branch.work>"], max_count=1)`), and only then release the reservation.
-- Red: report `GATE: ci <sha> failure` and treat it as a red local gate; the PR stays unmerged.
-- PR in conflict, named check absent, checks unreadable or still `pending` at 30 minutes: run the local gate.
+- `state` `green` and every entry of the named check `pass`: report `GATE: ci <headSha> success` and `GATE_EXIT: not-run`, and only then release the reservation.
+- The named check `fail`, or another check red beside its `pass`: report `GATE: ci <headSha> failure` and treat it as a red local gate; the PR stays unmerged.
+- Anything else (the named check absent, `skipped` (neutral included) or `cancelled`, the PR in conflict, checks unreadable or still `pending` at 30 minutes): run the local gate.
 
 The merge still needs the verifier's PASS and green CI. The promote and release gates do not change.

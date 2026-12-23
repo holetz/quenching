@@ -302,12 +302,12 @@ def build_parser() -> argparse.ArgumentParser:
                                      "configured provider?")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("view", help="read-only: one PR's number, state, base and head as the "
-                                    "configured provider reports them")
+                                    "configured provider reports them, with the head sha")
     pp.add_argument("--number", type=int, metavar="N", help="the PR's id")
     pp.add_argument("--url", metavar="URL", help="the PR's URL, instead of the number")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
-                                      "|error, their names and, for none, why")
+                                      "|error, their names, each one's result and, for none, why")
     pp.add_argument("--url", metavar="URL",
                     help="a GitHub pull URL or the Azure web URL `pr create` prints")
     pp.add_argument("--number", type=int, metavar="N",
