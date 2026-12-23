@@ -81,7 +81,7 @@ git fetch <remote> <base> <releaseBranch>
 git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
 ```
 An id the inventory does not list in `specs` → stop and name it. One in `doubtful`, and every row of
-`unownedDoubtful`, matches the primary by patch alone: report its `doubts` and `remedy`; a person picks
+`unownedDoubtful`, is in doubt (an equal patch, or a copy in part): report its `doubts` and `remedy`; a person picks
 the way out, never this flow (`git-promotion-doubtful-spec` says the same; a sub-agent returns
 `needs-human:`). One in `reverted` has a revert in its
 history: report its `reverts` (sha, `on` which branch, what it `undoes`) and its `remedy`, the promotion by hand. A chosen spec whose `probableDependencies`

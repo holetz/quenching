@@ -338,6 +338,44 @@ class Reads(StoreCase):
         self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "Bug")])
         self.assertEqual(panel.board(self.ctx, {"type": "bug"})["done"], [])
 
+    def test_the_done_step_lists_only_what_is_delivered_now(self):
+        """One panel across a reopening, as the served portal is: nothing it read before may stand."""
+        events = []   # the memory store keeps no activity feed: one `archive` event per closing
+
+        class Feed:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                feed = {"count": len(events), "omitted": 0, "events": events}
+                return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
+
+        panel = tarefas.Tarefas(loan=Feed())
+
+        def close(spec, outcome):
+            answer = self.cli("promote", spec, "--to", "archive", "--outcome", outcome, "--force")
+            self.assertTrue(answer.get("ok"), answer)
+            events.append({"at": f"{tarefas.today()}T0{len(events)}:00:00Z", "spec": int(spec), "kind": "archive"})
+
+        def done():
+            data = panel.board(self.ctx, {})
+            count = next(lane["count"] for lane in data["lanes"] if lane["lane"] == "done")
+            return count, [c["id"] for c in data["done"]], set(self.cards(data))
+
+        store_loan.verb(self.root, ["section", self.alfa, "Outcome", "--write"], "Dropped.\n")
+        close(self.alfa, "abandoned")
+        close(self.beta, "done")
+        self.assertEqual(done()[:2], (1, [self.beta]))
+        self.cli("promote", self.beta, "--to", "plans")
+        count, ids, open_ids = done()
+        self.assertEqual((count, ids), (0, []))
+        self.assertIn(self.beta, open_ids)
+        self.assertEqual([e.title for e in panel.today(self.ctx) if e.title.startswith("Spec concl")], [])
+        close(self.beta, "done")
+        self.assertEqual(done()[:2], (1, [self.beta]))
+        self.assertEqual([m.value for m in panel.summary(self.ctx).metrics if m.label == "Concluídas"], ["1"])
+        titles = {e.href.rsplit(":", 1)[1]: e.title for e in panel.today(self.ctx)
+                  if e.title.startswith("Spec ") and e.title.split()[1] in ("concluída", "abandonada")}
+        self.assertEqual(titles, {self.beta: "Spec concluída", self.alfa: "Spec abandonada"})
+
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
         with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):
             self.assertEqual(self.panel.spec(self.ctx, {"id": self.alfa})["claimed"], "maria")
