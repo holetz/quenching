@@ -1,0 +1,209 @@
+"""Store elements (`quenching.specs.elements`): the shared rules and the git store's read, write
+and merge of them, offline against a temporary bare remote."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import sys
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+import test_specs_git_backend as store
+from quenching.config.effective import effective
+from quenching.specs import elements
+from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.config import load_config
+
+PATH = "specs/artifacts/_milestones/r1.json"
+
+
+def _set(backend, sync=True, ident="r1", at="2027-01-01T00:00:00Z", **changes):
+    """One field write, the way a command does it."""
+    def change(current, specs):
+        element, _ = elements.revise(current or {"id": ident}, changes, at=at, actor="ana",
+                                     agent=False, why="because")
+        return element, None
+    backend.update_element("milestone", ident, change, sync=sync)
+
+
+def _read(backend, ident="r1"):
+    return next(e for e in backend.list_elements("milestone")[0] if e["id"] == ident)
+
+
+class Rules(unittest.TestCase):
+    def test_an_id_is_a_file_name(self):
+        for good in ("r1", "2027.Q1", "a_b-c"):
+            self.assertTrue(elements.valid_id(good), good)
+        for bad in ("", "a b", "a/b", "..", ".x", "março", "a" * 116):
+            self.assertFalse(elements.valid_id(bad), bad)
+
+    def test_a_change_records_who_moved_what_and_why(self):
+        element, replaced = elements.revise({"id": "r1", "due": "2027-01-01"},
+                                            {"due": "2027-02-01", "name": None}, at="t",
+                                            actor="ana", agent=True, why="slip")
+        self.assertEqual({"due": "2027-01-01"}, replaced)
+        self.assertEqual([{"at": "t", "actor": "ana", "agent": True, "field": "due",
+                           "from": "2027-01-01", "to": "2027-02-01", "why": "slip"}],
+                         element["history"])
+
+    def test_two_writers_merge_field_by_field_and_the_local_one_wins_a_tie(self):
+        base = {"id": "r1", "due": "1", "name": "n"}
+        mine = {**base, "due": "2", "history": [{"at": "2", "to": "2"}]}
+        theirs = {**base, "due": "3", "owner": "bo", "history": [{"at": "1", "to": "3"}]}
+        merged, conflicts = elements.merge(base, mine, theirs)
+        self.assertEqual(("2", "bo", "n"), (merged["due"], merged["owner"], merged["name"]))
+        self.assertEqual([{"field": "due", "kept": "2", "replaced": "3"}], conflicts)
+        self.assertEqual(["3", "2"], [r["to"] for r in merged["history"]])
+
+    def test_an_element_replaces_the_declared_entry_of_its_id(self):
+        entries = [{"id": "r1", "due": "old"}, {"id": "r2"}]
+        held = [{"id": "r1", "due": "new"}, {"id": "a1"}]
+        self.assertEqual([{"id": "r1", "due": "new"}, {"id": "r2"}, {"id": "a1"}],
+                         elements.unite(entries, held))
+        self.assertEqual(["r1"], elements.shadowed(entries, held))
+        self.assertEqual("broken", elements.unite("broken", []))
+
+    def test_a_store_without_elements_refuses(self):
+        with self.assertRaises(BackendRefusal) as caught:
+            MemoryBackend().list_elements("milestone")
+        self.assertEqual("sp-element-unsupported", caught.exception.err["code"])
+
+
+class Store(store.GitStoreFixture):
+    def test_a_write_is_sent_at_once_and_another_clone_reads_it(self):
+        a = GitBackend(self.clone("a"))
+        _set(a, due="2027-03-01")
+        self.assertIsNone(a.pending_state())
+        self.assertIn('"due": "2027-03-01"', self.remote_file(PATH))
+        self.assertEqual("2027-03-01", _read(GitBackend(self.clone("b")))["due"])
+        self.assertEqual([], a.list_artifacts(), "an element is no handoff")
+
+    def test_the_element_and_the_config_change_in_one_commit(self):
+        a = GitBackend(self.clone("a"))
+        a.write_config({"milestones": [{"id": "r1"}], "areas": []})
+
+        def move(current, specs):
+            return {"id": "r1", "name": "first"}, {**specs, "milestones": []}
+        a.update_element("milestone", "r1", move, sync=False)
+        self.assertEqual({"milestones": [], "areas": []}, a.read_config())
+        self.assertEqual("first", _read(a)["name"])
+        self.assertEqual(["r1.json"], [p.rsplit("/", 1)[1] for p in a.pending_state()["artifacts"]])
+        a.update_element("milestone", "r1", lambda current, specs: (None, None))
+        self.assertEqual(([], []), a.list_elements("milestone"))
+
+    def _diverge(self, mine: dict, theirs: dict):
+        """Clone a holds a pending write while clone b sends one; then a pushes."""
+        a, b = GitBackend(self.clone("a")), GitBackend(self.clone("b"))
+        _set(a, due="2027-01-01", name="n")
+        b.refresh_remote()
+        _set(a, sync=False, at="2027-01-03T00:00:00Z", **mine)
+        _set(b, at="2027-01-02T00:00:00Z", **theirs)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            sync = a.push()
+        self.assertIsNone(a.pending_state())
+        return _read(GitBackend(self.clone("c"))), sync, said.getvalue()
+
+    def test_two_clones_changing_different_fields_keep_both(self):
+        element, sync, said = self._diverge({"name": "mine"}, {"due": "2027-02-02"})
+        self.assertEqual(("mine", "2027-02-02"), (element["name"], element["due"]))
+        self.assertNotIn("elementConflicts", sync)
+        self.assertEqual("", said)
+        self.assertEqual(4, len(element["history"]))
+
+    def test_the_same_field_keeps_the_local_value_warns_and_keeps_both(self):
+        element, sync, said = self._diverge({"due": "2027-03-03"}, {"due": "2027-02-02"})
+        self.assertEqual("2027-03-03", element["due"])
+        self.assertEqual([{"path": PATH, "field": "due", "kept": "2027-03-03",
+                           "replaced": "2027-02-02"}], sync["elementConflicts"])
+        self.assertIn("2027-02-02", said)
+        self.assertEqual({"2027-02-02", "2027-03-03"},
+                         {r["to"] for r in element["history"] if r["field"] == "due"
+                          and r["from"] is not None})
+
+    def test_a_write_made_during_a_sync_merges_with_what_the_sync_brought(self):
+        a, b = GitBackend(self.clone("a")), GitBackend(self.clone("b"))
+        _set(a, due="2027-01-01")
+        _set(b, owner="bo")
+        _set(a, sync=False, name="pending")
+        real = GitBackend._push
+
+        def push_after_a_local_write(backend, lease, commit):
+            with mock.patch.object(GitBackend, "_push", real):
+                _set(GitBackend(a.repo_root), sync=False, motive="late")
+            return real(backend, lease, commit)
+        a.refresh_remote()
+        with mock.patch.object(GitBackend, "_push", push_after_a_local_write):
+            a.push()
+        a.push()
+        element = _read(GitBackend(self.clone("c")))
+        self.assertEqual(("bo", "pending", "late"),
+                         (element["owner"], element["name"], element["motive"]))
+
+    def test_an_unreachable_remote_refuses_and_keeps_nothing(self):
+        a = GitBackend(self.clone("a"))
+        _set(a, due="2027-01-01")
+        with mock.patch.object(GitBackend, "_push", return_value=(1, "fatal: unreachable")):
+            with self.assertRaises(BackendRefusal) as caught:
+                _set(a, due="2027-02-02")
+        self.assertIn("nothing was saved", caught.exception.err["message"])
+        self.assertIsNone(a.pending_state())
+
+
+class Reads(store.GitStoreFixture):
+    def _repo(self, name: str, specs: dict | None = None) -> str:
+        path = self.clone(name)
+        os.makedirs(os.path.join(path, ".agents"), exist_ok=True)
+        with open(os.path.join(path, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": "git", "specs": specs or {}}, fh)
+        return path
+
+    def test_the_config_reads_both_and_the_element_wins(self):
+        path = self._repo("a", {"milestones": [{"id": "r1", "due": "2027-01-01"}, {"id": "r2"}]})
+        _set(GitBackend(self.clone("b")), due="2027-05-05", motive="why it matters")
+        cfg = load_config(path)
+        self.assertEqual([("r1", "2027-05-05"), ("r2", None)],
+                         [(m["id"], m["due"]) for m in cfg["milestones"]])
+        self.assertEqual("why it matters", cfg["milestones"][0]["motive"])
+        self.assertEqual(["sp-milestone-both"], [i["code"] for i in cfg["planIssues"]])
+        rows = {row["key"]: row for row in effective(path)["values"]}
+        self.assertEqual(("branch", "2027-05-05"), (rows["specs.milestones"]["source"],
+                                                    rows["specs.milestones"]["value"][0]["due"]))
+
+    def test_an_unreadable_element_is_reported_and_not_read(self):
+        path = self._repo("a")
+        GitBackend(path).write_artifact(None, "x", "seed")
+        GitBackend(path)._store(lambda view: ({PATH: "not json"}, None), "hand edit")
+        cfg = load_config(path)
+        self.assertEqual(([], ["sp-element-unreadable"]),
+                         (cfg["milestones"], [i["code"] for i in cfg["planIssues"]]))
+
+    def test_the_move_to_a_tracker_carries_the_milestones_into_the_configuration(self):
+        backend = GitBackend(self.clone("a"))
+        _set(backend, due="2027-05-05")
+
+        class Empty(MemoryBackend):
+            pass
+        report = migrate_to_github(backend, Empty(), write=False)
+        self.assertEqual(["r1"], [m["id"] for m in report["configChange"]["specs"]["milestones"]])
+
+    def test_the_move_to_git_does_not_copy_back_a_milestone_held_as_an_element(self):
+        target = GitBackend(self.clone("a"))
+        _set(target, due="2027-05-05")
+        report = migrate(MemoryBackend(), target,
+                         {"milestones": [{"id": "r1"}, {"id": "r2"}]}, write=False)
+        self.assertEqual([{"id": "r2"}], report["branchConfig"]["milestones"])
+
+
+if __name__ == "__main__":
+    unittest.main()

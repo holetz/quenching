@@ -343,6 +343,11 @@ merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a 
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
 confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
 
+**An archived spec with no `outcome` receives it from `promote` alone** (spec 2743): `cq specs
+promote <id> --outcome done|abandoned` writes that field, without moving the spec or touching another
+record, and never replaces one. `done` needs a proven merge: the evidence above, and a `merge:` record
+where no work ref distinct from the base is on record. `--force` does not reach it.
+
 **What a merged PR proves** (spec 2542). The PR in `pr:`, or in `merge.pr`, proves the delivery only
 when the branch holds no commit of its own beyond the head that merged. A commit the base already has,
 itself or a patch-equivalent, is not the branch's own.

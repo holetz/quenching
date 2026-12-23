@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -17,8 +18,11 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+import test_specs_git_backend as store
 from quenching.specs import contract
 from quenching.specs import iterations as iterations_mod
+from quenching.specs.backends import open_backend
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import forecast as forecast_mod
 from quenching.specs.commands import plan as plan_mod
@@ -145,24 +149,9 @@ class TheDue(Store):
 
 
 class TheVerbs(Store):
-    def setUp(self):
-        super().setUp()
-        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
-
-        def update(apply):
-            value = json.loads(config.read_text(encoding="utf-8"))
-            config.write_text(json.dumps({**value, "specs": apply(value["specs"])}),
-                              encoding="utf-8")
-        self.backend.update_config = update
-
     def field(self, spec: int, **flags) -> dict:
         return run_verb(plan_mod.cmd_plan_field, self.root, field="milestone", spec=str(spec),
                         **{"value": None, "clear": False, "add": None, "remove": None, **flags})
-
-    def set(self, ident: str, **flags) -> dict:
-        given = dict.fromkeys(("name", "due", "owner", "done_when", "delivered"))
-        return run_verb(plan_mod.cmd_milestone_set, self.root, milestone=ident,
-                        **{**given, "remove": False, **flags})
 
     def test_the_list_is_edited_and_the_old_key_leaves(self):
         self.assertEqual(["near", "far"], self.field(3, add=["far"])["milestones"])
@@ -182,34 +171,109 @@ class TheVerbs(Store):
                          (rows[2]["via"], rows[2]["because"], rows[2]["otherMilestones"]))
         self.assertEqual(["far"], rows[1]["otherMilestones"])
 
-    def test_create_edit_deliver_and_remove(self):
-        made = self.set("v2", name="Two", due="2026-12-10", done_when=["a", "[x] b"])
-        self.assertEqual((True, "open"), (made["created"], made["milestone"]["state"]))
-        edited = self.set("v2", done_when=["b", "c"])["milestone"]
-        self.assertEqual([("b", True), ("c", False)],
-                         [(r["text"], r["done"]) for r in edited["doneWhen"]])
-        self.assertEqual("sp-bad-due", self.set("v2", due="soon")["code"])
-        self.assertEqual("delivered",
-                         self.set("v2", delivered="2026-11-30")["milestone"]["state"])
-        self.assertEqual("sp-milestone-in-use", self.set("near", remove=True)["code"])
-        self.assertEqual("v2", self.set("v2", remove=True)["removed"])
-        self.assertEqual(["near", "far"],
-                         [m["id"] for m in load_config(self.root)["milestones"]])
-
-    def test_a_declared_id_with_a_space_is_delivered_and_removed(self):
-        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
-        config.write_text(json.dumps({"specs": {"milestones": [{"id": "Q4 2026"}]}}),
-                          encoding="utf-8")
-        self.assertEqual("delivered",
-                         self.set("Q4 2026", delivered="2026-11-30")["milestone"]["state"])
-        self.assertEqual("Q4 2026", self.set("Q4 2026", remove=True)["removed"])
-        self.assertEqual("sp-bad-scalar", self.set("Q4 2026", due="2026-12-30")["code"])
-        self.assertEqual("sp-unknown-milestone", self.set("Q4 2026", remove=True)["code"])
-
     def test_a_delivered_milestone_stops_charging(self):
-        self.set("near", delivered="2026-11-30")
+        config = pathlib.Path(self.root) / ".agents" / "quenching.json"
+        config.write_text(json.dumps({"specs": {"milestones": [
+            {**NEAR, "delivered": "2026-11-30"}, FAR]}}), encoding="utf-8")
         status = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
         self.assertEqual("2026-12-20", status["service"]["due"])
+
+
+class TheElement(store.GitStoreFixture):
+    """`milestone-set` over the git store: the element, its history and the old list entry."""
+
+    OLD = {"id": "r1", "name": "One", "due": "2027-01-01", "doneWhen": ["[x] a", "b"]}
+
+    def repo(self, name: str, milestones: list | None = None) -> str:
+        path = self.clone(name)
+        os.makedirs(os.path.join(path, ".agents"), exist_ok=True)
+        with open(os.path.join(path, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        if milestones is not None:
+            GitBackend(path).write_config({"milestones": milestones})
+        return path
+
+    def set(self, root: str, ident: str = "r1", **flags) -> dict:
+        given = dict.fromkeys(("name", "due", "owner", "done_when", "delivered", "motive",
+                               "text", "why"))
+        with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "false"}):
+            return run_verb(plan_mod.cmd_milestone_set, root, milestone=ident,
+                            **{**given, "remove": False, **flags})
+
+    def listed(self, root: str) -> list:
+        return run_verb(plan_mod.cmd_milestones, root, milestone=None)["milestones"]
+
+    def test_the_first_edit_moves_the_entry_into_an_element_with_its_history(self):
+        a = self.repo("a", [self.OLD])
+        before = self.listed(a)
+        made = self.set(a, due="2027-02-01", why="the vendor slipped")
+        self.assertEqual((False, {"due": "2027-01-01"}), (made["created"], made["replaced"]))
+        element = json.loads(self.remote_file("specs/artifacts/_milestones/r1.json"))
+        self.assertEqual([], json.loads(self.remote_file("quenching.json"))["specs"]["milestones"])
+        self.assertEqual({"actor": "fixture", "agent": False, "field": "due",
+                          "from": "2027-01-01", "to": "2027-02-01", "why": "the vendor slipped"},
+                         {k: v for k, v in element["history"][0].items() if k != "at"})
+        after = self.listed(self.repo("b"))[0]
+        self.assertEqual({**before[0], "due": "2027-02-01"},
+                         {k: v for k, v in after.items() if k != "history"})
+
+    def test_an_edit_that_changes_nothing_leaves_the_entry_where_it_is(self):
+        a = self.repo("a", [self.OLD])
+        tip = self.remote_tip()
+        self.assertEqual({}, self.set(a, due="2027-01-01")["replaced"])
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual("sp-scope-conflict", self.set(a, why="no field")["code"])
+
+    def test_create_edit_deliver_and_remove(self):
+        a = self.repo("a")
+        made = self.set(a, "v2", name="Two", due="2026-12-10", done_when=["a", "[x] b"],
+                        motive="the audit", text="line one\nline two")
+        self.assertEqual((True, "the audit", "line one\nline two"),
+                         (made["created"], made["milestone"]["motive"], made["milestone"]["text"]))
+        self.assertEqual([], contract.validate(
+            run_verb(plan_mod.cmd_milestones, a, milestone="v2", contract="management/v1"),
+            "milestoneDetail"))
+        edited = self.set(a, "v2", done_when=["b", "c"], motive="")["milestone"]
+        self.assertEqual([("b", True), ("c", False)],
+                         [(r["text"], r["done"]) for r in edited["doneWhen"]])
+        self.assertNotIn("motive", edited)
+        self.assertEqual("sp-bad-due", self.set(a, "v2", due="soon")["code"])
+        self.assertEqual("sp-bad-scalar", self.set(a, "v2", text="ana@example.test")["code"])
+        self.assertEqual("delivered",
+                         self.set(a, "v2", delivered="2026-11-30")["milestone"]["state"])
+        open_backend(a)[0].create_spec("plans", doc("story", "milestones: [v2]"))
+        self.assertEqual("sp-milestone-in-use", self.set(a, "v2", remove=True)["code"])
+        self.assertEqual("sp-scope-conflict", self.set(a, "v2", remove=True, why="x")["code"])
+        self.assertEqual("v3", self.set(a, "v3", name="Three")["milestone"]["id"])
+        self.assertEqual("v3", self.set(a, "v3", remove=True)["removed"])
+        self.assertEqual(["v2"], [m["id"] for m in self.listed(a)])
+
+    def test_removing_a_declared_milestone_takes_its_entry(self):
+        a = self.repo("a", [self.OLD, {"id": "r2"}])
+        self.assertEqual("r1", self.set(a, remove=True)["removed"])
+        self.assertEqual(["r2"], [m["id"] for m in self.listed(a)])
+
+    def test_an_id_of_the_old_format_stays_in_the_list(self):
+        a = self.repo("a", [{"id": "Q4 2026"}])
+        self.assertEqual("delivered",
+                         self.set(a, "Q4 2026", delivered="2026-11-30")["milestone"]["state"])
+        self.assertEqual("sp-milestone-id-format",
+                         self.set(a, "Q4 2026", motive="m")["code"])
+        self.assertEqual("Q4 2026", self.set(a, "Q4 2026", remove=True)["removed"])
+        for ident in ("Q4 2026", "a/b", "março"):
+            self.assertEqual("sp-bad-scalar", self.set(a, ident, due="2026-12-30")["code"], ident)
+
+    def test_two_clones_keep_both_changes_and_the_second_says_what_it_replaced(self):
+        a = self.repo("a", [self.OLD])
+        b = self.repo("b")
+        self.listed(b)                      # b has read the entry before a moves it
+        self.set(a, name="First")
+        second = self.set(b, due="2027-03-01")
+        self.assertEqual(("First", "2027-03-01"),
+                         (second["milestone"]["name"], second["milestone"]["due"]))
+        third = self.set(a, due="2027-04-01")
+        self.assertEqual({"due": "2027-03-01"}, third["replaced"])
+        self.assertEqual(3, len(third["milestone"]["history"]))
 
 
 if __name__ == "__main__":

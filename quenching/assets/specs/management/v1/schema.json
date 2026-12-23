@@ -666,7 +666,10 @@
         "owner": {"type": ["string", "null"], "description": "who answers for it (spec 2758)"},
         "doneWhen": {"type": "array", "items": {"type": "object"}, "description": "ready-when rows `{text, done}` (spec 2758)"},
         "delivered": {"$ref": "#/$defs/date"},
-        "handles": {"type": "object", "description": "per backend; `github` is a milestone number (spec 753)"}
+        "handles": {"type": "object", "description": "per backend; `github` is a milestone number (spec 753)"},
+        "motive": {"type": "string", "description": "why the milestone matters (spec 2787)"},
+        "text": {"type": "string", "description": "free text (spec 2787)"},
+        "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field (spec 2787)"}
       },
       "additionalProperties": true
     },
