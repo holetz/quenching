@@ -66,11 +66,10 @@ def _reads(argv: list[str]) -> bool:
     return argv[0] != "effort" or len(argv) == 2
 
 
-def verb(root: str, argv: list[str], stdin: str | None = None, *, person: bool = False) -> tuple[int, dict]:
+def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
-    Output that is not one JSON object is the refusal `sp-portal-verb`. `person` is a click in the browser: it
-    is stamped as a person's even where the server runs under an agent."""
+    Output that is not one JSON object is the refusal `sp-portal-verb`."""
     from quenching.specs.commands.cli import main
     out, err = io.StringIO(), io.StringIO()
     with _STDIO:
@@ -90,8 +89,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None, *, person: bool =
         sys.stdin = io.StringIO(stdin or "")
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                    members.recording() as foreign, \
-                    roles.person_click() if person else contextlib.nullcontext():
+                    members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1

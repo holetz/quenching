@@ -960,7 +960,7 @@ class Tarefas(Panel):
         got = self._verb(ctx, "effort", spec_id)
         agent = {k: v for k, v in got["effort"]["agent"].items() if k != "backtest"}
         return {"id": spec_id, "effort": {**got["effort"], "agent": agent}, "concluded": got["concluded"],
-                "bands": got["bands"], "names": marcos.people_names(self._verb(ctx, "config")),
+                "bands": got["bands"], "agent_run": bool(self.loan().agent_run()), "names": marcos.people_names(self._verb(ctx, "config")),
                 "cli": f"{CQ} effort {spec_id} --json", **self._rights(ctx)}
 
     def effort_epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -1001,7 +1001,11 @@ class Tarefas(Panel):
                 flags.append(f"--{name}={value}")
         if not flags:
             raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
-        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"], None, person=True)
+        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"])
+        if payload.get("code") == "sp-effort-pinned":
+            raise Refused(422, "sp-effort-pinned",
+                          f"fixado por uma pessoa ({payload.get('by')}, {payload.get('date')}): {payload.get('why')}. "
+                          "Este portal roda dentro de um agente, que não substitui esse valor.")
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}

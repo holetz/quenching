@@ -221,7 +221,7 @@ export function effortSides(data, dropped) {
   };
 }
 
-function PinDialog({ spec, bands, onClose, onDone }) {
+function PinDialog({ spec, bands, onClose, onDone, agentRun }) {
   const options = bands.map((b) => [String(b), `${b} min`]);
   const fields = [
     { name: "agent", label: "Agente, em minutos", type: "number", optional: true },
@@ -231,7 +231,7 @@ function PinDialog({ spec, bands, onClose, onDone }) {
     { name: "why", label: "Motivo" },
   ];
   return html`<${FormDialog} title=${`Fixar o esforço da #${spec}`} action="Fixar" fields=${fields} onClose=${onClose}
-    note="Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail."
+    note=${"Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail." + (agentRun ? " Este portal roda dentro de um agente: o valor é gravado como do agente e não substitui o que uma pessoa fixou." : "")}
     onSubmit=${async (values) => { await write("effort", { spec, ...values }); onDone(); }} />`;
 }
 
@@ -245,7 +245,7 @@ function EffortCard({ spec, tick }) {
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">Os dois não se somam.</p>
-      ${pinning ? html`<${PinDialog} spec=${spec.id} bands=${d.bands} onClose=${() => setPinning(false)} onDone=${done} />` : null}`}<//><//>`;
+      ${pinning ? html`<${PinDialog} spec=${spec.id} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(false)} onDone=${done} />` : null}`}<//><//>`;
 }
 
 function Overview({ spec, onDone, open, onLink, tick }) {

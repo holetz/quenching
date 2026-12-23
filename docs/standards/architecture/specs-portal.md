@@ -386,7 +386,10 @@ comparison. A value someone fixed is shown beside it and left out of the compari
 it preceded the result. An abandoned spec shows fixed values only.
 
 **Fixing a value.** `tarefas/effort` (write, action `assign`) runs `cq specs effort` with the bands and a
-reason, stamped as a person's click even where the server runs under an agent.
+reason. It is a person's write unless the server itself runs inside an agent (`store_loan.agent_run`): then it
+takes the verb's agent path whole — `via`/`by` as the CLI records an agent, the basis an agent's minutes need, and a
+refusal (`sp-effort-pinned`) over a value a person fixed, shown in the dialog. The dialog says so before the write,
+and nothing in a request chooses who wrote.
 
 **Esperando.** The `decide` view carries the groups of `cq specs waiting`: per person, with the attention
 their specs ask and how many have no basis; with no `specs.people`, one list with the same minutes. No view

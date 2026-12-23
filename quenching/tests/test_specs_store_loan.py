@@ -16,7 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, roles, store_loan
+from quenching.specs import claims, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
@@ -100,15 +100,6 @@ pr: {{number: {n}, url: https://github.com/o/r/pull/{n}}}
 
 Something is wrong.
 """
-
-
-class Person(StoreCase):
-    def test_a_click_stamps_a_person_even_where_the_server_runs_under_an_agent(self):
-        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
-            code, got = store_loan.verb(self.root, ["effort", self.ids[0], "--agent=5", "--why=seen"],
-                                        person=True)
-            self.assertEqual((code, got["effort"]["agent"]["origin"]), (0, "human"), got)
-            self.assertTrue(roles.is_agent_run())
 
 
 class DeferredPr(StoreCase):

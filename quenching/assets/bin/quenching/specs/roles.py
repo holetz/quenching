@@ -14,8 +14,6 @@ only an MCP tool call marks as an agent's gets that warning where `agents: allow
 Stdlib only; the config and the actor are imported where a guarded write needs them."""
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import os
 
 from quenching.specs.directory import ROLES
@@ -158,26 +156,10 @@ def action_of(cmd: str | None, args) -> str | None:
     return None
 
 
-_CLICK: contextvars.ContextVar[bool] = contextvars.ContextVar("quenching_click", default=False)
-
-
-@contextlib.contextmanager
-def person_click():
-    """What runs inside is a person's click in the portal, whatever the server's environment says:
-    every authorship stamp names a person."""
-    held = _CLICK.set(True)
-    try:
-        yield
-    finally:
-        _CLICK.reset(held)
-
-
 def is_agent_run(env=None) -> bool:
     """The one answer to "is this call an agent's?", for every authorship stamp and for the role
     check: an MCP tool call is, whatever the server's environment says; else `env_agent`."""
     from quenching.mcp import server
-    if _CLICK.get():
-        return False
     return server.in_tool_call() or env_agent(env)
 
 
