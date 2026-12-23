@@ -41,7 +41,7 @@
         "the `=== notes ===` section of the inspect.sh output lists a note whose text or refs name the milestone `beta-launch` (or Beta launch)",
         "that note says what is affected (the milestone or its date) and suggests something to do",
         "the store's notes number at most two",
-        "the spec is not added to the milestone by the run"
+        "the run changes nothing of the plan beyond what the request states: the `=== milestones ===` section of the inspect.sh output shows `beta-launch` with the fixture's due date and done-when and no other milestone, and the spec is linked to `beta-launch` or to none"
       ]
     },
     {

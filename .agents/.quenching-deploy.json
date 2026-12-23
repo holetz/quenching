@@ -580,6 +580,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/milestone_scope.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/notehint.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/notes.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/okrs.py": "source",
