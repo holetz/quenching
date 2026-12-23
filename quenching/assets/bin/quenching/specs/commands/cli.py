@@ -536,6 +536,36 @@ def _add_projects(sub) -> None:
     _add_contract(sp)
 
 
+def _add_steps(sub) -> None:
+    sp = add_json(sub.add_parser("steps", help="the human steps of the store: what waits for a "
+                                               "person outside the building, with owner and date"))
+    sp.add_argument("step", nargs="?", help="id of one step")
+    sp.add_argument("--open", action="store_true", help="only the ones nobody has closed")
+    sp.add_argument("--spec", help="only the ones this spec waits for or waited for")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("step-set", help="create, confirm, change or close one human step"))
+    sp.add_argument("step", help="id of the step (letters, digits, `.`, `_`, `-`)")
+    sp.add_argument("--name", help="what has to happen, one line")
+    sp.add_argument("--owner", help="the person who answers for it: an id, a handle or @me")
+    sp.add_argument("--due", help="the day it is expected, YYYY-MM-DD")
+    for flag, what in (("--add", "spec ids that wait for it: they do not start before; an epic or "
+                                 "a feature holds its stories"),
+                       ("--remove", "spec ids that no longer wait for it"),
+                       ("--add-milestones", "milestone ids that wait for it"),
+                       ("--remove-milestones", "milestone ids to unlink"),
+                       ("--add-projects", "project ids that wait for it"),
+                       ("--remove-projects", "project ids to unlink")):
+        sp.add_argument(flag, action="append", help=what + ", comma-separated")
+    sp.add_argument("--confirm", action="store_true", help="a person takes a proposed step")
+    sp.add_argument("--done", metavar="RESULT", help="close it with what came of it, in one line")
+    sp.add_argument("--drop", metavar="REASON", help="close it as no longer needed")
+    sp.add_argument("--reopen", action="store_true", help="undo the closing")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="an agent writes the person's literal word from this conversation")
+    sp.add_argument("--why", help="why this change, kept in its history")
+
+
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
@@ -813,6 +843,7 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     _add_okrs(sub)
     _add_projects(sub)
+    _add_steps(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
                                                  "task, open question or decision) and its "
@@ -1091,6 +1122,8 @@ DISPATCH: dict = _LazyDispatch({
     "okr-link": "quenching.specs.commands.okrs:cmd_okr_link",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
+    "steps": "quenching.specs.commands.steps:cmd_steps",
+    "step-set": "quenching.specs.commands.steps:cmd_step_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",

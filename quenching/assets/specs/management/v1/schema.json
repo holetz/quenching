@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.24.0",
+  "x-version": "1.25.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects), `noteList` (cq specs notes); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects), `noteList` (cq specs notes), `stepList` (cq specs steps); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -889,6 +889,55 @@
         "unresolved": {"type": "array", "items": {"type": "string"}},
         "foreign": {"type": "array", "items": {"type": "string"}, "description": "members of another repository the scope lists and does not count"},
         "unresolvedMilestones": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "step": {
+      "type": "object",
+      "description": "A human step: work no agent builds and a spec, a milestone or a project waits for (spec 2889). `state` is derived: `proposed` (an agent's, no person confirmed it) and `open` hold what waits, `done` and `dropped` do not.",
+      "required": ["id", "name", "state"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "owner": {"type": ["string", "null"], "description": "the person who answers for it"},
+        "due": {"type": ["string", "null"], "description": "the day it is expected"},
+        "state": {"type": "string", "enum": ["proposed", "open", "done", "dropped"]},
+        "specs": {"type": "array", "items": {"type": "string"}, "description": "the specs that do not start before it; a composite stands for its stories"},
+        "milestones": {"type": "array", "items": {"type": "string"}},
+        "projects": {"type": "array", "items": {"type": "string"}},
+        "proposed": {"type": "boolean"},
+        "closed": {"type": "object", "description": "`{outcome, by, date, result, via?}`: who closed it, when and what came of it in one line; `via` is `human-in-context` when an agent wrote the person's word"},
+        "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field"}
+      },
+      "additionalProperties": true
+    },
+    "stepRef": {
+      "type": "object",
+      "description": "A human step as what waits for it shows it (spec 2889); `by`, `date` and `result` once it is closed.",
+      "required": ["id", "name", "state", "owner", "due"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "state": {"type": "string", "enum": ["proposed", "open", "done", "dropped"]},
+        "owner": {"type": ["string", "null"]},
+        "due": {"type": ["string", "null"]},
+        "by": {"type": ["string", "null"]},
+        "date": {"type": ["string", "null"]},
+        "result": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "stepList": {
+      "type": "object",
+      "description": "The store's human steps (`cq specs steps`, spec 2889).",
+      "required": ["schema", "version", "kind", "ok", "count", "steps"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "stepList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}}
       },
       "additionalProperties": true
     },
