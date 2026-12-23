@@ -39,6 +39,7 @@ CALLS = (
     ("okr_set", {"okr": "o1", "name": "n", "kr": json.dumps(KR)}),
     ("okr_link", {"spec": "{1}", "okr": "o1", "kr": "k", "why": "w"}),
     ("project_set", {"project": "p1", "name": "n", "add": ["{1}"]}),
+    ("step_set", {"step": "s1", "name": "n", "add_projects": ["p1"]}),
     ("place", {"batch": json.dumps([{"spec": 2, "milestones": ["v1"], "project": "p1"}])}),
     ("note", {"target": "{1}", "subject": "question", "text": "x"}),
     ("note", {"target": "{1}", "subject": "question", "text": "y", "reply": "{note}",
@@ -172,7 +173,7 @@ class EveryWriteVerb(Fixture):
         stored = self.stored()
         self.assertEqual([], [path for path, flags in stored.items() if False in flags])
         ident = self.ids["1"]
-        for part in ("_okrs/o1.json", "_projects/p1.json", "_milestones/v1.json",
+        for part in ("_okrs/o1.json", "_projects/p1.json", "_steps/s1.json", "_milestones/v1.json",
                      f"artifacts/{ident}/okr.json", f"{ident}.md"):
             self.assertTrue(any(path.endswith(part) and flags for path, flags in stored.items()),
                             (part, sorted(stored)))
