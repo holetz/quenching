@@ -406,7 +406,7 @@ FROZEN_DATA = (plugin + "/tests/fixtures/golden/", plugin + "/tests/capture_gold
 # Records of what shipped, under the names it shipped with: a CHANGELOG entry or a decision record
 # that cites a pre-module `quenching:<front>:<verb>` is a true historical statement, not a route.
 # Their PATH citations are still measured; only the command half skips them.
-HISTORICAL = ("CHANGELOG.md", "docs/decisions/")
+HISTORICAL = ("CHANGELOG.md", "changelog.d/", "docs/decisions/")
 
 def is_frozen_eval_run(rel):
     parts = rel.split("/")
