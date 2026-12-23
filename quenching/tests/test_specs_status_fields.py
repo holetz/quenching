@@ -70,7 +70,7 @@ class StatusFields(unittest.TestCase):
 
     def test_the_declared_fields_are_the_payload_keys(self):
         full = json.loads(self.run_cq("1", "--json")[1])
-        self.assertEqual(set(full) | {"composition"}, set(STATUS_FIELDS))
+        self.assertEqual(set(full) | {"composition", "objectives"}, set(STATUS_FIELDS))
 
     def test_specs_give_one_line_each_and_keep_the_missing_one(self):
         code, out = self.run_cq("--specs", "1,2,42", "--fields", "stage,records.run")

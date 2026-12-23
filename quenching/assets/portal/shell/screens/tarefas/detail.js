@@ -149,6 +149,17 @@ function LinkForm({ spec, onDone, onClose }) {
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button><button type="submit" class="btn primary" disabled=${!milestone}>Ligar</button></div></form><//>`;
 }
 
+const OKR_WORD = { planned: "prevista", linked: "participa", pending: "medição pendente", valued: "com valor" };
+const OKR_BASIS = { measured: "medido", estimated: "estimado" };
+const OKR_LEFT = { abandoned: "spec abandonada", noEvidence: "sem evidência", outOfRange: "fora do limite ou sem número", otherUnit: "outra unidade" };
+
+function Okrs({ spec }) {
+  if (!spec.okrs.length) return null;
+  return html`<${Card} title="Contribui para os OKRs" data-test="spec-okrs"><ul class="okr-list">${spec.okrs.map((r) => html`<li key=${r.objective + "/" + r.kr}>
+    <a href=${"#/okrs/" + encodeURIComponent(r.objective)}>${r.objectiveName}: ${r.resultName}</a>
+    <span class="sub">${"value" in r ? `${String(r.value).replace(".", ",")} ${r.unit || ""} ${OKR_BASIS[r.basis] || ""}` : OKR_WORD[r.status] || r.status}${r.left ? ` · não contado: ${OKR_LEFT[r.left]}` : ""}</span></li>`)}</ul><//>`;
+}
+
 function Overview({ spec, onDone, open, onLink }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const claim = spec.claimed;
@@ -159,6 +170,7 @@ function Overview({ spec, onDone, open, onLink }) {
         ${body("Proposal") ? html`<h3 class="sub-head">Resultado esperado</h3><${Markdown} text=${body("Proposal")} level=${3} />` : null}
         ${body("Validation") ? html`<h3 class="sub-head">Critérios de aceite</h3><${Markdown} text=${body("Validation")} level=${3} />` : null}<//>
       <${Marcos} spec=${spec} onLink=${onLink} />
+      <${Okrs} spec=${spec} />
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} />
     </div>
     <aside class="narrow stack">

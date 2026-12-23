@@ -737,6 +737,33 @@ details.card[open] > summary { margin-bottom: 10px; }
   .top-field kbd { display: none; }
   .trail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* ---- OKRs ---- */
+.okr-objective { display: flex; flex-direction: column; gap: 14px; }
+.okr-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; justify-content: space-between; }
+.okr-facts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; color: var(--muted); }
+.okr-result { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.okr-result:first-child { padding-top: 0; border-top: 0; }
+.okr-result-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.okr-result-head h3 { font-size: 14px; color: var(--text); }
+.field-hinted { display: flex; flex-direction: column; gap: 2px; }
+.field-invalid { color: var(--critical-fg); font-weight: 700; }
+.okr-bars { display: flex; flex-direction: column; gap: 6px; }
+.okr-bar { display: grid; grid-template-columns: minmax(150px, 240px) 1fr; gap: 4px 12px; align-items: center; }
+.okr-bar-text { font-variant-numeric: tabular-nums; }
+.okr-track { display: block; height: 12px; overflow: hidden; border: 1px solid var(--control); border-radius: 3px; background: var(--track); }
+.okr-fill { display: block; height: 100%; }
+.okr-measured { background: var(--primary); }
+.okr-estimated { background: repeating-linear-gradient(45deg, var(--primary) 0 3px, transparent 3px 7px); }
+.okr-warn ul { margin: 0; padding-left: 18px; }
+.okr-specs, .okr-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.okr-specs li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.okr-table { min-width: 640px; }
+.okr-epic td { background: var(--surface-2); }
+.okr-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.okr-intro { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.okr-text { margin: 10px 0; white-space: pre-wrap; }
+@media (max-width: 600px) { .okr-bar { grid-template-columns: 1fr; } }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none; transition: none; } }
 
 /* A tela Projeto e o Gantt numa tela estreita: a coluna de nomes encolhe (o mesmo corte do `gantt.js`). */
