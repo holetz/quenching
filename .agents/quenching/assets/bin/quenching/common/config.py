@@ -334,22 +334,23 @@ def _git_block(cfg: dict) -> dict:
 
 
 def declared_promotion(cfg: dict) -> str:
-    """`shared.git.promotion`, `merge` when absent or null; any value outside `PROMOTIONS` raises
-    `GitFlowRefusal` (`git-config-value-invalid`)."""
+    """`shared.git.promotion`, `merge` when absent, null or blank; any other value outside
+    `PROMOTIONS` raises `GitFlowRefusal` (`git-config-value-invalid`)."""
     value = _git_block(cfg).get("promotion")
-    if value is None:
+    if value is None or (isinstance(value, str) and not value.strip()):
         return "merge"
     if not isinstance(value, str) or value.strip() not in PROMOTIONS:
         raise _invalid_value(cfg, "promotion", "the text `merge` or `selective`", value)
     return value.strip()
 
 
-def check_release_branch(cfg: dict) -> None:
-    """Raise `GitFlowRefusal` (`git-config-value-invalid`) on a `shared.git.releaseBranch` that is
-    not text; `declared_flow` would read it as undeclared."""
-    value = _git_block(cfg).get("releaseBranch")
-    if value is not None and not isinstance(value, str):
-        raise _invalid_value(cfg, "releaseBranch", "a branch name (text)", value)
+def check_flow_branches(cfg: dict) -> None:
+    """Raise `GitFlowRefusal` (`git-config-value-invalid`) on a `shared.git.integrationBranch` or
+    `releaseBranch` that is not text; `declared_flow` would read it as undeclared."""
+    for key in ("integrationBranch", "releaseBranch"):
+        value = _git_block(cfg).get(key)
+        if value is not None and not isinstance(value, str):
+            raise _invalid_value(cfg, key, "a branch name (text)", value)
 
 
 def declared_generated(cfg: dict) -> tuple[list[str], str | None]:
@@ -412,10 +413,10 @@ def resolve_flow(cfg: dict, origin_head: str | None, init_default: str | None,
     Integration: the base is the declared integration branch and the primary is `releaseBranch`,
     else the same chain. A primary equal to the integration branch, or an integration branch
     `origin` does not carry (`integration_exists is False`), raises `GitFlowRefusal`;
-    `None` means the caller could not tell and refuses nothing. A `releaseBranch` that is not text
+    `None` means the caller could not tell and refuses nothing. A branch key that is not text
     raises it too.
     """
-    check_release_branch(cfg)
+    check_flow_branches(cfg)
     integration, release = declared_flow(cfg)
     primary = release or _branch_chain(origin_head, init_default)
     if not integration:
