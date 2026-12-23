@@ -174,6 +174,13 @@ class TheCycleStart(unittest.TestCase):
 
 
 class TheHistory(unittest.TestCase):
+    def test_a_departure_keeps_the_size_from_before_attention(self):
+        infos = daily(1, 1)
+        infos[0]["frontmatter"]["humanEffort"] = {"decide": 120, "review": 0, "act": 0,
+                                                  "via": "human"}
+        row = fc.departures(infos, {}, CFG, "commitment")[0][0]
+        self.assertNotEqual("attention", row["jobSizeVia"])
+
     def test_the_window_is_cut_at_the_first_departure(self):
         rows, counts = fc.departures(daily(5, 2), {}, CFG, "commitment")
         hist = fc.history(rows, TODAY, POLICY, counts)

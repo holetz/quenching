@@ -86,6 +86,17 @@ def _history(backend) -> list[dict]:
                            forecast.events_by_spec(events))
 
 
+def agent_history(backend):
+    """The `history` of `service.order_front`: the store is read only if a spec asks."""
+    return effort.estimator(lambda: _history(backend))
+
+
+def store_history(store: dict):
+    """`agent_history` over a `forecast.read_store` already held, so nothing is read again."""
+    return effort.estimator(lambda: effort.measured(
+        [i for i in store["archived"] if "agentTime" in i["text"]], store["events"]))
+
+
 def _with_history(backend, info: dict) -> dict:
     return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
 

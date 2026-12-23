@@ -277,19 +277,29 @@ def _warnings(pool: list[dict], complexity: str | None, tasks: str | None, metho
     return found
 
 
-def estimate(rows: list[dict], info: dict) -> dict:
+def _replayed(others: list[dict], memo: dict) -> tuple:
+    """`(backtest, ratios)` of one history, computed once per `memo`."""
+    if "all" not in memo:
+        test = backtest(others)
+        memo["all"] = test, _ratios(_cases(others, "departure"), test["method"])
+    return memo["all"]
+
+
+def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     """The agent history of one spec. `minutes` is the p50; with fewer than `MIN_GROUP` measured
-    specs every number is None."""
+    specs every number is None. A caller asking about several specs of one history passes the
+    same `memo`, so it is replayed once."""
     others = _others(rows, info)
     pool = others[-RECENT:]
     if len(pool) < MIN_GROUP:
         return {"minutes": None, **dict.fromkeys(RANGE), "samples": len(pool), "examples": [],
                 "warnings": []}
     complexity, tasks = complexity_of(info), bucket_of(info)
-    test = backtest(others)
+    shared = memo if memo is not None and len(others) == len(rows) else {}
+    test, ratios = _replayed(others, shared)
     method = test["method"]
     group, peers, fell_back = _peers(method, pool, complexity, tasks)
-    factors = _factors(method, _ratios(_cases(others, "departure"), method), tasks)
+    factors = _factors(method, ratios, tasks)
     p50, p85 = _scaled(_quantiles(peers), factors)
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
@@ -297,6 +307,20 @@ def estimate(rows: list[dict], info: dict) -> dict:
             "examples": examples,
             "warnings": _warnings(pool, complexity, tasks, method, fell_back, test),
             "backtest": test}
+
+
+def estimator(rows):
+    """`info → estimate` over one history. `rows` may be a function: it is called, once, on the
+    first spec asked about."""
+    memo: dict = {}
+    held: list = []
+
+    def one(info: dict) -> dict:
+        if not held:
+            held.append(rows() if callable(rows) else rows)
+        return estimate(held[0], info, memo)
+
+    return one
 
 
 def agent_view(rec, history: dict | None = None) -> dict:

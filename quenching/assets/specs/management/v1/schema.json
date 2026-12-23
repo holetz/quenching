@@ -312,7 +312,10 @@
         "costOfDelay": {"type": ["integer", "null"], "description": "business + time + risk; null while one is missing"},
         "size": {"type": ["string", "null"], "description": "the relative t-shirt size declared, if any"},
         "jobSize": {"type": "integer", "description": "the WSJF divisor, relative"},
-        "jobSizeVia": {"type": "string", "description": "size, complexity or default"},
+        "jobSizeVia": {"type": "string", "description": "size, attention, complexity or default"},
+        "attention": {"type": "object", "description": "the recorded human attention, {minutes, origin, by}; only where one is recorded (spec 2802)"},
+        "agentMinutes": {"type": ["integer", "null"], "description": "agent minutes that break a WSJF tie, beside attention (spec 2802)"},
+        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"},
         "wsjf": {"type": ["number", "null"], "description": "costOfDelay / jobSize, two decimals"},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "the cost-of-delay components not declared"},
         "ageDays": {"type": ["integer", "null"], "description": "days since the spec was captured"}

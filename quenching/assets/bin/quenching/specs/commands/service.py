@@ -11,6 +11,7 @@ import json
 
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
+from quenching.specs.commands.effort import agent_history
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
@@ -161,7 +162,7 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
             continue
         listed[s["id"]] = s
         infos.append({**info, "id": s["id"]})
-    ranked = [r for r in order_front(infos, cfg, day, reach)
+    ranked = [r for r in order_front(infos, cfg, day, reach, agent_history(backend))
               if not wanted or r[2]["classOfService"] == wanted]
     kept = ranked if limit is None else ranked[:limit]
     rows = [_rank_row(n, key, listed[info["id"]], info, service, policy, cfg, root, reach)
