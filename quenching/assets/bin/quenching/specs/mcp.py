@@ -1172,7 +1172,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
 def _read_call(verb: str, args: dict) -> str:
     """The canonical `specs_read` call, ready to send."""
     given = "".join(f", {key}={json.dumps(args[key], ensure_ascii=False)}"
-                    for key in ("spec", "headings", "moment", "scope", "tasks", "full")
+                    for key in ("spec", "headings", "moment", "scope", "tasks", "full", "root")
                     if args.get(key) is not None)
     return f'specs_read(verb="{verb}"{given})'
 
