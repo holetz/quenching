@@ -195,7 +195,7 @@ def _unclosed(value: str) -> str:
 
 def _foreign(text: str) -> bool:
     """Whether the file is one `extends:` or `variables:` key whose value is a plain string or a list
-    of strings. Azure takes a mapping under `extends` and a mapping or a list of mappings under
+    of strings, each one certainly a string. Azure takes a mapping under `extends` and a mapping or a list of mappings under
     `variables` (learn.microsoft.com/azure/devops/pipelines/yaml-schema/extends and /variables), so
     this is another tool's file. Anything else, an expression or an alias included, is in doubt."""
     lines = [line for line in text.removeprefix("\ufeff").split("\n")
@@ -210,9 +210,17 @@ def _foreign(text: str) -> bool:
         items = [value] if len(lines) == 1 else []
     else:
         matches = [re.match(r"\s*-\s+(.*)$", line) for line in lines[1:]]
-        items = [match.group(1) for match in matches if match] if all(matches) else []
+        items = [re.sub(r"\s+#.*$", "", match.group(1)) for match in matches if match] if all(matches) else []
     items = [item.strip() for item in items if item.strip()]
-    return bool(items) and not any(item[0] in "{[*&!|>-" or _KEY.match(item) for item in items)
+    return bool(items) and all(map(_is_string, items))
+
+
+def _is_string(item: str) -> bool:
+    """A quoted scalar that closes where the item ends, or a plain one with no sign of anything else:
+    `"group":secrets` and `? group : g` are mappings, `"a` is not closed."""
+    if item[0] in "\"'":
+        return bool(re.fullmatch(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""", item))
+    return item[0] not in "{}[]*&!|>-?,%@`" and not any(c in item for c in "{}[]") and not _KEY.match(item)
 
 
 def classify(text: str) -> str | None:

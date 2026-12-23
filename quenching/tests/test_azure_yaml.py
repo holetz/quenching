@@ -70,7 +70,11 @@ class Classify(unittest.TestCase):
             "extends: |\n  a\n", "extends:\n  a\n", "extends: [{template: a.yml}]\n", "extends: []\n",
             "extends:\n- template: a.yml\n", "extends: a\nparameters: []\n", "extends: a\n  b\n",
             "variables:\n- name: a\n  value: b\n", "variables:\n- group: g\n", "variables:\n- template: a.yml\n",
-            "variables:\n  a: b\n", "variables: []\n", "variables:\n- *v\n", "variables:\n- ${{ x }}\n"))
+            "variables:\n  a: b\n", "variables: []\n", "variables:\n- *v\n", "variables:\n- ${{ x }}\n",
+            'variables: ["group":secrets]\n', 'variables: ["template":"inc/vars2.txt"]\n',
+            "variables: [? group : g]\n", "variables:\n- ? group\n  : g\n", "variables:\n- ? group\n",
+            'variables:\n- "group":secrets\n', "variables:\n- 'group' : g\n", 'extends: "a\n', "extends: 'a\n",
+            'extends: ["a]\n', 'extends: "a" b\n', "extends: a]\n", "variables: [a]]\n", "extends: @x\n"))
 
 
 class TemplateRefs(unittest.TestCase):
