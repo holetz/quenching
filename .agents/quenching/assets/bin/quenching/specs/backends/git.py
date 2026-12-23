@@ -2179,14 +2179,19 @@ class GitBackend(SpecBackend):
         gone = [(spec_id, m) for spec_id, m in added if m not in known]
         if gone:
             named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)
-            remedy = "; ".join(f"cq specs milestone {spec_id} --remove {m}" for spec_id, m in gone)
-            again = "; ".join(f"cq specs milestone-set {m} --name <name>"
-                              for m in sorted({m for _, m in gone}))
-            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", remove=["{m}"])'
+            # The ids come from the shared store, and these lines are pasted: each is quoted.
+            import shlex
+            remedy = "; ".join(f"cq specs milestone {spec_id} --remove {shlex.quote(m)}"
+                               for spec_id, m in gone)
+            again = "; ".join(f"cq specs milestone-set {shlex.quote(m)} --name <name>"
+                              for m in sorted({m for _, m in gone}) if elements.valid_id(m))
+            again = f" or create it again (`{again}`)" if again else ""
+            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", '
+                              f"remove={json.dumps([m], ensure_ascii=False)})"
                               for spec_id, m in gone)
             raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
                            "was sent and every pending write is kept — take it off "
-                           f"(`{remedy}`) or create it again (`{again}`), then `cq specs push`. "
+                           f"(`{remedy}`){again}, then `cq specs push`. "
                            f'By MCP: {tools}, then `specs_external(verb="push")`',
                            ids=sorted({spec_id for spec_id, _ in gone}), remedy=remedy)
 

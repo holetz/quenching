@@ -117,6 +117,17 @@ class ToGit(Store):
         said = out.getvalue()
         for needle in ("2026-12-31", '"extra": "x"', "--accept-loss", "keep: artifactLanguage"):
             self.assertIn(needle, said)
+        self.assertNotIn("the branch's wins", said)
+        target.write_config({**target.read_config(), "artifactLanguage": "en"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(migrate_mod, "load_config", return_value={"backend": "github"}), \
+                mock.patch.object(migrate_mod, "repository_specs", return_value=dict(self.FILE)), \
+                mock.patch.object(migrate_mod, "open_backend", return_value=(tracker(), {})), \
+                mock.patch.object(migrate_mod, "open_git_backend", return_value=(target, {})):
+            migrate_mod.cmd_migrate(args, target.repo_root, Emitter())
+        self.assertIn('artifactLanguage: the branch says "en" and the file "pt-BR"; '
+                      "the branch's wins", out.getvalue())
 
 
 class Messages(unittest.TestCase):

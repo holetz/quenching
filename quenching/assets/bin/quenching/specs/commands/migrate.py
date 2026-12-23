@@ -859,6 +859,11 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     lines += _personal_lines(report)
     lines += [f"  {word}: {', '.join(report['configChange'][word])}"
               for word in ("remove", "keep") if report["configChange"][word]]
+    mine, theirs = (side.get("artifactLanguage")
+                    for side in (repository_specs(root), target.read_config()))
+    if mine and theirs and mine != theirs:
+        lines.append(f"  artifactLanguage: the branch says {json.dumps(_masked(theirs))} and the "
+                     f"file {json.dumps(_masked(mine))}; the branch's wins")
     if not args.write:
         lines.append("nothing was written — pass --write to commit the batch")
     out.emit(False, report, "\n".join(lines))
