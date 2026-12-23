@@ -327,8 +327,20 @@ def _brief_row(info: dict) -> dict:
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
-                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending",
+                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
                  "pendingReason", "claim", "composition")
+
+
+def _effort(info: dict) -> dict:
+    """The spec's effort. With no record it is the constant "no basis", so a common `status`
+    imports nothing for it."""
+    fm = info.get("frontmatter") or {}
+    if fm.get("agentEffort") or fm.get("humanEffort"):
+        from quenching.specs.effort import effort_of
+        return effort_of(info)
+    none = dict.fromkeys(("origin", "by", "why", "date"))
+    return {"agent": {"minutes": None, **none},
+            "human": {**dict.fromkeys(("decide", "review", "act", "total")), **none}}
 
 
 def _project(obj: dict, fields: list[str]) -> dict:
@@ -470,6 +482,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         **plan,
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
+        # Agent time and human attention, side by side and never summed.
+        "effort": _effort(info),
         "path": display_locator(info["path"], root),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -551,6 +565,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             held.append(f"WSJF {service['wsjf']} = {service['costOfDelay']}/"
                         f"{service['jobSize']} ({service['jobSizeVia']})")
         print(f"  service: {' · '.join(held)}")
+    if any(obj["effort"][k]["origin"] for k in ("agent", "human")):
+        from quenching.specs.effort import effort_line
+        print(f"  effort: {effort_line(obj['effort'])}")
     if total:
         print(f"  tasks: {checked}/{total} complete" +
               (f" · {blocked} blocked" if blocked else ""))

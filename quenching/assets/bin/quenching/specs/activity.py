@@ -28,7 +28,7 @@ VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "
 RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
                          "buildCost", "run", "swept", "released", "outcome", "verification",
                          "costOfDelay", "testCost", "integrationDecision",
-                         "agentTime"})
+                         "agentTime", "agentEffort", "humanEffort"})
 LINK_KEYS = frozenset({"epic", "dependsOn"})
 DEFAULT_SINCE = "7d"
 _RELATIVE = re.compile(r"^(\d+)([dw])$")

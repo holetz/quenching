@@ -61,7 +61,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -98,6 +98,15 @@ DEFAULT_SCHEMA: dict = {
                           "permissionWait": {"levels": ["none", "not-discounted"]},
                           "scope": {"levels": ["build"]},
                           "writtenBy": "conclude", "writeOnce": False},
+            "agentEffort": {"fields": ["minutes", "via", "by", "why", "date"],
+                            "via": {"levels": ["human", "agent"]},
+                            "writtenBy": "effort", "writeOnce": False, "verb": "effort"},
+            "humanEffort": {"fields": ["decide", "review", "act", "via", "by", "why", "date"],
+                            "decide": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "review": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "act": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "via": {"levels": ["human", "agent"]},
+                            "writtenBy": "effort", "writeOnce": False, "verb": "effort"},
             "run": {"fields": ["state", "verifier", "by", "date"],
                     "state": {"levels": ["done", "continue", "blocked", "failed", "interrupted"]},
                     "verifier": {"levels": ["pass", "fail", "not-run"]},
@@ -184,8 +193,8 @@ DEFAULT_SCHEMA: dict = {
 
 
 def _behavioral(node):
-    """A schema with the prose stripped. `note`/`why` exist for a human reading
-    schema.json; the embedded fallback has never carried them, and they are not what the
+    """A schema with the prose stripped. A `note`/`why` holding TEXT exists for a human reading
+    schema.json; an object under either name is a record FIELD's constraint and stays. the embedded fallback has never carried them, and they are not what the
     tool branches on.
 
     Moved verbatim out of the pre-refactor specs script. Left behind when `DEFAULT_SCHEMA` moved
@@ -193,7 +202,8 @@ def _behavioral(node):
     carries `note`/`why`) and `DEFAULT_SCHEMA` (which never has), a comparison that is `False`
     by construction and reports drift on every conformant pair."""
     if isinstance(node, dict):
-        return {k: _behavioral(v) for k, v in node.items() if k not in ("note", "why")}
+        return {k: _behavioral(v) for k, v in node.items()
+                if not (k in ("note", "why") and isinstance(v, str))}
     if isinstance(node, list):
         return [_behavioral(v) for v in node]
     return node

@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-22
 audience: both
@@ -222,7 +222,7 @@ A milestone is **an agreed date**, outside the story/feature/epic hierarchy, and
 many to many. On the git store each one is an **element of the store** (§The milestone element); it
 may also be declared in `specs.milestones`, the list in the branch store's `quenching.json` (or
 `.agents/quenching.json`, the same layering), which is the only form on the other backends. Days are
-`YYYY-MM-DD`; nothing here counts hours — that is the forecast's (spec 754). Iterations left with
+`YYYY-MM-DD`; a milestone counts no hours or minutes — when it is met is the forecast's (spec 754). Iterations left with
 spec 2613 (§Continuous flow is the model). A milestone belongs to one repository; the same id may be
 repeated in another.
 
@@ -405,8 +405,9 @@ write no client, person or confidential goal in them.
 ## Classes of service, due dates and the cost of delay
 
 The plan says **when**; the class of service says **how urgent**, which is the answer to critical
-demands and committed dates. A spec carries two optional frontmatter keys and a record — never
-hours: the sizes are relative and only divide the WSJF.
+demands and committed dates. A spec carries two optional frontmatter keys and a record — none in
+hours or minutes: the sizes are relative and only divide the WSJF (the minutes a spec asks for are
+§Effort, a separate pair of records).
 
 ```yaml
 classOfService: fixed-date
@@ -459,10 +460,42 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   `sp-due-late` (an effective due past), `sp-due-near` (a `fixed-date` inside its lead) and
   `sp-fixed-date-no-due`.
 
+## Effort: the agent's time and the human attention
+
+A spec's effort is **two fields, never added**: the agent's time and the attention it asks of a
+person, the scarce one. No output carries their sum. Two flat records hold them:
+
+```yaml
+agentEffort: {minutes: 40, via: agent, by: agent, why: three tasks, date: 2026-12-22}
+humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, date: 2026-12-22}
+```
+
+- **The attention is declared, never measured**, in three parts: `decide` (answer the open
+  decisions, approve), `review` (read the result, review the PR) and `act` outside the system (a
+  credential, an access, a test on a device, a conversation with another area).
+- **Closed bands.** Each part is `0`, `5`, `15`, `30`, `60` or `120` minutes, the ceiling of its
+  band, and the total is the sum of the ceilings. Past two hours in one part, split the spec, or
+  record `120` and say so in the reason. A first value carries the three parts; a later one by the
+  same `via` keeps the part it omits.
+- **Origin and precedence.** A value a person fixed (`via: human`) stands over an agent's
+  (`via: agent`), which stands over the estimate of the history (spec 2801); with none of them it is
+  **no basis**, never zero. Every fixed value carries its author and reason.
+- **The pin.** An agent run does not replace or withdraw a person's value: `sp-effort-pinned` shows
+  who fixed it and why. Every MCP tool call is an agent run. When the person says the value in the
+  conversation, the agent records it with `--by human-in-context`, as for `approved`.
+- **The verb.** `cq specs effort <id>` reads; `--agent`, `--decide`, `--review`, `--act` with
+  `--why` fix; `--clear` withdraws both, `--clear --only agent|human` one. Withdrawing a value a
+  person fixed takes `--why` and appends one `effort:` line to the spec's `## Discoveries`: who, when,
+  why and the value removed (the activity feed carries names only). Writing takes the role
+  action `assign`. `cq specs record` does not write these two records.
+- **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
+  fixed for the spec. The date forecast reads neither.
+
 ## Forecast and flow
 
 The forecast answers **when, with what confidence** from the store's own history, never from an
-estimate: the unit is the item (a spec) and the day (UTC), and nothing is in hours.
+estimate: the unit is the item (a spec) and the day (UTC). The minutes of §Effort exist and the date
+forecast does not read them.
 
 - **A departure** is a spec archived with `outcome: done`, dated by its last `archive` event in the
   activity feed (`via: event`) or, for the history before the feed, by its `reviewed.date`
@@ -650,7 +683,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   overlaps against the open front. *Deadlines*: the Monte Carlo `forecast` — `suggestedDue` (the
   p85 date) proposed as the `due`, `probabilityByDue` as its evidence, the dues at risk from
   `forecast` with `dues`, and the percentiles said in plain words ("85 in 100 simulated futures
-  finish by this date"), never hours. *Preparation*: an epic split into members with their
+  finish by this date"), never in hours. *Preparation*: an epic split into members with their
   dependencies and waves, the scope (`team`, `area`, `owner`, `assignees`) from the directory and
   the areas, the next items of the ranking made ready to build — never a sprint, since the work flows
   continuously (spec 2613) — and the load per person against the team's throughput. *Cadence
@@ -740,7 +773,8 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
 | `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
-| `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, `production` (with `overAge?`, `nextRelease?`, `releaseDue?`) and the Monte Carlo percentiles (`percentiles`) against the due — never hours; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
+| `effort` | `{agent: {minutes, origin, by, why, date}, human: {decide, review, act, total, origin, by, why, date}}` on `specStatus` — the two fields are never summed; `origin` null is no basis | spec 2800 (built) |
+| `flow`, `forecast`, `capacity` | the throughput window (`flowHistory`), the SLE, the aging WIP, `production` (with `overAge?`, `nextRelease?`, `releaseDue?`) and the Monte Carlo percentiles (`percentiles`) against the due — no minutes of `effort` enter it; `capacity`, the load of an iteration, deprecated and no longer emitted | spec 754 (built), spec 2613 (`capacity` deprecated) |
 | `epic` | `{id, title, level?, progress?, members?}` — `status --epic --contract`, `specs_read(verb="epic_progress", contract=…)` | the forecast (754) and the MCP management tools (757, built) |
 | `chatContext` | `{day, scope?, actor, teams, demand, risks {dues, expedite, aging, window?, overAge?, nextRelease?, releaseDue?}, activity, tools, budget {tokens, used, truncated, over?}}` — the chat's bounded snapshot (`iterations` and `capacity` deprecated, spec 2613) | spec 757 (built) |
 
