@@ -19,6 +19,7 @@ from quenching.mcp import cli as mcp_cli
 from quenching.specs import okrs, roles
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import task as task_mod
+from quenching.specs.parse.fields import has_email, redact_email
 
 ADDRESS = "ana.souza@example.test"
 REMOTE = "git@github.com:acme/site.git"
@@ -41,6 +42,29 @@ class TheSharedCheck(unittest.TestCase):
                      "x.git@example.test:path"):
             with self.subTest(text=text):
                 self.assertTrue(okrs.has_email(text))
+
+
+class TheExemption(unittest.TestCase):
+    def test_only_the_user_git_at_the_start_of_a_term_is_set_aside(self):
+        for text in ("ana%git@example.com:x", "ana=git@example.com:x", "ana!git@example.com:x",
+                     "ana'git@example.com:x", "ana/git@example.com:x", "ana@git@example.com:x",
+                     'ana"git@example.com:x', "ssh://git@example.com:22/x",
+                     "url=git@example.com:x"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+    def test_a_remote_needs_a_path_after_the_colon(self):
+        for tail in (",", ".", ")", '"', "`", "..", "/", ",x"):
+            with self.subTest(tail=tail):
+                self.assertTrue(has_email(f"git@example.com:{tail}"))
+
+    def test_the_forms_a_remote_is_written_in_pass(self):
+        for text in (REMOTE, f"'{REMOTE}'", f'"{REMOTE}"', f"[{REMOTE}]", f"<{REMOTE}>",
+                     f"(`{REMOTE}`)", f'url="{REMOTE}"', f"de\n{REMOTE}",
+                     "git@example.com:/srv/repo", "git@example.com:~ana/repo",
+                     "git@example.com:./repo"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
 
 
 class TheVerbs(unittest.TestCase):

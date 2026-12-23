@@ -31,9 +31,12 @@ def scalar_break(value: str) -> str | None:
     return None
 
 
-# The one e-mail check of every free text the store keeps. A git remote written `git@host:path`
-# has the shape and is none: it is set aside before the address is looked for.
-_GIT_REMOTE = re.compile(r"((?<![\w.+-])git@[A-Za-z0-9.-]+:(?=[^\s:]))")
+# The one e-mail check of every free text the store keeps. A git remote has the shape and is none,
+# so it is set aside before the address is looked for: the user exactly `git` at the start of a
+# term (the text's, a blank's, or an opening quote, bracket or backtick's) followed by a real path.
+_OPENER = "[\"'`(\\[{<\u201c\u2018\u00ab]"
+_GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_OPENER}git@))"
+                         r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]*")
 
 
