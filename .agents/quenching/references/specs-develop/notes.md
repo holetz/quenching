@@ -25,6 +25,7 @@ the work.
 
 **The note** targets the spec (a milestone or project goes in `refs`): fact, effect and suggestion,
 three sentences at most, citing ids; no person, customer or system absent from the code, no e-mail.
+Leave `refs` out when it cites nothing.
 
 ```text
 specs_write(verb="note", target="<id>", subject="<subject>", text="<fact, effect, suggestion>", refs=["<id>"])
@@ -34,7 +35,8 @@ A refusal or missing verb is one report line, never a stop.
 
 **`effort`**: `specs_write(verb="effort", spec=<id>)` with no value. Outside the range is
 `agent.minutes`, with `agent.origin` other than `history`, below `agent.p50` or above `agent.p85`;
-quote both, with `samples`, `method` and any `warnings`. No `p50`: write only if the pass raised complexity, say no basis, no number.
+quote both, with `samples`, `method` and any `warnings`. No `p50`: write only if the pass raised
+complexity, say no basis, no number.
 
 ## Replies bind the work
 
