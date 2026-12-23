@@ -16,7 +16,8 @@ never a text merge, and a document that changed under the caller refuses as a st
 instead of being overwritten.
 
 Every mutation of the pending ref and of the branch funnels through `_store`, the name the
-read-only guard (`read_only`) blocks."""
+read-only guards block: a mirror's `read_only`, and `require_store_writes`
+(`QUENCHING_SPECS_READ_ONLY`, `SpecBackend.read_only`). A fetch is a read."""
 from __future__ import annotations
 
 import hashlib
@@ -38,7 +39,7 @@ from quenching.common.git import (real_git_path, remember_remote_absent, remembe
 from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
-                                           check_artifact)
+                                           check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
@@ -1126,6 +1127,7 @@ class GitBackend(SpecBackend):
         """The one write path: `sync=False` moves only the local pending ref, `sync=True`
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
+        require_store_writes()
         if apply is not None:
             apply = self._recording(apply)
         heads = getattr(self, "_tip_memo", None)

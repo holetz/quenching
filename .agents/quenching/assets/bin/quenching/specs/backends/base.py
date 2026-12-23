@@ -154,6 +154,19 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
     })
 
 
+def require_store_writes() -> None:
+    """Refuse a write of the git store (its branch, its pending commit, its coordination refs)
+    while the guard is on, before anything is built or sent."""
+    if not transport_read_only():
+        return
+    why = f"{READ_ONLY_ENV} is on" if os.environ.get(READ_ONLY_ENV, "") not in ("", "0") \
+        else "the specs backend is read-only"
+    raise BackendRefusal({
+        "code": "sp-read-only", "exit": 2,
+        "message": f"{why}: the git specs store takes no write — nothing was written",
+    })
+
+
 ARTIFACT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 MAX_ARTIFACT_BYTES = 1024 * 1024
 STANDALONE_OWNER = "_handoffs"
