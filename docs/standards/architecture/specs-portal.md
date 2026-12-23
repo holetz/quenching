@@ -59,9 +59,9 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
   foreign store the read opened, and no request fetches such a store after its first read. A mirror
   is renewed every 30 s only while some answer needed it in the last 90 s (three of the page's 30 s
-  polls), each repository on its own thread; with no such request nothing is fetched. An open,
-  visible page on a screen that reads the member counts as use (120 fetches an hour per
-  repository); a hidden tab polls nothing. The first request after an idle time answers what the
+  polls), each repository on its own thread; with no such request nothing is fetched. Any open,
+  visible page counts as use, whatever its screen: it polls `/api/shell`, whose Portfólio summary
+  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. The first request after an idle time answers what the
   mirror holds and starts the renewal; one still running after 25 s answers `unreadable`, as does
   one that failed, never `missing`. A repository no epic names any more ages out the same way.
 - **`QUENCHING_SPECS_NO_FETCH`** stops the portal's renewal of its own store and of the foreign
