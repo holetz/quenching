@@ -15,7 +15,8 @@ leave behind, so any session resumes a release from the answer.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
   member's `released.version` is a tag of the remote; without a spec, nothing on the primary follows
   its last version tag. The provider is asked too: on GitHub a release `gh` does not show, or cannot
-  answer for, is not published (spec 2891). A local version tag the remote lacks is `unpushed`.
+  answer for, is not published (spec 2891). A local version tag the remote lacks is `unpushed` when
+  it is on the local primary's own line, else only named in `otherTags` (spec 2895).
   Without a spec, a release waiting for its push or back-merge is `next` whatever the integration
   branch received since; one the provider lacks is `next` only while there is nothing new to
   release.
@@ -107,17 +108,25 @@ def _version_key(tag: str) -> tuple:
     return [int(part) for part in core.split(".")], not dash
 
 
-def _unpushed_tag(repo: str, release: str, tags: dict[str, str]) -> str | None:
-    """A local annotated version tag the remote lacks, whatever the local primary points at now:
-    one the remote primary does not contain, or one newer than every tag of the remote."""
-    listed = ("for-each-ref", "--format=%(objecttype) %(refname:strip=2)", "refs/tags")
+def _unpushed_tags(repo: str, release: str, primary: str, tags: dict[str, str]) -> tuple[str | None, list[str]]:
+    """`(the release under way, the other names)` among the local annotated version tags the remote
+    lacks. Ours is on the local primary's own line (a merge of an upstream brings its tags in by the
+    side) and either unknown to the remote primary or newer than every tag of the remote; the one at
+    the tip wins."""
     newest = max(map(_version_key, tags), default=None)
-    ahead = set(_ask(repo, *listed, f"--no-merged={release}")[1].splitlines())
-    found = [name for line in _ask(repo, *listed)[1].splitlines()
-             for kind, _, name in [line.partition(" ")]
-             if kind == "tag" and VERSION_RE.match(name) and name not in tags
-             and (line in ahead or newest is None or _version_key(name) > newest)]
-    return max(found, key=_version_key, default=None)
+    listed = _ask(repo, "for-each-ref", "--format=%(objecttype) %(*objectname) %(refname:strip=2)",
+                  "refs/tags")[1]
+    local = {name: commit for kind, commit, name in (line.split(" ", 2) for line in listed.splitlines())
+             if kind == "tag" and VERSION_RE.match(name) and name not in tags}
+    ref = f"refs/heads/{primary}"
+    if not local or _ask(repo, "rev-parse", "--verify", "--quiet", ref, answers=(0, 1))[0]:
+        return None, sorted(local, key=_version_key)
+    line = _ask(repo, "rev-list", "--first-parent", ref)[1].split()
+    ahead = set(_ask(repo, "rev-list", f"{release}..{ref}")[1].split())
+    ours = [name for name, commit in local.items() if commit in line
+            and (commit in ahead or newest is None or _version_key(name) > newest)]
+    found = max(ours, key=lambda name: (local[name] == line[0], _version_key(name)), default=None)
+    return found, sorted(set(local) - {found}, key=_version_key)
 
 
 def _way_out(repo: str, remote: str, primary: str, tag: str) -> dict:
@@ -133,9 +142,10 @@ def _way_out(repo: str, remote: str, primary: str, tag: str) -> dict:
     said = [f"the push of {tag} would refuse"]
     if not current:
         said.append(f"bring {release} into {primary} first")
-    again = person_push(repo, primary, tag, "origin", "tag") or no_primary_checkout(primary)
+    again = person_push(repo, primary, tag, "origin", "tag")
     said.append(f"then a person decides about the tag, which no flow moves or deletes: "
-                f"`{shell_line(['git', '-C', repo, 'tag', '-d', tag])}` and `{again}`, or drop this version")
+                f"`{shell_line(['git', '-C', repo, 'tag', '-d', tag])}`"
+                + (f" and `{again}`, or drop this version" if again else f"; {no_primary_checkout(primary)}"))
     if _contained(repo, tagged, release):
         said.append(f"its commit is on {release} already, so a person may also send it as it is: "
                     f"`{shell_line(['git', '-C', repo, 'push', remote, tag])}`")
@@ -153,7 +163,13 @@ def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag
             seen.update(pending=version, **({"reason": reason} if reason else {}))
             ok = False
             break
-    local = _unpushed_tag(repo, f"{remote}/{primary}", tags)
+    local, others = _unpushed_tags(repo, f"{remote}/{primary}", primary, tags)
+    if others:
+        seen["otherTags"] = others
+        newest = max(map(_version_key, tags), default=None)
+        newer = [name for name in others if newest is None or _version_key(name) > newest]
+        if newer:   # a release the primary lost to a rebase or reset looks like a foreign tag
+            seen["newerTags"] = newer
     if local:
         seen.update(unpushed=local, **_way_out(repo, remote, primary, local))
         ok = False
@@ -396,6 +412,10 @@ def _human(payload: dict) -> str:
     pub = next(s["signal"] for s in payload["stages"] if s["name"] == "publish")
     if "unpushed" in pub:
         lines.append(f"tag {pub['unpushed']} is not on the remote: {pub.get('push') or pub.get('blocked')}")
+    if "otherTags" in pub:
+        lines.append(f"version tags the remote lacks, not counted: {', '.join(pub['otherTags'][-5:])}")
+    lines += [f"tag {name} is newer than any published version; if it is an abandoned release of this "
+              "repository, a person decides" for name in pub.get("newerTags", [])]
     if "pending" in pub:
         lines.append(f"provider release of {pub['pending']}: {pub['release']}"
                      + (f" ({pub['reason']})" if "reason" in pub else ""))

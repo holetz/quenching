@@ -185,7 +185,7 @@ def person_push(repo: str, primary: str, version: str, remote: str, action: str 
 
 def no_primary_checkout(primary: str) -> str:
     return (f"no checkout is on the primary branch '{primary}': check it out, or add a worktree of it, "
-            "then read `release status` again")
+            "then read the release status again")
 
 
 def cmd_tag(args) -> int:
@@ -213,6 +213,9 @@ def cmd_tag(args) -> int:
     if not has_entry(text, version):
         return _refuse(args.json, "git-release-no-entry", f"CHANGELOG.md has no entry ## {version}",
                        remedy=shell_line(["cq", "git", "release", "draft", version, "--write"]))
+    if not entry_body(text, version):
+        return _refuse(args.json, "git-release-empty-entry",
+                       f"CHANGELOG.md ## {version} has no body: write what the release carries")
     if _git_run(repo, "rev-parse", "-q", "--verify", f"refs/tags/{version}")[0] == 0:
         return _refuse(args.json, "git-release-tag-exists", f"the tag {version} already exists")
     env = {**os.environ, "QUENCHING_RELEASE": "1"}
