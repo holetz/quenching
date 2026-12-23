@@ -55,8 +55,9 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
-`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the `objectives` of
-`specStatus`; `1.20.0` with the history's range in `effort.agent`).
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the
+`objectives` of `specStatus`; `1.20.0` with the history's range in `effort.agent`; `1.21.0` with the
+`by` of `note` and the `news` of `chatContext`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -515,7 +516,7 @@ A **note** carries what `## Discoveries` and the activity feed cannot: a short m
 whoever creates or builds a spec and whoever manages the work, with an author, a subject and a
 read mark per person.
 
-- **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo}`. `target` is
+- **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`. `target` is
   `{kind, id}`: a spec, a milestone or a project. `subject` is `milestone`, `dependency`, `effort`,
   `risk`, `question` or `decision`. `author` is a directory person id or null, `agent` says an agent
   run wrote it (every MCP call is one, whatever the server's environment says; on the CLI,
@@ -533,7 +534,10 @@ read mark per person.
   bytes that are not UTF-8, a field of the wrong type) is skipped and counted (`skipped`), stays
   in its file and never stops a read or a push.
 - **Reading, per person.** A mark `{id, at, note, reader, agent}` per note and person, in
-  `specs/artifacts/_reads/<clone>.jsonl`. Unread is the absence of a mark, with no cut-off date, so
+  `specs/artifacts/_reads/<clone>.jsonl`. A person's own note, and the answer they gave through
+  `human-in-context`, are never unread for that person; their agent's other notes are, and other
+  people see all of it as news. With no people directory `author` is null and only the mark says
+  so, so the review marks the replies it wrote too. Unread is otherwise the absence of a mark, with no cut-off date, so
   a note pushed late is still new. The reader is the person `resolve_actor` finds in `specs.people`;
   with no people the store has one reader (`store`), and the payload says `single`. With people and
   an unknown identity, reading works and marking is refused (`sp-note-no-reader`). Reading never
@@ -541,9 +545,18 @@ read mark per person.
   with the ids it showed. An agent is not refused, since that flow is run by one on the person's
   behalf; the mark records `agent: true`.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
-  (`agent: false`); being read does not close it, nor does an agent's reply. A reply goes to the
-  target of its note.
-- **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID] -- <text>` writes (role
+  (`agent: false`), or an agent replies with `by: human-in-context`; being read does not close it,
+  nor does an agent's reply without that declaration, over the CLI and the MCP alike. A reply goes
+  to the target of its note. An answer (a person's reply, or an agent's with `by`) is never
+  itself open, whatever its subject; an agent's undeclared reply with `question` or `decision`
+  may ask something back and stays open.
+- **The answer given in the chat.** A person who works through agents answers there, and the agent
+  writes it: `note --reply ID --by human-in-context`, the same word `approved` takes. The note
+  keeps both facts, `agent: true` and `by`. It is the person's literal answer from the same
+  conversation, never a paraphrase of intent, a default or a silence, and never written in an
+  autonomous run. The tool cannot check that: the rule binds the flow that writes. `--by` without
+  `--reply` is refused (`sp-note-invalid`).
+- **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID [--by human-in-context]] -- <text>` writes (role
   action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
   `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches
   the note's target); `note-read <ids>` marks. A target is a spec id, a milestone id or a project
@@ -915,7 +928,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   snapshot cut (`budget.truncated`, each `count`) is drilled with the dedicated read of the chat's
   tool contract — `rank`, `forecast`, `flow`, `activity`, `milestones`, `areas`,
   `people`, `roles`, `section` — never a file and never a derivation of its own.
-- **Five playbooks.** *Intake and triage of critical demands*: the `rank` rows whose class is the
+- **Six playbooks.** *Intake and triage of critical demands*: the `rank` rows whose class is the
   default or whose cost of delay misses a component, a class and a cost of delay drafted only on
   grounds in `## Problem` or the human's words, the expedite WIP against its limit, duplicates and
   overlaps against the open front. *Deadlines*: the Monte Carlo `forecast` — `suggestedDue` (the
@@ -928,6 +941,30 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   review*: the weekly conversation, with no sprint — what changed (`activity`), what is aging over
   the SLE (`flow`), what is at risk (dues, expedite), and the proposals that follow. *Chat mode*: answer from the
   snapshot within its budget, cite spec ids, turn an intent into a proposal.
+- **The review of what is new.** `po news` runs §What is new for you alone (the daily pass);
+  `po review` runs it before the cadence review. It reads `notes` (unread, then open) and
+  `list` with `unplaced`, and shows decisions and open questions first, then the milestones at
+  risk, then the unplaced specs grouped by the milestone or project a note suggests, then the
+  ones with no suggestion with their age: at most 25 items a round, with each total said. The
+  snapshot carries only counts (`news`: `unplaced`, `unread`, `open`; null is unknown), never a
+  note's text. With nothing unplaced, unread or open the answer is that there is nothing new.
+- **Unplaced.** `list --unplaced` keeps the open specs with no milestone, project or due, where
+  inherited ones count: through an epic or a milestone's scope, through a project's links, through
+  a due the class of service derives. A project nobody could read refuses the listing
+  (`sp-unplaced-unread`), since its specs would pass as unplaced.
+- **The batch write.** `cq specs place --batch '[{"spec": 812, "milestones": ["m1"], "project":
+  "p1"}]'` (MCP `specs_write(verb="place")`) adds milestones and projects to several open specs in
+  ONE commit sent at once: all of it or nothing, run again over the newer view after a lost push.
+  A row that is invalid (unknown or closed spec, unknown milestone or project, no destination, a
+  second row for a spec) refuses the whole batch and names the spec. The milestones and projects are checked again on every
+  attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
+  names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
+  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal (spec 2795)
+  uses the same verb.
+- **Read marks belong to the review.** After the person answers, the review marks, with
+  `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
+  agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
+  open question closes only with the person's literal answer (§Notes).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
   verb, its exact arguments, the evidence (the payload field and value that ground it) and the
   role the write is guarded by with what `actor.may` says. The human approves, adjusts or rejects
@@ -935,7 +972,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
   `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
-  `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  `place`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
   (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:
@@ -949,7 +986,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
 - **Proof.** `quenching/tests/test_specs_po.py` pins the playbooks, the proposal's write set
   against the chat's tool contract and the guard rails on the text; the eval suite
   `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
-  written, a deadline with no history and no invented date, a reorder routed to triage).
+  written, a deadline with no history and no invented date, a reorder routed to triage, a review
+  grouped in one table, silence writing and marking nothing, a second review with nothing new).
 
 ## The activity feed
 

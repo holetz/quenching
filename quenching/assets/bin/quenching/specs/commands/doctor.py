@@ -23,6 +23,7 @@ from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFI
                                     load_config)
 from quenching.specs.parse import derive_info
 from quenching.specs.selective import load_release_calendar
+from quenching.specs.iterations import declared_milestones, unread_milestone
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.okrs import issues
 from quenching.specs import projects
@@ -58,6 +59,15 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
     findings, expedite, leftover = [], [], []
     for s in specs:
         info = batch.get(str(s["id"])) or derive_info(s, "")
+        known = {m["id"] for m in cfg["milestones"]}
+        for ident in declared_milestones(info.get("frontmatter") or {}):
+            if ident not in known and not unread_milestone(ident, cfg):
+                findings.append(_finding(
+                    "sp-milestone-unknown", "warn",
+                    f"spec {s['id']} is linked to milestone `{ident}`, which does not exist",
+                    path=str(s["id"]), spec=s["id"], milestone=ident,
+                    remedy=f"`cq specs milestone {s['id']} --remove {ident}`, or create it "
+                           f"(`cq specs milestone-set {ident}`)"))
         if (info.get("frontmatter") or {}).get("iteration") not in (None, ""):
             leftover.append(s["id"])
         service = spec_service(info, cfg, scope=reach)

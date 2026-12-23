@@ -100,7 +100,10 @@ def plan_filters(args, cfg: dict) -> dict:
     """The `--milestone`, `--project` and `--type` the caller gave, empty when none narrows.
     `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
-    return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
+    out = {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
+    if getattr(args, "unplaced", False):
+        out["unplaced"] = True
+    return out
 
 
 def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
@@ -113,6 +116,9 @@ def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
     wanted = pflt.get("milestone")
     if wanted is not None and not (scope and scope.holds(wanted, info["id"])):
         return False
+    free = pflt.get("free")
+    if free is not None and str(info["id"]) not in free:
+        return False
     kind = pflt.get("type")
     if kind is not None and str(info["frontmatter"].get("workItemType") or "") != kind:
         return False
@@ -123,7 +129,12 @@ def project_scope(backend, cfg: dict, pflt: dict):
     """`(reach, refusal)` of the plan filters: the scope index they need, and for `--project` its
     ids put in `pflt["within"]`; a project unknown or unread is refused, never an empty answer."""
     ident = pflt.get("project")
-    reach = load_scope(backend, cfg, pflt.get("milestone") or ident)
+    reach = load_scope(backend, cfg,
+                       pflt.get("milestone") or ident or ("" if pflt.get("unplaced") else None))
+    if pflt.get("unplaced"):
+        pflt["free"], refusal = unplaced(backend, cfg, reach)
+        if refusal:
+            return reach, refusal
     if ident is None:
         return reach, None
     from quenching.specs.commands.projects import find_project   # deferred: the import budget
@@ -132,6 +143,22 @@ def project_scope(backend, cfg: dict, pflt: dict):
         return reach, refusal
     pflt["within"] = set(reach.of_project(item))
     return reach, None
+
+
+def unplaced(backend, cfg: dict, reach) -> tuple[set[str] | None, dict | None]:
+    """`(ids, refusal)`: the open specs with no milestone, project or due, inherited ones
+    included. A project nobody could read refuses, since its specs would pass as unplaced."""
+    from quenching.specs.commands.projects import read_projects   # deferred: the import budget
+    items, unreadable, short = read_projects(backend, cfg)
+    if unreadable or short:
+        return None, {"ok": False, "code": "sp-unplaced-unread", "exit": 2,
+                      "unreadable": unreadable,
+                      "message": "a project of the store could not be read, so which specs are "
+                                 "unplaced is unknown (see `cq specs doctor`)"}
+    held = {key for item in items for key in reach.of_project(item)}
+    return {key for key, info in reach.infos.items()
+            if info.get("phase") == "plans" and key not in held and not reach.for_spec(key)
+            and spec_service(info, cfg, scope=reach)["due"] is None}, None
 
 
 def plan_row(info: dict, cfg: dict, scope=None) -> dict:

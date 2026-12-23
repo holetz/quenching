@@ -106,6 +106,10 @@ def cmd_note(args, root: str, out: Emitter) -> int:
     if len(",".join(refs)) > model.MAX_LINE // 2:
         return out.emit_err(args.json, _refusal("sp-note-invalid", "too many `--refs` for one "
                             "note"))
+    reply = (args.reply or "").strip() or None
+    if args.by and not reply:
+        return out.emit_err(args.json, _refusal("sp-note-invalid", "`--by` says how a reply was "
+                            "given: it goes with `--reply`"))
     cfg = load_config(root)
     backend, err = _store(root)
     if err:
@@ -113,7 +117,6 @@ def cmd_note(args, root: str, out: Emitter) -> int:
     target, err = _target(backend, cfg, args.target)
     if err:
         return out.emit_err(args.json, err)
-    reply = (args.reply or "").strip() or None
     if reply:
         parent = next((n for n in model.parse_notes(backend.read_log("notes"))
                        if n["id"] == reply), None)
@@ -133,7 +136,7 @@ def cmd_note(args, root: str, out: Emitter) -> int:
         return [{"id": f"{prefix}-{writer}", "at": at,
                  "author": person["id"] if person else None, "agent": _agent(),
                  "subject": args.subject, "target": target, "refs": refs, "text": text,
-                 "replyTo": reply}]
+                 "replyTo": reply, **({"by": args.by} if args.by else {})}]
 
     note = backend.append_log("notes", at, rows)[0]
     if args.json:
@@ -169,7 +172,7 @@ def cmd_notes(args, root: str, out: Emitter) -> int:
     unanswered = model.open_ids(every)
     wanted = [(kind, value.removeprefix("#")) for kind in model.TARGETS
               if (value := getattr(args, kind, None))]
-    rows = [{**n, "unread": n["id"] not in marks, "open": n["id"] in unanswered}
+    rows = [{**n, "unread": model.is_unread(n, marks, reader), "open": n["id"] in unanswered}
             for n in every
             if (not since or n["at"] >= since)
             and (not args.subject or n["subject"] == args.subject)

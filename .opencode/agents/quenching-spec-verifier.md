@@ -160,7 +160,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 ## Epic authorization (checks 9 and 10)
 
-The prompt names the epic id. Read its `## Design` with `specs_read(verb="show", spec=<epic>, full=true)`. A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself. This narrows what the verifier refuses by mistake and never stops it refusing an unauthorized widening or lowering.
+The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself. This narrows what the verifier refuses by mistake and never stops it refusing an unauthorized widening or lowering.
 
 A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`. An absent `files:` leaves scope applicable while `changed` is non-empty.
 
