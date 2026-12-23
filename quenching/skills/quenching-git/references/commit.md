@@ -5,7 +5,7 @@ allowed-tools: Bash(cq git commit:*), Bash(cq git conventions:*), Bash(cq git sp
 # /quenching-git commit — commit what is staged, under the target's own convention
 
 This command is the single commit boundary for standalone commits. `/quenching-specs execute` does
-not delegate here per task: it commits and ticks each task through `git_write(verb="commit", paths=…, spec=…)`. This command
+not delegate here per task: it commits and ticks each task through `cq git commit --path … --spec …`. <!-- cli: flag --> This command
 resolves the subject, commits the existing index and reports the subject actually written. It never receives a request to stage an unrelated path.
 
 **Input**: `$ARGUMENTS` — an optional explicit commit subject. When omitted, resolve one from the

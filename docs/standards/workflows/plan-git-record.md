@@ -108,6 +108,11 @@ is staged.
 | the reservation is another machine's (`not-holder`) | 1 | the commit and the tick |
 | anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` finishes what is missing |
 
+Whether the call committed is read from its own reflog entry, never from how `git commit` returned:
+the index goes back only when HEAD did not move. An interrupt after the commit answers as any other
+failure and exits 130; a sha git cannot give is said in words (`sha-unreadable`), with no call that
+guesses it.
+
 A commit that exists is never made again: the way out of every row after it is in the payload. No
 reservation to renew is not a failure, and a git error while renewing is reported in `claim` with
 exit 0.

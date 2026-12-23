@@ -6,8 +6,11 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -38,6 +41,7 @@ x
       verify: false | tail
 """
 SUBJECT = "plan/1-x: 1.1 First"
+BIN = str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin")
 
 
 def git(cwd, *argv) -> str:
@@ -163,6 +167,68 @@ class Paths(CommitCase):
         self.assertEqual(1, code, out)
         self.assertEqual(before, (self.head(), self.index()))
         self.assertEqual(" ", self.task()["state"])
+
+
+class Interrupted(CommitCase):
+    ARGS = ("--path", "a.txt", "--spec", "1", "--task", "1.1")
+
+    def setUp(self):
+        super().setUp()
+        self.write("a.txt")
+
+    def other_commit(self):
+        return ('git update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m other)"')
+
+    @unittest.skipIf(os.name == "nt", "a hook cannot signal its grandparent there")
+    def test_sigint_after_the_commit_keeps_the_index_and_answers_with_the_sha(self):
+        self.hook("post-commit", 'kill -INT "$(ps -o ppid= -p $PPID | tr -d " ")"; sleep 1')
+        code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                "from quenching.git import main; sys.exit(main(sys.argv[1:]))")
+        done = subprocess.run(
+            [sys.executable, "-c", code, BIN, "commit", "--subject", SUBJECT,
+             "--path", "a.txt", "--json"],
+            cwd=self.repo, capture_output=True, text=True, timeout=60,
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        self.assertEqual(130, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(self.head(), json.loads(done.stdout)["sha"])
+        self.assertEqual("", git(self.repo, "status", "--porcelain"))
+
+    def test_an_interrupt_at_a_later_step_prints_the_sha_and_the_call(self):
+        with mock.patch("quenching.git.commit._tick", side_effect=KeyboardInterrupt):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((130, self.head()), (code, out["sha"]), out)
+        self.assertIn(f"--commit {self.head()}", out["retry"])
+
+    def test_another_commit_on_head_is_not_taken_for_this_one(self):
+        self.hook("post-commit", self.other_commit())
+        code, out = self.commit(*self.ARGS)
+        ours = git(self.repo, "rev-parse", "HEAD^")
+        self.assertEqual((0, ours, ["a.txt"]), (code, out["sha"], out["paths"]), out)
+        self.assertEqual(ours, self.task()["commit"])
+
+    def test_head_moved_by_another_leaves_the_index_and_says_so(self):
+        self.hook("pre-commit", f"{self.other_commit()}; exit 1")
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, " "), (code, self.task()["state"]), out)
+        self.assertNotIn("sha", out)
+        self.assertIn("index was not put back", out["message"])
+        self.assertIn("a.txt", git(self.repo, "ls-files"))
+
+    def test_a_head_that_cannot_be_read_leaves_the_index_and_says_so(self):
+        self.hook("pre-commit", "exit 1")
+        with mock.patch("quenching.git.commit._head", side_effect=[self.head(), None]):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual(1, code, out)
+        self.assertIn("HEAD could not be read", out["message"])
+        self.assertIn("a.txt", git(self.repo, "ls-files"))
+
+    def test_an_unreadable_sha_is_said_in_words_and_no_broken_call_is_offered(self):
+        with mock.patch("quenching.git.commit._landed", return_value=""):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "sha-unreadable", None), (code, out["reason"], out["sha"]), out)
+        self.assertNotIn("retry", out)
+        self.assertNotIn("--commit HEAD", out["message"])
+        self.assertIn("git reflog", out["message"])
 
 
 class Tick(CommitCase):

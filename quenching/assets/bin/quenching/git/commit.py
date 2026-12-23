@@ -16,7 +16,8 @@ Exit 0 committed · 1 git refused the commit (HEAD unchanged), or it landed and 
 subject or the reservation did not follow, or anything else raised (`sha` in the payload: never
 commit again) ·
 2 refusal: a present `index.lock` (`git-index-lock`), blank or missing option value, nothing
-staged, a path or task refused, or an unreadable `--body-file`.
+staged, a path or task refused, or an unreadable `--body-file` · 130 interrupted (after a commit,
+with the same answer).
 
 `--body-file <path>` adds a body (provenance, co-authors, an ADR reference) after a blank line; the
 subject check stays: `subjectMatches` compares the recorded first line with the subject passed."""
@@ -26,6 +27,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from types import SimpleNamespace
 
 from quenching.common.config import find_repo_root
@@ -126,6 +128,63 @@ def _restore_index(snapshot: tuple[str, bytes | None, int]) -> None:
         os.replace(index + ".lock", index)
     except OSError as exc:      # another git holds the lock: the refusal still gets said
         print(f"warning: the index was not put back: {exc}", file=sys.stderr)
+
+
+INTERRUPTED = 130    # the shell's code for a run ended by SIGINT
+
+
+def _head() -> str | None:
+    """HEAD's sha, `""` on a branch with no commit yet, None when git cannot say."""
+    done = _git("rev-parse", "-q", "--verify", "HEAD")
+    if done.returncode == 0:
+        return done.stdout.strip()
+    unborn = done.returncode == 1 and _git("symbolic-ref", "-q", "HEAD").returncode == 0
+    return "" if unborn else None
+
+
+def _landed(marker: str, done: subprocess.CompletedProcess | None) -> str | None:
+    """The sha of the commit THIS call made, None when it made none, `""` when it made one whose
+    sha cannot be read. The reflog entry carries the call's own marker, so a commit that another
+    process, or a hook, put on HEAD is never taken for it."""
+    log = _git("log", "-g", "--format=%H %gs", "-n", "200", "HEAD")
+    own = [line.split(" ", 1)[0] for line in log.stdout.splitlines()
+           if line.partition(" ")[2].startswith(marker)]
+    if own:
+        return own[-1]          # the oldest: a hook that commits inherits the marker
+    if done is not None and done.returncode == 0:
+        return _head() or ""
+    return None
+
+
+def _undo_staging(before: str | None, snapshot: tuple[str, bytes | None, int]) -> str:
+    """Put the index back, only when HEAD is where it was; else what to say about it."""
+    now = _head()
+    if before is not None and now == before:
+        _restore_index(snapshot)
+        return ""
+    why = "HEAD could not be read" if now is None or before is None else "HEAD moved meanwhile"
+    note = f"the index was not put back, because {why}: check `git status` and `git log`"
+    print(f"warning: {note}", file=sys.stderr)
+    return note
+
+
+def _sha_unknown(args, spec: str | None, payload: dict, marker: str) -> int:
+    """The commit landed and git will not give its sha: say how to get it, offer no broken call."""
+    from quenching.common.workspace import CQ
+
+    said = (f"committed, but the sha could not be read. Do not commit again; find it with "
+            f"`git reflog` (the entry marked {marker})")
+    if spec is not None:
+        ident = args.task.strip()
+        payload.update(spec=spec, task=ident)
+        call = shell_line([CQ, "specs", "task", spec, "--check", ident,
+                           "--subject", payload["subject"]])
+        said += f", then tick task {ident}: {call} --commit <that sha>"
+        if getattr(args, "renew", False):
+            said += f", then renew: {shell_line([CQ, 'specs', 'claim', 'renew', spec])}"
+    payload.update(ok=False, sha=None, reason="sha-unreadable", message=said)
+    emit(args.json, payload, f"error: {said}")
+    return FINDINGS
 
 
 def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[str, int | None]:
@@ -232,7 +291,7 @@ def _broke_after_commit(args, spec: str | None, payload: dict, exc: Exception) -
     message = f"{said}. Then this failed: {type(exc).__name__}: {exc}. Do not commit again."
     payload.update(ok=False, reason="after-commit-failed", message=message)
     emit(args.json, payload, f"error: {message}")
-    return FINDINGS
+    return INTERRUPTED if isinstance(exc, KeyboardInterrupt) else FINDINGS
 
 
 def _renew(spec: str) -> dict:
@@ -326,37 +385,59 @@ def cmd_commit(args) -> int:
     if bad:
         return _refused(args.json, bad, "git-commit-path")
     snapshot = _index_snapshot() if names else None
-    committed = False
+    before = _head()
+    marker = f"quenching-commit-{uuid.uuid4().hex}"
+    done = sha = interrupted = None
+    attempted = False
+    note = ""
     try:
-        if names:
-            refused = _stage(top, names, args.json)
-            if refused is not None:
-                return refused
-        if _git("diff", "--cached", "--quiet").returncode == 0:
-            return _refused(args.json, "nothing is staged; name what to commit with --path, or "
-                                       "stage it first")
-        done = subprocess.run(["git", "commit", "-F", "-"], input=message + "\n",
-                              capture_output=True, text=True, encoding="utf-8", errors="replace")
-        committed = done.returncode == 0
-        if not committed:
-            detail = without_credentials(done.stderr or done.stdout).strip()
-            return emit_err(args.json, {"message": f"git commit failed: {detail}",
-                                        "exit": FINDINGS})
-    finally:
-        if snapshot and not committed:
-            _restore_index(snapshot)
-    payload = {"ok": True, "sha": "HEAD", "subject": subject}
+        try:
+            if names:
+                refused = _stage(top, names, args.json)
+                if refused is not None:
+                    return refused
+            if _git("diff", "--cached", "--quiet").returncode == 0:
+                return _refused(args.json, "nothing is staged; name what to commit with --path, "
+                                           "or stage it first")
+            attempted = True
+            done = subprocess.run(
+                ["git", "-c", "core.logAllRefUpdates=true", "commit", "-F", "-"],
+                input=message + "\n", capture_output=True, text=True, encoding="utf-8",
+                errors="replace", env={**os.environ, "GIT_REFLOG_ACTION": marker})
+        except KeyboardInterrupt as exc:
+            interrupted = exc
+        finally:
+            # Whether it committed is HEAD's to say, never the subprocess's return.
+            if attempted:
+                sha = _landed(marker, done)
+            if sha is None and snapshot:
+                note = _undo_staging(before, snapshot)
+    except KeyboardInterrupt as exc:      # a second one, while asking
+        interrupted = exc
+        if attempted and sha is None:
+            sha = _landed(marker, done)
+    if sha is None:
+        if interrupted is not None:
+            raise interrupted
+        detail = without_credentials(done.stderr or done.stdout).strip()
+        return emit_err(args.json, {"message": f"git commit failed: {detail}"
+                                               + (f"; {note}" if note else ""),
+                                    "exit": FINDINGS})
+    payload = {"ok": True, "sha": sha, "subject": subject}
+    if not sha:
+        return _sha_unknown(args, spec, payload, marker)
     try:
-        payload["sha"] = sha = _git("rev-parse", "HEAD").stdout.strip()
-        payload["subject"] = recorded = _git("log", "-1", "--format=%s").stdout.strip()
+        if interrupted is not None:
+            raise interrupted
+        payload["subject"] = recorded = _git("log", "-1", "--format=%s", sha).stdout.strip()
         payload["subjectMatches"] = recorded == subject
         if names:
             payload["paths"] = _listed("log", "-1", "--first-parent", "-m", "--format=",
-                                       "--name-only", "--no-renames", "-z")
+                                       "--name-only", "--no-renames", "-z", sha)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)
         emit(args.json, payload, human)
         return OK
-    except Exception as exc:  # noqa: BLE001 — the commit exists: the answer must carry it
+    except (Exception, KeyboardInterrupt) as exc:  # the commit exists: the answer must carry it
         return _broke_after_commit(args, spec, payload, exc)

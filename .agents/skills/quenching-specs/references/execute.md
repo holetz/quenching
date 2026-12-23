@@ -14,7 +14,7 @@ policy, reviewing its diff, committing it alone, and recording the spec task aft
 revealed, merging, and archiving (after the merge) belong to `/quenching-specs conclude`.
 
 `Bash` is unrestricted: the verification and Git commands are resolved from the live spec. The
-commit and its tick are one `git_write(verb="commit", paths=…, spec=…, task=…)` call (step 5e).
+commit and tick are one `cq git commit` call (step 5e). <!-- cli: flag -->
 
 ## Resolving the tool
 
