@@ -31,7 +31,8 @@ epic members.
   unknown id (`sp-dep-missing`), a self-reference (`sp-dep-self`) and an edge that would close a
   cycle (`sp-dep-cycle`). `--remove` is a repair and is never validated against the store: it
   removes an id that is absent or is the spec's own id, which is the fix those two codes prescribe;
-  removing an id not in `dependsOn` is a no-op with no write. The cycle refusal is scoped: only a
+  an id not in `dependsOn` is answered in `notListed`, and
+  when none is in it the call refuses `sp-not-linked`, exit 2, writing nothing. The cycle refusal is scoped: only a
   cycle that passes through the edited spec blocks the edit, so self-edges and cycles among other
   specs never block an edit of an unrelated spec.
 - `cq specs schedule [--spec <id> | --all] [--json]` prints the derived schedule: per spec the

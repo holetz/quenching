@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,50 @@ class ShippedGraderCalls(unittest.TestCase):
                 self.assertTrue(pathlib.Path(seen["cwd"]).name.startswith("eval-grader-"), seen["cwd"])
                 self.assertFalse(pathlib.Path(seen["cwd"]).exists(), "the grader's directory stays on disk")
                 self.assertFalse(prompt_file.exists(), "the prompt and the material stay on disk")
+
+    def filled(self, root: pathlib.Path, needle: str) -> tuple[str, pathlib.Path]:
+        """The block holding `needle`, over a new prompt file under `root`."""
+        blocks = re.findall(r"```bash\n(.*?)```", BODY.read_text(encoding="utf-8"), re.S)
+        prompt = root / "a dir" / "eval-prompt.txt"
+        prompt.parent.mkdir()
+        prompt.write_text("material\n")
+        block = next(b for b in blocks if needle in b)
+        for placeholder, value in (("<prompt-file>", str(prompt)), ("<model>", "m"), ("<name>", "g1"),
+                                   ("<providerID/modelID>", "p/m"), ("<effort>", "high")):
+            block = block.replace(placeholder, value)
+        return block, prompt
+
+    def test_an_absent_harness_leaves_the_prompt_where_it_was(self):
+        for needle in ("claude -p", "opencode run"):
+            with self.subTest(needle=needle), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp).resolve()
+                (root / "bin").mkdir()
+                for tool in ("mktemp", "rm", "mv", "env"):
+                    (root / "bin" / tool).symlink_to(shutil.which(tool))
+                block, prompt = self.filled(root, needle)
+                run = subprocess.run([bash()], input=block, cwd=root, capture_output=True, text=True,
+                                     timeout=60, env={**os.environ, "PATH": str(root / "bin"),
+                                                      "TMPDIR": str(root)})
+                self.assertNotEqual(run.returncode, 0)
+                self.assertTrue(prompt.exists(), "the prompt was moved and lost")
+                self.assertEqual(list(root.glob("eval-grader-*")), [])
+
+    def test_a_relative_tmpdir_leaves_no_directory_behind(self):
+        for name, needle in (("claude", "claude -p"), ("opencode", "opencode run")):
+            with self.subTest(harness=name), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp).resolve()
+                (root / "bin").mkdir()
+                (root / "tmp").mkdir()
+                fake = root / "bin" / name
+                fake.write_text("#!/bin/sh\nexit 0\n")
+                fake.chmod(0o755)
+                block, prompt = self.filled(root, needle)
+                run = subprocess.run([bash()], input=block, cwd=root, capture_output=True, text=True,
+                                     timeout=60, env={**os.environ, "TMPDIR": "tmp",
+                                                      "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertFalse(prompt.exists())
+                self.assertEqual(list((root / "tmp").iterdir()), [], run.stderr)
 
     def test_the_body_forbids_pasting_material_into_a_command(self):
         step = " ".join(workflow_steps(BODY)[6]["body"].split())

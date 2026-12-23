@@ -13,9 +13,10 @@ from quenching.specs.commands import epic as epic_commands
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
-from quenching.specs.parse.epics import (_groups, closed_past, derive_epic, parse_items,
-                                         presentation_level)
+from quenching.specs.parse.epics import (SPEC_REF_RE, _groups, closed_past, derive_epic,
+                                         parse_items, presentation_level)
 from quenching.specs.parse.refs import is_remote
+from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.schema import is_abandoned
 
 # The abandoned composites whose stories are still asked for. A release does not own what it lists.
@@ -75,7 +76,24 @@ class _Walk:
 
     def _composite(self, key: str) -> bool:
         member = self.known.get(key)
-        return member is not None and bool(parse_items(member))
+        return member is not None and bool(parse_items(member) or self._lost(member))
+
+    def _lost(self, member: dict) -> list[dict]:
+        """The lines of a closed spec that name a member the grammar does not read. An open one is
+        already held by them."""
+        if member.get("phase") == "plans":
+            return []
+        return [t for t in malformed_tasks(member["text"]) if SPEC_REF_RE.search(t["text"])]
+
+    def _lost_rows(self, holder: str, path: str, wave: int) -> bool:
+        lost = self._lost(self.known[holder])
+        for line in lost:
+            label = f"{path}.line{line['line']}"
+            self._add({"spec": None, "title": line["text"], "after": [], "waitingOn": [],
+                       "member": None}, label, label, wave, status="unreadable",
+                      why=f"spec {holder}: line {line['line']} of `## Tasks` is malformed, so the "
+                          f"member it names is not read: {line['text']}")
+        return bool(lost)
 
     def rows(self, direct: list[dict]) -> list[dict]:
         for item in direct:
@@ -115,7 +133,7 @@ class _Walk:
         if (holder, asked) in self.walked:
             return False
         self.walked.add((holder, asked))
-        info, open_below = self.known[holder], False
+        info, open_below = self.known[holder], self._lost_rows(holder, path, wave)
         gone = _abandoned(info)
         under = holder if gone else under
         if asked:
