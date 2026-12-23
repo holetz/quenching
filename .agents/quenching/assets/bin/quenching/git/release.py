@@ -15,6 +15,8 @@ reaches the provider's own release surface (spec 2630).
   MCP server; declined, or with nobody to ask (the CLI), nothing is pushed.
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
+* The push command handed to a person runs from any directory: it enters the checkout that holds the
+  primary branch and calls that checkout's own `cq` (spec 2891).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
   Release (`gh release create --verify-tag`, or `gh release edit` when it already exists), and on
   Azure DevOps, whose repositories have no release object, the annotated tag on `origin` and its
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from urllib.parse import quote
 
 from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_message, unreleased_body
@@ -152,6 +155,37 @@ def _primary(repo: str) -> str:
     cfg = load_config(repo)
     init_default = _git(repo, "config", "init.defaultBranch").strip() or None
     return infer_release_branch(cfg, origin_head_branch(repo), init_default)
+
+
+def _primary_checkout(repo: str, primary: str) -> str | None:
+    for block in _git(repo, "worktree", "list", "--porcelain").split("\n\n"):
+        lines = block.splitlines()
+        if f"branch refs/heads/{primary}" in lines:
+            path = lines[0].removeprefix("worktree ")
+            if os.path.isdir(path):
+                return path
+    return None
+
+
+def person_push(repo: str, primary: str, version: str, remote: str, action: str = "push") -> str | None:
+    """The line a person pastes, from any directory, to send the release (or to `tag` it again):
+    None when no checkout is on `primary`, where either would only be refused."""
+    checkout = _primary_checkout(repo, primary)
+    if checkout is None:
+        return None
+    own = (os.path.join(checkout, *parts, "bin", "cq")
+           for parts in (("quenching", "assets"), (".agents", "quenching")))
+    running = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cq")
+    cq = next((path for path in own if os.path.isfile(path)), running)
+    enter = ["cd", "/d", checkout] if os.name == "nt" else ["cd", checkout]
+    push = [sys.executable, cq, "git", "release", action, version,
+            *([] if remote == "origin" else ["--remote", remote])]
+    return f"{shell_line(enter)} && {shell_line(push)}"
+
+
+def no_primary_checkout(primary: str) -> str:
+    return (f"no checkout is on the primary branch '{primary}': check it out, or add a worktree of it, "
+            "then read `release status` again")
 
 
 def cmd_tag(args) -> int:
@@ -293,8 +327,7 @@ def cmd_push(args) -> int:
         what = (f"version {version}, tag {version}, branch {primary} at {head[:7]}, "
                 f"{commits} commit{'' if commits == 1 else 's'}, to {args.remote} ({shown})")
         if confirm(f"Publish the release? {what}.") is not True:
-            command = shell_line(["cq", "git", "release", "push", version,
-                                  *([] if args.remote == "origin" else ["--remote", args.remote])])
+            command = person_push(repo, primary, version, args.remote)   # this checkout is on it
             return _refuse(args.json, "git-release-unconfirmed",
                            f"nothing was pushed: publishing ({what}) takes a person's confirmation, "
                            f"and none was given. A person runs `{command}` in their own terminal.",
@@ -345,6 +378,21 @@ def _gh(*argv: str, stdin: str | None = None) -> tuple[int, str, str]:
     return _tool("gh", *argv, stdin=stdin)
 
 
+def _provider_of(repo: str) -> str | None:
+    return load_config(repo).get("provider")
+
+
+def provider_release(repo: str, tag: str) -> tuple[str, str | None]:
+    """`(state, gh's message)`: `present`, `missing`, `unknown` when gh could not answer, or `none`
+    where the provider has no release object and the tag is the release."""
+    if _provider_of(repo) != "github":
+        return "none", None
+    code, _, err = _gh("release", "view", tag, "--json", "url", "--jq", ".url")
+    if code == 0:
+        return "present", None
+    return ("missing", None) if "release not found" in err.lower() else ("unknown", err.strip())
+
+
 def cmd_publish(args) -> int:
     tag = _version_ok(args)
     if not tag:
@@ -352,7 +400,7 @@ def cmd_publish(args) -> int:
     repo = _repo(os.getcwd())
     if not repo:
         return _refuse(args.json, "git-release-no-repo", "not inside a git repository")
-    provider = load_config(repo).get("provider")
+    provider = _provider_of(repo)
     if provider not in ("github", "azure-boards"):
         return _refuse(args.json, "git-release-no-provider",
                        "origin names neither GitHub nor Azure DevOps; the release stays the tag",
@@ -366,8 +414,9 @@ def cmd_publish(args) -> int:
     if present is None:
         return _refuse(args.json, "git-release-remote-unreadable", f"git could not read the tags of {args.remote}")
     if not present:
+        primary = _primary(repo)
         return _refuse(args.json, "git-release-tag-unpushed", f"{args.remote} has no tag {tag}",
-                       remedy=shell_line(["cq", "git", "release", "push", tag, "--remote", args.remote]))
+                       remedy=person_push(repo, primary, tag, args.remote) or no_primary_checkout(primary))
     base = {"tag": tag, "provider": provider, "annotated": annotated, "notes": notes}
     if provider == "azure-boards":
         target = azure_target(_remote_url(repo, args.remote))
