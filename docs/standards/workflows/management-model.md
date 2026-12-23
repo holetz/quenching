@@ -542,7 +542,9 @@ read mark per person.
   behalf; the mark records `agent: true`.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
   (`agent: false`); being read does not close it, nor does an agent's reply. A reply goes to the
-  target of its note.
+  target of its note and inherits it, even after that milestone or project is gone; a new note on a
+  missing target is refused. Removing a milestone reports how many open questions it holds
+  (`openQuestions`) and does not refuse.
 - **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID] -- <text>` writes (role
   action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
   `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches
