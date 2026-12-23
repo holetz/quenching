@@ -212,27 +212,23 @@ class Verbs(unittest.TestCase):
                  (("warn-surface-version.py",), json.dumps({"cwd": str(self.repo)}))]
         base = {**INTEGRATION, "protectBranches": True, "promotion": "merge"}
         wrong = (5, ["develop"], True, {"a": 1})
-        # key, values, promotion declared, whether a PR into `main` is denied, whether a push to it is
-        cases = (("integrationBranch", wrong, "merge", True, True),
-                 ("integrationBranch", (5, True), "selective", True, True),
-                 # a second gap, the same as before: a list or an object breaks the judging of a
-                 # selective `pr create`, and the guard fails open; `pr edit` is still denied
-                 ("integrationBranch", (["develop"], {"a": 1}), "selective", False, True),
-                 # the gap left for its own spec: `guard-shell` compares the value itself with `main`
-                 ("releaseBranch", wrong, "merge", False, False),
-                 ("releaseBranch", wrong, "selective", False, False),
-                 ("promotion", wrong + ("selectiv",), None, True, True))
-        for key, values, mode, pr_denied, push_denied in cases:
+        # key, values, promotion declared, whether a push to `main` is denied; a PR into `main`
+        # is denied in every case, the flow being one that cannot be read (spec 2833)
+        cases = (("integrationBranch", wrong, "merge", True),
+                 ("integrationBranch", wrong, "selective", True),
+                 ("releaseBranch", wrong, "merge", False),
+                 ("releaseBranch", wrong, "selective", False),
+                 ("promotion", wrong + ("selectiv",), None, True))
+        for key, values, mode, push_denied in cases:
             for value in values:
                 declared = {**base, **({"promotion": mode} if mode else {}), key: value}
                 self.declare(declared)
                 (rules / "rules.json").write_text(json.dumps(
                     {"version": 1, "constants": CONSTANTS, "git": git_settings(self.repo)}),
                     encoding="utf-8")
-                # under `selective`, a brace expansion beside `pr create` is denied
-                expected = ([(call, pr_denied or call == retarget and key == "integrationBranch")
-                             for call in into_main]
-                            + [(push("main"), push_denied), (braces, mode == "selective")]
+                # a brace expansion beside `pr create` hides the base, so it is denied too
+                expected = ([(call, True) for call in into_main]
+                            + [(push("main"), push_denied), (braces, True)]
                             + [(call, False) for call in other])
                 for (argv, stdin), want in expected:
                     with self.subTest(key=key, value=value, mode=mode, argv=argv, stdin=stdin[-90:]):
