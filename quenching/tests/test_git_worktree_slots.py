@@ -415,6 +415,44 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
         self.assertEqual({"branch": "plan/1-a", "unpushed": 0}, out["branchKept"])
         self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
 
+    def _silent_with_two_commits(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        return got
+
+    def test_a_branch_deleted_on_the_remote_leaves_its_commits_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        self.assertIsNotNone(slots._commit(self.main, "refs/remotes/origin/plan/1-a"))
+        self.assertEqual(2, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_commits_another_remote_head_holds_are_not_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "refs/heads/other", "refs/heads/plan/1-a")
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.assertEqual(0, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_with_no_remote_the_message_names_the_base(self):
+        got = self.take()
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        _git(self.main, "remote", "remove", "origin")
+        out = self.give_back(got)[1]
+        self.assertEqual(1, out["branchKept"]["unpushed"], out)
+        buf = io.StringIO()
+        got = self.take(spec_branch="plan/2-b")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        with contextlib.redirect_stdout(buf):
+            slots.release(_args(path=got["path"], session="s2", json=False))
+        self.assertIn("1 commit(s) not on main:", buf.getvalue())
+        self.assertNotIn("origin", buf.getvalue().split("kept")[1])
+
     def test_claude_code_answers_by_its_session_registry(self):
         sessions = os.path.join(self.claude, "sessions")
         os.makedirs(sessions)

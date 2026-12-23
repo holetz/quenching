@@ -1002,9 +1002,31 @@ def _judge_release(slot: dict, args) -> tuple[dict | None, bool]:
 
 
 def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
-    """How many commits of `branch` neither the base nor a fetched ref of `remote` holds."""
+    """How many commits of `branch` neither the base nor any head `remote` has now holds; None
+    when the remote does not answer. A tracking ref outlives the branch deleted on the remote, so
+    only the heads `ls-remote` lists count: the live sha when this clone holds it, else the
+    tracking ref of that same head."""
+    has_remote = remote_probe(cwd, remote)
+    if has_remote is None:
+        return None
+    held = [base_sha]
+    if has_remote:
+        code, out, _err = _git_run(cwd, *SAFE, "ls-remote", "--heads", "--", remote)
+        if code != 0:
+            return None
+        prefix = f"refs/remotes/{remote}/"
+        tracked = _git_run(cwd, *SAFE, "for-each-ref",
+                           "--format=%(objectname) %(refname)", prefix)[1]
+        tracking = {ref[len(prefix):]: sha for sha, ref in
+                    (line.split(" ", 1) for line in tracked.splitlines())}
+        for line in out.splitlines():
+            sha, ref = line.split("\t", 1)
+            known = tracking.get(ref[len("refs/heads/"):])
+            tip = sha if sha == known else _commit(cwd, sha) or known
+            if tip:
+                held.append(tip)
     code, out, _err = _git_run(cwd, *SAFE, "rev-list", "--count", f"refs/heads/{branch}",
-                               "--not", base_sha, f"--remotes={remote}")
+                               "--not", *sorted(set(held)))
     return int(out.strip()) if code == 0 else None
 
 
@@ -1094,8 +1116,11 @@ def release(args) -> int:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
     moved = payload.get("workarea") or []
     kept = payload.get("branchKept")
+    if kept:
+        where = args.remote if remote_probe(cwd, args.remote) else start
+        count = ("an unknown number of" if kept["unpushed"] is None else kept["unpushed"])
     fate = (f"; branch {branch} deleted" if payload["branchDeleted"] else
-            f"; branch {branch} kept, {kept['unpushed']} commit(s) not on {args.remote}: its "
+            f"; branch {branch} kept, {count} commit(s) not on {where}: its "
             "holder was judged dead by silence" if kept else
             f"; branch {branch} kept (not merged)" if branch else "")
     emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}" + fate
