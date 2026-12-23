@@ -111,7 +111,7 @@ def migration_config(source_namespace: dict, held: dict, provider: str) -> dict:
 
 
 # Each specs-axis list whose entries are elements on the git store: `(key, element kind)`.
-ELEMENT_LISTS = (("milestones", "milestone"), ("okrs", "okr"))
+ELEMENT_LISTS = (("milestones", "milestone"), ("okrs", "okr"), ("projects", "project"))
 
 
 def held_elements(backend, kind: str) -> list[dict]:
@@ -132,8 +132,8 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     items = [(int(i["id"]), i["phase"], reassemble(i)) for i in infos]
     provider = {"github": "github", "azure-boards": "azure-boards"}.get(source.name, "none")
     config = migration_config(source_namespace, target.read_config(), provider)
-    # A milestone or an objective the branch already holds as an element is not copied back as
-    # an entry.
+    # A milestone, an objective or a project the branch already holds as an element is not
+    # copied back as an entry.
     for key, kind in ELEMENT_LISTS:
         held = {e["id"] for e in held_elements(target, kind)}
         if held and isinstance(config.get(key), list):
@@ -324,8 +324,8 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool) 
                                        "record of the old ids"}}
     if profile.link_limit is not None:
         report["overlinked"] = overlinked
-    # A tracker holds no elements: the milestones and the objectives move into the configuration
-    # file the human edits, their text and `history` with them.
+    # A tracker holds no elements: the milestones, the objectives and the projects move into the
+    # configuration file the human edits, their text and `history` with them.
     for key, kind in ELEMENT_LISTS:
         held = held_elements(source, kind)
         if held:
