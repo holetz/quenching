@@ -11,7 +11,7 @@ import re
 import sys
 
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.output import Emitter, display_locator, read_one
+from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
@@ -21,7 +21,7 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold
                                         write_handoff_block)
 from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
-                                            versions_answer, OMITTED_LINE)
+                                            versions_answer)
 from quenching.specs.parse.tasks import (TAIL_RE, malformed_field, malformed_lines,
                                          malformed_tasks_error, parse_tasks, spec_label_tasks)
 from quenching.specs.parse.text import body_after_frontmatter, section_text, strip_comments
@@ -439,14 +439,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
     if len(garbled := new_mojibake_words(content, info["text"])) >= MOJIBAKE_THRESHOLD:
         return refuse_mojibake(args, out, garbled)
-    if found := OMITTED_LINE.search(content):
-        msg = (f"the body carries `{found.group(0).strip()}`, the notice of a shortened read and "
-               "not the section's text, so nothing was written; read it whole with "
-               f'`specs_read(verb="section", spec={info["id"]}, headings=["<Heading>"])`; to quote that '
-               "line, indent it")
-        out.emit(args.json, {"ok": False, "code": "sp-write-omitted-notice", "message": msg},
-                 f"error: {msg}")
-        return 2
+    if code := refuse_omitted(args, out, content, info["id"]):
+        return code
     if scope or (len(headings) == 1
                  and not split_section_stream(content, canonical_headings())):
         # A body written whole (scoped, or the raw singular form) is spliced under `## <heading>`

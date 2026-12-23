@@ -13,7 +13,7 @@ from quenching.specs.activity import now_utc, parse_when, stamp
 from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, refuse_omitted
 from quenching.specs.commands.plan import _emit_json, _ids, unknown
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
@@ -112,6 +112,8 @@ def cmd_note(args, root: str, out: Emitter) -> int:
     if len(",".join(refs)) > model.MAX_LINE // 2:
         return out.emit_err(args.json, _refusal("sp-note-invalid", "too many `--refs` for one "
                             "note"))
+    if code := refuse_omitted(args, out, text):
+        return code
     reply = (args.reply or "").strip() or None
     if args.by and not reply:
         return out.emit_err(args.json, _refusal("sp-note-invalid", "`--by` says how a reply was "
