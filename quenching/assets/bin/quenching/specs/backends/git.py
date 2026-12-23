@@ -2040,7 +2040,32 @@ def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
         return backend.list_elements(kind)                 # type: ignore[union-attr]
     except BackendRefusal as refused:
         backend.read_refusal = refused.err                 # type: ignore[union-attr]
+    # One element git cannot give must not empty the list: read them one by one.
+    texts, lost = {}, {}
+    try:
+        snapshot = backend._view()                         # type: ignore[union-attr]
+        for path in snapshot:
+            ident = elements.ident_of(kind, path)
+            if ident:
+                try:
+                    texts[ident] = snapshot[path][1]
+                except BackendRefusal as refused:
+                    lost[ident] = refused.err
+    except BackendRefusal:
         return [], []
+    if not lost:
+        backend.read_refusal = None                        # type: ignore[union-attr]
+    else:
+        first = next(iter(lost.values()))
+        backend.read_refusal = {                           # type: ignore[union-attr]
+            "code": first.get("code"),
+            "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be read "
+                       "and is left out; run `git fetch --refetch "
+                       f"{backend.remote} {backend.branch}` in this clone, then the command "  # type: ignore[union-attr]
+                       f"again: {first.get('message')}"}
+    rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
+    return ([row for _, row in rows if row is not None],
+            [ident for ident, row in rows if row is None])
 
 
 def branch_config(root: str) -> dict:
