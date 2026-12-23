@@ -306,7 +306,9 @@ and discuss under. The spec on the branch stays the source of truth.
   marks, activity events (expected in every migration), live claims (a ref on the old id),
   unreadable elements, listed entries an element shadows with other values (printed) and files
   nothing recognises. The elements and every key of the branch's `quenching.json` are not a loss:
-  they are printed for the configuration file, the `card` keys alone named as not carried. The write refuses while `loss` is not empty (`sp-migrate-data-loss`,
+  they are printed for the configuration file, the `card` keys alone named as not carried.
+  Each printed key replaces the file's, so the block already holds the file's own list entries;
+  a value of the file the block says otherwise is printed and counted as a loss. The write refuses while `loss` is not empty (`sp-migrate-data-loss`,
   nothing created) unless `--accept-loss` acknowledges it, and the final report repeats the counts.
   The `okr` record never moves, since its evidence stays in the store. A store holds activity events
   from its first write, so moving one in use takes `--accept-loss`.

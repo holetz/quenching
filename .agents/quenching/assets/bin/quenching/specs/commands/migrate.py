@@ -20,7 +20,7 @@ import re
 from typing import NamedTuple
 
 from quenching.common.config import (config_path, find_repo_root, load_config as load_envelope,
-                                     namespace)
+                                     namespace, repository_document)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
@@ -139,13 +139,14 @@ def _ident(entry) -> str:
 
 
 def merge_declared(source_namespace: dict, own: dict, held: dict[str, dict],
-                   config: dict) -> list[dict]:
+                   config: dict, keys=None) -> list[dict]:
     """Add to `config` the list entries only the source declares, and return what the branch
     holds differently, `[{key, id?, values}]`: `values` is the source's, which is not carried.
-    `held` is the branch's elements by id, per list key; an element speaks over a listed entry."""
+    `held` is the branch's elements by id, per list key; an element speaks over a listed entry.
+    `keys` are the ones judged, the carried ones unless given."""
     discarded: list[dict] = []
     for key, value in source_namespace.items():
-        if key not in CARRIED_KEYS:
+        if key not in (CARRIED_KEYS if keys is None else keys):
             continue
         elements_ = held.get(key) or {}
         branch = own.get(key)
@@ -475,6 +476,21 @@ def links_match(expected: str, target, new_id: int) -> bool:
     return list(read_links(new_id)) == want
 
 
+def _declared_outside(source, branch: dict) -> tuple[dict, dict]:
+    """`(specs, document)` of what a git store's repository declares beside the branch: the
+    repository file, and for a key the branch lacks the value in effect, which another layer
+    may give. Both empty for a source with no repository."""
+    root = getattr(source, "repo_root", None)
+    if not root:
+        return {}, {}
+    document = repository_document(root)[0]
+    document = document if isinstance(document, dict) else {}
+    declared = document.get("specs")
+    effective = namespace(load_envelope(root), "specs")
+    return ({**{k: v for k, v in effective.items() if k not in branch},
+             **(declared if isinstance(declared, dict) else {})}, document)
+
+
 def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                        declared=None, accept_loss: bool = False) -> dict:
     """Run (or preview) the move of a git store onto the tracker `profile` names; returns
@@ -532,19 +548,36 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
             report["configChange"].setdefault("specs", {}).setdefault(key, value)
     if any(key in branch for key in CARD_KEYS):
         report["configChange"]["notCarried"] = sorted(k for k in CARD_KEYS if k in branch)
+    outside, own_document = _declared_outside(source, branch)
     document = source.config_document() if hasattr(source, "config_document") else {}
+    discarded = []
     if document is None:
         loss["unreadableConfig"] = 1
-    elif any(key != "specs" for key in document):
-        report["configChange"]["topLevel"] = {k: v for k, v in document.items() if k != "specs"}
+    else:
+        top = {}
+        for key, value in document.items():
+            if key in ("specs", "backend"):
+                continue
+            if key in own_document and own_document[key] != value:
+                discarded.append({"key": key, "values": value})    # the file's stays
+            else:
+                top[key] = value
+        if top:
+            report["configChange"]["topLevel"] = top
     # An element speaks over the listed entry of its id: what only the entry said is named.
-    discarded = []
-    for key, kind in ELEMENT_LISTS:
-        held = {e["id"]: e for e in held_elements(source, kind)}
+    held_by_key = {key: {e["id"]: e for e in held_elements(source, kind)}
+                   for key, kind in ELEMENT_LISTS}
+    for key, held in held_by_key.items():
         listed = branch.get(key, declared if key == "projects" else None)
         discarded += [{"key": key, "id": _ident(e), "values": e}
                       for e in (listed if isinstance(listed, list) else [])
                       if _ident(e) in held and not _covered(e, held[_ident(e)])]
+    # The printed block replaces each of its keys in the file: what the file holds there and the
+    # block does not is added to it, or named where the block already says otherwise.
+    printed = report["configChange"].get("specs") or {}
+    replaced = {k: v for k, v in outside.items() if k in printed}
+    discarded += [row for row in merge_declared(replaced, dict(printed), held_by_key, printed,
+                                                keys=replaced) if row not in discarded]
     if discarded:
         loss["configEntries"] = len(discarded)
         report["discarded"] = discarded
