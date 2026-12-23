@@ -155,12 +155,26 @@ class Dropped(Workspace):
         ident = self.write(self.PLAIN.format(m="(dropped → 1.3)"))
         self.assertIn("sp-dropped-target", self.codes(ident))
 
-    def test_dropped_target_is_refused(self):
-        ident = self.write("### 1. A\n\n"
-                           "- [x] 1.3 Old (dropped → 1.4)\n      verify: true\n"
-                           "- [x] 1.4 Mid (dropped → 1.6)\n      verify: true\n"
-                           "- [x] 1.6 New\n      verify: true\n")
-        self.assertIn("sp-dropped-target", self.codes(ident))
+    def chain(self, *tasks: str) -> list[str]:
+        ident = self.write("### 1. A\n\n" + "".join(f"- [x] {t}\n      verify: true\n" for t in tasks))
+        return [f["task"] for f in self.validate(ident)[1]["findings"]
+                if f["code"] == "sp-dropped-target"]
+
+    def test_a_chain_ending_in_a_live_task_passes(self):
+        self.assertEqual(self.chain("1.3 Old (dropped → 1.4)", "1.4 Mid (dropped → 1.5)",
+                                    "1.5 Next (dropped → 1.6)", "1.6 New"), [])
+
+    def test_a_chain_ending_in_no_task_is_refused_at_every_link(self):
+        self.assertEqual(self.chain("1.3 Old (dropped → 1.4)", "1.4 Mid (dropped → 9.9)"),
+                         ["1.3", "1.4"])
+
+    def test_a_loop_is_refused(self):
+        self.assertEqual(self.chain("1.3 Old (dropped → 1.4)", "1.4 Mid (dropped → 1.5)",
+                                    "1.5 New (dropped → 1.4)"), ["1.3", "1.4", "1.5"])
+
+    def test_a_chain_ending_in_a_task_descoped_with_no_replacement_is_refused(self):
+        self.assertEqual(self.chain("1.3 Old (dropped → 1.4)", "1.4 Mid (dropped → 1.6)",
+                                    "1.6 New — descoped: not built"), ["1.3", "1.4"])
 
 
 class DescopeReplacedBy(Workspace):
@@ -222,6 +236,18 @@ class DescopeReplacedBy(Workspace):
         self.assertTrue(old["descoped"])
         self.assertIsNone(old["dropped"])
         self.assertFalse(live["descoped"])
+
+    def test_replacing_the_replacement_leaves_no_finding(self):
+        ident = self.write("### 1. A\n\n"
+                           "- [ ] 1.1 Old\n      verify: true\n"
+                           "- [ ] 1.2 Mid\n      verify: true\n"
+                           "- [x] 1.3 New\n      verify: true\n      commit: abc1234\n")
+        self.assertEqual(self.descope(ident, replaced_by="1.2")[0], 0)
+        code, payload = self.dispatch("task", task_module, spec=str(ident), check=None,
+                                      uncheck=None, block=None, descope="1.2", subject=None,
+                                      reason="rebuilt as 1.3", commit=None, replaced_by="1.3")
+        self.assertEqual(code, 0, payload)
+        self.assertNotIn("sp-dropped-target", self.codes(ident))
 
     def test_replaced_by_without_descope_is_refused(self):
         ident = self.write(self.TWO)

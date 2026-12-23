@@ -188,6 +188,11 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
         from quenching.specs.backends.git import branch_config   # deferred: git imports parse
         out["backend"] = "git"
         branch_values = branch_config(root)
+        if not branch_values:           # empty, or unreadable: only the second stops a write
+            from quenching.specs.backends.git import held_config
+            branch_values, unread = held_config(root)
+            if unread:
+                out["configUnread"] = unread
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]

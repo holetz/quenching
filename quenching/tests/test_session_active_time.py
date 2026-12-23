@@ -51,7 +51,36 @@ class TimelineTests(unittest.TestCase):
             {"time": {"created": 20000, "completed": 90000}, "error": {"type": "aborted"}}),))
         messages, tools = opencode_timeline(db, {"session_message", "session_part"}, "s")
         self.assertEqual(messages, [(1.0, 2.0)])
-        self.assertEqual(sorted(tools), [("question", 10.0, 12.0), ("shell", 5.0, 9.0)])
+        self.assertEqual(sorted(tools), [("aborted", 20.0, 90.0), ("question", 10.0, 12.0), ("shell", 5.0, 9.0)])
+
+    def test_an_aborted_question_is_cut_from_a_message_not_marked_aborted(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE session_message (session_id TEXT, type TEXT, data TEXT)")
+        call = {"type": "tool", "name": "question", "time": {"created": 60_000, "completed": 3_600_000},
+                "state": {"status": "error", "error": {"type": "aborted"}}}
+        db.execute("INSERT INTO session_message VALUES ('s', 'assistant', ?)",
+                   (json.dumps({"time": {"created": 1, "completed": 3_600_000}, "content": [call]}),))
+        got = active_time.active(*opencode_timeline(db, {"session_message"}, "s"))
+        self.assertEqual(active_time.minutes(got), 1.0)
+
+    def test_claude_names_the_calls_whose_approval_wait_it_cannot_see(self):
+        def result(second, **decision):
+            return {"type": "user", "timestamp": f"2026-10-01T10:00:{second:02d}Z",
+                    "message": {"content": [{"type": "tool_result", "tool_use_id": str(second)}]}, **decision}
+
+        records = [{"type": "assistant", "timestamp": "2026-10-01T10:00:00Z", "message": {"content": [
+            {"type": "tool_use", "id": str(n), "name": name}
+            for n, name in ((1, "Auto"), (2, "Approved"), (3, "Unrecorded"))]}},
+            result(1, permissionDecision={"decision": "accept", "source": "config"}),
+            result(2, permissionDecision={"decision": "accept", "source": "user_temporary"}),
+            result(3)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "s.jsonl"
+            path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+            unseen: list = []
+            claude_timeline(path, unseen)
+        self.assertEqual(unseen, ["Approved", "Unrecorded"])
 
     def test_claude_skips_the_pause_before_a_prompt(self):
         def record(kind, second, content, **msg):

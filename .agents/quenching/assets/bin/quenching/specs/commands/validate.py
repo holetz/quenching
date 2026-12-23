@@ -531,26 +531,35 @@ def validate_spec(backend: SpecBackend, s: dict,
                                 remedy="keep `(operational)` as the whole `files:`, or "
                                        "declare only the paths the task writes"))
 
-    # `(dropped → <id>)` must name ANOTHER task of this document that is not itself dropped:
-    # the verifier excuses the abandoned task's missing sha only because the replacement
-    # carries one, so a dangling or circular target would excuse a task nobody delivered.
+    # `(dropped → <id>)` chains from replacement to replacement and must end at a LIVE task: the
+    # verifier excuses the abandoned task's missing sha only because the one at the end carries
+    # one, so a dangling or circular chain would excuse a task nobody delivered.
     by_id = {t["id"]: t for t in tasks if t["id"]}
     for t in tasks:
         target = t.get("dropped")
         if not target:
             continue
         ident = t["id"] or t["index"]
-        if target == t["id"] or target not in by_id:
-            why = "itself" if target == t["id"] else "no task of this document"
-        elif by_id[target].get("dropped"):
-            why = "a task that is itself dropped"
-        else:
+        seen, hop, why = {t["id"]}, target, None
+        while why is None:
+            if hop in seen:
+                why = "a chain that loops and never reaches a live task"
+            elif hop not in by_id:
+                why = "a chain that ends at no task of this document"
+            elif by_id[hop].get("dropped"):
+                seen.add(hop)
+                hop = by_id[hop]["dropped"]
+            else:
+                break
+        if why is None and by_id[hop].get("descoped"):
+            why = "a chain that ends at a task descoped with no replacement"
+        if why is None:
             continue
         out.append(_finding("sp-dropped-target", "error",
-                            f"{where}: task {ident} is `(dropped → {target})` but {target} "
-                            f"is {why}", spec=spec_id, path=where, task=ident, target=target,
-                            remedy="point `(dropped → <id>)` at the live task that "
-                                   "delivered the work"))
+                            f"{where}: task {ident} is `(dropped → {target})`, {why}",
+                            spec=spec_id, path=where, task=ident, target=target,
+                            remedy="replace the task at the end of the chain with a live one "
+                                   "(`task --descope <id> --replaced-by <new-id>`)"))
 
     # The archive is never rewritten, so there the line is named and blocks nothing.
     for t in malformed_tasks(text):

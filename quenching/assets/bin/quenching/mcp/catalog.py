@@ -185,7 +185,9 @@ CATALOG: dict[str, Row] = {
     # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
     # it writes nothing, the record and the artifact are the release flow's.
     **_rows("specs", "external", "test-cost"),
-    "specs_agent_time": Row("specs", ("agent-time",), "write", hidden=frozenset({"opencode_db"})),
+    # `--overwrite` discards recorded numbers: a person types it on the CLI.
+    "specs_agent_time": Row("specs", ("agent-time",), "write",
+                            hidden=frozenset({"opencode_db", "overwrite"})),
 }
 
 
@@ -613,7 +615,7 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
     try:
         if not isinstance(args, dict):
             raise ToolArgs("`arguments` must be an object")
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, row.cls != "read" and row.pillar in ("git", "specs"))
         cmd, as_json = argv(row, {k: v for k, v in args.items() if k != "root"}, root)
     except ToolArgs as exc:
         return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
