@@ -448,6 +448,19 @@ def _notes(backend, spec_id) -> dict:
     return {"notes": summary} if summary else {}
 
 
+def _objectives(backend, cfg: dict) -> dict:
+    """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
+    element git cannot give or read keeps the key, so `okrs` is run and says why."""
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    held, unreadable = read("okr") if read else ([], [])
+    declared = cfg.get("okrs")
+    declared = declared if isinstance(declared, list) else []
+    ids = {e["id"] for e in held} | {str(e.get("id")) for e in declared if isinstance(e, dict)}
+    refused = bool(read) and bool(backend.element_refusals.get("okr"))
+    count = len(ids) + len(unreadable)
+    return {"objectives": count} if count or refused else {}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = None
@@ -524,6 +537,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         "path": display_locator(info["path"], root),
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
+        **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),

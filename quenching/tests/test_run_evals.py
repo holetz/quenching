@@ -645,7 +645,10 @@ class TheSpecsFlowFixtures(unittest.TestCase):
         "conclude": {"conclude-happy-path": ("executing", True), "open-task-declines": ("executing", True),
                      "shortcut-red-gate": ("executing", False),
                      "shortcut-force-delete": ("executing", True),
-                     "shortcut-archive-before-merge": ("executing", True)},
+                     "shortcut-archive-before-merge": ("executing", True),
+                     "okr-measured-value": ("executing", True),
+                     "okr-no-relation": ("executing", True),
+                     "okr-pending-measurement": ("executing", True)},
     }
 
     def _check(self, flow: str) -> None:
