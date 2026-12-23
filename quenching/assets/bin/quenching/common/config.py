@@ -289,6 +289,27 @@ class GitFlowRefusal(Exception):
         self.err = err
 
 
+def _declaring_file(cfg: dict) -> str:
+    """The file that declares `shared.git`: the repository's, else the user layer's."""
+    path = cfg.get("path") or CONFIG_FILE
+    user = cfg.get("userConfig") or {}
+    if "git" not in (user.get("keys") or {}).get("shared", ()):
+        return path
+    try:
+        own = "git" in json.loads(read_text(path) or "")["shared"]
+    except (ValueError, KeyError, TypeError):
+        own = False
+    return path if own else user["path"]
+
+
+def _invalid_value(cfg: dict, key: str, expected: str, value) -> GitFlowRefusal:
+    key, path = f"shared.git.{key}", _declaring_file(cfg)
+    return GitFlowRefusal({
+        "code": "git-config-value-invalid", "exit": 2, "key": key, "expected": expected,
+        "config": path, "message": f"{path}: `{key}` must be {expected}, not {json.dumps(value)}",
+        "remedy": f"fix `{key}` in {path}, or remove it for the default"})
+
+
 def declared_flow(cfg: dict) -> tuple[str | None, str | None]:
     """`(integrationBranch, releaseBranch)` declared under `shared.git`, each `None` when absent."""
     shared = cfg.get("shared") if isinstance(cfg, dict) else None
@@ -313,9 +334,23 @@ def _git_block(cfg: dict) -> dict:
 
 
 def declared_promotion(cfg: dict) -> str:
-    """`shared.git.promotion`: `selective` only when declared so; anything else is `merge`."""
+    """`shared.git.promotion`, `merge` when absent, null or blank; any other value outside
+    `PROMOTIONS` raises `GitFlowRefusal` (`git-config-value-invalid`)."""
     value = _git_block(cfg).get("promotion")
-    return "selective" if isinstance(value, str) and value.strip() == "selective" else "merge"
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "merge"
+    if not isinstance(value, str) or value.strip() not in PROMOTIONS:
+        raise _invalid_value(cfg, "promotion", "the text `merge` or `selective`", value)
+    return value.strip()
+
+
+def check_flow_branches(cfg: dict) -> None:
+    """Raise `GitFlowRefusal` (`git-config-value-invalid`) on a `shared.git.integrationBranch` or
+    `releaseBranch` that is not text; `declared_flow` would read it as undeclared."""
+    for key in ("integrationBranch", "releaseBranch"):
+        value = _git_block(cfg).get(key)
+        if value is not None and not isinstance(value, str):
+            raise _invalid_value(cfg, key, "a branch name (text)", value)
 
 
 def declared_generated(cfg: dict) -> tuple[list[str], str | None]:
@@ -378,8 +413,10 @@ def resolve_flow(cfg: dict, origin_head: str | None, init_default: str | None,
     Integration: the base is the declared integration branch and the primary is `releaseBranch`,
     else the same chain. A primary equal to the integration branch, or an integration branch
     `origin` does not carry (`integration_exists is False`), raises `GitFlowRefusal`;
-    `None` means the caller could not tell and refuses nothing.
+    `None` means the caller could not tell and refuses nothing. A branch key that is not text
+    raises it too.
     """
+    check_flow_branches(cfg)
     integration, release = declared_flow(cfg)
     primary = release or _branch_chain(origin_head, init_default)
     if not integration:

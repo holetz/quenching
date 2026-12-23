@@ -19,6 +19,7 @@ import subprocess
 
 from quenching.common.config import GitFlowRefusal
 from quenching.common.remote import without_credentials
+from quenching.specs.backends.base import stamp_refusal
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -169,6 +170,8 @@ def _why(*parts: str) -> str:
 
 
 def cmd_reconcile(args, root: str, out: Emitter) -> int:
+    if args.write and (locked := stamp_refusal("the archived specs", "--write")):
+        return out.emit_err(args.json, locked)
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)

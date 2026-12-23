@@ -23,6 +23,7 @@ from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
 from quenching.common.remote import without_credentials
 from quenching.config.autonomy import coerce as coerce_autonomy
+from quenching.specs.backends.base import require_store_writes
 
 CLAIMS = CLAIM_REFS
 REMOTE_CLAIMS = "refs/quenching/remote-claims/"
@@ -156,6 +157,7 @@ class Store:
 
     # — writing —
     def make(self, lease: dict) -> str:
+        require_store_writes()
         code, blob, err = _git_run(self.root, "hash-object", "-w", "--stdin",
                                    stdin=json.dumps(lease, indent=2, sort_keys=True) + "\n")
         if code != 0:
@@ -174,6 +176,7 @@ class Store:
     def swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
         """Compare-and-swap the claim ref: True when it moved, False when another writer got
         there first. `new=None` deletes; `expected=None` demands the ref be absent."""
+        require_store_writes()
         try:
             return self._swap(spec_id, new, expected)
         finally:
