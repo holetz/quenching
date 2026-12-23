@@ -341,6 +341,7 @@ class ReadOnlyStore(GitStoreFixture):
                        "state": "OPEN", "headRefOid": head, "mergeStateStatus": "CLEAN",
                        "baseRefName": "main", "headRefName": "plan/1-x",
                        "isCrossRepository": False}))}
+        _sh(self.path, "push", "--quiet", "origin", "HEAD:refs/heads/plan/1-x")
         store = self.refs(store_only=True)
         with mock.patch.dict(os.environ, ENV):
             for argv in (STAMPS["worktree add"][0][:-2], STAMPS["pr create"][0][:-2],

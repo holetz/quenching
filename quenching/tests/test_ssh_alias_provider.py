@@ -500,6 +500,7 @@ class MachineDefault(AliasCase):
         for config in self.configs():
             with self.subTest(backend=config["backend"]):
                 self.origin("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", **config)
+                self.git("push", "-q", "origin", "x")
                 code, got = self.cq("git", "pr", "create", "--base", "main", "--head", "x",
                                     "--title", "t", "--body", "text",
                                     FAKE_DEFAULTS=machine(OTHER, "outro"))

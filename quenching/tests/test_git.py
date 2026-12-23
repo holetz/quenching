@@ -3713,7 +3713,10 @@ class PullRequestVerbs(RepoCase):
         # The Boards gate resolves the fake project and caches its name: keep it in the tmp.
         self.env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_GH_LOG": str(self.log),
-                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache"))}
+                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache")),
+                    # A hosted `origin` URL stays unreadable: no test reaches a real host.
+                    "GIT_ALLOW_PROTOCOL": "file"}
+        os.chdir(self.repo)   # in-process calls read this fixture's remotes, never the checkout's
 
     def _calls(self) -> list[dict]:
         if not self.log.exists():
@@ -3864,6 +3867,8 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
+            _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs
 
     def test_create_with_spec_stamps_the_pr_record_through_cmd_record(self):
