@@ -1,19 +1,29 @@
 """Projects (`quenching.specs.projects`): the element's rules, the join of the link lists, the
 scope, and the verbs over a temporary git store. Every project here is invented."""
 
+import contextlib
+import io
+import json
+import os
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+import test_specs_backends as canonical
 import test_specs_git_backend as store
-from quenching.specs import elements, projects
+import test_specs_okrs as okrs
+from quenching.specs import backends as backends_mod
+from quenching.specs import contract, elements, projects, roles
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.cli import build_parser
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 
 
@@ -70,6 +80,249 @@ class Store(store.GitStoreFixture):
         report = migrate(MemoryBackend(), target, {"projects": [{"id": "p1"}, {"id": "p2"}]},
                          write=False)
         self.assertEqual([{"id": "p2"}], report["branchConfig"]["projects"])
+
+
+class VerbFixture(okrs.VerbFixture):
+    def fresh(self, *argv, root=None):
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return self.cli(*argv, root=root)
+
+    def spec(self, name: str) -> str:
+        code, said = self.cli("new", name)
+        self.assertEqual(0, code, said)
+        return str(said["id"])
+
+    def ids(self, *argv) -> list[str]:
+        code, said = self.cli(*argv)
+        self.assertEqual(0, code, said)
+        return sorted((str(s["id"]) for s in said["specs"]), key=int)
+
+    def shown(self, ident: str = "p1") -> dict:
+        code, said = self.cli("projects", ident, "--contract", "management/v1")
+        self.assertEqual(0, code, said)
+        self.assertEqual([], contract.validate(said, "projectDetail"), said)
+        return said
+
+
+class Scope(VerbFixture):
+    def test_epic_milestone_and_loose_spec_reach_their_stories_once_each_with_why(self):
+        epic, inside, dated, loose = (self.spec(n) for n in ("epico", "dentro", "datada", "solta"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, inside],
+                     ["milestone-set", "m1", "--name", "Marco"], ["milestone", dated, "m1"],
+                     ["milestone", inside, "m1"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        code, said = self.cli("project-set", "p1", "--name", "Portal", "--add", f"{epic},{loose}",
+                              "--add-milestones", "m1")
+        self.assertEqual((0, [epic], [loose]),
+                         (code, said["project"]["epics"], said["project"]["specs"]), said)
+        view = self.shown()
+        self.assertEqual({epic: ("direct", ""), inside: ("epic", int(epic) and epic),
+                          dated: ("milestone", "m1"), loose: ("direct", "")},
+                         {str(r["id"]): (r["via"], str(r["because"])) for r in view["specs"]})
+        self.assertEqual((3, {"epic": 1, "milestone": 1, "direct": 1}),
+                         (view["totals"]["total"], view["reasons"]))
+        later = self.spec("depois")
+        self.assertEqual(0, self.cli("link", "add", epic, later)[0])
+        self.assertIn(later, [str(r["id"]) for r in self.shown()["specs"]])
+
+        everything = sorted([epic, inside, dated, loose, later], key=int)
+        self.assertEqual(everything, self.ids("list", "--project", "p1"))
+        self.assertEqual(everything, self.ids("rank", "--project", "p1"))
+        _, forecast = self.cli("forecast", "--project", "p1")
+        self.assertEqual(sorted([inside, dated, loose, later]),
+                         sorted(str(i) for i in forecast["target"]["specs"]), forecast)
+
+    def test_the_total_of_an_epic_is_the_same_in_the_project_and_in_the_forecast(self):
+        epic, one, two, needed = (self.spec(n) for n in ("epico", "um", "dois", "preciso"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one],
+                     ["link", "add", epic, two], ["depends", two, "--add", needed],
+                     ["project-set", "p1", "--name", "n", "--add", epic]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        _, forecast = self.cli("forecast", "--epic", epic)
+        self.assertEqual((3, 3), (self.shown()["totals"]["remaining"],
+                                  forecast["target"]["items"]), forecast)
+
+    def test_an_abandoned_spec_leaves_the_counts(self):
+        one = self.spec("um")
+        document = canonical._case_doc("Abandonada").replace(
+            "\n---\n", "\noutcome: abandoned\n---\n", 1)
+        held = GitBackend(self.path)
+        held.create_spec("archive", document)
+        held.push()
+        gone = next(str(s["id"]) for s in held.list_specs("archive"))
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        code, said = self.cli("project-set", "p1", "--name", "n", "--add", f"{one},{gone}")
+        self.assertEqual(0, code, said)
+        self.assertEqual((1, [one]), (self.shown()["totals"]["total"],
+                                      [str(r["id"]) for r in self.shown()["specs"]]))
+
+    def test_a_store_with_projects_and_no_milestone_answers(self):
+        one = self.spec("um")
+        self.spec("outra")
+        self.cli("project-set", "p1", "--name", "n", "--add", one)
+        self.assertEqual([one], self.ids("rank", "--project", "p1"))
+        self.assertEqual([one], self.ids("list", "--project", "p1", "--full"))
+
+    def test_a_project_changes_nothing_of_the_queue_and_costs_no_scope(self):
+        self.spec("um")
+        self.spec("dois")
+        _, before = self.cli("rank")
+        self.cli("project-set", "p1", "--name", "n", "--add", "1")
+        with mock.patch("quenching.specs.milestone_scope.read_infos",
+                        side_effect=AssertionError("a queue with no milestone reads no scope")):
+            _, after = self.cli("rank")
+        self.assertEqual(before["specs"], after["specs"])
+
+    def test_an_unknown_project_is_refused_never_answered_empty(self):
+        for argv in (["list", "--project", "no"], ["rank", "--project", "no"],
+                     ["forecast", "--project", "no"], ["projects", "no"]):
+            code, said = self.cli(*argv)
+            self.assertEqual((2, "sp-unknown-project"), (code, said["code"]), argv)
+
+
+class Verbs(VerbFixture):
+    def test_the_mcp_takes_its_arguments_as_strings(self):
+        one, two = self.spec("um"), self.spec("dois")
+        failed, said = self.mcp("specs_write", "project_set", project="p1", name="n",
+                                add=json.dumps([one, two]))
+        self.assertFalse(failed, said)
+        failed, said = self.mcp("specs_write", "project_set", project="p1",
+                                remove=json.dumps([two]))
+        self.assertFalse(failed, said)
+        self.assertEqual([one], said["project"]["specs"], said)
+        for verb, args in (("projects", {"project": "p1"}), ("rank", {"project": "p1"}),
+                           ("list", {"project": "p1"}), ("forecast", {"project": "p1"})):
+            failed, said = self.mcp("specs_read", verb, **args)
+            self.assertFalse(failed, (verb, said))
+
+    def test_what_is_wrong_is_refused_and_nothing_is_written(self):
+        self.cli("project-set", "p1", "--name", "n")
+        tip = self.remote_tip()
+        for argv, code in ((["p2"], None), (["p1", "--add", "999"], "sp-not-found"),
+                           (["p1", "--add-milestones", "x"], "sp-unknown-milestone"),
+                           (["p1", "--goal", "ana@exemplo.co"], "sp-project-invalid"),
+                           (["p1", "--text", "ana@exemplo.co"], "sp-project-invalid"),
+                           (["p1", "--name", ""], "sp-project-invalid"),
+                           (["p3", "--goal", "g"], "sp-project-invalid")):
+            status, said = self.cli("project-set", *argv)
+            self.assertEqual((2, code or "sp-unknown-project"), (status, said["code"]), argv)
+        self.assertEqual(tip, self.remote_tip())
+
+    def test_a_store_that_is_not_git_refuses_the_write_and_says_why(self):
+        path = self._repo("b", {}, backend="github")
+        with mock.patch("quenching.specs.commands.projects.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            code, said = self.cli("project-set", "p1", "--name", "n", root=path)
+        self.assertEqual((2, "sp-element-unsupported"), (code, said["code"]), said)
+        self.assertIn("git store", said["message"])
+
+    def test_the_same_project_created_in_two_clones_loses_nothing_in_silence(self):
+        other = self._repo("b", {})
+        self.cli("projects")                                # `a` holds a view with no project
+        _write(GitBackend(other), name="de b", specs=["7"])
+        one = self.spec("um")
+        code, said = self.cli("project-set", "p1", "--name", "de a", "--add", one)
+        self.assertEqual((0, False, "de b"), (code, said["created"], said["replaced"]["name"]),
+                         said)
+        self.assertEqual(["7", one], said["project"]["specs"])
+        self.assertIn("de b", [r["to"] for r in said["project"]["history"]
+                               if r["field"] == "name"])
+
+    def test_entries_dropped_by_a_write_are_discarded_with_their_history(self):
+        self.cli("project-set", "p1", "--name", "do elemento")
+        old = {"at": "2020-01-01T00:00:00Z", "field": "name", "from": None, "to": "velho"}
+        GitBackend(self.path).update_config(lambda specs: {**specs, "projects": [
+            {"id": "p1", "name": "um", "history": [old]}, {"id": "p1", "name": "dois"}]})
+        _, doctor = self.fresh("doctor")
+        self.assertIn("sp-project-duplicate-id", [f["code"] for f in doctor["findings"]])
+        code, said = self.fresh("project-set", "p1", "--state", "paused")
+        self.assertEqual((0, ["um", "dois"]), (code, said["discarded"]["name"]), said)
+        self.assertIn(old, said["project"]["history"])
+        self.assertEqual([], GitBackend(self.path).read_config()["projects"])
+
+    def test_a_declaration_that_is_no_list_is_kept_and_said(self):
+        GitBackend(self.path).update_config(lambda specs: {**specs, "projects": "mine"})
+        code, said = self.fresh("project-set", "p1", "--name", "n")
+        self.assertEqual(0, code, said)
+        self.assertIn("`specs.projects`", said["declared"])
+        self.assertEqual("mine", GitBackend(self.path).read_config()["projects"])
+
+    def test_a_read_that_failed_is_told_through_store_read(self):
+        path = self._repo("c", {})
+        self.cli("project-set", "p1", "--name", "n")
+        os.rename(self.remote, self.remote + ".gone")
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            code, said = self.cli("projects", root=path)
+            self.assertEqual((0, 0, "sp-git-fetch-failed"),
+                             (code, said["count"], said["storeRead"]["refusal"]), said)
+            code, said = self.cli("projects", "p1", root=path)
+            self.assertIn("could not be read", said["message"])
+
+    def test_one_unreadable_project_is_named_the_others_answered_and_not_written_over(self):
+        self.cli("project-set", "p1", "--name", "um")
+        self.cli("project-set", "p2", "--name", "dois")
+        sha = store._sh(self.path, "rev-parse", "refs/remotes/origin/quenching:"
+                        + elements.element_path("project", "p1")).strip()
+        os.remove(os.path.join(self.path, ".git", "objects", sha[:2], sha[2:]))
+        code, said = self.fresh("projects")
+        self.assertEqual((0, ["p2"]), (code, [p["id"] for p in said["projects"]]), said)
+        self.assertIn("`p1`", said["storeRead"]["message"])
+        tip = self.remote_tip()
+        for argv in (["projects", "p1"], ["project-set", "p1", "--name", "outro"],
+                     ["rank", "--project", "p1"]):
+            self.assertEqual(2, self.fresh(*argv)[0], argv)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual(0, self.fresh("project-set", "p2", "--state", "done")[0])
+
+    def test_a_project_that_is_no_object_is_named_and_not_written_over(self):
+        path = elements.element_path("project", "p1")
+        GitBackend(self.path)._store(lambda view: ({path: "not json"}, None), "hand edit")
+        _, said = self.fresh("projects")
+        self.assertEqual((["p1"], []), (said["unreadable"], said["projects"]), said)
+        code, said = self.fresh("project-set", "p1", "--name", "n")
+        self.assertEqual((2, "sp-element-unreadable"), (code, said["code"]), said)
+
+    def test_the_read_only_lock_refuses_before_acting(self):
+        self.cli("project-set", "p1", "--name", "um")
+        tip = self.remote_tip()
+        with mock.patch.dict(os.environ, {"QUENCHING_SPECS_READ_ONLY": "1"}):
+            code, said = self.fresh("project-set", "p1", "--name", "outro")
+        self.assertEqual((2, "sp-read-only", tip), (code, said["code"], self.remote_tip()), said)
+
+    def test_an_unread_role_policy_refuses_the_write(self):
+        self.cli("project-set", "p1", "--name", "um")
+        GitBackend(self.path).write_config({"rolePolicy": {"mode": "enforce"}})
+        GitBackend(self.path).push()
+        tip = self.remote_tip()
+        blob = store._sh(self.path, "rev-parse",
+                         "refs/remotes/origin/quenching:quenching.json").strip()
+        os.remove(os.path.join(self.path, ".git", "objects", blob[:2], blob[2:]))
+        code, said = self.fresh("project-set", "p1", "--name", "outro")
+        self.assertEqual((2, "sp-role-policy-unread", tip),
+                         (code, said["code"], self.remote_tip()), said)
+
+
+class Roles(unittest.TestCase):
+    PEOPLE = [{"id": "ana", "roles": ["dev"]}]
+
+    def test_every_flag_alone_passes_through_the_role_policy_and_a_read_does_not(self):
+        parser = build_parser()[0]
+        for flag, value in (("--name", "n"), ("--goal", "g"), ("--state", "done"),
+                            ("--owner", "ana"), ("--text", "t"), ("--add", "1"),
+                            ("--remove", "1"), ("--add-milestones", "m"),
+                            ("--remove-milestones", "m")):
+            args = parser.parse_args(["project-set", "p1", flag, value])
+            action = roles.action_of("project-set", args)
+            self.assertEqual("plan", action, flag)
+            verdict = roles.decide(action, roles.DEFAULT_POLICY, self.PEOPLE,
+                                   {"actor": self.PEOPLE[0]}, agent=False)
+            self.assertEqual("refuse", verdict["decision"], flag)
+        self.assertIsNone(roles.action_of("project-set",
+                                          parser.parse_args(["project-set", "p1"])))
 
 
 if __name__ == "__main__":

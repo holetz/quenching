@@ -92,11 +92,11 @@ def scope_row(scope: dict) -> dict:
     return {k: scope[k] for k in SCOPE_ROW}
 
 
-PLAN_FILTERS = ("milestone", "type")
+PLAN_FILTERS = ("milestone", "project", "type")
 
 
 def plan_filters(args, cfg: dict) -> dict:
-    """The `--milestone` and `--type` the caller gave, empty when none narrows.
+    """The `--milestone`, `--project` and `--type` the caller gave, empty when none narrows.
     `cfg` is kept for the callers' signature."""
     given = {k: getattr(args, k, None) for k in PLAN_FILTERS}
     return {k: v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
@@ -104,7 +104,11 @@ def plan_filters(args, cfg: dict) -> dict:
 
 def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
     """`--milestone` keeps the specs in the milestone's scope, not only the ones citing it;
-    `--type` those whose `workItemType` is that key, declared in the catalogue or not."""
+    `--type` those whose `workItemType` is that key, declared in the catalogue or not;
+    `within` is the scope of `--project`, set by `project_scope`."""
+    within = pflt.get("within")
+    if within is not None and str(info["id"]) not in within:
+        return False
     wanted = pflt.get("milestone")
     if wanted is not None and not (scope and scope.holds(wanted, info["id"])):
         return False
@@ -112,6 +116,21 @@ def _matches(info: dict, cfg: dict, flt: dict, pflt: dict, scope=None) -> bool:
     if kind is not None and str(info["frontmatter"].get("workItemType") or "") != kind:
         return False
     return scope_matches(spec_scope(info, cfg), **flt)
+
+
+def project_scope(backend, cfg: dict, pflt: dict):
+    """`(reach, refusal)` of the plan filters: the scope index they need, and for `--project` its
+    ids put in `pflt["within"]`; a project unknown or unread is refused, never an empty answer."""
+    ident = pflt.get("project")
+    reach = load_scope(backend, cfg, pflt.get("milestone") or ident)
+    if ident is None:
+        return reach, None
+    from quenching.specs.commands.projects import find_project   # deferred: the import budget
+    item, refusal = find_project(backend, cfg, ident)
+    if item is None:
+        return reach, refusal
+    pflt["within"] = set(reach.of_project(item))
+    return reach, None
 
 
 def plan_row(info: dict, cfg: dict, scope=None) -> dict:
@@ -150,7 +169,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             batch = backend.read_specs([s["id"] for s in listed])
             for s in listed:
                 infos[s["id"]] = batch.get(str(s["id"])) or derive_info(s, "")
-            reach = load_scope(backend, cfg, pflt.get("milestone"))
+            reach, refusal = project_scope(backend, cfg, pflt)
+            if refusal:
+                return out.emit_err(args.json, refusal)
             listed = [s for s in listed if _matches(infos[s["id"]], cfg, flt, pflt, reach)]
         total = len(listed)
         listed, page = _window(listed, args)
@@ -188,7 +209,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     if flt or pflt:
         # Filtered before the page is cut, so `count` and `nextOffset` describe the scope.
         batch = backend.read_specs([s["id"] for s in specs])
-        reach = load_scope(backend, cfg, pflt.get("milestone"))
+        reach, refusal = project_scope(backend, cfg, pflt)
+        if refusal:
+            return out.emit_err(args.json, refusal)
         specs = [s for s in specs if _matches(batch.get(str(s["id"])) or derive_info(s, ""),
                                               cfg, flt, pflt, reach)]
     total = len(specs)
