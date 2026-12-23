@@ -9,8 +9,8 @@ so nothing does string surgery on a spec from the caller's side."""
 from __future__ import annotations
 
 import os
-import posixpath
 
+from quenching.specs import activity
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.parse.derive import derive_info
@@ -47,37 +47,20 @@ def _refuse(args, out: Emitter, code: str, message: str, text: str, status: int 
     return status
 
 
-_WILD = "*?[{"
-
-
-def _fixed_dir(entry: str) -> str:
-    """The directory an entry cannot leave: the segments before its first wildcard one, or the
-    parent of a literal path."""
-    parts = entry.split("/")
-    wild = next((n for n, p in enumerate(parts) if any(c in p for c in _WILD)), len(parts) - 1)
-    return "/".join(parts[:wild])
-
-
-def _path_refusal(entry: str, declared: list[str], root: str) -> str | None:
-    """Why `entry` may not be added to a task declaring `declared`, or None."""
-    bare = entry[:-1] if entry.endswith("/") else entry
+def _path_refusal(entry: str, root: str) -> str | None:
+    """Why `entry` is not the literal path of one file of the repository, or None."""
     if (entry != entry.strip() or scalar_break(entry) or any(c in entry for c in ",()`\"'\\—:")
             or entry.count("[") != entry.count("]") or has_email(entry)):
         return "carries a character a `files:` entry cannot hold"
-    if (bare.startswith("~") or any(p in ("", ".", "..", ".git") for p in bare.split("/"))):
+    if any(c in entry for c in "*?{") or entry.endswith("/"):
+        return "is a glob or a directory, not a file path"
+    if entry.startswith("~") or any(p in ("", ".", "..", ".git") for p in entry.split("/")):
         return "is not a relative path inside the repository"
-    wild = any(c in bare for c in _WILD)
-    fixed = _fixed_dir(entry)
     real = os.path.realpath(root)
-    target = os.path.realpath(os.path.join(real, fixed if wild else bare))
-    if target != real and not target.startswith(real + os.sep):
+    target = os.path.realpath(os.path.join(real, entry))
+    if not target.startswith(real + os.sep):
         return "resolves outside the repository"
-    if wild or entry.endswith("/") or os.path.isdir(target):
-        here = fixed if wild else bare
-        areas = {_fixed_dir(FILES_ANNOTATION_RE.sub("", f)) for f in declared} - {""}
-        if not any(here == a or here.startswith(a + "/") for a in map(posixpath.normpath, areas)):
-            return "is a directory or glob wider than the directories the task already declares"
-    return None
+    return "is a directory, not a file path" if os.path.isdir(target) else None
 
 
 def add_files_refusal(t: dict, entries: list[str], root: str) -> tuple[str, str] | None:
@@ -90,7 +73,7 @@ def add_files_refusal(t: dict, entries: list[str], root: str) -> tuple[str, str]
     declared = {FILES_ANNOTATION_RE.sub("", f) for f in t["files"]}
     for entry in entries:
         why = ("is already declared" if entry in declared
-               else _path_refusal(entry, t["files"], root))
+               else _path_refusal(entry, root))
         if why:
             return ("sp-files-path-refused", f"`{entry}` {why}; nothing was written")
     return None
@@ -128,7 +111,11 @@ def _add_files(args, out: Emitter, backend, info: dict, t: dict, ident: str, roo
     if not after or after["files"] != t["files"] + entries:
         message = f"the `files:` of task {ident} cannot be extended mechanically"
         return _refuse(args, out, "sp-line-drift", message, f"error: {message}", task=ident)
-    entry = f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()}"
+    # When and by whom, as the store's events and element history write them; `author()` never
+    # answers an e-mail, and the feed's `actor` is null without a people directory.
+    who = getattr(backend, "author", lambda: None)()
+    entry = (f"files-added: task {ident} + {', '.join(entries)} — {args.reason.strip()} "
+             f"({', '.join(filter(None, (activity.stamp(activity.now_utc()), who)))})")
     backend.write_spec(info, "".join(_record_discovery(info, lines, entry)))
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": "files-added",
@@ -203,7 +190,7 @@ def _flag_refusal(args, out: Emitter) -> int | None:
     if getattr(args, "file", None) and not add:
         return _refuse(args, out, "sp-flag-mismatch", "--file goes with --add-files",
                        "error: --file goes with --add-files")
-    if add and not (args.reason or "").strip():
+    if add and (args.reason or "").strip() in ("", "<why>"):
         return _refuse(args, out, "sp-no-reason", "--add-files requires --reason",
                        "error: --add-files requires --reason (written into ## Discoveries)")
     if args.block and not args.reason:

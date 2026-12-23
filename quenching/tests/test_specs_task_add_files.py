@@ -2,6 +2,7 @@
 adds, records why in `## Discoveries`, and the `sp-tasks-frozen` refusal hands the ready call."""
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -39,12 +40,37 @@ class AddFiles(_Workspace):
         text = self.run_section(heading="Tasks")[1]["body"]
         return next(t["files"] for t in parse_tasks(f"## Tasks\n\n{text}\n") if t["id"] == ident)
 
-    def test_adds_and_records_in_discoveries(self):
-        code, obj = self.add(files=("src/d.py", "src/sub/*.py"))
+    def test_adds_and_records_when_and_by_whom(self):
+        self.backend.author = lambda: "pessoa"
+        code, obj = self.add(files=("src/d.py", "new/dir/e.py"))
         self.assertEqual(code, 0, obj)
-        self.assertEqual(self.files_of("2.1"), ["src/a.py", "src/d.py", "src/sub/*.py"])
-        self.assertIn("files-added: task 2.1 + src/d.py, src/sub/*.py — o teste mora ali",
-                      self.run_section(heading="Discoveries")[1]["body"])
+        self.assertEqual(self.files_of("2.1"), ["src/a.py", "src/d.py", "new/dir/e.py"])
+        self.assertRegex(self.run_section(heading="Discoveries")[1]["body"],
+                         r"files-added: task 2\.1 \+ src/d\.py, new/dir/e\.py — o teste mora ali "
+                         r"\(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, pessoa\)")
+
+    def test_a_file_added_first_widens_nothing(self):
+        self.assertEqual(self.add(files=("pkg/zz",))[0], 0)
+        for path in ("pkg/**", "pkg/*", "pkg/"):
+            with self.subTest(path=path):
+                text = self.run_section(heading="Tasks")[1]["body"]
+                self.assertIn("pkg/zz", text)
+                values = dict(spec="1", json=True, check=None, uncheck=None, block=None,
+                              descope=None, add_files="2.1", file=[path], reason="r",
+                              subject=None, commit=None, replaced_by=None)
+                buf = io.StringIO()
+                with mock.patch.object(task_module, "open_backend",
+                                       lambda _r: (self.backend, {})), redirect_stdout(buf):
+                    code = task_module.cmd_task(SimpleNamespace(**values), self.root, Emitter())
+                self.assertEqual((code, json.loads(buf.getvalue())["code"]),
+                                 (2, "sp-files-path-refused"))
+
+    def test_an_existing_directory_is_refused(self):
+        os.makedirs(os.path.join(self.root, "src", "sub"), exist_ok=True)
+        self.assertEqual(self.add(files=("src/sub",))[1]["code"], "sp-files-path-refused")
+
+    def test_the_placeholder_is_not_a_reason(self):
+        self.assertEqual(self.add(reason="<why>")[1]["code"], "sp-no-reason")
 
     def test_an_inline_declaration_keeps_its_entries_and_text(self):
         code, obj = self.add("2.5", ("man/y.md",))
@@ -55,7 +81,7 @@ class AddFiles(_Workspace):
         cases = (("2.2", "src/d.py"), ("2.3", "src/d.py"), ("2.4", "src/d.py"),
                  ("2.1", "../x.py"), ("2.1", "/etc/passwd"), ("2.1", "~/x"),
                  ("2.1", "src/../../x"), ("2.1", "*"), ("2.1", "**/*.py"), ("2.1", "src*/x"),
-                 ("2.1", "man/*"), ("2.1", "man/"), ("2.1", "."), ("2.1", "s?c/x"),
+                 ("2.1", "src/*.py"), ("2.1", "src/"), ("2.1", "."), ("2.1", "s?c/x"),
                  ("2.1", "src/x.py — verify: true"), ("2.1", "src/x.py, y.py"),
                  ("2.1", "src/x (operational)"), ("2.1", "src/x\ny"))
         for ident, path in cases:
