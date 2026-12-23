@@ -7,6 +7,7 @@ and no chance, and no screen then invents one. No panel of its own: the `portfol
 Every function takes the panel's `verb` (`verb(ctx, *argv)`)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from datetime import datetime, timezone
@@ -23,6 +24,11 @@ SITUATION = {"delivered": ("Entregue", "ok"), "late": ("Atrasado", "critical"),
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
+#: An id the store can hold as an element (`specs/elements.py` `ID_RE`, repeated): only those can be ordered.
+_ELEMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
+#: The fields of a milestone's history in the screen's words.
+_FIELD = {"due": "Data", "name": "Nome", "motive": "Motivo", "text": "Texto", "order": "Ordem", "owner": "Dono",
+          "delivered": "Entregue em", "doneWhen": "Pronto quando", "history": "Histórico"}
 
 
 def today() -> str:
@@ -107,6 +113,8 @@ class Milestones:
                                                         "tone": SITUATION[word][1]},
                 "owner": self.people.get(str(meta.get("owner")), meta.get("owner")) if meta.get("owner") else None,
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
+                "order": meta.get("order"), "motive": meta.get("motive") or None, "text": meta.get("text") or None,
+                "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
             })
             for spec in rows:
                 self.by_spec.setdefault(spec, []).append(ident)
@@ -138,6 +146,46 @@ class Milestones:
         ahead = [m for m in self.list if not m["delivered"] and m["totals"]["remaining"]]
         return next((m for m in ahead if (m["due"] or "") >= today()), ahead[0] if ahead else
                     (self.list[0] if self.list else None))
+
+
+def queue_key(m: Mapping[str, Any]) -> tuple:
+    """The leadership's order, as the ranking reads it: the ordered ones first, then by date and id."""
+    return (0 if m.get("order") else 1, m.get("order") or 0, m.get("due") or "9999-12-31", m["id"])
+
+
+def order_version(milestones: list[Mapping[str, Any]]) -> str:
+    """A short hash of each milestone's place: what an order write must still find."""
+    pairs = sorted((str(m["id"]), int(m.get("order") or 0)) for m in milestones)
+    return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
+
+
+def orderable(m: Mapping[str, Any]) -> bool:
+    return not m.get("delivered") and bool(_ELEMENT.match(m["id"]))
+
+
+def _said(value: object) -> str:
+    """A history value as one short line: a list as its count, nothing as a dash."""
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, list):
+        return f"{len(value)} itens" if len(value) != 1 else "1 item"
+    return " ".join(str(value).split())
+
+
+def history(m: Mapping[str, Any], people: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The changes of one milestone, newest first: what, from and to, who and why."""
+    rows = [{"at": str(row.get("at") or ""), "who": people.get(str(row.get("actor")), row.get("actor")),
+             "agent": bool(row.get("agent")), "field": str(row.get("field") or ""),
+             "label": _FIELD.get(str(row.get("field") or "").split(".")[0], str(row.get("field") or "")),
+             "from": _said(row.get("from")), "to": _said(row.get("to")), "why": row.get("why") or None}
+            for row in m.get("history") or () if isinstance(row, Mapping)]
+    return rows[::-1]
+
+
+def impediments(m: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What holds the milestone back, as `cq specs milestones <id>` answers it."""
+    return [{"spec": str(r["id"]), "title": str(r.get("title") or ""), "why": r.get("why"),
+             "waiting": [str(w) for w in r.get("waiting") or ()]} for r in m.get("impediments") or ()]
 
 
 def card(m: Mapping[str, Any]) -> dict[str, Any]:
@@ -199,6 +247,14 @@ def _due(body: Mapping[str, Any]) -> str:
     return text
 
 
+def element_id(value: object) -> str:
+    """`value` as the id of a store element, else a 404: an address that names none."""
+    text = str(value or "")
+    if not _ELEMENT.match(text):
+        raise Refused(404, "sp-unknown-project", "id inválido")
+    return text
+
+
 def milestone_id(value: object) -> str:
     text = str(value or "").strip()
     if not _ID.match(text):
@@ -222,8 +278,22 @@ def create(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str,
 
 
 def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-    ident, due = milestone_id(body.get("milestone")), _due(body)
+    """Move the date of a milestone; the reason goes to its history."""
+    ident, due, why = milestone_id(body.get("milestone")), _due(body), _value(body, "why")
     if not any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
         raise Refused(404, "sp-unknown-milestone", f"não há marco `{ident}`")
-    verb(ctx, "milestone-set", ident, f"--due={due}")
+    verb(ctx, "milestone-set", ident, f"--due={due}", f"--why={why}")
     return {"milestone": ident}
+
+
+def reorder(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Write the leadership's order, `order` first to last, refusing with 409 when the places moved since `version`."""
+    order = body.get("order")
+    if (not isinstance(order, list) or not order or len(order) > 200 or len(set(map(str, order))) != len(order)
+            or not all(isinstance(i, str) and _ELEMENT.match(i) for i in order)):
+        raise Refused(422, "sp-portal-bad-input", "`order` é a lista dos marcos, do primeiro ao último, sem repetir")
+    if order_version(verb(ctx, "milestones").get("milestones") or []) != body.get("version"):
+        raise Refused(409, "sp-portal-order-changed",
+                      "a ordem dos marcos mudou desde que você a carregou; ela foi recarregada, tente de novo")
+    verb(ctx, "milestone-order", ",".join(order))
+    return {"order": order}

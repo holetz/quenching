@@ -9,10 +9,11 @@ import { BASE, specHref } from "/static/screens/portfolio/common.js";
 
 const DAY = 86_400_000;
 const PER_DAY = { week: 46 / 7, month: 22 / 7 };
-const LEFT = 320;
+// A coluna de nomes; numa tela estreita ela encolhe (o mesmo corte do `portal.css`).
+const LEFT = matchMedia("(max-width: 600px)").matches ? 190 : 320;
 const SOON = 28;
 const MONTH = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const STATE = { done: "Concluída", build: "Execução e revisão", design: "Desenho e triagem", blocked: "Bloqueada", dropped: "Abandonada" };
+export const STATE = { done: "Concluída", build: "Execução e revisão", design: "Desenho e triagem", blocked: "Bloqueada", dropped: "Abandonada" };
 const FILL = { done: "ok", build: "running", design: "", blocked: "critical", dropped: "" };
 const MODES = [["marcos", "Marcos"], ["epicos", "Épicos"], ["times", "Times"], ["carga", "Carga"]];
 const parse = (iso) => Date.parse(iso + "T00:00:00Z");
@@ -20,7 +21,7 @@ const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const monday = (ms) => ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY;
 
 // A escala: do início da semana da primeira data a pelo menos oito semanas depois de hoje.
-function scale(dates, today, zoom) {
+export function scale(dates, today, zoom) {
   const times = dates.map(parse);
   const from = monday(Math.min(...times, parse(today)) - 7 * DAY);
   const to = Math.max(...times.map((t) => t + 14 * DAY), parse(today) + 56 * DAY);
@@ -176,7 +177,7 @@ function Load({ data, axis, count, limit, filters, shut, toggle }) {
         <span><span class="swatch load-at"></span>no limite</span><span><span class="swatch load-over"></span>acima do limite</span></div></section>`;
 }
 
-const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${group} (cor de destaque = concluído)</span><span><span class="swatch seg-done"></span>Concluída</span>
+export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${group} (cor de destaque = concluído)</span><span><span class="swatch seg-done"></span>Concluída</span>
   <span><span class="swatch seg-build"></span>Execução e revisão</span><span><span class="swatch seg-design"></span>Desenho e triagem</span>
   <span><span class="swatch seg-blocked"></span>Bloqueada</span><span><span class="swatch-goal"></span>Marco</span>`;
 
@@ -191,7 +192,7 @@ function BarTable({ bars }) {
 
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
-function Frame({ data, axis, head, sub, children }) {
+export function Frame({ data, axis, head, sub, children }) {
   return html`<div class="gantt" data-test="gantt" tabindex="0" role="region" aria-label="Linha do tempo das specs">
     <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
       <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>hoje · ${shortDate(data.today)}</span></div>
@@ -202,7 +203,7 @@ function Frame({ data, axis, head, sub, children }) {
     </div></div>`;
 }
 
-function SpecRow({ row, axis, zoom }) {
+export function SpecRow({ row, axis, zoom }) {
   const i = row.item;
   const share = percent(i.tasks) || 0;
   const left = i.start ? axis.x(parse(i.start)) : 0;
@@ -214,7 +215,7 @@ function SpecRow({ row, axis, zoom }) {
       style=${{ left: left + "px", width: width + "px" }}>${i.state === "design" ? html`<i style=${{ width: share + "%" }}></i>` : null}<span>${width > 40 && zoom === "week" ? share + "%" : ""}</span></span>` : null}</div></div>`;
 }
 
-function GroupRow({ group, axis, open, onToggle }) {
+export function GroupRow({ group, axis, open, onToggle }) {
   const left = group.bar ? axis.x(parse(group.bar.start)) : 0;
   const width = group.bar ? Math.max(8, axis.x(parse(group.bar.end) + DAY) - left) : 0;
   return html`<div class=${"gantt-row of-epic" + (group.tone ? " edge-" + group.tone : "")} data-group=${group.key}>
@@ -242,11 +243,12 @@ export function GanttView({ tick }) {
   const [zoom, setZoom] = useState("week");
   const [kind, setKind] = useState("");
   const [team, setTeam] = useState("");
+  const [project, setProject] = useState("");
   const [missing, setMissing] = useState(true);
   const [count, setCount] = useState("epicos");
   const [limit, setLimit] = useState(2);
   const [closed, setClosed] = useState(null);
-  const res = useResource(`${BASE}/gantt?zoom=${zoom}`, tick);
+  const res = useResource(`${BASE}/gantt?zoom=${zoom}${project ? "&project=" + encodeURIComponent(project) : ""}`, tick);
   const [held, setHeld] = useState(null);
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
@@ -271,6 +273,7 @@ export function GanttView({ tick }) {
         <${Segmented} label="Escala" options=${[["week", "Semanas"], ["month", "Meses"]]} value=${zoom} onPick=${setZoom} test="gantt-zoom" />
         ${active === "marcos" && d.types.length ? html`<${Select} label="Tipo" value=${kind} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${setKind} test="gantt-type" />` : null}
         ${active === "marcos" ? html`<label class="field"><input type="checkbox" checked=${missing} onChange=${(e) => setMissing(e.target.checked)} /> Só o que falta</label>` : null}
+        ${d.projects.length ? html`<${Select} label="Projeto" value=${project} all="Todos" options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="gantt-project" />` : null}
         ${d.teams.length ? html`<${Select} label="Time" value=${team} all="Todos" options=${d.teams.map((t) => [t.id, t.name])} onPick=${setTeam} />` : null}
         <button type="button" class="btn" onClick=${() => setClosed([])}>Expandir tudo</button>
         <button type="button" class="btn" onClick=${() => setClosed(active === "carga" ? loadRows(d, count, filters).map((t) => t.team) : groups.map((g) => g.key))}>Recolher tudo</button>

@@ -15,7 +15,7 @@ from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos, tarefas
+from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (abandoned, lane, marked, membership, partial, person_of, progress, spec_ref,
                                               wave_title)
 
@@ -24,6 +24,8 @@ CQ = "cq specs"
 ZOOMS = ("week", "month")
 #: The history behind the indicators moves by the day: one reading serves this many seconds.
 FLOW_SECONDS = 600.0
+#: A refusal code naming a write that lost a race: the page reloads and asks again.
+CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 #: The words of an epic's health, heaviest first.
 HEALTH = ("late", "risk", "on-time", "undated")
 
@@ -153,7 +155,8 @@ class Portfolio(Panel):
     section = "work"
     order = 10
     icon = "portfolio"
-    links = (Link("", "Portfólio", "portfolio"), Link("marcos", "Marcos", "marcos"), Link("gantt", "Gantt", "gantt"))
+    links = (Link("", "Portfólio", "portfolio"), Link("projeto", "Projeto", "panel"), Link("marcos", "Marcos", "marcos"),
+             Link("gantt", "Gantt", "gantt"))
     screen = True
     source = "o store de specs deste projeto (cronograma e épicos, só leitura)"
     cli = f"{CQ} schedule --all --json"
@@ -178,7 +181,11 @@ class Portfolio(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            raise Refused(422, name, str(payload.get("message") or payload.get("error") or name))
+            message = str(payload.get("message") or payload.get("error") or name)
+            # `sp-scope-conflict` and friends are bad requests, not a lost race.
+            if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
+                raise Refused(409, name, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
+            raise Refused(422, name, message)
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
@@ -296,11 +303,12 @@ class Portfolio(Panel):
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
-        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos}
+        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto}
 
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
@@ -352,6 +360,11 @@ class Portfolio(Panel):
                 "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
                 "releases": len(releases.intersection(below)),
             })
+        project = query.get("project", "")
+        within = projetos.scope(self._verb, ctx, project)
+        if within is not None:
+            rows = [r for r in rows if r["id"] in within or any(m["spec"] in within for m in r["members"])]
+            loose = [s for s in loose if s["id"] in within]
         people, teams = marcos.people_names(config), marcos.team_names(config)
         for item in (*rows, *loose):
             item["team"] = teams.get(item["team"], item["team"]) if item.get("team") else None
@@ -362,6 +375,7 @@ class Portfolio(Panel):
                 "default_subject": default_subject,
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
+                "projects": projetos.listing(self._verb, ctx), "filters": {"project": project},
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list if not m["delivered"]],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
                 "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
@@ -373,8 +387,10 @@ class Portfolio(Panel):
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [marcos.card(m) for m in milestones.list]
+        cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
+                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
+                "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
@@ -416,10 +432,25 @@ class Portfolio(Panel):
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
+            "motive": current["motive"], "text": current["text"],
+            "history": marcos.history(current, people), "impediments": marcos.impediments(current),
             "shared": marcos.shared(milestones, current["id"]),
             "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
         }
         return base
+
+    def projeto(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """Every project and the one asked for, else the first active: progress, milestones with what is missing, the
+        stories in no milestone and its epics. Dates are the schedule's."""
+        listed = projetos.listing(self._verb, ctx)
+        wanted = query.get("id") or next((p["id"] for p in listed if p["state"] == "active"),
+                                         listed[0]["id"] if listed else "")
+        selected = None
+        if wanted:
+            spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
+            selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
+        return {"projects": listed, "selected": selected, "today": marcos.today(),
+                "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -428,6 +459,10 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
+
+    def milestone_order(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.reorder(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -569,6 +604,10 @@ class Portfolio(Panel):
         states = {m["spec"]: _state(m, specs) for e in lists.values() for m in e["members"] if m["spec"]}
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
+        project = query.get("project", "")
+        within = projetos.scope(self._verb, ctx, project)
+        if within is not None:
+            nodes_all = [n for n in nodes_all if str(n["id"]) in within]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
         shown = {str(n["id"]) for n in nodes}
         bars, undated = [], []
@@ -605,11 +644,16 @@ class Portfolio(Panel):
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
         labels, team_of = marcos.type_names(config), marcos.team_names(config)
         used = {i["type_id"] for i in items.values() if i["type_id"]}
+        listed = milestones.list
+        if within is not None:
+            listed = [m for m in listed if within.intersection(m["rows"])]
+            epics = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
         return {
+            "projects": projetos.listing(self._verb, ctx),
             "groups": groups,
             "items": items,
             "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
-                            "done": m["delivered"]} for m in milestones.list],
+                            "done": m["delivered"]} for m in listed],
             "teams": [{"id": k, "name": team_of.get(k, k)}
                       for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
             "types": [{"id": k, "name": marcos.type_label(labels, k)} for k in sorted((set(labels) | used) - {"epic"})],
@@ -617,7 +661,7 @@ class Portfolio(Panel):
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
             "today": datetime.now(timezone.utc).date().isoformat(),
-            "zoom": zoom, "epics": epics, "filters": {"epic": epic_id}, "reason": reason,
+            "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
 
