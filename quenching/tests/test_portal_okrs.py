@@ -129,7 +129,10 @@ class Writes(Case):
         shown, typed = (self.cli("okrs", i)[1]["okr"] for i in ("cadastro-rapido", "o2"))
         for key in ("name", "state", "period"):
             self.assertEqual(typed[key], shown[key])
-        plain = lambda r: {k: v for k, v in r.items() if k not in ("totals", "contributions")}
+
+        def plain(result):
+            return {k: v for k, v in result.items() if k not in ("totals", "contributions")}
+
         self.assertEqual(plain(typed["keyResults"][0]), plain(shown["keyResults"][0]))
 
     def test_a_write_over_what_someone_else_wrote_is_409_and_writes_nothing(self):
