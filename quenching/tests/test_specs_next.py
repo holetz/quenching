@@ -21,6 +21,8 @@ import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_runset as runset_cases
+from test_specs_milestone_scope import doc
 from quenching.specs.commands.next import (TABLE_COLUMNS, _cell, _order_key,
                                            _resolve_columns, _state, _table_row, _work_ref)
 from quenching.specs.backends.memory import MemoryBackend
@@ -381,6 +383,44 @@ class TableRefusesJson(unittest.TestCase):
                 capture_output=True, text=True)
             self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
             self.assertIn("sp-table-not-json", run.stdout + run.stderr)
+
+
+class AbandonedInTheQueue(runset_cases.Runs):
+    """A story that waits on an abandoned dependency is told so, with the way out."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("archive", doc("given up", "outcome: abandoned"))
+        b.create_spec("plans", doc("story", runset_cases.APPROVED + "\ndependsOn: [8]"))
+        b.create_spec("plans", doc("epic", "level: epic\nmilestone: far", "- [ ] S1 F — spec: #9"))
+
+    def test_it_stays_waiting_and_the_answer_says_why_and_how_out(self):
+        for flags in ({"milestone": "far"}, {"epic": "10"}):
+            (left,) = [r for r in self.next(**flags)["leftOut"] if r["spec"] == "9"]
+            self.assertEqual(("waiting", ["8"], ["8"]), (left["reason"], left["waitingOn"], left["abandoned"]), flags)
+            self.assertIn("cq specs depends --spec 9 --remove 8", left["exit"])
+
+    def test_a_feature_says_it_of_the_item_that_was_given_up(self):
+        self.backend.create_spec("plans", doc("feature", "", "- [ ] S1 A — spec: #8\n"
+                                                           "- [ ] S2 B — spec: #9 — after: S1"))
+        (left,) = [r for r in self.next(epic="11")["leftOut"] if r["spec"] == "9"]
+        self.assertEqual(("waiting", ["S1"]), (left["reason"], left["abandoned"]), left)
+        self.assertIn("after:", left["exit"])
+
+    def test_a_dependency_still_open_says_nothing_of_the_kind(self):
+        self.backend.create_spec("plans", doc("blocker"))
+        self.write(9, "dependsOn: [8]", "dependsOn: [11]")
+        (left,) = [r for r in self.next(epic="10")["leftOut"] if r["spec"] == "9"]
+        self.assertNotIn("abandoned", left)
+        self.assertNotIn("exit", left)
+
+    def test_a_declared_epic_whose_members_are_all_settled_is_not_still_open(self):
+        self.write(10, "- [ ] S1 F — spec: #9", "- [ ] S1 F — spec: #8")
+        got = self.next(spec="10")
+        self.assertEqual("blocked", got["action"])
+        self.assertIn("the autopilot closes it", got["message"])
+        self.assertNotIn("still open", got["message"])
 
 
 if __name__ == "__main__":

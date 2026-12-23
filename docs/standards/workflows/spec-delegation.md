@@ -29,7 +29,7 @@ text of a flow, and a flow only reads it.
 | Asked for | What runs, in what order | What never happens |
 | --- | --- | --- |
 | feature (`next --epic`) | every member from start to end: among the ready ones, the item order (wave, then position), in-flight first; `priority` does not reorder it | — |
-| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | the run closes no epic |
+| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | `next` and `orchestrate` close no epic (`autopilot` closes one whose members are all terminal) |
 | milestone (`next --milestone`) | what is left of the milestone's scope for that date, same eligibility and order; a `dependsOn` or `after:` dependency that does not cite it is in the set | the milestone is never marked delivered |
 
 - **The answer.** An epic and a milestone answer `order`, `ready` (startable now, paged), `rows` (each
@@ -37,7 +37,8 @@ text of a flow, and a flow only reads it.
   `leftOut`.
 - **Left out, with why.** `needs-design` (below the ready gate), `needs-approval` (gate met, no
   `approved`), `blocked` (a `[!]` task, an unreadable record, a spec the store lacks) and `waiting`
-  (a dependency nothing in the run satisfies, a PR not merged, a member of another repository). The
+  (a dependency nothing in the run satisfies, a PR not merged, a member of another repository; a wait on an
+  abandoned one also carries `abandoned` and `exit`, the way out). The
   final report lists every one.
 - **Approval.** A flow approves nothing. Only `--autonomous`, the delegation `autopilot` already
   carries, takes the unapproved ones (`needsDevelop` on those below the gate). `runAloneUpTo` adds

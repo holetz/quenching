@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / 
 from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
-from quenching.specs.parse.fields import drop_frontmatter_record  # noqa: E402
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
 
 MINUTE = 60_000
@@ -113,6 +113,59 @@ class AgentTimeTests(unittest.TestCase):
         self.store([(0, 3), (5, 15)])
         self.run_verb(self.ids[0], "--write", "--replace")
         self.assertEqual(self.stored(self.ids[0])["total"], "13.0")
+
+    def test_a_session_another_record_holds_is_not_counted_again(self):
+        self.run_verb(self.ids[0], "--write")
+        held = self.stored(self.ids[0])
+        self.old_record_of(self.ids[1], held)
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        self.backend.write_spec(info, drop_frontmatter_record(info["text"], "agentTime"))
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], got["unmeasured"], got["elsewhere"]),
+                         (0, {"held-elsewhere": [self.ids[0]]},
+                          [{"id": self.ids[0], "sessions": 2, "in": [self.ids[1]]}]), got)
+
+    def old_record_of(self, sid, record):
+        info = self.backend.read_specs([sid])[sid]
+        self.backend.write_spec(info, set_frontmatter_record(info["text"], "agentTime", record))
+
+    def verifier(self, start, end, sid="v"):
+        db = sqlite3.connect(self.db)
+        db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'quenching-spec-verifier', ?, 'p', ?)",
+                   (sid, str(self.repo), "Verify"))
+        db.execute("INSERT INTO session_message VALUES (?, 'assistant', 1, ?)", (sid, json.dumps(
+            {"time": {"created": 1 + start * MINUTE, "completed": 1 + end * MINUTE}})))
+        db.commit()
+        db.close()
+
+    def with_stored_verifier(self):
+        """A record written when the verifier still counted: 0-10, 5-15 and a verifier 2-12."""
+        self.verifier(2, 12)
+        found = [("opencode", sid, [(a * 60, b * 60)], False, [])
+                 for sid, a, b in (("s0", 0, 10), ("v", 2, 12), ("s1", 5, 15))]
+        self.old_record_of(self.ids[0], agent_time.record(agent_time.entries(found)[0]))
+
+    def test_a_stored_session_no_longer_read_still_covers_its_clock(self):
+        self.with_stored_verifier()
+        before = dict(self.backend.docs)
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], before), (0, self.backend.docs), got)
+
+    def test_a_new_session_adds_only_the_clock_nobody_covered(self):
+        self.with_stored_verifier()
+        self.store([(0, 10), (5, 15), (11, 17)])
+        self.verifier(2, 12)
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((rec["total"], rec["elapsed"], rec["sessions"]), ("36.0", "17.0", "4"))
+
+    def test_a_malformed_row_is_skipped_and_counted(self):
+        db = sqlite3.connect(self.db)
+        db.execute("INSERT INTO session_message VALUES ('s0', 'assistant', 2, '{broken')")
+        db.commit()
+        db.close()
+        code, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((code, got["written"], got["unavailable"], got["skipped"]), (0, 1, {}, 1), got)
 
     def test_two_copies_of_one_session_are_one_session(self):
         one = ("claude", "s", [(0, 600)], False, [(0, 600)])

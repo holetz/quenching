@@ -665,6 +665,16 @@ class TheWhatIf(Fixture):
         self.assertEqual(2, self.call(self.cmd.cmd_forecast, what_if=[""], dues=True)[0])
         self.assertEqual(2, self.call(self.cmd.cmd_forecast, what_if=[""], due="2026-12-01")[0])
 
+    def test_a_huge_number_or_too_many_specs_in_all_is_refused_not_crashed(self):
+        huge = "9" * 5000
+        half = 1000 // 2 + 1
+        for items in ([f"new={huge}@2026-12-05"], [f"add:r1={huge}"],
+                      [f"new={half}@2026-12-05", f"new={half}@2026-12-05"],
+                      [f"add:r1={half}", f"new={half}@2026-12-05"]):
+            with self.subTest(items=items[0][:20]):
+                exit_code, obj = self.call(self.cmd.cmd_forecast, what_if=items)
+                self.assertEqual((2, "sp-forecast-bad-scenario"), (exit_code, obj["code"]))
+
     def test_the_text_and_the_contract(self):
         from quenching.specs import contract
         obj = self.ask("order=r1,r2", contract="management/v1")

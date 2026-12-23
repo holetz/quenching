@@ -35,6 +35,7 @@ or non-canonical heading refuses (exit 2) and writes none of them.
 | `verification` | the human chose a policy | `specs_write(verb="verification", spec=<id>, policy=<per-task\|per-section\|end-of-plan>)` |
 | `tags` | the pass changed the scope, or the capture presumed wrong | `specs_write(verb="tags", spec=<id>, value="a,b,c")` — replaces the list, so include the subject's fixed tags |
 | `title` | the scope changed and the title no longer describes it | `specs_write(verb="title", spec=<id>, title=<text>)` |
+| `humanEffort` | compose ran; the parts step 4 classified | `specs_write(verb="effort", spec=<id>, decide=<n>, review=<n>, act=<n>, why=<reasons, one line, no e-mail>)` — `sp-effort-pinned` means a person's value stands: leave it |
 | `complexity` (in `priority`) | the human approved the new level (step 8) | `specs_write(verb="record", spec=<id>, name="priority", fields={"complexity": "<level>", "date": "<today>"})` |
 
 `approved` waits for step 8, because it needs `ready` proved by the read below.
@@ -44,7 +45,7 @@ or non-canonical heading refuses (exit 2) and writes none of them.
 `specs_read(verb="parallel", spec=<id>)`, which exits 1 naming a `[P]` group whose `files:` overlap.
 Fix that group now: execution refuses it.
 
-**5. The PO's note, only where the pass found something they can act on:**
+**5. A PO note, only if actionable, then `specs_external(verb="push")`:**
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
 
 On the git store these writes stay in the clone until the next sync point
