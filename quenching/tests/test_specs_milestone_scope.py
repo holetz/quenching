@@ -110,6 +110,24 @@ class TheScope(Store):
         self.assertEqual(("epic", "5"), scope[6])
         self.assertEqual(("direct", ""), scope[1])
 
+    def test_the_stories_of_an_abandoned_feature_stay(self):
+        self.backend.create_spec("plans", doc("kept"))
+        self.backend.create_spec("archive", doc("given up", "milestone: near\noutcome: abandoned",
+                                                "- [ ] S1 Kept — spec: #8"))
+        self.assertFalse({8, 9} & set(self.scope("near")), "its own link brings nothing")
+        self.assertEqual({}, load_scope(self.backend, load_config(self.root)).for_spec(8))
+        self.write(3, "spec: #4", "spec: #4\n- [ ] S2 Two — spec: #9")
+        self.assertEqual(("feature", "3"), self.scope("near")[8])
+
+    def test_a_story_with_a_live_holder_follows_it(self):
+        self.backend.create_spec("plans", doc("moved"))
+        self.backend.create_spec("archive", doc("given up", "outcome: abandoned", "- [ ] S1 A — spec: #8"))
+        self.backend.create_spec("plans", doc("new home", "", "- [ ] S1 A — spec: #8"))
+        self.write(3, "spec: #4", "spec: #4\n- [ ] S2 Two — spec: #9")
+        self.assertNotIn(8, self.scope("near"))
+        self.write(3, "spec: #9", "spec: #9\n- [ ] S3 Three — spec: #10")
+        self.assertEqual(("feature", "3"), self.scope("near")[8])
+
     def test_a_cycle_does_not_stop_the_read(self):
         self.write(2, "date:", "dependsOn: [1]\ndate:")
         self.assertIn(2, self.scope("near"))

@@ -29,7 +29,7 @@ from types import SimpleNamespace
 
 from quenching.common.config import (GitFlowRefusal, declared_flow, declared_generated,
                                      find_repo_root, load_config)
-from quenching.common.git import _git_run, path_text
+from quenching.common.git import _git_run, path_text, quote_path
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
@@ -37,7 +37,8 @@ from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_tex
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
-from quenching.specs.selective import WINDOW_COMMANDS, load_release_window
+from quenching.specs.selective import (WINDOW_COMMANDS, load_release_window,
+                                       release_commands)
 
 REF = "refs/quenching/release-window"
 FILE = "window.json"
@@ -218,8 +219,9 @@ def proven_note(payload: dict) -> str:
     proof = payload.get("provenBackMerge")
     if proof is None:
         return ""
+    names = [name if name.isprintable() else quote_path(name) for name in proof["conflicted"]]
     return ("\npassed the release window as a proven back-merge, read the conflicted files: "
-            f"{', '.join(proof['conflicted']) or 'none'}")
+            f"{', '.join(names) or 'none'}")
 
 
 def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
@@ -265,6 +267,8 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
                 if note is not None:
                     note["provenBackMerge"] = {"conflicted": conflicted}
                 return None
+        shallow = bool(held) and not fork and _run(
+            repo, "rev-parse", "--is-shallow-repository").strip() != "false"
     except (WindowError, GitFlowRefusal) as exc:
         return _unreadable(exc)
     if not held:
@@ -277,7 +281,10 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
                        f"until the window closes. A back-merge of {release} passes when its head "
                        f"holds the tip of {release} and, beyond {release} and {base}, only the merge "
                        "that resolves the conflict; one that cannot be proven so goes through by "
-                       f"hand: cq git window close --spec {window['spec']}"}
+                       f"hand: cq git window close --spec {window['spec']}"
+                       + (". This checkout is shallow, where nothing can be proven: fetch the "
+                          "full history (git fetch --unshallow) and check again"
+                          if shallow else "")}
 
 
 def risk(root: str, at=None) -> dict | None:
@@ -410,8 +417,12 @@ def _show(args, repo: str) -> int:
     human = ("no release window open" if window is None else
              f"release {window['spec']} · members {', '.join(window['members'])} · since "
              f"{window.get('openedAt')} · {window.get('openedBy')}")
+    commands, templates = release_commands(
+        {k: declared[k] for k in WINDOW_COMMANDS} if declared else {},
+        window and window["spec"])
     emit(args.json, {"ok": True, "open": window is not None, "window": window,
-                     "commands": declared and {k: declared[k] for k in WINDOW_COMMANDS},
+                     "commands": commands if declared else None,
+                     **({"templates": templates} if templates else {}),
                      "notCompared": globs},
          f"{human}\nnot compared: {', '.join(globs['generated'] + globs['ignore']) or 'none'}")
     return OK
