@@ -84,12 +84,11 @@ teach nothing, and that is the correct result.
 
 ## Tell the PO
 
-`done` and `abandoned`, once: what was left out and what is now possible, where the person can act on
-it, after their replies in `status` `notes`, when present:
-
-```text
-components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work", "§Writing a note"])
-```
+`done` and `abandoned`, once. `status` carries `notes` →
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
+Something left out or newly possible that no spec holds and the person can act on →
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`, then
+`specs_external(verb="push")`. Neither → read nothing.
 
 ## Closing the step
 

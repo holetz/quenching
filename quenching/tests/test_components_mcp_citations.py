@@ -1,8 +1,10 @@
 """A body in an enforced front cites a `cq` verb as its MCP tool, never as the CLI."""
+import ast
 import contextlib
 import io
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.components.commands import cli as components_cli
 from quenching.components import mcp_citations
+from quenching.mcp import catalog, grouped
 
 ENFORCED = "skills/quenching-specs/references/develop.md"
 
@@ -197,6 +200,30 @@ class CitationForm(unittest.TestCase):
             with self.subTest(path):
                 self.assertIn(".agents/quenching/references/specs-develop/notes.md",
                               (flows / path).read_text(encoding="utf-8"))
+
+    def test_create_publishes_the_note_it_writes(self):
+        step = (pathlib.Path(__file__).resolve().parent.parent
+                / "skills/quenching-specs/references/specs-create/step-5-capture.md")
+        self.assertIn('specs_external(verb="push")', step.read_text(encoding="utf-8"))
+
+    def test_every_note_call_written_in_the_bodies_passes_the_mcp_schema(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        written = re.compile(r'specs_(?:read|write)\(verb="(note|notes|note_read)"((?:"[^"]*"|[^()"])*)\)')
+        seen = []
+        for path in sorted(p for home in ("agents", "references", "skills")
+                           for p in (root / home).rglob("*.md")):
+            for verb, rest in written.findall(path.read_text(encoding="utf-8")):
+                # A placeholder stands for a value: `<subject>` for one of the enum, any other for an id.
+                filled = re.sub(r"<[^<>\"]*subject>", "risk", rest)
+                filled = re.sub(r'(=\s*)<[^<>]*>', r'\g<1>"1"', filled)
+                filled = re.sub(r'"<[^<>"]*>"', '"1"', filled)
+                with self.subTest(path=path.name, call=verb + rest):
+                    node = ast.parse("f(" + filled.lstrip(", ") + ")", mode="eval").body
+                    args = {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords}
+                    name = "specs_" + verb
+                    catalog.argv(catalog.CATALOG[name], grouped._typed(name, args), str(root))
+                seen.append(verb)
+        self.assertIn("note", seen)
 
     def test_the_flow_agents_are_enforced(self):
         for path in ("agents/spec-runner.md", ".agents/quenching/agents/spec-verifier.md"):

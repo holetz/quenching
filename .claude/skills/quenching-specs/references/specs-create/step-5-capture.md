@@ -51,8 +51,8 @@ of running `new` again — a blind retry duplicates it.
 The closing `specs_read(verb="validate", spec=<id>)` is the whole check — its own finding, if any, is named
 verbatim in step 6, never swallowed.
 
-**Then the PO's note, only where the capture earned one** — a milestone's date, a dependency, a
-conflict or the effort, off what this run already read:
+**Then the PO's note, only where it earns one** (milestone, dependency, effort, risk, question,
+decision), and `specs_external(verb="push")` after writing:
 
 ```text
 components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])
