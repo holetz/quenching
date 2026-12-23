@@ -361,6 +361,35 @@ class PruneReleasesTheSlot(ReclaimRepo):
         self.assertEqual(self.state(path), "free")
         self.assertTrue(pathlib.Path(self.main, ".quenching", "handoff", "next.md").exists())
 
+    def test_a_live_holder_is_preserved_with_no_command_and_prune_refuses_it(self):
+        path = self.held("7", recent=True)
+        real = os.path.realpath(path)
+        with mock.patch("quenching.git.stale._open_pr_heads", return_value=set()), \
+                mock.patch.object(slots, "spec_phases", return_value={"7": "archive"}), \
+                mock.patch.object(slots, "processes_in", return_value=[]):
+            report = stale_report(self.main, "origin")
+        row = next(e for e in report["manifest"] if e["ref"] == real)
+        self.assertEqual(("preserved", ["holder-live"], None, "7", "s1"),
+                         (row["status"], row["reasons"], row["action"], row["spec"],
+                          row["session"]), row)
+        code, out = self.prune({"7": "archive"}, **self.approved(path))
+        self.assertEqual((2, "git-prune-not-reported"), (code, out["code"]), out)
+        self.assertEqual(self.state(path), "held")
+
+    def test_prune_says_which_branch_and_spec_it_releases(self):
+        path = self.held("7")
+        with mock.patch.object(slots, "release", return_value=0) as release:
+            buf = io.StringIO()
+            args = SimpleNamespace(branch=None, worktree=None, remote_branch=None,
+                                   remote="origin", json=True, **self.approved(path))
+            with mock.patch("quenching.git.stale._open_pr_heads", return_value=set()), \
+                    mock.patch.object(slots, "spec_phases", return_value={"7": "archive"}), \
+                    mock.patch.object(slots, "processes_in", return_value=[]), \
+                    contextlib.redirect_stdout(buf):
+                cmd_prune(args)
+        given = release.call_args.args[0]
+        self.assertEqual(("plan/7-x", "7"), (given.branch, given.spec))
+
     def test_every_missing_approval_is_a_refusal_and_the_slot_stays_held(self):
         path = self.held("7")
         good = self.approved(path)

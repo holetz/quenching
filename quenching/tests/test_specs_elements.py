@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -17,10 +18,13 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_git_backend as store
 from quenching.config.effective import effective
-from quenching.specs import elements
+from quenching.portal.server import Portal
+from quenching.specs import elements, store_loan
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 from quenching.specs.config import load_config
 
@@ -72,6 +76,19 @@ class Rules(unittest.TestCase):
                          elements.unite(entries, held))
         self.assertEqual(["r1"], elements.shadowed(entries, held))
         self.assertEqual("broken", elements.unite("broken", []))
+
+    def test_dropping_the_entries_keeps_the_values_the_element_overrides(self):
+        element = {"id": "r1", "due": "2", "name": "n"}
+        entries = [{"id": "r1", "due": "1", "name": "n", "owner": "bo", "team": ""},
+                   {"id": "r1", "due": "3", "owner": "bo"}]
+        kept, discarded = elements.absorb(element, entries, at="t", actor="ana", agent=False)
+        self.assertEqual({"due": ["1", "3"], "owner": ["bo"]}, discarded)
+        self.assertEqual([("due", "1", "2"), ("due", "3", "2"), ("owner", "bo", None)],
+                         [(r["field"], r["from"], r["to"]) for r in kept["history"]])
+        self.assertEqual("2", kept["due"])
+        self.assertEqual((element, {}),
+                         elements.absorb(element, [{"id": "r1", "due": "2"}], at="t",
+                                         actor="ana", agent=False))
 
     def test_a_store_without_elements_refuses(self):
         with self.assertRaises(BackendRefusal) as caught:
@@ -179,6 +196,150 @@ class Reads(store.GitStoreFixture):
         rows = {row["key"]: row for row in effective(path)["values"]}
         self.assertEqual(("branch", "2027-05-05"), (rows["specs.milestones"]["source"],
                                                     rows["specs.milestones"]["value"][0]["due"]))
+
+    def test_a_write_records_what_it_discards_from_a_recreated_entry(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-05-05")
+        GitBackend(path).update_config(
+            lambda specs: {**specs, "milestones": [{"id": "r1", "due": "2027-09-09"}]})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.main(["--root", path, "milestone-set", "r1", "--name", "M", "--json"])
+        said = json.loads(out.getvalue())
+        self.assertEqual((0, "2027-09-09"), (code, said["replaced"]["due"]))
+        held = _read(GitBackend(path))
+        self.assertEqual("2027-05-05", held["due"])
+        self.assertIn(("due", "2027-09-09", "2027-05-05"),
+                      [(r["field"], r["from"], r["to"]) for r in held["history"]])
+
+    def test_a_refused_store_read_is_said_to_whoever_asked(self):
+        path = self._repo("a")
+        _set(GitBackend(self.clone("b")), due="2027-05-05")
+        os.rename(self.remote, self.remote + ".gone")
+        # `a` was cloned before the store branch existed: it has no tracking ref to read
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold"),
+                                          "HOME": self.tmp, "USERPROFILE": self.tmp}):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["--root", path, "milestones", "--json"])
+            said = json.loads(out.getvalue())
+            self.assertEqual((0, []), (code, said["milestones"]))
+            self.assertEqual("sp-git-fetch-failed", said["storeRead"]["refusal"])
+            self.assertNotIn(self.tmp, said["storeRead"]["message"])
+            self.assertIn("~", said["storeRead"]["message"])
+            self.assertIn("warning: the store read was refused", err.getvalue())
+            self.assertIn("sp-store-read-refused",
+                          [i["code"] for i in load_config(path)["planIssues"]])
+            self.assertTrue(any("refused" in w for w in effective(path)["warnings"]))
+            os.rename(self.remote + ".gone", self.remote)
+            # the next fetch that answers clears the refusal
+            backend = open_git_backend(path)[0]
+            backend._fetch()
+            self.assertIsNone(refused_read(path))
+
+    def test_every_dropped_entry_is_said_beside_what_the_edit_replaced(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        GitBackend(path).update_config(lambda specs: {**specs, "milestones": [
+            {"id": "r1", "due": "2027-02-02"}, {"id": "r1", "due": "2027-03-03"}]})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["--root", path, "milestone-set", "r1", "--due", "2027-04-04", "--json"])
+        said = json.loads(out.getvalue())
+        self.assertEqual("2027-01-01", said["replaced"]["due"])
+        self.assertEqual(["2027-02-02", "2027-03-03"], said["discarded"]["due"])
+        self.assertEqual({"2027-02-02", "2027-03-03"},
+                         {r["from"] for r in _read(GitBackend(path))["history"]
+                          if r["why"] and "dropped" in r["why"]})
+
+    def test_every_json_verb_says_a_refused_read_and_an_answered_one_says_nothing(self):
+        path = self._repo("a")
+
+        def ask(*argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["--root", path, *argv, "--json"])
+            return code, json.loads(out.getvalue())
+        verbs = (["rank"], ["flow"], ["context"], ["forecast", "--dues"], ["list"],
+                 ["milestones"])
+        for verb in verbs:
+            self.assertNotIn("storeRead", ask(*verb)[1], verb)
+        os.rename(self.remote, self.remote + ".gone")
+        git_mod._STORES.clear()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            for verb in verbs:
+                code, said = ask(*verb)
+                self.assertEqual((0, "sp-git-fetch-failed"),
+                                 (code, said.get("storeRead", {}).get("refusal")), verb)
+
+    def test_the_portal_says_a_refused_background_fetch_until_one_answers(self):
+        path = self._repo("a")
+        GitBackend(path).write_artifact(None, "x", "seed")
+        git_mod._STORES.clear()
+        store, _ = store_loan.open_store(path)
+        store.fetch_on_read = False
+        portal = Portal(path, "t", store=store, lender=store_loan)
+        self.addCleanup(store_loan._ANSWERS.clear)
+
+        def said():
+            return ("storeRead" in portal.shell(),
+                    "storeRead" in store_loan.verb(path, ["rank"])[1])
+        store.refresh_remote()
+        self.assertEqual((False, False), said())
+        os.rename(self.remote, self.remote + ".gone")
+        store.refresh_remote()
+        self.assertEqual((True, True), said())
+        os.rename(self.remote + ".gone", self.remote)
+        store.refresh_remote()
+        self.assertEqual((False, False), said())
+
+    def test_no_error_of_the_store_shows_the_home_directory(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        os.rename(self.remote, self.remote + ".gone")
+        home = {"HOME": self.tmp, "USERPROFILE": self.tmp}
+        for verb in (["validate"], ["activity"], ["schedule"], ["artifact", "list"], ["list"]):
+            for flags in ([], ["--json"]):
+                git_mod._STORES.clear()
+                cold = tempfile.mkdtemp(dir=self.tmp)       # a fresh cache: the verb fetches
+                with mock.patch.dict(os.environ, {**home, "XDG_CACHE_HOME": cold}), \
+                        contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    cli.main(["--root", path, *verb, *flags])
+                said = out.getvalue() + err.getvalue()
+                self.assertNotIn(self.tmp, said, (verb, flags))
+                # a verb that fetched already may answer from the local ref, with no error
+                if "could not" in said or verb in (["validate"], ["list"]):
+                    self.assertIn("~", said, (verb, flags))
+
+    def test_an_element_missing_from_the_clone_leaves_the_others_and_is_not_written(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        _set(GitBackend(path), ident="r2", due="2027-02-02")
+        blob = store._sh(path, "rev-parse", f"refs/remotes/origin/quenching:{PATH}").strip()
+        os.remove(os.path.join(path, ".git", "objects", blob[:2], blob[2:]))
+        git_mod._STORES.clear()
+
+        def ask(*argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["--root", path, *argv, "--json"])
+            return code, json.loads(out.getvalue())
+        code, said = ask("milestones")
+        self.assertEqual((0, ["r2"]), (code, [m["id"] for m in said["milestones"]]))
+        self.assertEqual("sp-git-object-missing", said["storeRead"]["refusal"])
+        for part in ("`r1`", "git fetch --refetch origin quenching"):
+            self.assertIn(part, said["storeRead"]["message"])
+        tip = self.remote_tip()
+        for argv in (["milestones", "r1"], ["milestone-set", "r1", "--due", "2027-03-03"],
+                     ["milestone-set", "r1", "--remove"]):
+            code, said = ask(*argv)
+            self.assertEqual(2, code, argv)
+            self.assertNotIn("declare it", said["message"], argv)
+        self.assertEqual(tip, self.remote_tip())
+        code, said = ask("milestone-set", "r2", "--due", "2027-04-04")
+        self.assertEqual((0, "2027-04-04"), (code, said["milestone"]["due"]))
+        self.assertEqual(blob, store._sh(self.remote, "rev-parse", f"quenching:{PATH}").strip())
+        with self.assertRaises(BackendRefusal):       # whole-set readers (`migrate`) stay strict
+            GitBackend(path).list_elements("milestone")
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

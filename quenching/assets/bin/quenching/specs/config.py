@@ -188,6 +188,11 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
         from quenching.specs.backends.git import branch_config   # deferred: git imports parse
         out["backend"] = "git"
         branch_values = branch_config(root)
+        if not branch_values:           # empty, or unreadable: only the second stops a write
+            from quenching.specs.backends.git import held_config
+            branch_values, unread = held_config(root)
+            if unread:
+                out["configUnread"] = unread
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]
@@ -462,6 +467,13 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["declaredMilestones"] = listed if isinstance(listed, list) else []
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
     out["planIssues"] += element_issues
+    if out["backend"] == "git":
+        from quenching.specs.backends.git import refused_read
+        refused = refused_read(root)
+        if refused:
+            out["planIssues"].append({**refused, "key": "milestones",
+                                      "remedy": "restore access to the store's remote and run "
+                                                "the command again"})
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
     out["flow"], out["flowIssues"] = read_flow(values)
     out["rolePolicy"], out["roleIssues"] = read_role_policy(values)

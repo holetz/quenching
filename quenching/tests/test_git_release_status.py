@@ -119,8 +119,11 @@ class WhatIsOn(Release):
         self.assertEqual("sp-selective-config-invalid", self.status(code=2)["code"])
         self.configure({"releaseBranch": "main", "promotion": "selective"})
         self.assertEqual("git-promotion-needs-integration", self.status(code=2)["code"])
-        for wrong in ({"integrationBranch": ["develop"]}, {"integrationBranch": ""},
-                      {**INTEGRATION, "releaseBranch": ["main"]}, ["develop"]):
+        for wrong in ({**INTEGRATION, "releaseBranch": ["main"]}, {"integrationBranch": ["develop"]}):
+            with self.subTest(git=wrong):
+                self.configure(wrong)
+                self.assertEqual("git-config-value-invalid", self.status(code=2)["code"])
+        for wrong in ({"integrationBranch": ""}, ["develop"]):
             with self.subTest(git=wrong):
                 self.configure(wrong)
                 self.assertEqual("git-release-config-invalid", self.status(code=2)["code"])
@@ -311,6 +314,23 @@ class NotOver(ReleaseOfTwo):
         self.member(11, released="{date: 2026-12-22, version: 1.1.0}")
         self.assertIsNone(self.status("11")["next"])
 
+    def test_a_copy_known_only_by_its_patch_never_ends_the_promotion(self):
+        self.flow.hotfix({"other.txt": "x\n"})
+        self.flow.copy(self.commits[11], trailer=False)
+        self.flow.copy(self.commits[12])
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertEqual(("promote", ["11"], ["11"]),
+                         self.promoted(self.status("90"), "waiting", "doubtful"))
+
+    def test_without_a_spec_a_doubt_keeps_the_promotion_open_over_equal_trees(self):
+        self.flow.hotfix({"other.txt": "x\n"})
+        for n in (11, 12, 13):
+            self.flow.copy(self.commits[n], trailer=False)
+        self.flow.back_merge()
+        seen = self.signal(self.status(), "promote")
+        self.assertEqual((True, ["11", "12", "13"]), (seen["ahead"], seen["doubtful"]))
+
     def test_an_empty_commit_with_the_trailer_settles_a_copy_that_came_out_empty(self):
         self.flow.hotfix({"src/11.txt": "1\n", "other.txt": "x\n"})
         self.flow.copy(self.commits[12])
@@ -321,6 +341,65 @@ class NotOver(ReleaseOfTwo):
             f"copy of 11\n\n(cherry picked from commit {self.commits[11]})")
         self.flow.push()
         self.assertEqual(("publish", []), self.promoted(self.status("90"), "waiting"))
+
+
+class UndoneOnThePrimary(ReleaseOfTwo):
+    """A promote reverted on the primary is never done, and nothing asks for a date (spec 2816)."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(INTEGRATION, {"publish": False})
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #5 from x/develop", "develop")
+        self.flow.push()
+        git(self.repo, "revert", "--no-edit", "-m", "1", "HEAD")
+        self.flow.push()
+        self.revert = self.flow.head()
+
+    def test_without_a_spec_the_promote_stays_open_until_the_revert_is_reverted(self):
+        for backmerged in (False, True):
+            with self.subTest(backmerged=backmerged):
+                payload = self.status()
+                seen = self.signal(payload, "promote")
+                self.assertEqual(("promote", ["11", "12", "13"]), (payload["next"], seen["undone"]))
+                self.flow.back_merge()
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "revert", "--no-edit", self.revert)
+        self.flow.push()
+        self.assertNotIn("undone", self.signal(self.status(), "promote"))
+
+    def test_without_a_spec_only_what_was_undone_is_read(self):
+        with mock.patch.object(release_status, "build_inventory", side_effect=AssertionError("whole")):
+            self.assertEqual(["11", "12", "13"], self.signal(self.status(), "promote")["undone"])
+
+    def test_the_text_names_the_undone_specs(self):
+        payload = release_status.release_status(self.repo, "origin", None)
+        self.assertIn("undone on the primary: 11, 12, 13", release_status._human(payload))
+
+    def test_a_member_is_not_ready_to_be_stamped_even_when_it_already_was(self):
+        for released in ("", "{date: 2026-12-22}"):
+            with self.subTest(released=released):
+                for n in (11, 12):
+                    self.member(n, released=released)
+                payload = self.status("90")
+                self.assertEqual(("promote", ["11", "12"]),
+                                 (payload["next"], self.signal(payload, "promote")["undone"]))
+
+    def test_a_member_outside_the_revert_is_not_held(self):
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "revert", "--no-edit", self.revert)
+        git(self.repo, "revert", "--no-edit", self.commits[13])
+        self.flow.push()
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertNotIn("undone", self.signal(self.status("90"), "promote"))
+
+    def test_a_message_edited_by_hand_keeps_it_open(self):
+        git(self.repo, "commit", "-q", "--amend", "-m", "take it back")
+        self.flow.push()
+        payload = self.status()
+        self.assertEqual(("promote", [self.flow.head()]),
+                         (payload["next"], self.signal(payload, "promote")["undoneDoubtful"]))
 
 
 class WhatGitDoesNotAnswer(ReleaseOfTwo):

@@ -208,6 +208,8 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
+    if cfg.get("configUnread"):     # an unread policy is not the default one
+        return None, cfg["configUnread"]
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
     if policy["mode"] == "off":
         return None, None

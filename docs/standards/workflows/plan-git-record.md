@@ -247,14 +247,42 @@ The exception was found when every in-place spec ranked first in `cq specs next`
 minutes), `elapsed` (the minutes of the clock they cover), `sessions`, `runtime`, `scope: build` and
 `date`. `cq specs agent-time` writes it, from the Claude Code and OpenCode sessions on the machine
 that runs it; `conclude` measures its spec, and `--all --write` fills the archived ones in one local
-write. A stored measure changes only with `--replace`. It is not `buildCost`, which holds tokens and
+write. It is not `buildCost`, which holds tokens and
 whose build-only scope is still never inferred from a prompt.
+
+**A measure is added to, never swapped.** `bySession` holds one entry per session,
+`<key>:<seconds>:<elapsed seconds>:<runtime initial><1 when a wait was not discounted>`, separated by
+spaces. The key is a digest of the harness and the session's random id: the store is public, so it
+carries no host, user, path or session id. Copies of one transcript under two project folders are one
+session, the union of what they hold. `total` and `sessions` sum the entries. `elapsed` sums each
+entry's share of the clock: exact while the machine that measures still holds every session counted,
+and otherwise it can overcount, when two machines worked at the same minutes or a deleted transcript
+overlapped another session.
+
+**A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
+or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
+lowers or drops one: a session that reads shorter or empty here is kept and reported, and a session
+this machine no longer holds stays as it is.
+
+A record written without `bySession` does not say which sessions it counted, so it is kept.
+`--replace` rewrites it only when this machine's sessions, counted as they were then, give its exact
+`total`, `elapsed`, `sessions` and `runtime`. Any other is kept and listed with both sides;
+`--overwrite <ids>`, on the CLI only, discards the stored numbers of the specs it names, and says for
+each id what it discarded or why it was ignored. `conclude` passes neither.
 
 **Active time** is the union of the agent's messages and tool calls. A wait for a person (a question,
 a plan approval) and a wait for a subagent, which is counted in the child session, are cut out; a
 test or a gate running counts. The pause between a finished answer and the next prompt is in neither,
 and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
-interrupted it.
+interrupted it: the call is cut from the message around it too.
+
+**A wait for an approval is not discounted, and the record says so.** Neither store records when a
+person answered an approval request. `permissionWait` is `not-discounted` when a session may hold
+one — on Claude Code, a call a person decided or one with no recorded decision; on OpenCode, which
+records no decision, any call of work — and `none` when every call was decided with no person. A
+record with no `permissionWait` does not say either way: read its absence as unknown, never as exact.
+`specs status` and `show` give the record as stored, without the field; `agent-time` reports
+`unknown` for such a record it keeps.
 
 **A session's spec** comes from three signals, always within one repository:
 
@@ -369,7 +397,7 @@ stands when any of these holds:
 Otherwise `promote` refuses and `reconcile` lists the spec as `needs-human`, both naming the ways out:
 merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a squash retitled in the
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
-confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
+confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`, which refuses while a live session holds it.
 
 **An archived spec with no `outcome` receives it from `promote` alone** (spec 2743): `cq specs
 promote <id> --outcome done|abandoned` writes that field, without moving the spec or touching another
@@ -573,7 +601,7 @@ excepted, because the release carries it to the main checkout), and `/proc` show
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker
 (`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
-`process-lookup-unavailable`, `process-in-slot`). Its action is `cq git prune --slot <path> --id
+`process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
 <id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
 available`, its merged branch deleted with `-d` — and never removes the directory. A free slot keeps
