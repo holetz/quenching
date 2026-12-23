@@ -933,7 +933,7 @@ COMMIT_VALUE_OPTIONS = ("--message", "--file", "--author", "--date", "--reuse-me
                         "--reedit-message", "--fixup", "--squash", "--template", "--cleanup")
 
 
-def plain_push(args: list[str]) -> bool:
+def unleased_push(args: list[str]) -> bool:
     """A push with no force-with-lease form: the call the request must have named."""
     for arg in args:
         if arg == "--":
@@ -993,7 +993,7 @@ def judge_git(call, found: dict) -> None:
                              "every ref, which `git push --mirror` is denied for: add the remote "
                              "without `--mirror` (or `--mirror=fetch`) and push with "
                              "`--force-with-lease`.")
-    if subcommand == "push" and not forces_push(args) and plain_push(args):
+    if subcommand == "push" and not forces_push(args) and unleased_push(args):
         found["warn"].append(PUSH_WARNING)
     if subcommand == "branch" and deletes_branch(args):
         found["warn"].append(BRANCH_DELETE_WARNING)

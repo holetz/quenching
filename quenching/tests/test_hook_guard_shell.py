@@ -633,7 +633,11 @@ class SelectivePromotion(Repository):
                             f'{create} --title "a {{b,c}} * \\$(d) # e" --body-file body.md',
                             f"{create} --title t # it's $(x) {{a,b}}"):
                 with self.subTest(command=command):
-                    self.assertSilent(command)
+                    # a push without a lease warns (2628); neither shape is refused
+                    if command.startswith(("git push &&", "git push -u")):
+                        self.assertWarned(command, "/quenching-git push")
+                    else:
+                        self.assertSilent(command)
 
     def test_a_text_that_bash_rewrites_denies(self):
         self.clean()

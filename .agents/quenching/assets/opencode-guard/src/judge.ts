@@ -306,7 +306,7 @@ const COMMIT_ALL_WARNING = "a commit takes only what is in the index: use `/quen
 const COMMIT_VALUE_OPTIONS = ["--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template", "--cleanup"]
 
 /** Um push sem forma force-with-lease: a chamada que o pedido precisava ter nomeado. */
-export function plainPush(args: string[]): boolean {
+export function unleasedPush(args: string[]): boolean {
   for (const arg of args) {
     if (arg === "--") break
     const name = arg.split("=")[0]
@@ -361,7 +361,7 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   if (mirrorsRemote(subcommand, args)) {
     found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
-  if (subcommand === "push" && !forcesPush(args) && plainPush(args)) found.warn.push(PUSH_WARNING)
+  if (subcommand === "push" && !forcesPush(args) && unleasedPush(args)) found.warn.push(PUSH_WARNING)
   if (subcommand === "branch" && deletesBranch(args)) found.warn.push(BRANCH_DELETE_WARNING)
   if (subcommand === "commit" && commitsAll(args)) found.warn.push(COMMIT_ALL_WARNING)
   const name = newBranch(subcommand, args)

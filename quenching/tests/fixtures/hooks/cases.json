@@ -6739,7 +6739,7 @@
    }
   },
   {
-   "name": "shell: with an unreadable flow, pushing the correction passes",
+   "name": "shell: with an unreadable flow, pushing the correction passes with the push warning",
    "body": "guard-shell",
    "branch": "plan/7-x",
    "git": {
@@ -6754,7 +6754,7 @@
     "cwd": "$ROOT"
    },
    "expect": {
-    "decision": "allow"
+    "decision": "warn", "contains": "/quenching-git push"
    }
   },
   {
