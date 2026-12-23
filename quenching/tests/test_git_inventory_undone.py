@@ -138,6 +138,24 @@ class Undone(unittest.TestCase):
                 self.assertEqual(({}, [(edited, ["101", "102"])]), (undone, doubtful))
                 self.assertIn("doubtful undone: " + edited[:9], _human(out))
 
+    def test_a_message_that_names_the_wrong_commit_is_a_doubt(self):
+        fix = self.flow.hotfix({"h.txt": "h\n"})
+        self.flow.back_merge()
+        self.revert(self.promote(), "-m", "1")
+        edited = self.amend(f"rollback\n\nThis reverts commit {fix}.")
+        self.assertEqual([(edited, ["101", "102"])], self.read()[1])
+
+    def test_a_revert_copied_from_a_hotfix_branch_is_still_undone(self):
+        promote = self.promote()
+        git(self.flow.repo, "checkout", "-q", "-b", "undo", "main")
+        git(self.flow.repo, "revert", "--no-edit", "-m", "1", promote)
+        undo = self.flow.head()
+        git(self.flow.repo, "checkout", "-q", "main")
+        self.flow.hotfix({"m.txt": "m\n"})
+        git(self.flow.repo, "cherry-pick", "-x", undo)
+        self.flow.push()
+        self.assertEqual(self.both(), self.read()[0])
+
     def test_a_partial_revert_by_hand_that_says_so_is_a_doubt(self):
         self.promote()
         self.flow.hotfix({"a.txt": "a but less\n"}, "Revert part of the release")

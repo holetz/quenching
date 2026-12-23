@@ -361,12 +361,12 @@ def _deliveries(repo: str, history: dict[str, dict], release: str,
 
 
 def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str, int],
-            explained: set[str], cancelled: set[str], settled) -> list[tuple[str, str, set[str]]]:
+            resolved: set[str], told: set[str], settled) -> list[tuple[str, str, set[str]]]:
     """`(sha, reason, delivered commits it may undo)` of the primary's own entries that may be a
-    revert and name no commit this clone can read."""
+    revert and do not say of what: not `told` already, by naming a delivered commit or a revert."""
     first = min(at.values())
     own = [(index, sha, new) for index, (sha, new, promote) in enumerate(entries)
-           if index > first and not promote and not new & (explained | cancelled)]
+           if index > first and not promote and not new & told]
     if not own:
         return []
     mine = _changes(repo, "".join(f"{sha}\n" for _, sha, _ in own), "--no-walk", "--stdin")
@@ -394,8 +394,9 @@ def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str,
         touched = {path for path, _, _ in mine[sha]}
         if undoing <= delivered:
             reason = "its diff is the exact inverse of what a promote delivered"
-        elif touched & shipped and any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new):
-            reason = "it says it reverts and changes what a promote delivered"
+        elif (not new & resolved and touched & shipped
+              and any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new)):
+            reason = "it says it reverts, names no commit and changes what a promote delivered"
         else:
             continue
         if any(undoing <= theirs.get(later, set()) for later, _, _ in entries[index + 1:]) \
@@ -405,6 +406,15 @@ def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str,
                                     if i < index and len(history[c]["parents"]) == 1
                                     and touched & {p for p, _, _ in theirs.get(c, set())}}))
     return found
+
+
+def _ancestor(repo: str, inner: str, outer: str) -> bool:
+    if not _in_clone(repo, inner):
+        return False
+    code, _out, err = _git_run(repo, "merge-base", "--is-ancestor", inner, outer)
+    if code not in (0, 1):
+        raise _refusal("git-inventory-git-failed", f"git merge-base failed: {err.strip() or f'exit {code}'}")
+    return code == 0
 
 
 def _settle(who: str, shas: list[str]) -> str:
@@ -441,16 +451,18 @@ def _undone(repo: str, release: str, integration: str,
     hits: dict[str, list[dict]] = {}
     for revert in live:
         sha = revert["sha"]
-        # a copy of an integration's commit follows the integration, as in `_reverts`
-        if sha in at or named.get(sha):
+        # a copy of the integration's own revert follows the integration, as in `_reverts`
+        if sha in at or any(source in at or source not in history and _ancestor(repo, source, integration)
+                            for source in named.get(sha, ())):
             continue
         undone = {h for h in revert["hits"] if h in at and at[h] < order[sha]
                   and len(history[h]["parents"]) == 1}
         for h in undone - settled(sha, undone):
             hits.setdefault(h, []).append(revert)
 
-    unsure = _unsaid(repo, release, history, entries, at, {r["sha"] for r in on if r["hits"]},
-                     cancelled, settled)
+    resolved = {r["sha"] for r in on if r["hits"]}
+    aimed = {r["sha"] for r in on if r["hits"] & (at.keys() | reverting)}
+    unsure = _unsaid(repo, release, history, entries, at, resolved, aimed | cancelled, settled)
 
     wanted = set(hits).union(*(commits for _, _, commits in unsure))
     brought = _bringers(repo, (release, integration), wanted) if wanted else {}
@@ -667,8 +679,7 @@ def _human(payload: dict) -> str:
         lines.append(f"undone: {undone_text(row)}")
     for row in payload["undoneDoubtful"]:
         lines.append(f"doubtful undone: {row['sha'][:9]} {row['subject']} (specs "
-                     f"{', '.join(row['specs']) or '-'}): {row['reason']}, and its message names no "
-                     f"commit this clone can read: {row['remedy']}")
+                     f"{', '.join(row['specs']) or '-'}): {row['reason']}: {row['remedy']}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
     for row in payload["unownedDoubtful"]:
