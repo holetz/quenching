@@ -166,6 +166,10 @@ def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag
     local, others = _unpushed_tags(repo, f"{remote}/{primary}", primary, tags)
     if others:
         seen["otherTags"] = others
+        newest = max(map(_version_key, tags), default=None)
+        newer = [name for name in others if newest is None or _version_key(name) > newest]
+        if newer:   # a release the primary lost to a rebase or reset looks like a foreign tag
+            seen["newerTags"] = newer
     if local:
         seen.update(unpushed=local, **_way_out(repo, remote, primary, local))
         ok = False
@@ -410,6 +414,8 @@ def _human(payload: dict) -> str:
         lines.append(f"tag {pub['unpushed']} is not on the remote: {pub.get('push') or pub.get('blocked')}")
     if "otherTags" in pub:
         lines.append(f"version tags the remote lacks, not counted: {', '.join(pub['otherTags'][-5:])}")
+    lines += [f"tag {name} is newer than any published version; if it is an abandoned release of this "
+              "repository, a person decides" for name in pub.get("newerTags", [])]
     if "pending" in pub:
         lines.append(f"provider release of {pub['pending']}: {pub['release']}"
                      + (f" ({pub['reason']})" if "reason" in pub else ""))
