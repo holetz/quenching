@@ -467,8 +467,9 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
   is the last one written).
 - **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
-  numbers are read in them. The check runs inside the same commit as the edit, so a contribution
-  arriving from another clone is seen.
+  numbers are read in them. The one change of unit accepted is back to the unit that every
+  contribution carrying one already uses (an older clone could move it). The check runs inside the
+  same commit as the edit, so a contribution arriving from another clone is seen.
 - **In the flows.** `status` carries `objectives` (how many) only where the store holds one, so
   `conclude` and `develop` make no call for a project without any. `conclude` records
   contributions before `## Outcome`, and a missing measurement never holds it; `develop` may stamp `planned` and add the

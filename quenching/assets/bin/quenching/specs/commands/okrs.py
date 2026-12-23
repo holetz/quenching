@@ -273,9 +273,13 @@ def _refuse_locked(ident: str, stored, result: dict, linked: dict | None) -> Non
     if linked is None:
         return
     docs = {spec: contributions(text) for spec, text in linked.items()}
-    held = sorted(spec for spec, doc in docs.items() if doc and any(
-        is_contribution(row, ident, result.get("id")) for row in doc["contributions"]))
-    message = locked_change(stored, result, held)
+    rows = {spec: [row for row in doc["contributions"]
+                   if is_contribution(row, ident, result.get("id"))]
+            for spec, doc in docs.items() if doc}
+    held = sorted(spec for spec, found in rows.items() if found)
+    units = [row["unit"] for found in rows.values() for row in found
+             if row.get("unit") is not None]
+    message = locked_change(stored, result, held, units)
     broken = sorted(spec for spec, doc in docs.items() if doc is None)
     if not message and broken and locked_change(stored, result, broken):
         message = (f"the `{ARTIFACT}` of spec(s) {', '.join(f'#{s}' for s in broken)} cannot be "
