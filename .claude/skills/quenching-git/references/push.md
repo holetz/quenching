@@ -48,7 +48,7 @@ Publish the selected branch, never `HEAD`: the push normal is
 `refs/heads/<branch>:refs/heads/<branch>`, sets the upstream and syncs the spec store. For the one
 rebase proven in step 2, prepare
 `git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> <remote> refs/heads/<branch>:refs/heads/<branch>`.
-`cq git push` has no lease form, so this one is typed and `guard-shell` asks before it runs; where it denies instead (no one to ask, or OpenCode), report that and hand the command to the human to run in their terminal. An unproven refusal stands; the refspec, hooks and the index are left alone. **Done when:** one normal or lease push command is fixed, or
+The `push` verb has no lease form, so this one is typed and `guard-shell` asks before it runs; where it denies instead (no one to ask, or OpenCode), report that and hand the command to the human to run in their terminal. An unproven refusal stands; the refspec, hooks and the index are left alone. **Done when:** one normal or lease push command is fixed, or
 the no-op/refusal is reported.
 
 ### 4. Show the write and ask once

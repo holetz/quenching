@@ -121,7 +121,7 @@ acceptance line and the next-step block are all reported.
 - Staleness is no evidence of abandonment.
 - `--force` is passed on the human's word: a refusal is information.
 - An abandoned spec's branch is offered to keep or delete; no handoff toward a merge.
-- **The abandoned branch-delete offer deletes as `git branch -d` does** (`cq git prune`, else the typed
+- **The abandoned branch-delete offer deletes as `git branch -d` does** (`git_external(verb="prune")`, else the typed
   command): git's own
   refusal over a not-fully-merged branch is the safety, and forcing past it destroys the only copy
   of work nobody adopted.
