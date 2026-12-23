@@ -11,7 +11,7 @@ dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
-an equal patch proves nothing (spec 2764): a primary commit with the same patch, byte for byte, that
+an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
 the commit does not descend from puts it in doubt (`_patch_matches`). A spec whose pending commits
 are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
 commit no spec owns goes to `unownedDoubtful` instead of `unowned`. None is dropped.
@@ -29,6 +29,7 @@ payload. Nothing is fetched: the caller fetches `<remote>` first.
 Exit 0 ok · 2 refusal (a flow that cannot resolve, a remote ref missing)."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
@@ -150,10 +151,29 @@ def copied_from(repo: str, body: str) -> set[str]:
     return own
 
 
-def _patches(repo: str, *revs: str, how: str = "--stable") -> list[list[str]]:
-    """`[patch id, sha]` of each commit of `revs`; `--verbatim` counts whitespace."""
+def _patches(repo: str, *revs: str) -> list[list[str]]:
+    """`[patch id, sha]` of each commit of `revs`."""
     diffs = _read(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
-    return [line.split() for line in _read(repo, "patch-id", how, stdin=diffs).splitlines()]
+    return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
+
+
+def _diffs(repo: str, *revs: str) -> list[tuple[str, str]]:
+    """`(key, sha)` of each commit of `revs` that changes something: a hash of its diff's own bytes,
+    whitespace and line endings included, without blob names and line numbers. `patch-id --verbatim`
+    says the same only from git 2.39 on."""
+    code, out, err = _git_run(repo, "log", "-p", "--no-merges", "--no-ext-diff", "--no-textconv",
+                              "--no-renames", "--no-color", "--no-show-signature", "--binary",
+                              "--submodule=short", "--format=%x1e%H", *revs, "--", raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
+    commits: list[tuple[str, list[str]]] = []
+    for line in out.split("\n"):   # never `splitlines`: a `\r` or `\x1e` of the content is content
+        if line.startswith("\x1e"):
+            commits.append((line[1:], []))
+        elif commits and not line.startswith("index "):
+            commits[-1][1].append("@@" if line.startswith("@@ ") else line)
+    return [(hashlib.sha256(body.encode("utf-8", "surrogateescape")).hexdigest(), sha)
+            for sha, body in ((sha, "\n".join(lines).strip("\n")) for sha, lines in commits) if body]
 
 
 def _patch_matches(repo: str, release: str, pending: set[str], within: set[str]) -> dict[str, list[str]]:
@@ -163,14 +183,13 @@ def _patch_matches(repo: str, release: str, pending: set[str], within: set[str])
     is. A match is a doubt, never a proof."""
     if not pending:
         return {}
-    mine = _patches(repo, "--no-walk", *sorted(pending), how="--verbatim")
+    mine = _diffs(repo, "--no-walk", *sorted(pending))
     wanted = {patch for patch, _ in mine}
     code, base, err = _git_run(repo, "merge-base", "--octopus", *sorted(pending))
     if code not in (0, 1):
         raise _refusal("git-inventory-git-failed", f"git merge-base failed: {err.strip() or f'exit {code}'}")
     found: dict[str, list[str]] = {}
-    for patch, sha in _patches(repo, release, *([f"^{base.strip()}"] if base.strip() else []),
-                               how="--verbatim"):
+    for patch, sha in _diffs(repo, release, *([f"^{base.strip()}"] if base.strip() else [])):
         if patch in wanted:
             found.setdefault(patch, []).append(sha)
     matches: dict[str, list[str]] = {}

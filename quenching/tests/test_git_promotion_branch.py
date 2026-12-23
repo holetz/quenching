@@ -4,7 +4,10 @@ conflict stopping for the person promoting, and `--resume` by the trailer. Real 
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -134,6 +137,58 @@ class PromotionBranch(unittest.TestCase):
                     self.assertEqual([x["source"] for x in out["applied"]], [second])
                     self.assertEqual([(x["source"], x["reason"]) for x in out["skipped"]],
                                      [(first, "empty")])
+
+    def two_commits(self) -> tuple[str, str]:
+        git(self.repo, "checkout", "-q", "-b", "plan/101-a", "develop")
+        self.flow.write("a.txt", "a\n")
+        first = self.flow.commit("plan/101-a: 1.1 work")
+        self.flow.write("b.txt", "b\n")
+        second = self.flow.commit("plan/101-a: 1.2 work")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #1 from o/plan/101-a", "plan/101-a")
+        self.flow.hotfix({"m.txt": "m\n"})
+        return first, second
+
+    @unittest.skipIf(os.name == "nt", "the wrapper is a shell script")
+    def test_a_git_without_the_newer_options_keeps_the_doubt_and_never_prints_usage(self):
+        for undone in (False, True):
+            with self.subTest(undone=undone):
+                self.flow = Flow(self)
+                self.repo = self.flow.repo
+                self.flow.declare(SELECTIVE)
+                git(self.repo, "add", ".agents")
+                self.flow.commit("config")
+                self.flow.push()
+                first, _ = self.two_commits()
+                self.flow.copy(first, trailer=False)
+                if undone:
+                    git(self.repo, "rm", "-q", "a.txt")
+                    self.flow.commit("fix: remove a")
+                    self.flow.push()
+                shim = pathlib.Path(self.flow.root, "shim", "git")
+                shim.parent.mkdir()
+                shim.write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in --verbatim|--write-tree|'
+                                '--merge-base=*) echo "usage: git wrapper" >&2; exit 129;; esac; done\n'
+                                f'exec {shlex.quote(shutil.which("git"))} "$@"\n', encoding="utf-8")
+                shim.chmod(0o755)
+                env = {**os.environ, "PATH": f"{shim.parent}{os.pathsep}{os.environ['PATH']}"}
+
+                def cq(*argv: str) -> tuple[int, str]:
+                    proc = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                                          capture_output=True, text=True, encoding="utf-8", env=env)
+                    self.assertNotIn("usage:", proc.stdout + proc.stderr)
+                    return proc.returncode, proc.stdout
+
+                code, out = cq("inventory")
+                self.assertEqual((code, [d["sha"] for d in json.loads(out)["specs"][0]["doubts"]]),
+                                 (0, [first]), out)
+                code, out = cq("promotion-branch", "--specs", "101", "--name", "promo/1")
+                if undone:
+                    self.assertEqual((code, json.loads(out)["code"]), (2, "git-promotion-doubtful-spec"))
+                    self.assertIn("git 2.40", json.loads(out)["remedy"])
+                else:
+                    self.assertEqual((code, [d["sha"] for d in json.loads(out)["doubts"]]), (0, [first]), out)
 
     def test_the_two_ways_out_of_a_doubt(self):
         a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})

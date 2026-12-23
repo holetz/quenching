@@ -322,24 +322,37 @@ def _complete(repo: str, source: str, spec: str, globs: list[str],
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
 
 
-def _changes_primary(repo: str, release: str, sha: str) -> bool:
-    """Whether applying `sha` alone on the tip of `release` would change it, a conflict included."""
+def _changes_primary(repo: str, release: str, sha: str) -> bool | None:
+    """Whether applying `sha` alone on the tip of `release` would change it, a conflict included.
+    Below git 2.40 there is no `merge-tree --merge-base`: then only a primary that already holds
+    every path as `sha` left it answers False, and anything else is None, git cannot tell."""
     proc = _run(repo, "merge-tree", "--write-tree", f"--merge-base={sha}^1", release, sha)
-    return (proc.returncode != 0
-            or proc.stdout.split()[:1] != _out(repo, "rev-parse", f"{release}^{{tree}}").split())
+    if proc.returncode in (0, 1):
+        return (proc.returncode == 1
+                or proc.stdout.split()[:1] != _out(repo, "rev-parse", f"{release}^{{tree}}").split())
+    paths = _touched(repo, sha)
+    same = _run(repo, "ls-tree", "-z", release, "--", *paths), _run(repo, "ls-tree", "-z", sha, "--", *paths)
+    return False if all(p.returncode == 0 for p in same) and same[0].stdout == same[1].stdout else None
 
 
 def _refuse_doubts(repo: str, release: str, inventory: dict, wanted: list[str]) -> None:
     """A chosen spec in doubt stops the run for a person: all of its pending commits matched by
     patch, or one of them that would change the primary (it may restore what was deleted there)."""
     held = [row for row in inventory["doubtful"] if row["spec"] in wanted]
-    held += [row for row in inventory["specs"] if row["spec"] in wanted
-             and any(_changes_primary(repo, release, d["sha"]) for d in row["doubts"])]
+    unsure: list[str] = []
+    for row in inventory["specs"]:
+        if row["spec"] in wanted and row["doubts"]:
+            answers = {d["sha"]: _changes_primary(repo, release, d["sha"]) for d in row["doubts"]}
+            unsure += [sha[:9] for sha, changes in answers.items() if changes is None]
+            if any(changes is not False for changes in answers.values()):
+                held.append(row)
     if held:
+        reason = (f"this git cannot tell whether applying {', '.join(unsure)} would change the primary "
+                  "(`git merge-tree --merge-base` needs git 2.40), so it is a doubt. ") if unsure else ""
         raise _stop("git-promotion-doubtful-spec",
                     "an equal patch on the primary is a doubt, not a proof; a person decides",
                     doubtful=[{"spec": r["spec"], "doubts": r["doubts"]} for r in held],
-                    remedy="; ".join(doubt_text(row) for row in held))
+                    remedy=reason + "; ".join(doubt_text(row) for row in held))
 
 
 def _left(repo: str, name: str, base: str, todo: dict[str, str], listed: set[str],
