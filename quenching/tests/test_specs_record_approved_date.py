@@ -3,6 +3,7 @@
 The MCP tool always injects the date; the CLI fallback must reach the same record."""
 import datetime
 import io
+import os
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -23,6 +24,9 @@ class TheApprovedRecordDate(_Workspace):
                                   lambda _root: (self.backend, {}))
         patch.start()
         self.addCleanup(patch.stop)
+        person = mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"})   # `by=human` is a person's
+        person.start()
+        self.addCleanup(person.stop)
         code, obj = self.run_new(title="plain", stdin="## Problem\n\nP.\n")
         self.assertEqual(code, 0, obj)
         self.spec = max(self.backend.docs)

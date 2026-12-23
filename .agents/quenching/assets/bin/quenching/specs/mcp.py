@@ -1169,7 +1169,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
         if answer is None:
             return _refusal("mcp-confirmation-unavailable",
                             "this move needs the human's confirmation and the client cannot ask "
-                            "(no `elicitation` capability); do it through the CLI or the portal")
+                            "(no `elicitation` capability); a person does it, by CLI or portal")
         if not answer:
             return _refusal("mcp-confirmation-refused", "the human did not confirm; nothing changed")
     code, payload, stderr = run_core(argv, root, body)
