@@ -27,7 +27,7 @@ from quenching.specs.commands import task as task_module
 from quenching.specs.commands import validate as validate_module
 from quenching.specs.commands.cli import DISPATCH
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.tasks import verify_pipe_masked
+from quenching.specs.parse.tasks import verify_pipe_early_close, verify_pipe_masked
 
 DOC = """---
 title: Piped verify
@@ -103,6 +103,33 @@ class Detector(unittest.TestCase):
         self.assertIsNotNone(verify_pipe_masked("grep -E 'a|b' file | wc -l"))
 
 
+class EarlyClose(unittest.TestCase):
+    def test_a_reader_that_closes_early_is_reported(self):
+        for command in ("set -o pipefail; unzip -l a.apk | grep -q 'assets/x'",
+                        "set -euo pipefail; a | grep -Fxq x", "set -o pipefail; a | grep --quiet x",
+                        "set -o pipefail; a 2>&1 |& grep -m1 x", "set -o pipefail; a | head -1",
+                        "set -o pipefail; a | head -n 3 | grep x",
+                        "set -o pipefail; a | LC_ALL=C egrep -e x -q",
+                        "set -o pipefail; (a | grep -q x) && b",
+                        "set -o pipefail; a | grep -q x || exit 1",
+                        "set -o pipefail; if a | grep -q x; then exit 1; fi",
+                        "set -euo pipefail; a | grep -q x; b"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(verify_pipe_early_close(command))
+
+    def test_a_reader_to_the_end_or_a_discarded_status_is_silent(self):
+        for command in ("set -o pipefail; a | grep x >/dev/null", "set -o pipefail; a | tail -1",
+                        "set -o pipefail; a | head -n -1", "set -o pipefail; a | grep -e -q",
+                        "set -o pipefail; a | grep -- -q", "set -o pipefail; a | grep 'x | head'",
+                        "set -o pipefail; a | sed 's/q/x/'", "grep -q x file && head -1 file",
+                        'set -o pipefail; test "$(a | head -1)" = x',
+                        "set -o pipefail; v=$(a | head -1) && b",
+                        "set -o pipefail; a | head -3; b", "set -o pipefail; a | grep -q x || true",
+                        "set +o pipefail; a | grep -q x", "a | grep -q x"):
+            with self.subTest(command=command):
+                self.assertIsNone(verify_pipe_early_close(command))
+
+
 class Workspace(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -143,6 +170,15 @@ class Guards(Workspace):
         ident = self.write("set -o pipefail; make test | tail -1")
         codes = [f["code"] for f in self.validate(ident)[1]["findings"]]
         self.assertNotIn("sp-verify-pipe-masked", codes)
+
+    def test_both_findings_name_a_form_that_reads_to_the_end(self):
+        early = self.validate(self.write("set -o pipefail; make test | grep -q ok"))[1]
+        masked = self.validate(self.write("make test | grep -q ok"))[1]
+        for payload, code, severity in ((early, "sp-verify-pipe-early-close", "warn"),
+                                        (masked, "sp-verify-pipe-masked", "error")):
+            found = [f for f in payload["findings"] if f["code"].startswith("sp-verify-pipe")]
+            self.assertEqual([(code, severity)], [(f["code"], f["severity"]) for f in found])
+            self.assertIn("grep … >/dev/null", found[0]["remedy"])
 
     def test_check_refuses_a_masked_verify_and_leaves_the_box(self):
         ident = self.write("make test | tail -1")
