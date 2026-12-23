@@ -44,7 +44,14 @@ to the main checkout), and no process has its cwd inside it. Anything missing or
 `process-in-slot`, `process-lookup-unavailable`, `inspection-failed`).
 Then read the build folders, which git does not know: `git_read(verb="builds")` lists, for each
 folder `shared.buildDirs` declares, its immediate children with size, last change, `blockers` and
-`notOwned` (what another user, root included, owns). It removes nothing.
+`notOwned` (what another user, root included, owns). It removes nothing. A repository that has
+tags has its remotes asked (`ls-remote`) which tags they hold.
+What the blockers do not see, and the human must know before confirming:
+- only a process's working directory is checked, not the files it holds open;
+- a commit reachable only through the reflog (before an amend, a rebase or a reset) is not kept:
+  an ordinary clone holds such commits, so they would block nearly every folder;
+- "pushed" is what the remote-tracking refs on this machine say; branches are not fetched.
+Where processes or mounts cannot be read (no `/proc`, as on macOS), every entry is kept.
 `manifest` empty and no build entry → say so and stop; there is nothing to prune. The `manifest` is the complete list only when `manifestComplete` is `true`, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
 remote prune` here: if the caller needs newer remote facts, it must fetch explicitly and start a
 fresh cleanup run. The report's `remote` must equal the selected remote. **Done when:** the manifest and the selected remote are in hand.
@@ -148,7 +155,8 @@ cq git builds --delete <path> --delete <path>   # cli: no MCP tool removes files
 ```
 Pass only the full paths the human confirmed, as the listing printed them. Each is inspected again
 right before its removal; a `refused`, `kept` (not owned by you) or `failed` path is reported as it
-came and never removed by another command. **Done when:** every confirmed path is removed or its
+came and never removed by another command. A path under `partial` was only partly removed: say
+that other files in it may already be gone. **Done when:** every confirmed path is removed or its
 refusal is reported, with `freedBytes`.
 
 ### 6. Report
