@@ -224,12 +224,20 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     return text
 
 
-def masked_secrets(text: str) -> str:
-    """`text` with every secret that stands outside a URL replaced by `***`."""
-    text = _masked(text, _BARE_TOKENS)
-    for pattern in _NAMED_SECRETS:
-        text = pattern.sub(r"\1***", text)
-    return text
+def secret_mask(text: str) -> tuple[str, bytearray]:
+    """The secrets of `text` that stand outside a URL: `text` with each one filled with `*`, its
+    length kept so a position in it is a position in `text`, and a 1 at each position to hide."""
+    hidden = bytearray(len(text))
+
+    def fill(match: re.Match[str]) -> str:
+        start = match.end(1) if match.re.groups else match.start()
+        hidden[start:match.end()] = b"\1" * (match.end() - start)
+        return match.string[match.start():start] + "*" * (match.end() - start)
+
+    filled = text
+    for pattern in (*_BARE_TOKENS.values(), *_NAMED_SECRETS):
+        filled = pattern.sub(fill, filled)
+    return filled, hidden
 
 
 def shown_error(text: str) -> str:

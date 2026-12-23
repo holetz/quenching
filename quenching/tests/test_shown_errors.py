@@ -116,6 +116,17 @@ class BareTokens(unittest.TestCase):
                      "Authorization: see " + "docs" + "/authentication-setup", "invalid password: account locked"):
             self.assertEqual(text, shown_error(text))
 
+    def test_a_url_login_that_holds_password_is_read_before_the_mask(self):
+        value, long = "Zq7" * 4, "k9" * 2500
+        for head in (value, long):
+            for separator in (":password:", ":password="):
+                said = shown_error(f"fatal: https://{head}{separator}x@h.test/r")
+                self.assertNotIn(head, said, separator)
+                self.assertNotIn("h.test", said)        # the mask took the `@host` before, and still does
+        self.assertNotIn(value, shown_error(f"{value}:password:x@h.test: denied"))
+        # A login that takes the word the mask needs shows nothing the mask hid.
+        self.assertNotIn(value, shown_error(f"https://password=@{value}"))
+
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
         def took(text):
             best = float("inf")
@@ -127,7 +138,8 @@ class BareTokens(unittest.TestCase):
 
         for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
                            ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
-                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("", "authorization:"),
+                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("https://", "a"),
+                           ("https://a:password:", "a"), ("", "authorization:"),
                            ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
                 short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
