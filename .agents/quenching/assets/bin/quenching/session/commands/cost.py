@@ -270,6 +270,8 @@ def _print(out: dict, args, how: str) -> int:
         for m in out["byModel"]:
             print(f"  {m['model']}: req={'-' if m['requests'] is None else m['requests']} input={m['input']}"
                   f" cacheRead={m['cacheRead']} cacheWrite={m['cacheWrite']} output={m['output']}")
+        if out["overBudget"] is None:
+            print(f"over budget: not measured — {out['overBudgetReason']}")
         for a in out["anomalies"]:
             print(f"  ! {a['file']} line {a['line']}: {a['message']}")
     return FINDINGS if out["anomalies"] else OK
@@ -461,6 +463,8 @@ def _cost_copilot(args) -> int:
            "anomalies": [*facts.pop("anomalies", []), *anomalies],
            "session": {"id": session, "client": facts.get("client"), "producer": facts.get("producer"),
                        "cwd": facts.get("cwd"), "gitRoot": facts.get("gitRoot")}}
+    if all(a["exceeded"] is None for a in measured):
+        out.update(overBudget=None, overBudgetReason="no agent in scope has a role budget to compare with")
     out.update(ok=True, subagents=f"{copilot.store(home)}#{session}", resolvedBy=how)
     if getattr(args, "usd", False):
         price_rows(out)
