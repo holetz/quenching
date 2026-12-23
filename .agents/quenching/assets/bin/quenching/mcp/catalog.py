@@ -176,8 +176,12 @@ CATALOG: dict[str, Row] = {
     **_rows("components", "write", "bridge", "migrate"),
     **_rows("proof", "write", "readme"),
     **_rows("git", "read", "worktree slots"),
-    **_rows("git", "write", "worktree acquire", "refresh"),
-    "git_worktree_release": Row("git", ("worktree", "release"), "write", True),
+    **_rows("git", "write", "refresh"),
+    # `--remote` stays on the CLI for both slot verbs (`coverage.OMITTED`).
+    "git_worktree_acquire": Row("git", ("worktree", "acquire"), "write",
+                                hidden=frozenset({"remote"})),
+    "git_worktree_release": Row("git", ("worktree", "release"), "write", True,
+                                hidden=frozenset({"remote"})),
     **_rows("design", "write", "render", "import"),
     # The verbs the align and genre flows cite behind a launch-time `--root`, which the coverage
     # scan did not see before it skipped the flag.

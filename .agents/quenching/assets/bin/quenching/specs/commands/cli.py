@@ -49,8 +49,10 @@ def _bounded(low: int, high: int):
 
 
 def _digits(value: str) -> int:
-    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000."""
-    if not (value.isascii() and value.isdigit()):
+    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000. A
+    leading `-` passes: the verb refuses a negative value with its own code."""
+    digits = value.removeprefix("-")
+    if not (digits.isascii() and digits.isdigit()):
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number written in digits")
     return int(value)
 
@@ -560,7 +562,7 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--block", help="mark TASK blocked (requires --reason)")
     sp.add_argument("--descope", help="close TASK as deliberately out of scope (requires --reason)")
     sp.add_argument("--reason", help="why the task is blocked, reopened or descoped — written "
-                                      "into the spec")
+                                      "into the spec, so with no e-mail")
     sp.add_argument("--replaced-by", dest="replaced_by",
                     help="with --descope: the task that delivers the work instead — writes "
                          "`(dropped → <id>)` so the verifier owes the descoped task no sha")
@@ -722,7 +724,7 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("discover", help="append a line to ## Discoveries"))
     sp.add_argument("spec")
-    sp.add_argument("text")
+    sp.add_argument("text", help="one line with no e-mail")
 
     sp = add_json(sub.add_parser("validate", help="the canonical set, the gates, the sp-* codes"))
     add_spec(sp, False, "one spec ID (default: the open specs)")
@@ -785,7 +787,8 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("forecast", help="Monte Carlo over the store's throughput: when "
                                                   "N items, an epic, milestone or project are done, "
-                                                  "how many by a date, or the dues at risk"))
+                                                  "how many by a date, the dues at risk, or what a "
+                                                  "change would do"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
     sp.add_argument("--milestone", help="its missing stories")
@@ -793,6 +796,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
+    sp.add_argument("--what-if", action="append", metavar="ITEM",
+                    help="each milestone before and after a change, nothing written: order=A,B, "
+                         "due:M=D, add:M=N or new=N@D; repeatable")
     sp.add_argument("--due", help="compare against this YYYY-MM-DD due")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")

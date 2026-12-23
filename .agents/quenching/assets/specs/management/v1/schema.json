@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.17.0",
+  "x-version": "1.18.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -443,7 +443,7 @@
     },
     "forecast": {
       "type": "object",
-      "description": "The Monte Carlo over the history's daily throughput (`cq specs forecast`, spec 754). `target.kind` is items, epic, milestone (when: `forecast.percentiles` of `{days, date}`, `suggestedDue` the p85 date, and with a due `probabilityByDue` and `risk` on-track, at-risk, off-track or late), date (how many; `iteration`, the end of an iteration, is deprecated in spec 2613 and no longer emitted: `forecast.percentiles` of counts, at least that many at that confidence), or dues (`forecast.specs`, each open spec with a due at its place in the rank queue). `forecast.status` is ok, done or insufficient-history; states are open text.",
+      "description": "The Monte Carlo over the history's daily throughput (`cq specs forecast`, spec 754). `target.kind` is items, epic, milestone (when: `forecast.percentiles` of `{days, date}`, `suggestedDue` the p85 date, and with a due `probabilityByDue` and `risk` on-track, at-risk, off-track or late), date (how many; `iteration`, the end of an iteration, is deprecated in spec 2613 and no longer emitted: `forecast.percentiles` of counts, at least that many at that confidence), dues (`forecast.specs`, each open spec with a due at its place in the rank queue), or what-if (`target.scenario`, the changes asked, none written: `forecast.milestones`, each milestone `before` and `after` over one draw at the place of its last spec, with `moved` in places, `delta` of the chance, `riskChanged` and `worse`; `forecast.worse` lists the ids that lose). `forecast.status` is ok, done or insufficient-history; states are open text.",
       "required": ["schema", "version", "kind", "ok", "target", "forecast"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -472,7 +472,10 @@
             "suggestedDue": {"type": ["string", "null"]},
             "probabilityByDue": {"type": "number"},
             "risk": {"type": "string"},
-            "specs": {"type": "array", "items": {"type": "object", "properties": {"id": {"$ref": "#/$defs/id"}, "position": {"type": "integer"}, "probabilityByDue": {"type": "number"}, "risk": {"type": "string"}}, "additionalProperties": true}}
+            "specs": {"type": "array", "items": {"type": "object", "properties": {"id": {"$ref": "#/$defs/id"}, "position": {"type": "integer"}, "probabilityByDue": {"type": "number"}, "risk": {"type": "string"}}, "additionalProperties": true}},
+            "scenario": {"type": "array", "items": {"type": "string"}},
+            "milestones": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "new": {"type": "boolean"}, "before": {"type": ["object", "null"]}, "after": {"type": ["object", "null"]}, "moved": {"type": ["integer", "null"]}, "delta": {"type": "number"}, "riskChanged": {"type": "boolean"}, "worse": {"type": "boolean"}}, "additionalProperties": true}},
+            "worse": {"type": "array", "items": {"type": "string"}}
           },
           "additionalProperties": true
         }

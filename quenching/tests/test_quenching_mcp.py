@@ -387,6 +387,11 @@ class Surface(unittest.TestCase):
             for prop in t["inputSchema"]["properties"].values():
                 self.assertNotRegex(prop.get("description", ""), r"^[a-z]+(/[a-z]+)*(?: --\w+)?: ")
 
+    def test_the_forecast_tool_takes_the_what_if_as_a_list(self):
+        forecast = catalog.describe("specs_forecast", catalog.CATALOG["specs_forecast"])
+        self.assertEqual("read", catalog.CATALOG["specs_forecast"].cls)
+        self.assertEqual("array", forecast["inputSchema"]["properties"]["what_if"]["type"])
+
     def test_the_commit_tool_stages_and_ticks_but_never_renews(self):
         tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
         properties = tools["git_commit"]["inputSchema"]["properties"]

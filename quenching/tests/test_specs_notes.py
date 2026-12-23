@@ -160,8 +160,8 @@ class Writing(Store):
         before = GitBackend(self.a)._pending()
         secret = "ghp_" + "a1B2c3D4" * 5
         for extra, text, code_ in (
-                ((), "write to someone@example.test", "sp-note-email"),
-                (("--refs", "x@example.test"), "fine", "sp-note-email"),
+                ((), "write to someone@example.test", "sp-email-in-text"),
+                (("--refs", "x@example.test"), "fine", "sp-email-in-text"),
                 ((), f"the token is {secret}", "sp-leak")):
             code, got = self.run_cli(self.a, "note", "1", "--subject", "risk", *extra, "--json",
                                      "--", text)

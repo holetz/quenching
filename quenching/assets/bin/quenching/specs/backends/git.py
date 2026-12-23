@@ -553,7 +553,8 @@ class GitBackend(SpecBackend):
     def held_config(self) -> dict:
         """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
         pushed), from the local refs. Refuses when git does not answer, or when there is no local
-        ref, the remote was not read either and something may have come from it. A repository
+        ref, the remote was not read either (refused, or fetching is off) and something may have
+        come from it. A repository
         started here goes on and `read_notice` says the policy was not read.
 
         "No policy" comes from a local ref that was read or from a fetch of this process that
@@ -572,8 +573,10 @@ class GitBackend(SpecBackend):
             absent = self._absent_at is not None
         # Read once: another thread may lift the refusal while this one decides.
         refusal = self.read_refusal
+        # Fetching is off and no ref is here: the remote was not asked, so nothing is known.
+        unasked = ref is None and not may_ask and not absent
         # No pushed tip and no answer from the remote: what it declares is unknown.
-        unread = bool(refusal) and ref != self.tracking_ref
+        unread = (bool(refusal) or unasked) and ref != self.tracking_ref
         sign = self._remote_sign() if unread else None
         self.never_reached = unread and sign is None
         if ref is None:
@@ -583,8 +586,14 @@ class GitBackend(SpecBackend):
                                f"it allows, is unknown; restore access to remote '{self.remote}' "
                                f"and run it again. It is not taken for a repository started here: "
                                f"{sign}. Tried: {refusal['message']}")
+            if unasked and not self.never_reached:
+                raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
+                               f"'{self.branch}' and fetching is off, so whether the repository "
+                               f"has a store, and what it allows, is unknown; unset "
+                               f"{NO_FETCH_ENV} and run it again, with remote '{self.remote}' "
+                               f"reachable. It is not taken for a repository started here: {sign}")
             # A refusal another thread lifted leaves no answer: only these say "no policy".
-            if not (self.never_reached or absent or not may_ask):
+            if not (self.never_reached or absent):
                 raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
                                f"'{self.branch}' and no fetch from remote '{self.remote}' has "
                                "answered that there is no store; run it again")

@@ -17,7 +17,8 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.plan import _emit_json, _ids, unknown
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
-from quenching.specs.okrs import has_email, printable, writable
+from quenching.specs.okrs import printable, writable
+from quenching.specs.parse.fields import has_email
 from quenching.specs.roles import is_agent_run
 
 
@@ -81,7 +82,7 @@ def _clean(root: str, value: str) -> str:
     if not writable(value):
         raise BackendRefusal(_refusal("sp-note-invalid", "a lone surrogate is no text"))
     if has_email(value):
-        raise BackendRefusal(_refusal("sp-note-email", "a note is public where the store is and "
+        raise BackendRefusal(_refusal("sp-email-in-text", "a note is public where the store is and "
                                       "takes no e-mail; nothing was written"))
     return guard_store_write(value, root, None, BackendRefusal)
 
