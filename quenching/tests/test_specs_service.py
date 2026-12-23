@@ -586,6 +586,36 @@ class TheRank(FiveSpecs):
         self.assertEqual("read", CATALOG["specs_rank"].cls)
 
 
+class OneReading(Fixture):
+    """Spec 1 with recorded attention and no fixed agent time, and a history to estimate from."""
+
+    def setUp(self):
+        super().setUp()
+        for n in range(12):
+            self.backend.create_spec("archive", _with(
+                DOC, f"outcome: done\nagentTime: {{total: {20 + n}}}\n"
+                     f"reviewed: {{date: 2026-11-{n + 1:02}}}"))
+        info = self.backend.read_spec(1)[0]
+        self.backend.write_spec(info, _with(
+            info["text"], "humanEffort: {decide: 5, review: 0, act: 0, via: human}\n"
+                          "costOfDelay: {business: 8, time: 8, risk: 8}"))
+
+    def test_rank_status_list_and_the_setter_say_the_same_agent_time(self):
+        _, raw = run_verb(service_mod.cmd_rank, self.root, as_json=True, team=None, area=None,
+                          owner=None, assignee=None, milestone=None, service=None, limit=None)
+        ranked = json.loads(raw)["specs"][0]["service"]["agentMinutes"]
+        self.assertIsNotNone(ranked)
+        _, raw = run_verb(read_mod.cmd_status, self.root, as_json=True, spec="1", epic=None,
+                          no_fetch=False)
+        status = json.loads(raw)["service"]["agentMinutes"]
+        _, raw = run_verb(read_mod.cmd_list, self.root, as_json=True, phase="plans", lean=False,
+                          full=True, limit=None, offset=None, team=None, area=None,
+                          owner=None, assignee=None, milestone=None)
+        listed = json.loads(raw)["specs"][0]["agentMinutes"]
+        shown = self.run_field("service")[1]["service"]["agentMinutes"]
+        self.assertEqual([ranked] * 3, [status, listed, shown])
+
+
 class TheDoctor(FiveSpecs):
     def findings(self, prefix=("sp-due-", "sp-expedite-", "sp-fixed-date-",
                                "sp-service-")) -> list[dict]:

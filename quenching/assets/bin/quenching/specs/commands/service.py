@@ -64,7 +64,8 @@ def cmd_service_field(args, root: str, out: Emitter) -> int:
         return _refuse(args, out, "sp-scope-conflict", "give a value or --clear — one of them")
 
     if args.value is None and not clear:
-        service = spec_service(info, cfg, scope=load_scope(backend, cfg))
+        service = spec_service(info, cfg, scope=load_scope(backend, cfg),
+                               history=agent_history(backend))
         out.emit(args.json, {"ok": True, "id": info["id"], key: current, "service": service},
                  f"{info['id']} — {key}: {_shown(key, current, service)}")
         return 0
