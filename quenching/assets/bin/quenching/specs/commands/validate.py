@@ -616,7 +616,11 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-no-outcome", "warn",
                             f"{where}: archived with no `outcome:` — done and abandoned "
                             f"read alike", spec=spec_id, path=where,
-                            remedy="stamp `outcome: done` or `outcome: abandoned`"))
+                            remedy=f"`cq specs promote {spec_id} --outcome abandoned`; for "
+                                   f"delivered work, record its merge (`cq specs record "
+                                   f"{spec_id} merge --set strategy=<strategy> --set "
+                                   f"subject=<subject>`), then `cq specs promote {spec_id} "
+                                   f"--outcome done`"))
     merge_finding = merge_record_finding(fm, where, spec_id)
     if merge_finding:
         out.append(merge_finding)
