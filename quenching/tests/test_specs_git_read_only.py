@@ -48,6 +48,7 @@ WRITES = {
     ("okr-set",): ["okr-set", "o2", "--name", "Two"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],
+    ("effort",): ["effort", "1", "--agent", "5", "--why", "w"],
     ("type",): ["type", "1", "incidente"],
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
     ("depends",): ["depends", "1", "--add", "2"],
@@ -89,7 +90,7 @@ READS = [
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
     ["milestones"], ["okrs"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
-    ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
+    ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]
 

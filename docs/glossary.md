@@ -175,6 +175,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   state has no explicit record.
 - [**DTCG**](standards/architecture/design-front.md) — Design Tokens Community Group format used
   here as the 2025.10 source schema for `/.design/tokens.json`.
+- [**Effort**](standards/workflows/management-model.md) — a spec's two fields, never added: the
+  agent's time (`agentEffort`) and the [human attention](standards/workflows/management-model.md)
+  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else it
+  comes from the history, else there is no basis.
 - [**Empty-response honesty**](standards/quality/empty-response-honesty.md) — the obligation to
   separate, in an empty payload coming back from a third-party process, the answer that **never
   arrived** from the one that legitimately **holds nothing**: an exit 2 refusal at the reading choke
@@ -217,6 +221,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Hotfix**](standards/git/branching.md) — a spec built on a `hotfix/<id>-…` branch cut from the
   primary and merged into it under the full gate, stamped `released` at the merge and brought to the
   integration branch by the **Back-merge**.
+- [**Human attention**](standards/workflows/management-model.md) — the minutes a spec asks of a
+  person, declared in three parts (decide, review, act outside the system), each the ceiling of a
+  closed band up to 120.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
