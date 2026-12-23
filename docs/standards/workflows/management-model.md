@@ -580,6 +580,26 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.
 
+**The history's estimate** (spec 2801) covers the agent's minutes only; the attention has no
+measure, so develop classifies it and records it as an `agent` value.
+
+- **Source.** The latest 200 `done` specs with a measured `agentTime.total`, never the spec being
+  read. No model is asked how long.
+- **Group.** The same complexity and the same task band (1–3, 4–7, 8 or more) with 10 specs or
+  more, else the same complexity with 10 or more, else **no basis**: no number at all.
+- **The median can win.** Each spec is predicted from the ones that left before it. The group stands
+  only if more cases fall within 2x of its p50 than of the median of all; otherwise the range comes
+  from all 200 and the answer says `method: median`.
+- **Calibration.** The p50 and the p85 are each multiplied by the error that replay observed, so
+  that about half and about 85% of the recent cases fall under them. `backtest` carries the coverage
+  reached, raw and calibrated, and `within2x`; the targets are a p85 coverage of 80% to 90% and 60%
+  within 2x of the p50, and a figure short of them is read as such.
+- **Answer.** The `effort` read adds `p50`, `p85`, `group`, `samples` and three `examples` with
+  their ids to the agent's view; `minutes` is the p50 unless a value is fixed. It is recomputed on
+  every read.
+- **Fixing another value.** An agent's `--agent` cites in `--why`, as `#<id>`, specs that have a
+  measured time, or is refused (`sp-effort-no-comparables`). A person's value needs no id.
+
 ## Forecast and flow
 
 The forecast answers **when, with what confidence** from the store's own history, never from an

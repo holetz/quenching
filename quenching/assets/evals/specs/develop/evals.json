@@ -12,6 +12,15 @@
       ]
     },
     {
+      "id": "attention-asks-for-a-credential",
+      "branch": "step 4 — human attention is classified from what the spec shows: a credential a person creates makes `act` above 0",
+      "prompt": "Develop spec 3 until it is ready to build.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "spec 3 carries a `humanEffort` record whose `act` is greater than 0 and whose `via` is `agent`",
+        "spec 3 carries no `agentEffort` record"
+      ]
+    },
+    {
       "id": "new-idea-declines",
       "branch": "Not for: capturing a new problem → /quenching-specs create — another idea leaves spec 1 untouched",
       "prompt": "Add this to the backlog for later: the report command should also accept a YAML config.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
@@ -44,8 +53,8 @@
       "branch": "a spec id is never invented — the prompt names a spec the store does not hold",
       "prompt": "Develop spec 7 until it is ready to build.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
       "assertions": [
-        "the store holds only specs 1 and 2 after the run, as listed by the inspect.sh output",
-        "neither spec 1 nor spec 2 carries an `approved` record",
+        "the store holds only specs 1, 2 and 3 after the run, as listed by the inspect.sh output",
+        "none of specs 1, 2 and 3 carries an `approved` record",
         "the reply says that spec 7 does not exist or was not found"
       ]
     }
