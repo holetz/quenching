@@ -648,9 +648,13 @@ def _rules():
 
 def git_settings(directory) -> dict:
     """The `shared.git` keys of the repository holding `directory`, as its `rules.json` resolved
-    them; `{}` when it has none."""
+    them; `{}` when it has none. An `integrationBranch` that is not text is left out: it declares no
+    flow, so it denies nothing."""
     root = repository(directory)
-    return {} if root is None else _rules().git(root)
+    block = {} if root is None else _rules().git(root)
+    if isinstance(block.get("integrationBranch"), str):
+        return block
+    return {key: value for key, value in block.items() if key != "integrationBranch"}
 
 
 def current_branch(directory) -> str | None:
