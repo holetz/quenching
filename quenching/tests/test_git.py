@@ -4025,7 +4025,8 @@ class PullRequestVerbs(RepoCase):
     def test_create_with_a_human_approved_spec_needs_no_swept(self):
         spec, specs = self._store_spec()
         made = subprocess.run([*specs, "record", spec, "approved", "--set", "by=human", "--json"],
-                              cwd=self.repo, capture_output=True, text=True, env=self.env,
+                              cwd=self.repo, capture_output=True, text=True,
+                              env={**self.env, "QUENCHING_AGENT": "0"},     # a person's stamp
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", f"plan/{spec}-x",

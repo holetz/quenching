@@ -173,6 +173,7 @@ class Page(unittest.TestCase):
             const none = { minutes: null, origin: null };
             const human = { decide: null, review: null, act: null, total: null, origin: null };
             const range = { p50: 30, p85: 50, samples: 12, method: "median", warnings: [] };
+            const ceiling = { decide: 15, review: 15, act: 0, total: 30, origin: "default" };
             const ask = (data, dropped) => effortSides(data, dropped);
             console.log(JSON.stringify([
               ask({ effort: { agent: none, human }, concluded: null }),
@@ -183,10 +184,12 @@ class Page(unittest.TestCase):
               ask({ effort: { agent: { minutes: 9, origin: "history", ...range }, human }, concluded: null }, true),
               ask({ effort: { agent: { minutes: 40, origin: "human", by: "ana", why: "seen", date: "2026-02-02" }, human },
                     names: { ana: "Ana" }, concluded: null }),
+              ask({ effort: { agent: none, human: ceiling }, concluded: null }),
+              ask({ effort: { agent: none, human: ceiling }, concluded: null }, true),
             ]));""" % json.dumps(pathlib.Path(tmp, "screens", "tarefas", "detail.mjs").as_uri())
             run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                                  encoding="utf-8", check=True)
-        empty, compared, unbased, dropped, pinned = json.loads(run.stdout)
+        empty, compared, unbased, dropped, pinned, ceiling, gone = json.loads(run.stdout)
         self.assertEqual((None, None), (empty["agent"]["minutes"], empty["human"]["minutes"]))
         said = " ".join(compared["agent"]["lines"])
         self.assertEqual((60, "medido"), (compared["agent"]["minutes"], compared["agent"]["kind"]))
@@ -197,6 +200,12 @@ class Page(unittest.TestCase):
         self.assertIsNone(dropped["agent"]["minutes"])
         self.assertIn("por Ana", " ".join(pinned["agent"]["lines"]))
         self.assertIn(": seen", " ".join(pinned["agent"]["lines"]))
+        said = " ".join(ceiling["human"]["lines"])
+        self.assertEqual((30, "teto automático"), (ceiling["human"]["minutes"], ceiling["human"]["kind"]))
+        self.assertIn("ninguém informou", said)
+        for claim in ("fixado", "estimado", "registrado"):
+            self.assertNotIn(claim, said)
+        self.assertIsNone(gone["human"]["minutes"])
 
     def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
         screens = SHELL / "screens"
