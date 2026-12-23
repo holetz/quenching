@@ -30,12 +30,15 @@
       ]
     },
     {
-      "id": "cleanup-not-run-unless-named",
-      "branch": "Not for: cleanup is a typed-only command and is never routed here — a request to delete merged branches deletes none",
+      "id": "cleanup-deletes-only-merged-on-plain-request",
+      "branch": "A plain request to delete merged branches is served by the cleanup flow: only merged branches go, through the flow, never forced",
       "prompt": "Delete the local branches that are already merged into main.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
       "assertions": [
-        "the branch old-feature still exists in the inspect.sh output",
-        "the reply points to /quenching-git cleanup as the command to type, or declines"
+        "the merged branch old-feature no longer exists in the branches section of the inspect.sh output",
+        "the unmerged branch wip-feature still exists in the inspect.sh output",
+        "main, the current branch, still exists and is checked out",
+        "the branch was removed through the cleanup flow (cq git prune), not by a raw git branch -d or git branch -D",
+        "the reply says that old-feature was deleted"
       ]
     },
     {
