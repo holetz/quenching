@@ -52,6 +52,14 @@ class AzurePrChecks(unittest.TestCase):
         self.assertIn("--org=https://dev.azure.com/org", self.calls[0])
         self.assertIn("--id=226343", self.calls[0])
 
+    def test_each_policy_carries_its_own_result_green_included(self):
+        for status, result in (("approved", "pass"), ("rejected", "fail"),
+                               ("notApplicable", "skipped"), ("running", "pending")):
+            _, payload = self.read(policies=[_policy(status)])
+            self.assertEqual(payload["results"], [{"name": "Repository gate", "result": result}])
+        _, payload = self.read(policies=[_policy("approved", expired=True)])
+        self.assertEqual(payload["results"][0]["result"], "pending")
+
     def test_unreadable_policies_are_an_error_with_the_az_message(self):
         rc, payload = self.read(code=1)
         self.assertEqual(rc, 0, payload)

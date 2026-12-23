@@ -41,7 +41,7 @@ once, and work only there afterwards.
   That is the only write allowed outside the worktree. Move into the returned or adopted worktree
   and run every later command there. A refusal is `STATE: blocked` with its message and no further
   work. Report the path on the `WORKTREE:` line.
-- **One closing gate per spec.** It runs once, in `conclude` step 7 over the base-carrying branch, at the scope that step sets; execute runs the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`). `GATE:`/`GATE_EXIT:` report that conclude run; a spawn that returned before conclude says `not-run`. CI still runs before the merge.
+- **One closing gate per spec.** It runs once, in `conclude` step 7 over the base-carrying branch, at the scope that step sets; execute runs the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`). Where `specs-conclude/step-7-gate.md` §The CI as the closing gate holds, the PR's check is that gate and neither runs a local one. `GATE:`/`GATE_EXIT:` report the conclude run; a spawn that returned before conclude says `not-run`. CI still runs before the merge.
 - **Wait on the foreground or on a notification.** Run the repository gate in the foreground with an explicit `timeout`, or wait for the completion notification of a background task; A `pgrep -f` match includes your own shell's command line, so identify a process by the PID you launched.
 - **A gate that can outlast the shell's 600 s timeout** runs in the background, its log under the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns.
 - **Leave no gate or suite running in the background when you return or stop.** Before you return, for any STATE, wait for each gate or suite you launched in the background or kill its process tree (the group you started), so nothing of yours outlives the report.
@@ -86,7 +86,7 @@ WORKTREE: <absolute path>
 STATE: done | continue | blocked | failed
 SHAS: <task commit shas, 7 characters each, oldest first>
 TASKS: <checked>/<total>
-GATE: pass | fail | not-run — <command>
+GATE: pass | fail | not-run — <command> | ci <sha> <conclusion>
 GATE_EXIT: <the exit code that command returned, or `not-run`>
 PR: <the url of the spec's `pr` record, or ->
 DISCOVERIES: <count> — <one line each, max 5>
