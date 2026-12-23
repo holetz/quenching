@@ -36,15 +36,18 @@ def _unreadable(root: str, ids: list[str]) -> dict[str, str]:
             if info and (reason := unreadable_reason(info, "merge"))}
 
 
-def _waits(root: str, spec_id: str) -> list[dict]:
-    """The human steps that hold the spec; none when the store cannot say (`_infos`)."""
+def _waits(root: str, spec_id: str, as_json: bool) -> tuple[list[dict], dict]:
+    """The human steps that hold the spec, and the warning of those nobody can read; none when the
+    store cannot say (`_infos`)."""
     try:
         from quenching.specs.backends import open_backend
-        from quenching.specs.commands.steps import waits_of
+        from quenching.specs.commands.steps import unread_note, waits_of
         backend, err = open_backend(root)
-        return [] if err else waits_of(backend, spec_id)
+        if err:
+            return [], {}
+        return waits_of(backend, spec_id), unread_note(backend, as_json)
     except Exception:  # noqa: BLE001 — as `_infos`: a store that cannot answer holds no build
-        return []
+        return [], {}
 
 
 def _line(v: dict) -> str:
@@ -123,10 +126,11 @@ def _change(args, root, store, me, spec_id, out) -> int:
         return held("held", current)
 
     # A build under way keeps its lease; one that has not started waits for the person.
-    if action == "acquire" and not (current and current["mine"]) and (waits := _waits(root, spec_id)):
+    waits, unread = _waits(root, spec_id, args.json) if action == "acquire" else ([], {})
+    if waits and not (current and current["mine"]):
         from quenching.specs.steps import said
         out.emit(args.json, {"ok": False, **base, "reason": "waits-step", "heldBy": None,
-                             "waitsFor": waits},
+                             "waitsFor": waits, **unread},
                  f"{spec_id}: not reserved — waits for {'; '.join(map(said, waits))}")
         return 1
 
@@ -135,7 +139,7 @@ def _change(args, root, store, me, spec_id, out) -> int:
                                  acquired=keep)
     if not store.swap(spec_id, store.make(lease_new), sha):
         return held("lost", _reread(store, spec_id, me, root))
-    payload = {"ok": True, **base, "lease": claims.view(lease_new, me, at)}
+    payload = {"ok": True, **base, "lease": claims.view(lease_new, me, at), **unread}
     if action == "take" and current and not current["mine"]:
         payload["taken"] = current
     if action == "acquire":

@@ -1611,7 +1611,7 @@ class GitBackend(SpecBackend):
         if lost:
             first = next(iter(lost.values()))
             self._element_read(kind, {
-                "code": first.get("code"), "remedy": first.get("remedy"),
+                "code": first.get("code"), "remedy": first.get("remedy"), "ids": sorted(lost),
                 "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be "
                            f"read and is left out: {first.get('message')}"})
         else:

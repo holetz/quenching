@@ -10,6 +10,7 @@ a spec with none is counted in `noBasis`, never as zero. The agent's time never 
 caller reads the store."""
 from __future__ import annotations
 
+from quenching.common.output import shell_line
 from quenching.specs.areas import resolve_person, spec_scope
 from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
@@ -59,26 +60,33 @@ def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
     return []
 
 
-def _step(row: dict, cfg: dict) -> dict:
+def _step(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
     """The entry of one open step. An owner is asked to close it, and to confirm one an agent wrote."""
     frees = [f"{key[:-1]} {i}" for key in ("specs", "milestones", "projects") for i in links(row, key)]
     asked = "proposed by an agent, to confirm or drop" if row["state"] == "proposed" else "to do"
     history = row.get("history")
     first = history[0] if isinstance(history, list) and history else {}
     owner = row.get("owner")
+    specs = links(row, "specs")
+    # Only specs hold, and none of these is open: what is left to do is to drop it.
+    idle = bool(specs) and not (links(row, "milestones") or links(row, "projects")) \
+        and not any((infos.get(s) or {}).get("phase") == "plans" for s in specs)
+    drop = shell_line(["cq", "specs", "step-set", row["id"]])
+    tail = (f"spec {', '.join(specs)} no longer open, so it holds nothing — `{drop} --drop "
+            "\"<reason>\"`") if idle else f"{', '.join(frees)} waits"
     return {"step": row["id"], "title": row.get("name") or row["id"], "kind": "step",
             "state": row["state"], "due": row.get("due"), "minutes": None,
             **{key: held for key in ("specs", "milestones", "projects") if (held := links(row, key))},
             "since": str(first.get("at") or "")[:10] if isinstance(first, dict) else "",
             "reason": f"{asked}{', due ' + str(row['due']) if row.get('due') else ''}; "
-                      f"{', '.join(frees)} waits",
+                      f"{tail}", **({"holdsNothing": True} if idle else {}),
             "people": [resolve_person(owner, cfg.get("people") or [])] if owner else []}
 
 
 def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> list[dict]:
     """One entry per thing that waits: `{spec|milestone|project|step, title, kind, since, reason,
     minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps."""
-    found = [_step(row, cfg) for row in steps]
+    found = [_step(row, cfg, infos) for row in steps]
     people_of = {}
     for key, info in infos.items():
         fm = info.get("frontmatter") or {}

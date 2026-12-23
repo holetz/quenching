@@ -506,12 +506,12 @@ def _steps(backend, spec_id) -> dict:
     """`{steps: [...]}`, or `{}`: the human steps the spec waits for (`proposed`, `open`) and the
     closed ones with what came of them. The module is imported only when the store holds a step."""
     read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
-    if not read or not read("step")[0]:
+    if not read or not (any(read("step")) or backend.element_refusals.get("step")):
         return {}
-    from quenching.specs.commands.steps import steps_of
+    from quenching.specs.commands.steps import steps_of, unread_note
     from quenching.specs.steps import brief
     held = [brief(item) for item in steps_of(backend, spec_id)]
-    return {"steps": held} if held else {}
+    return {**({"steps": held} if held else {}), **unread_note(backend, True)}
 
 
 def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
@@ -550,6 +550,11 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         members_state, unreadable = read_members(backend, ids, root)
         derived = derive(backend, info, members_state, unreadable, root,
                          pr_states(members_state, root))
+        if derived["ready"]:
+            from quenching.specs.commands.steps import unheld
+            # No snapshot under `--no-fetch`: an empty one, so nothing is fetched for it.
+            ready = unheld(backend, root, derived["ready"], snap or {"leases": {}})[0]
+            derived = {**derived, "ready": ready}
         comp = composition_view(info, derived)
     checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
@@ -719,6 +724,12 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     for s in sections:
         mark = {"filled": "✓", "empty": "!", "absent": "·"}[s["state"]]
         print(f"    {mark} ## {s['heading']}")
+    for row in obj.get("steps", ()):
+        from quenching.specs.steps import HOLDING, said
+        print(f"  waits for: {said(row)}" if row["state"] in HOLDING
+              else f"  step {row['id']} {row['state']}: {row.get('result')}")
+    if obj.get("stepsUnread"):
+        print(f"  warning: {obj['stepsUnread']['message']}")
     if obj["strays"]:
         print(f"  strays: {', '.join(obj['strays'])}")
     if obj.get("notes"):

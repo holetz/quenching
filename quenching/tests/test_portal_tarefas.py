@@ -507,6 +507,14 @@ class Reads(StoreCase):
                          [(s["id"], s["state"], s["result"]) for s in shown["steps"]])
         self.assertEqual([], shown["depends_on"])
 
+    def test_a_step_with_no_link_does_not_empty_the_queue(self):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        rows = [{"id": "orfa", "name": "Sem vínculo"}]
+        self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
+        items = {i["id"]: i for i in self.panel.decide(self.ctx, {})["items"]}
+        self.assertIn(f"approval-{self.beta}", items)
+        self.assertEqual("sem vínculo", items["step-orfa"]["where"])
+
     def test_decide_shows_every_item_the_verb_lists(self):
         note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True, "author": None,
                 "replyTo": None, "refs": []}

@@ -473,7 +473,8 @@ class GitStoreEpics(Scenarios, GitStoreFixture):
         with mock.patch.object(fresh, "_snapshot",
                                side_effect=lambda tip: calls.append(tip) or real(tip)):
             run(read_cmd.cmd_status, fresh, epic=EPIC_ID, spec=None)
-        self.assertEqual(2, len(calls))      # the epic, then ALL four members at once
+        # the epic, then ALL four members at once, then the human steps (spec 2889): no git call
+        self.assertEqual(3, len(calls))
 
 
 class PureDerivation(unittest.TestCase):

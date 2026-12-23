@@ -68,6 +68,9 @@ def _wait(item: Mapping[str, Any]) -> dict:
         asked = "proposta por um agente, falta uma pessoa confirmar" if item["state"] == "proposed" \
             else "etapa humana em aberto"
         held = {k: [str(i) for i in item[k]] for k in ("specs", "milestones", "projects") if item.get(k)}
+        if item.get("holdsNothing"):
+            asked, due = "não segura nada", ": as specs dela já não estão abertas"
+            held["holdsNothing"] = True
         return {"step": str(item["step"]), **held, "id": f"step-{item['step']}", "title": item["title"],
                 "kind": "step", "since": str(item.get("since") or ""), "reason": asked + due, "minutes": None}
     kind = "approval" if item["kind"] == "approval" else "decision"
@@ -115,10 +118,12 @@ def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
 def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
     """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it."""
     if wait.get("step"):
-        held = next({name: wait[key][0]} for key, name in
-                    (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key))
+        held = next(({name: wait[key][0]} for key, name in
+                     (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key)), None)
+        if held is None:     # a file edited by hand: listed, with nowhere to send the reader
+            return "sem vínculo", "#/tarefas"
         label, href = _where(held)
-        return f"{label} espera", href
+        return label if wait.get("holdsNothing") else f"{label} espera", href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
     if wait.get("milestone"):

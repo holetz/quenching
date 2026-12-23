@@ -177,6 +177,7 @@
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
         "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when any human step is linked to the spec, itself or through a composite: the open ones it waits for and the closed ones with their result (spec 2889)"},
+        "stepsUnread": {"type": "object", "required": ["files", "message"], "properties": {"files": {"type": "array", "items": {"type": "string"}}, "message": {"type": "string"}}, "description": "present when a step file cannot be read, so it holds nothing (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},

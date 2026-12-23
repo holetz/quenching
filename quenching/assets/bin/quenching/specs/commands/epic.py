@@ -573,6 +573,16 @@ def _link_remove(args, root: str, out: Emitter) -> int:
                              "changed": False},
                  f"spec {composite_id}: spec {spec_id} is not listed")
         return 0
+    from quenching.specs.roles import is_agent_run
+    if is_agent_run():     # taking a story out would release what only a person releases
+        from quenching.common.output import shell_line
+        from quenching.specs.commands.steps import waits_of
+        from quenching.specs.steps import said
+        if waits := waits_of(backend, composite_id):
+            call = shell_line(["cq", "specs", "link", "remove", composite_id, spec_id])
+            return _refuse(out, args, "sp-step-needs-person",
+                           f"spec {composite_id} waits for {'; '.join(map(said, waits))}: an agent "
+                           f"takes no member out of what a step holds; a person runs `{call}`")
     backend.write_spec(composite, text)
     out.emit(args.json, {"ok": True, "composite": composite_id, "spec": spec_id,
                          "changed": True},
@@ -673,6 +683,8 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
                               root)
     if code is not None:
         return code
+    from quenching.specs.commands.steps import unheld
+    d = {**d, "ready": unheld(backend, root, d["ready"])[0]}
     view = composition_view(info, d)
     blocked = view["blocked"]
     total = _epic_effort(backend, infos, str(info["id"]), root) if infos else None
@@ -729,15 +741,17 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
         from quenching.specs.commands import runset
         built = runset.epic_set(backend, str(info["id"]), load_config(root), root,
                                 getattr(args, "autonomous", False))
-        return runset.emit(args, out, {"spec": info["id"], "level": "epic"}, built,
-                           bool(d["items"]))
+        from quenching.specs.commands.steps import unread_note
+        head = {"spec": info["id"], "level": "epic", **unread_note(backend, args.json)}
+        return runset.emit(args, out, head, built, bool(d["items"]))
     order = {i["label"]: n for n, i in enumerate(d["items"])}
     # Under declared autonomy a member the worker will develop first is eligible too.
     develop = [i for i in d["items"]
                if i["status"] == "not-ready" and not is_declared_epic(i["member"])] \
         if getattr(args, "autonomous", False) else []
-    from quenching.specs.commands.steps import waits_by_spec
-    waits = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
+    from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
+    named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
+    waits = holding_waits(root, named)
     ready = sorted((i for i in d["ready"] + develop if str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
     taken = {i["label"] for i in ready}
@@ -755,13 +769,16 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
-             "priority": i["member"]["frontmatter"].get("priority") or None} for i in shown]
+             "priority": i["member"]["frontmatter"].get("priority") or None,
+             **({"waitsFor": named[str(i["spec"])]} if str(i["spec"]) in named else {})}
+            for i in shown]
     unread = malformed_lines(info)
     left = len(still_open(d)) + len(unread)
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
            "count": len(rows), "readyTotal": len(ready), **page,
            "remaining": left, "finished": not left and bool(d["items"]),
-           "cycle": d["cycle"], "ready": rows, "leftOut": left_out, **malformed_field(info)}
+           "cycle": d["cycle"], "ready": rows, "leftOut": left_out, **malformed_field(info),
+           **unread_note(backend, args.json)}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0

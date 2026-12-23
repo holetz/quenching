@@ -5,6 +5,8 @@ agent run only proposes: what takes a spec off a step, or confirms, closes or ch
 stands behind takes a person, or their literal word in this conversation (`--by human-in-context`)."""
 from __future__ import annotations
 
+import sys
+
 from quenching.specs import activity, iterations
 from quenching.specs import steps as model
 from quenching.specs.areas import resolve_person
@@ -15,7 +17,7 @@ from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, unknown
 from quenching.specs.commands.projects import read_projects, unknown_project
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import revise, valid_id
+from quenching.specs.elements import element_path, revise, valid_id
 from quenching.specs.okrs import printable, writable
 from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
@@ -35,8 +37,45 @@ def read_steps(backend) -> tuple[list[dict], list[str], bool]:
     something, which `storeRead` says. A store that is not git holds none."""
     read = getattr(backend, "read_elements", None)
     held, unreadable = read("step") if read else ([], [])
-    short = bool(read) and bool(backend.read_refusal or backend.element_refusals.get("step"))
+    refused = backend.element_refusals.get("step") if read else None
+    short = bool(read) and bool(backend.read_refusal or refused)
+    if read:     # what `unread_note` says: the ids of the files left out, `[]` for all of them
+        lost = sorted({*unreadable, *(refused or {}).get("ids", ())})
+        backend.steps_unread = lost if lost or refused else None
     return model.with_state(held), unreadable, short
+
+
+def unread_note(backend, as_json: bool) -> dict:
+    """`{stepsUnread}` off the last read of the steps, or `{}`: a step nobody can read holds
+    nothing, since nobody can tell whom it held, so it is said. In text it goes to stderr."""
+    lost = getattr(backend, "steps_unread", None)
+    if lost is None:
+        return {}
+    files = [element_path("step", i) for i in lost] or ["specs/artifacts/_steps/"]
+    message = (f"{', '.join(map(printable, files))} on the store branch could not be read, so it "
+               "holds nothing — run `cq specs doctor`")
+    if not as_json:
+        print(f"warning: {message}", file=sys.stderr)
+    return {"stepsUnread": {"files": files, "message": message}}
+
+
+def holding_waits(root: str, waits: dict[str, list[dict]], snap: dict | None = None) -> dict:
+    """`waits` less the specs this machine holds the reservation of: a build under way goes on."""
+    if not waits:
+        return waits
+    from quenching.specs import claims
+    snap = snap or claims.snapshot(root)
+    return {k: v for k, v in waits.items() if not (claims.reading(snap, k) or {}).get("mine")}
+
+
+def unheld(backend, root: str, items: list[dict], snap: dict | None = None) -> tuple[list, dict]:
+    """The ready members of a composition that no step holds back, and `{spec: steps}` of each one
+    a step names."""
+    if not items:
+        return items, {}
+    waits = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in items if i["member"]})
+    held = holding_waits(root, waits, snap)
+    return [i for i in items if str(i["spec"]) not in held], waits
 
 
 def reader(backend):

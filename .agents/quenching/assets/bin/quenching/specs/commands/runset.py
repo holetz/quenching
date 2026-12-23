@@ -15,7 +15,7 @@ from quenching.specs import iterations
 from quenching.specs.iterations import unread_milestone
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.commands.output import Emitter
-from quenching.specs.commands.steps import waits_by_spec
+from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
 from quenching.specs.completeness import derive
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
@@ -202,6 +202,13 @@ def _prs(index: ScopeIndex, within: set[str], root: str) -> dict[str, str]:
     return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)
 
 
+def _name_waits(built: dict, waits: dict[str, list[dict]]) -> None:
+    """A row that runs although a step names it (this machine's build) says the step."""
+    for row in built["rows"]:
+        if row["spec"] in waits:
+            row["waitsFor"] = waits[row["spec"]]
+
+
 def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> dict:
     """`build_set` over everything a declared epic reaches, members of other repositories named
     as waiting."""
@@ -216,8 +223,10 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
         remote = [r for r in dict.fromkeys(remote)
                   if r in unreadable or not _settled(members.get(r), states.get(r))]
     within = {epic_id, *scope}
+    waits = waits_by_spec(backend, index.infos)
     built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote,
-                      agent_history(backend), waits_by_spec(backend, index.infos))
+                      agent_history(backend), holding_waits(root, waits))
+    _name_waits(built, waits)
     return _with_open(built, backend, index, epic_id, root)
 
 
@@ -254,8 +263,10 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     """`(set, scoped)`: `scoped` is False when the milestone reaches no spec."""
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
+    waits = waits_by_spec(backend, index.infos)
     built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope),
-                      history=agent_history(backend), steps=waits_by_spec(backend, index.infos))
+                      history=agent_history(backend), steps=holding_waits(root, waits))
+    _name_waits(built, waits)
     # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
     built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],

@@ -551,8 +551,15 @@ and no PR to close it, and a note has no date and holds nothing.
 - **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
   `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
   `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's
-  `--allow-open-deps --reason`. A build already reserved goes on. A step linked to an epic or a
-  feature holds its stories; one linked to a milestone or a project holds no spec and shows there.
+  `--allow-open-deps --reason`, which serves the worktree and not the claim. A step linked to an
+  epic or a feature holds its stories, and an agent's `link remove` there is refused
+  (`sp-step-needs-person`); one linked to a milestone or a project holds no spec and shows there.
+- **A build under way goes on.** Where this machine holds the reservation, the claim, the worktree
+  and `next` pass a step that appeared or was reopened, and `next` still names it. Another machine's
+  reservation is not that.
+- **A file nobody can read holds nothing**, since nobody can tell whom it held and refusing would
+  stop the whole store: `claim acquire`, `worktree acquire`, `next` and `status` proceed and say it
+  (`stepsUnread`), naming the file and `cq specs doctor`.
 - **Its date.** `due` enters the schedule as a node of its own
   ([spec-dependencies.md](spec-dependencies.md) §Human steps in the schedule). A step is no spec:
   it enters no count, forecast or effort total.

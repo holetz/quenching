@@ -1,6 +1,8 @@
 """Human steps (`quenching.specs.steps`): the element's rules, who may close one, what one holds and
 the verbs over a temporary git store. Every step and person here is invented."""
 
+import contextlib
+import io
 import os
 import pathlib
 import sys
@@ -14,8 +16,10 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_projects as projects_test
 from quenching.git import slots
-from quenching.specs import contract, elements, steps
+from quenching.specs import contract, elements, steps, waiting
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands.cli import main
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.migrate import migrate_to_github
 from quenching.specs.parse.deps import schedule
@@ -258,6 +262,108 @@ class Holding(VerbFixture):
         self.step("regra", "--name", "Definir a regra", "--add", one)
         self.assertEqual(0, self.fresh("claim", "acquire", one, "--session", "s")[0])
 
+    def text(self, *argv) -> str:
+        out, err = io.StringIO(), io.StringIO()
+        projects_test.git_mod._STORES.clear()
+        projects_test.backends_mod._BACKEND_CACHE.clear()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            main(["--root", self.path, *argv])
+        return out.getvalue() + err.getvalue()
+
+    def feature(self, *members) -> str:
+        return self.built("tela", "".join(f"- [ ] S{n} m — spec: #{m}\n"
+                                          for n, m in enumerate(members, 1)))
+
+    def test_a_step_that_appears_during_my_build_is_named_and_does_not_stop_it(self):
+        one = self.built("um")
+        feature = self.feature(one)
+        self.cli("milestone-set", "m1", "--name", "Marco", "--due", "2027-02-01")
+        self.assertEqual(0, self.fresh("milestone", one, "m1")[0])
+        self.assertEqual(0, self.fresh("claim", "acquire", one, "--session", "s")[0])
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        said = self.fresh("next", "--spec", one)[1]
+        self.assertEqual(("implement_task", "regra"),
+                         (said["action"], said.get("waitsFor", [{}])[0].get("id")), said)
+        for argv in (["--epic", feature], ["--milestone", "m1"]):
+            said = self.fresh("next", *argv)[1]
+            self.assertEqual([one], [str(r["spec"]) for r in said["ready"]], (argv, said))
+            self.assertEqual("regra", said["ready"][0]["waitsFor"][0]["id"])
+        self.assertEqual("orchestrate", self.fresh("next", "--spec", feature)[1]["action"])
+        self.assertEqual([], slots.open_steps(self.path, one))
+
+    def test_another_machines_reservation_is_not_mine(self):
+        one = self.built("um")
+        other = self._repo("outra", {})
+        self.assertEqual(0, self.fresh("claim", "acquire", one, "--session", "s", root=other)[0])
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        self.assertEqual("blocked", self.fresh("next", "--spec", one)[1]["action"])
+        self.assertEqual(["regra"], [s["id"] for s in slots.open_steps(self.path, one)])
+
+    def test_a_feature_does_not_offer_a_member_that_waits(self):
+        one, two = self.built("um"), self.built("dois")
+        feature = self.feature(one, two)
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        said = self.fresh("next", "--spec", feature)[1]
+        self.assertEqual([two], [str(r["spec"]) for r in said["ready"]], said)
+        status = self.fresh("status", feature)[1]
+        self.assertEqual(1, status["composition"]["progress"]["ready"])
+        self.step("outra", "--name", "Liberar o acesso", "--add", two)
+        said = self.fresh("next", "--spec", feature)[1]
+        self.assertEqual(("blocked", ["outra", "regra"]),
+                         (said["action"], sorted(s["id"] for s in said.get("waitsFor", ()))), said)
+
+    def test_an_agent_takes_no_story_out_of_what_a_step_holds(self):
+        one = self.built("um")
+        feature = self.feature(one)
+        self.step("regra", "--name", "Definir a regra", "--add", feature)
+        tip = self.remote_tip()
+        code, said = self.agent("link", "remove", feature, one)
+        self.assertEqual((2, "sp-step-needs-person"), (code, said.get("code")), said)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual(0, self.fresh("link", "remove", feature, one)[0])
+
+    def test_a_step_file_nobody_can_read_holds_nothing_and_is_said(self):
+        one = self.built("um")
+        path = "specs/artifacts/_steps/torta.json"
+        GitBackend(self.path)._store(lambda view: ({path: "not json"}, None), "hand edit")
+
+        def said_by(*argv):
+            code, said = self.fresh(*argv)
+            self.assertEqual(0, code, said)
+            self.assertIn(path, said.get("stepsUnread", {}).get("message", ""), (argv, said))
+            self.assertIn("cq specs doctor", said["stepsUnread"]["message"])
+            self.assertIn(path, self.text(*argv), argv)
+
+        said_by("claim", "acquire", one, "--session", "s")
+        said_by("next", "--spec", one)
+        said_by("next", "--front")
+        said_by("status", one)
+        code, said = self.fresh("status", one, "--contract", "management/v1")
+        self.assertEqual([], contract.validate(said, "specStatus"), said)
+        unread: dict = {}
+        self.assertEqual([], slots.open_steps(self.path, one, unread))
+        self.assertIn(path, unread.get("stepsUnread", {}).get("message", ""))
+
+    def test_a_step_blob_git_cannot_read_is_said_too(self):
+        one = self.built("um")
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        blob = GitBackend(self.path)._view()["specs/artifacts/_steps/regra.json"][0]
+        real = GitBackend._texts
+
+        def lost(backend, blobs):
+            if blob in blobs:
+                raise BackendRefusal({"code": "sp-git-blob", "message": "lost"})
+            return real(backend, blobs)
+        with mock.patch.object(GitBackend, "_texts", lost):
+            said = self.fresh("next", "--spec", one)[1]
+        self.assertEqual("implement_task", said["action"], said)
+        self.assertIn("_steps/regra.json", said.get("stepsUnread", {}).get("message", ""), said)
+
+    def test_the_text_of_status_names_the_step(self):
+        one = self.built("um")
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        self.assertIn("Definir a regra", self.text("status", one))
+
     def test_a_step_waits_for_its_owner_and_a_store_without_one_says_nothing_new(self):
         one = self.built("um")
         self.assertNotIn("step", [i["kind"] for g in self.fresh("waiting")[1]["groups"]
@@ -276,6 +382,20 @@ class Holding(VerbFixture):
 
 def _doc(title: str, **frontmatter) -> dict:
     return {"phase": "plans", "frontmatter": {"title": title, **frontmatter}}
+
+
+class Waiting(unittest.TestCase):
+    def test_a_step_whose_specs_are_all_archived_is_said_to_hold_nothing(self):
+        row = {"id": "s", "name": "Definir", "specs": ["1"], "state": "open"}
+        for infos in ({}, {"1": {"phase": "archive", "frontmatter": {}}}):
+            found = waiting.entries(infos, [], {}, [row])[0]
+            self.assertNotIn("spec 1 waits", found["reason"])
+            self.assertIn("holds nothing", found["reason"])
+            self.assertIn("step-set s --drop", found["reason"])
+        for held in (row, {**row, "projects": ["p"]}):
+            open_spec = {"1": {"phase": "plans", "frontmatter": {}, "stage": "captured"}}
+            infos = open_spec if held is row else {}
+            self.assertNotIn("holds nothing", waiting.entries(infos, [], {}, [held])[0]["reason"])
 
 
 class Schedule(unittest.TestCase):

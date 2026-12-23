@@ -27,7 +27,8 @@ from quenching.specs.commands.read import scope_filters
 from quenching.specs.config import load_config
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.commands import promote
-from quenching.specs.commands.steps import waits_by_spec, waits_of
+from quenching.specs.commands.steps import (holding_waits, unheld, unread_note, waits_by_spec,
+                                            waits_of)
 from quenching.specs.members import read_members
 from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
@@ -365,6 +366,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
             if held := waits.get(str(c["id"])):
                 c.update(waitsFor=held, state=c["state"] or f"waits for {held[0]['name']}")
         cands.sort(key=lambda c: "waitsFor" in c)
+    unread = unread_note(backend, args.json)
     ranked = []
     merged_not_archived = []
     claim_snap = claims.snapshot(root)
@@ -409,7 +411,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
            "top": ranked[0]["id"] if ranked and "waitsFor" not in ranked[0] else None,
            "needsTriage": needs_triage,
            "mergedNotArchived": merged_not_archived,
-           "claimsAvailable": claim_snap["available"],
+           "claimsAvailable": claim_snap["available"], **unread,
            "claimedExcluded": claimed_excluded,
            "unreadableExcluded": unreadable_excluded,
            **({"scope": flt} if flt else {}),
@@ -524,7 +526,10 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     and all(d in done for d in t.get("after") or [])]
         if epic:
             openable = []                           # an epic's own task is never handed over
-        if openable and (waits := waits_of(backend, info["id"])):
+        waits = waits_of(backend, info["id"]) if openable else []
+        if openable:
+            base.update(unread_note(backend, args.json))
+        if waits and holding_waits(root, {str(info["id"]): waits}):
             obj = {"ok": True, "action": "blocked", **base, "waitsFor": waits,
                    "message": f"waits for {'; '.join(map(said, waits))} — a person closes it: "
                               "`cq specs step-set <id> --done \"<result>\"`"}
@@ -558,19 +563,25 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                    "cwd": t["cwd"], "operational": t["operational"],
                    "parallel": t["parallel"], **base,
                    "message": f"implement task {t['id']}: {t['text']}"}
+            if waits:     # this machine's build: it goes on, and the step is named
+                obj["waitsFor"] = waits
+                obj["message"] += f" (under way; the spec waits for {'; '.join(map(said, waits))})"
             out.emit(args.json, obj, obj["message"])
             return 0
         if derived is not None:
             # The document's own tasks are done (or there were none), so the composition is
             # the next question: a ready member goes to the orchestrator, everything else is
             # reported with the member state that holds it.
-            ready = derived["ready"]
+            ready, waits = unheld(backend, root, derived["ready"])
+            if derived["ready"]:
+                base.update(unread_note(backend, args.json))
             # A composite is closed over its given-up members: they are not what keeps it open.
             remaining = still_open(derived)
             gone = any(map(given_up, derived["items"]))
             if ready:
                 obj = {"ok": True, "action": "orchestrate", **base,
-                       "ready": [_composition_row(i) for i in ready],
+                       "ready": [{**_composition_row(i), **({"waitsFor": waits[str(i["spec"])]}
+                                 if str(i["spec"]) in waits else {})} for i in ready],
                        "remaining": len(remaining),
                        "message": f"composition — {len(ready)} member spec(s) ready to run"}
                 out.emit(args.json, obj, obj["message"])
@@ -580,6 +591,10 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                        "members": [_composition_row(i) for i in remaining],
                        "message": f"composition — no member ready; {len(remaining)} still "
                                   f"open"}
+                if waits:     # every ready member is held by a step
+                    obj["waitsFor"] = list({s["id"]: s for found in waits.values()
+                                            for s in found}.values())
+                    obj["message"] += f"; waits for {'; '.join(map(said, obj['waitsFor']))}"
                 out.emit(args.json, obj, obj["message"] + "".join(
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
                 return 0

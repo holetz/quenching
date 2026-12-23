@@ -552,18 +552,23 @@ def open_dependencies(cwd: str, spec: str) -> list[dict]:
             for d in deps if (infos.get(d) or {}).get("phase") != "archive"]
 
 
-def open_steps(cwd: str, spec: str) -> list[dict]:
+def open_steps(cwd: str, spec: str, unread: dict | None = None) -> list[dict]:
     """The human steps nobody has closed that hold `spec`, as rows; `[]` when the store cannot say,
-    by the rule of `open_dependencies`."""
+    by the rule of `open_dependencies`, and when this machine already builds it. `unread` takes the
+    warning of the steps nobody can read."""
     from quenching.specs.backends import open_backend
     from quenching.specs.config import find_repo_root
 
-    backend, err = open_backend(find_repo_root(cwd))
+    root = find_repo_root(cwd)
+    backend, err = open_backend(root)
     if err:
         return []
     try:
-        from quenching.specs.commands.steps import waits_of
-        return waits_of(backend, spec)
+        from quenching.specs.commands.steps import holding_waits, unread_note, waits_of
+        waits = waits_of(backend, spec)
+        if unread is not None:
+            unread.update(unread_note(backend, True))
+        return holding_waits(root, {str(spec): waits}).get(str(spec), []) if waits else []
     except Exception:  # any backend failure leaves the steps unknown, never open
         return []
 
@@ -603,24 +608,30 @@ def acquire(args) -> int:
                        "message": f"spec {args.spec} depends on {listed}, not yet in archive — "
                                   "wait for the merge, or pass `--allow-open-deps --reason <text>`"},
                       args.json)
-    steps = open_steps(cwd, args.spec) if args.spec else []
-    if steps and not allow_open:
-        from quenching.specs.steps import said
-        return refuse({"code": "git-worktree-open-steps", "steps": steps,
-                       "message": f"spec {args.spec} waits for {'; '.join(map(said, steps))} — a "
-                                  "person closes it with `cq specs step-set <id> --done`, or pass "
-                                  "`--allow-open-deps --reason <text>`"}, args.json)
+    unread: dict = {}
+    steps = open_steps(cwd, args.spec, unread) if args.spec else []
+    if unread and not args.json:
+        print(f"warning: {unread['stepsUnread']['message']}", file=sys.stderr)
     view = survey(cwd)
     for tree in view["slots"] + view["others"]:
         if tree.get("branch") == args.branch:
             mine = tree in view["slots"]
             payload = {"ok": mine, "path": tree["path"], "branch": args.branch, "reused": True,
-                       "message": f"{args.branch} is already checked out at {tree['path']}"}
+                       "message": f"{args.branch} is already checked out at {tree['path']}",
+                       **unread}
             if not mine:
                 return refuse({**payload, "code": "git-worktree-branch-held"}, args.json)
             payload["markerRefusal"] = mark_primary(tree["path"])
             emit(args.json, payload, f"slot: {tree['path']} (already holds {args.branch})")
             return 0
+    # Only now: a slot the branch already holds is a build under way, which no step refuses.
+    if steps and not allow_open:
+        from quenching.specs.steps import said
+        return refuse({"code": "git-worktree-open-steps", "steps": steps, **unread,
+                       "message": f"spec {args.spec} waits for {'; '.join(map(said, steps))} — a "
+                                  "person closes it with `cq specs step-set <id> --done "
+                                  "\"<result>\"`, or pass `--allow-open-deps --reason <text>`"},
+                      args.json)
     base_sha, start, refusal = _fetch_base(cwd, args.remote, args.base)
     if refusal or base_sha is None:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
@@ -713,7 +724,7 @@ def acquire(args) -> int:
     payload = {"ok": link_refusal is None and (stamp is None or stamp["ok"])
                      and (setup is None or setup["ok"]),
                "path": path, "slot": slot["n"], "created": created, "reused": not created,
-               "branch": args.branch, "base": args.base, "start": start, "startSha": base_sha,
+               "branch": args.branch, "base": args.base, "start": start, "startSha": base_sha, **unread,
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
                "bootstrapCleared": slot.get("bootstrap", []),
