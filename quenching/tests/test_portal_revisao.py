@@ -1,0 +1,198 @@
+"""The `revisao` panel (spec 2795): the reads are the verbs' own answers, and each write is one verb.
+
+A git store over a temporary bare remote, the only one that keeps notes; every request goes through `Portal.handle`."""
+import json
+import os
+import time
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from test_specs_git_backend import _sh
+from test_specs_notes import PEOPLE, Store
+from quenching.portal import panel as pm
+from quenching.portal import server as srv
+from quenching.portal.panels import all_panels, revisao
+from quenching.specs import backends as backends_mod
+from quenching.specs import store_loan
+from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.git import GitBackend
+
+TOKEN, PORT = "t0ken", 4321
+HEADERS = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN, "Origin": f"http://127.0.0.1:{PORT}",
+           "Content-Type": "application/json"}
+
+
+class Portal(Store):
+    def setUp(self):
+        super().setUp()
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        self.panel = revisao.Revisao(loan=store_loan)
+        self.portal = srv.Portal(self.a, TOKEN, lender=store_loan, port=PORT, panels=[self.panel])
+
+    def call(self, method, route, body=None, actor="ana", agent=False):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": actor, "QUENCHING_AGENT": "1" if agent else "0"}):
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            status, _, raw = self.portal.handle(method, route, HEADERS,
+                                                b"" if body is None else json.dumps(body).encode())
+        return status, json.loads(raw)
+
+    def get(self, read, **kw):
+        status, data = self.call("GET", f"/api/panels/revisao/{read}", **kw)
+        self.assertEqual(200, status, data)
+        return data
+
+    def post(self, write, body, **kw):
+        return self.call("POST", f"/api/panels/revisao/{write}", body, **kw)
+
+    def waiting(self, **kw):
+        status, data = self.call("GET", "/api/shell", **kw)
+        self.assertEqual(200, status, data)
+        return data["panels"][0]["summary"]["waiting"]
+
+
+class Contract(unittest.TestCase):
+    def test_the_panel_keeps_the_contract_and_sits_before_the_portfolio(self):
+        panel = revisao.Revisao(loan=store_loan)
+        self.assertIsNone(pm.check(panel))
+        ids = [p.id for p in all_panels()]
+        self.assertLess(ids.index("revisao"), ids.index("portfolio"))
+        self.assertEqual({"notes", "unplaced", "cited"}, set(panel.reads()))
+        self.assertEqual({"message": "capture", "read": "", "place": "plan"},
+                         {k: a.action for k, a in panel.writes().items()})
+
+
+class Reading(Portal):
+    def test_opening_marks_nothing_and_marking_takes_exactly_the_ids_sent(self):
+        first = self.note(self.a, "1", "first", actor="bruno")
+        second = self.note(self.a, "2", "second", actor="bruno")
+        self.assertEqual(2, self.waiting())
+        data = self.get("notes")
+        self.get("cited?kind=spec&id=1")
+        self.assertEqual(2, self.waiting())
+        self.assertEqual(["second", "first"], [n["text"] for n in data["notes"]])
+        status, done = self.post("read", {"ids": [first["id"]]})
+        self.assertEqual((200, [first["id"]]), (status, done["marked"]))
+        self.assertEqual(1, self.waiting())
+        self.assertEqual([(second["id"], True), (first["id"], False)],
+                         [(n["id"], n["unread"]) for n in self.get("notes")["notes"]])
+
+    def test_the_reader_is_never_answered_from_another_persons_cache(self):
+        self.note(self.a, "1", "from ana", actor="ana")
+        self.assertEqual(0, self.waiting(actor="ana"))
+        self.assertEqual(1, self.waiting(actor="bruno"))
+        self.assertEqual(0, self.waiting(actor="ana"))
+        self.assertEqual("Ana", self.get("notes", actor="ana")["reader"]["name"])
+        self.assertEqual("Bruno", self.get("notes", actor="bruno")["reader"]["name"])
+
+    def test_without_people_the_reading_is_shared(self):
+        self.configure(self.a, [])
+        self.assertEqual({"known": True, "single": True, "name": None}, self.get("notes")["reader"])
+
+    def test_the_filters_are_the_verbs_and_the_inbox_is_one_item(self):
+        self.note(self.a, "1", "a risk", actor="bruno")
+        self.note(self.a, "milestone:m1", "a question", "question", actor="bruno")
+        self.assertEqual(["a question"], [n["text"] for n in self.get("notes?milestone=m1")["notes"]])
+        self.assertEqual(["a risk"], [n["text"] for n in self.get("notes?subject=risk&spec=1")["notes"]])
+        _, shell = self.call("GET", "/api/shell")
+        self.assertEqual([("note", "2 notas não lidas")], [(i["kind"], i["title"]) for i in shell["inbox"]])
+        for query in ("since=--all", "subject=nope", "milestone=--open"):
+            self.assertIn(self.call("GET", f"/api/panels/revisao/notes?{query}")[0], (404, 422), query)
+
+    def test_the_count_stays_fast_with_a_thousand_notes(self):
+        note = self.note(self.a, "1", "seed", actor="bruno")
+        backend = GitBackend(self.a)
+        backend.append_log("notes", note["at"], lambda writer: [
+            {**note, "id": f"{note['id']}-{n:04d}", "target": {"kind": "spec", "id": 1}} for n in range(999)])
+        self.assertEqual(1000, self.waiting())
+        started = time.monotonic()
+        with mock.patch("quenching.specs.commands.notes.model.parse_notes") as parse:
+            self.assertEqual(1000, self.waiting())
+        parse.assert_not_called()   # the kept answer serves the poll while the store stands
+        self.assertLess(time.monotonic() - started, 2.0)
+
+
+class Writing(Portal):
+    def question(self):
+        return self.note(self.a, "1", "which date?", "question", actor="bruno")
+
+    def answer(self, note, **kw):
+        status, data = self.post("message", {"kind": "spec", "id": "1", "subject": "question",
+                                             "text": "friday", "reply": note["id"]}, **kw)
+        self.assertEqual(200, status, data)
+        rows = {n["id"]: n for n in self.get("notes")["notes"]}
+        return rows[data["note"]], rows[note["id"]]
+
+    def test_a_person_answering_in_the_portal_closes_the_question(self):
+        reply, question = self.answer(self.question())
+        self.assertFalse(reply["agent"])
+        self.assertFalse(question["open"])
+        self.assertEqual("which date?", reply["parent"])
+        self.assertFalse(reply["unread"])   # one's own note is no news
+
+    def test_a_server_running_inside_an_agent_closes_nothing_and_says_so(self):
+        reply, question = self.answer(self.question(), agent=True)
+        self.assertTrue(reply["agent"])
+        self.assertTrue(question["open"])
+        self.assertTrue(self.get("notes", agent=True)["agent"])
+        self.assertFalse(self.get("notes")["agent"])
+
+    def test_the_browser_cannot_declare_how_a_reply_was_given(self):
+        note = self.question()
+        status, data = self.post("message", {"kind": "spec", "id": "1", "subject": "question", "text": "x",
+                                             "reply": note["id"], "by": "human-in-context"}, agent=True)
+        self.assertEqual(200, status, data)
+        self.assertTrue([n for n in self.get("notes")["notes"] if n["id"] == note["id"]][0]["open"])
+
+    def test_a_text_with_an_email_or_starting_with_a_dash(self):
+        body = {"kind": "spec", "id": "1", "subject": "risk", "text": "ask someone@example.com"}
+        status, data = self.post("message", body)
+        self.assertEqual((422, "sp-email-in-text"), (status, data["code"]))
+        status, data = self.post("message", {**body, "text": "--by=human-in-context"})
+        self.assertEqual(200, status, data)
+        self.assertEqual(["--by=human-in-context"], [n["text"] for n in self.get("notes")["notes"]])
+
+    def test_a_read_only_portal_writes_nothing(self):
+        self.portal.read_only = True
+        for write in ("message", "read", "place"):
+            self.assertEqual(403, self.post(write, {})[0], write)
+
+
+class Placing(Portal):
+    def tip(self):
+        """`(sha, subject)` of the remote store: each send leaves one commit for what it carried."""
+        return tuple(_sh(self.remote, "log", "-1", "--format=%H|%s", "quenching").strip().split("|", 1))
+
+    def test_the_suggestion_of_a_note_comes_with_the_unplaced_spec(self):
+        self.note(self.a, "2", "goes in m1", "milestone", "--refs", "m1", actor="bruno")
+        rows = {s["id"]: s for s in self.get("unplaced")["specs"]}
+        self.assertIsNone(rows["1"]["suggestion"])
+        self.assertEqual([("milestone", "m1")],
+                         [(p["kind"], p["id"]) for p in rows["2"]["suggestion"]["places"]])
+
+    def test_a_batch_is_one_commit(self):
+        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
+        self.assertEqual((200, ["1", "2"]), (status, data.get("placed")), data)
+        self.assertIn("place 1 2", self.tip()[1])
+        self.assertEqual([], self.get("unplaced")["specs"])
+
+    def test_a_lost_race_writes_nothing_and_names_the_spec(self):
+        other = self.repo("b", PEOPLE)
+        code, got = self.run_cli(other, "place", "--batch", '[{"spec": 2, "milestones": ["m1"]}]', "--json",
+                                 actor="ana")
+        self.assertEqual(0, code, got)
+        before = self.tip()
+        status, data = self.post("place", {"specs": ["1", "2"], "milestone": "m1"})
+        self.assertEqual((409, ["2"]), (status, data.get("conflicts")), data)
+        self.assertEqual(before, self.tip())
+        self.assertEqual(["1"], [s["id"] for s in self.get("unplaced")["specs"]])
+
+    def test_a_role_without_plan_is_refused(self):
+        status, data = self.post("place", {"specs": ["1"], "milestone": "m1"}, actor="bruno")
+        self.assertEqual((403, "sp-role-forbidden"), (status, data["code"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

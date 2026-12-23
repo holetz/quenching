@@ -2,7 +2,7 @@
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
-  plural, shortDate, dayMonth, longDate, daysSince,
+  plural, shortDate, dayMonth, longDate, daysSince, NotesCard,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -41,7 +41,7 @@ export function Confirm({ text, action, onConfirm, onClose }) {
     </div><//>`;
 }
 
-export function NoteForm({ spec, label, prefix = "", action = "Adicionar nota", onDone }) {
+export function NoteForm({ spec, label, prefix = "", action = "Registrar descoberta", onDone }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async (event) => {
@@ -50,7 +50,7 @@ export function NoteForm({ spec, label, prefix = "", action = "Adicionar nota", 
     try {
       await write("note", { spec, text: prefix + text });
       setText("");
-      onDone({ kind: "ok", text: `Nota registrada na #${spec}.` });
+      onDone({ kind: "ok", text: `Descoberta registrada na #${spec}.` });
     } catch (error) {
       onDone(toNotice(error));
     } finally {
@@ -58,7 +58,7 @@ export function NoteForm({ spec, label, prefix = "", action = "Adicionar nota", 
     }
   };
   return html`<form class="form" onSubmit=${save} data-test="note-form">
-    <label>${label || `Nota para a #${spec}`}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
+    <label>${label || `Descoberta da #${spec}`}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
       data-test="note-text" required></textarea></label>
     <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action}</button></div></form>`;
 }
@@ -160,7 +160,7 @@ function Okrs({ spec }) {
     <span class="sub">${"value" in r ? `${String(r.value).replace(".", ",")} ${r.unit || ""} ${OKR_BASIS[r.basis] || ""}` : OKR_WORD[r.status] || r.status}${r.left ? ` · não contado: ${OKR_LEFT[r.left]}` : ""}</span></li>`)}</ul><//>`;
 }
 
-function Overview({ spec, onDone, open, onLink }) {
+function Overview({ spec, onDone, open, onLink, tick }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const claim = spec.claimed;
   return html`<div class="columns-2">
@@ -172,6 +172,7 @@ function Overview({ spec, onDone, open, onLink }) {
       <${Marcos} spec=${spec} onLink=${onLink} />
       <${Okrs} spec=${spec} />
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} />
+      <${NotesCard} kind="spec" id=${spec.id} tick=${tick} />
     </div>
     <aside class="narrow stack">
       ${claim ? html`<${Card} title="Sessão do agente" note=${html`<${Pill} tone="accent">Ativa<//>`}><p data-test="claimed">Reservada por <strong>${claim}</strong>.</p><//>` : null}
@@ -270,7 +271,7 @@ export function SpecView({ id, tick }) {
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
-        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} />` : null}
+        ${tab === "overview" ? html`<${Overview} spec=${s} tick=${tick} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} />` : null}
         ${tab === "impact" ? html`<${Sections} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
         ${tab === "design" ? html`<${Sections} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}
@@ -306,7 +307,7 @@ export function DecideView({ tick }) {
         <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
         <span class="note">${ago(daysSince(item.since))}</span>
         ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
-          <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.id} onClick=${() => setNoting(noting === item.id ? "" : item.id)}>Nota</button>
+          <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.id} onClick=${() => setNoting(noting === item.id ? "" : item.id)}>Descoberta</button>
           ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
             onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
         ${noting === item.id ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}

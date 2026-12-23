@@ -106,6 +106,21 @@ class OpenCodeCost(unittest.TestCase):
         _, data = run("ses_root", "--since", since)
         self.assertEqual(sum(g["sessions"] for g in data["groups"]), 4)
 
+    def test_peaks_that_were_never_measured_are_null_with_a_reason_never_empty(self):
+        from quenching.mcp.cli import surface
+        _, data = run("ses_root")
+        answer, failed = surface().call_tool("components_read", {"verb": "session_cost", "transcript": "ses_root"},
+                                             str(self.root), None)
+        self.assertFalse(failed, answer)
+        for payload in (data, answer):
+            self.assertEqual((payload["agents"], payload["overBudget"]), (None, None))
+            self.assertIn("session totals", payload["overBudgetReason"])
+        args = build_parser().parse_args(["cost", "ses_root"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(args.func(args), 0)
+        self.assertIn("over budget: not measured", out.getvalue())
+
     def test_usd_prices_each_model_row(self):
         _, data = run("ses_root", "--usd")
         self.assertIn("usd", data["byModel"][0])
