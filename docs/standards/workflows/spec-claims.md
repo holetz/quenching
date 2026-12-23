@@ -4,7 +4,7 @@ title: Spec claims contract
 description: A build reserves its spec with a lease on the `origin` (`refs/quenching/claims/<id>`, compare-and-swap by push), so two machines never build the same spec — only execute acquires, it renews per task, conclude, a blocked or failed runner and the autopilot's round end release, the reconcile deletes terminal leases, an expired lease frees itself, and taking a live one is the human's call
 resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
 tags: [workflows, specs, claims, lease, autonomy]
-timestamp: 2026-12-16
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person
@@ -69,6 +69,12 @@ it never blocks a build because the remote is unreachable. A `claims` check in `
 `cq git preflight --probe-claims` (opt-in: the default preflight reads `skipped` and writes nothing
 to the remote) means the remote refuses the refs, and the run says another machine could pick
 the same spec.
+
+The push runs the clone's `pre-push`, so a hook can refuse the reservation. A refusal that left the
+ref where it was carries the last lines of git's and the hook's output, with credentials, personal
+paths and e-mails masked. It says `the pre-push hook refused the push (exit <n>)` only when git's
+trace2 events of that push record the hook failing; no other refusal is laid on it. A ref that
+moved is a lost compare-and-swap (exit 1), whatever the hook did.
 
 ## Choosers
 
