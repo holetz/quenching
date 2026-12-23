@@ -6,12 +6,15 @@ directory, committed as a git repository, then prepared by the suite's optional 
 harness is a profile from `eval_harnesses.json` (an argv template), so the same cases run under
 Claude Code, OpenCode or any command line. After the arm, the observable state of the
 fixture is snapshotted and handed with the arm's output to the grader profile, which is the same
-for every arm and model compared (default: the Flash 1017 model service through the gateway profile; an
-`unknown` regraded only by a declared escalation grader). A grade whose evidence is not a verbatim excerpt of that
+for every arm and model compared. The grader is the `--grader-*` option, else the project's
+`shared.evalGrader`, else the Flash 1017 model service through the gateway profile; an
+`unknown` is regraded only by a declared escalation grader. A grade whose evidence is not a verbatim excerpt of that
 material is downgraded to `unknown`.
 
-By default each arm runs in a disposable container (`--image`) where the profile's `container.permission`
-applies; `--host` runs it on the host, where no permission is widened. The grader always runs on the host.
+By default each arm runs in a disposable container (`--image`). With no image or no credential, or under
+`--host`, the arms run on the host, in the same disposable fixture, and the summary records why
+(`shared.evalHostFallback: false` refuses instead). The profile's `container.permission` applies to an arm
+in both places, never to the grader, which always runs on the host.
 
 `--baseline-ref <ref>` adds the `baseline` arm: the same harness profile as `with`, in a fixture
 where the surface of `<ref>` (its `quenching/` tree, exported with `git archive`) was deployed instead
@@ -39,6 +42,7 @@ EVALS_ROOT = ROOT / "quenching/assets/evals"
 SKILLS_ROOT = ROOT / "quenching/skills"
 PROFILES = Path(__file__).resolve().with_name("eval_harnesses.json")
 CQ = ROOT / "quenching/assets/bin/cq"
+CONFIG_ROOT = ROOT
 ARMS = ("with", "without", "baseline")
 RESULTS = ("pass", "fail", "unknown")
 GIT_ENV = {"GIT_AUTHOR_NAME": "Eval fixture", "GIT_AUTHOR_EMAIL": "eval@example.com",
@@ -64,8 +68,8 @@ def bash() -> str:
                 if candidate.is_file():
                     return str(candidate)
     return "bash"
-# The human's decision of 2026-10-24: the default grader is the Flash 1017 model service behind the
-# Unity Gateway (endpoint and credential come from the environment, see eval_gateway_grader.py).
+# The human's decision of 2026-10-24: with nothing declared, the grader is the Flash 1017 model service
+# behind the Unity Gateway (endpoint and credential come from the environment, see eval_gateway_grader.py).
 DEFAULT_GRADER_HARNESS = "gateway"
 DEFAULT_GRADER_MODEL = "system.ai.deepseek-v4-1-flash-1017"
 
@@ -197,8 +201,9 @@ def profile_arm(arm: str) -> str:
 def render(profile: dict, arm: str | None, values: dict, extra: list[str], container: bool = False) -> list[str]:
     """The argv for one invocation; `arm=None` is the grader's, which loads nothing.
 
-    `container` renders the command that runs inside the image: the profile's `container.argv`, where the
-    standalone token {permission} expands to `container.permission`. On the host that token expands to nothing.
+    `container` renders the command that runs inside the image (`container.argv`) instead of the host's
+    `argv`. In both, the standalone token {permission} expands to `container.permission` for an arm and to
+    nothing for the grader.
     A profile's `prompts.<arm>` replaces the {prompt} token for that arm, so a skill is invoked in the session.
     """
     arm = profile_arm(arm) if arm is not None else None
@@ -207,7 +212,7 @@ def render(profile: dict, arm: str | None, values: dict, extra: list[str], conta
     arm_tokens = profile["arms"][arm] if arm is not None else []
     block = profile.get("container", {})
     template = block["argv"] if container else profile["argv"]
-    permission = list(block.get("permission", [])) if container else []
+    permission = list(block.get("permission", [])) if arm is not None else []
     argv: list[str] = []
     for token in template:
         if token == "{arm}":
@@ -250,9 +255,24 @@ def arm_argv(args, profile: dict, arm: str, values: dict, mount: str) -> list[st
                           mount, values["workdir"])
 
 
-def output_text(profile: dict, stdout: str) -> tuple[str, int | None]:
-    """The text to grade and the tokens the run reported, when the profile can parse them."""
-    if profile.get("output") != "claude-json":
+def event_text(stdout: str) -> str:
+    """The reply in OpenCode's `run --format json`: one event per line, text in `text` events' `part.text`."""
+    texts = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "text" and isinstance(event.get("part"), dict):
+            texts.append(str(event["part"].get("text", "")))
+    return "\n".join(texts)
+
+
+def output_text(kind: str | None, stdout: str) -> tuple[str, int | None]:
+    """The text to grade and the tokens the run reported, when the output kind can be parsed."""
+    if kind == "opencode-json":
+        return event_text(stdout), None
+    if kind != "claude-json":
         return stdout, None
     try:
         payload = json.loads(stdout)
@@ -457,7 +477,7 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
         if not args.host and (record["error"] or "").startswith("timeout"):
             # The timeout killed the runtime's client; the container goes on, and spends, until it is killed.
             subprocess.run([args.runtime, "kill", container_name(temporary)], capture_output=True, check=False)
-        text, tokens = output_text(profile, record["stdout"])
+        text, tokens = output_text(profile.get("output"), record["stdout"])
         output = text + (f"\n[stderr]\n{record['stderr'][-4000:]}" if record["stderr"] else "")
         try:
             snap = snapshot(suite, workspace, env)
@@ -474,8 +494,12 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
 
 
 def grade_once(profiles: dict, harness: str, model: str, extra: list[str], timeout: int,
-               assertions: list[str], material: str) -> list[dict]:
+               assertions: list[str], material: str, effort: str | None = None) -> list[dict]:
     profile = profiles[harness]
+    if effort:
+        form = profile["effort"]
+        extra = [*(a.format(effort=effort) for a in form.get("args", [])), *extra]
+        model = form.get("model", "{model}").format(model=model, effort=effort)
     prompt = GRADER_PROMPT.format(assertions="\n".join(f"- {a}" for a in assertions), material=material)
     with tempfile.TemporaryDirectory(prefix="eval-grader-") as temporary:
         prompt_file = Path(temporary) / "prompt.txt"
@@ -486,18 +510,18 @@ def grade_once(profiles: dict, harness: str, model: str, extra: list[str], timeo
     if record["error"]:
         return [{"assertion": a, "result": "unknown", "evidence": "",
                  "reason": f"the grader failed: {record['error']}"} for a in assertions]
-    text, _ = output_text(profile, record["stdout"])
+    text, _ = output_text(profile.get("graderOutput", profile.get("output")), record["stdout"])
     return verify_grades(assertions, parse_grades(text), material)
 
 
 def grade(args, profiles: dict, assertions: list[str], material: str) -> list[dict]:
-    """The default grader's grades; each `unknown` is regraded by the escalation grader, when one is declared.
+    """The grader's grades; each `unknown` is regraded by the escalation grader, when one is declared.
 
     An `unknown` that stays `unknown` is never an approval. Only the `unknown` entries are
     replaced, and each replaced entry says so in `gradedBy`.
     """
     grades = grade_once(profiles, args.grader_harness, args.grader_model, args.grader_extra_arg,
-                        args.timeout, assertions, material)
+                        args.timeout, assertions, material, args.grader_effort)
     if not args.escalate_grader_harness:
         return grades
     pending = [g["assertion"] for g in grades if g["result"] == "unknown"]
@@ -512,7 +536,7 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
 
 
 def grader_record(args) -> dict:
-    record = {"harness": args.grader_harness, "model": args.grader_model}
+    record = {"harness": args.grader_harness, "model": args.grader_model, "effort": args.grader_effort}
     if args.escalate_grader_harness:
         record["escalation"] = {"harness": args.escalate_grader_harness, "model": args.escalate_grader_model}
     return record
@@ -550,18 +574,106 @@ def benchmark(data: dict, cases: list[dict], args, arms: list[str]) -> dict:
     return result
 
 
-def refusal_without_container(args, profile: dict) -> str | None:
-    """Why the default mode cannot run, or None. The way out is always named; a dry run needs no image."""
-    if "argv" not in profile.get("container", {}):
-        return (f"harness {args.harness!r} declares no `container` block; pass --host to run it on the host, "
-                "where no permission is widened and the mode comes through --extra-arg")
-    if not args.image and not args.dry_run:
-        return "the default mode runs each arm in a container: pass --image, or --host to run on the host"
-    accepted = profile["container"].get("credentials", [])
+def project_settings() -> dict:
+    """The project's `shared.evalGrader` and `shared.evalHostFallback`, validated; ValueError names a bad one."""
+    tool = str(ROOT / "quenching/assets/bin")
+    if tool not in sys.path:
+        sys.path.insert(0, tool)
+    from quenching.common.config import load_config
+    from quenching.config.schema import validate
+
+    config = load_config(str(CONFIG_ROOT), detect_provider_info=False)
+    if config["unparseable"]:
+        raise ValueError(f"{config['path']} cannot be read: {config['unparseable']}")
+    shared = config["shared"]
+    block = shared.get("evalGrader", {})
+    if not isinstance(block, dict):
+        raise ValueError("shared.evalGrader takes an object: {harness, model, effort}")
+    declared = {f"shared.evalGrader.{name}": value for name, value in block.items()}
+    if "evalHostFallback" in shared:
+        declared["shared.evalHostFallback"] = shared["evalHostFallback"]
+    for key, value in declared.items():
+        _, reason = validate(key, value)
+        if reason:
+            raise ValueError(reason)
+    return {"grader": block, "hostFallback": shared.get("evalHostFallback", True)}
+
+
+def resolve_grader(args, declared: dict, profiles: dict) -> dict:
+    """The grader's harness, model and effort: the option, then `shared.evalGrader`, then the default.
+
+    A declared model and effort belong to the declared harness. Where the profile takes the effort as a
+    model suffix (`provider/model#variant`), the suffix is split off so one grader is recorded one way.
+    """
+    harness = args.grader_harness or declared.get("harness") or DEFAULT_GRADER_HARNESS
+    if harness != declared.get("harness", DEFAULT_GRADER_HARNESS):
+        declared = {}
+    if harness not in profiles:
+        raise ValueError(f"no harness profile {harness!r} in {args.harnesses}")
+    form = profiles[harness].get("effort")
+    suffixed = "model" in (form or {})
+
+    def split(model: str | None) -> tuple[str | None, str | None]:
+        if suffixed and model and "#" in model:
+            return tuple(model.rsplit("#", 1))
+        return model, None
+
+    option_model, option_variant = split(args.grader_model)
+    declared_model, declared_variant = split(declared.get("model"))
+    declared_effort = declared.get("effort")
+    if not option_model and not args.grader_effort and declared_effort and declared_variant \
+            and declared_effort != declared_variant:
+        raise ValueError(f"shared.evalGrader declares effort {declared_effort!r} and the model variant "
+                         f"{declared_variant!r}: keep one")
+    model = option_model or declared_model or (DEFAULT_GRADER_MODEL if harness == DEFAULT_GRADER_HARNESS else None)
+    effort = args.grader_effort or option_variant or declared_effort or declared_variant
+    if effort:
+        if not form:
+            raise ValueError(f"the grader harness {harness!r} takes no effort: drop {effort!r}")
+        if form.get("levels") and effort not in form["levels"]:
+            raise ValueError(f"the grader harness {harness!r} takes an effort of {', '.join(form['levels'])}; "
+                             f"got {effort!r}")
+    return {"harness": harness, "model": model, "effort": effort}
+
+
+def container_gap(args, profile: dict) -> tuple[str | None, str | None]:
+    """`(missing, error)` for the container mode. `missing` (no image, no credential) lets the run go to
+    the host; `error` is a container the operator asked for that cannot run for another reason."""
+    block = profile.get("container", {})
+    if not args.image:
+        return "no --image", None
+    if "argv" not in block:
+        return None, f"harness {args.harness!r} declares no `container` block; pass --host to run it on the host"
+    accepted = block.get("credentials", [])
     given = [name for name in accepted if name in args.env and os.environ.get(name)]
-    if accepted and len(given) != 1 and not args.dry_run:
-        return (f"harness {args.harness!r} needs exactly one credential, exported and passed by name with --env: "
-                f"{', '.join(accepted)}; got {', '.join(given) or 'none'}")
+    if accepted and not given:
+        return (f"no credential: harness {args.harness!r} needs one, exported and passed by name with --env: "
+                f"{', '.join(accepted)}"), None
+    if len(given) > 1:
+        return None, (f"harness {args.harness!r} needs exactly one credential, exported and passed by name with "
+                      f"--env: {', '.join(accepted)}; got {', '.join(given)}")
+    return None, None
+
+
+def settle_mode(args, profile: dict, fallback: bool) -> str | None:
+    """Set where the arms run (`args.host`, `args.host_reason`); the refusal, or None."""
+    args.host_reason = "--host" if args.host else None
+    if args.host:
+        return None
+    missing, error = container_gap(args, profile)
+    if error:
+        return error
+    if args.dry_run:
+        # the preview keeps the container argv, unless there is no container to preview
+        if missing and fallback and "argv" not in profile.get("container", {}):
+            args.host, args.host_reason = True, missing
+        elif missing:
+            print(f"run_evals: a real run would not use the container: {missing}", file=sys.stderr)
+        return None
+    if missing and not fallback:
+        return (f"{missing}; shared.evalHostFallback is false, so fix it or pass --host to run on the host")
+    if missing:
+        args.host, args.host_reason = True, missing
     return None
 
 
@@ -604,7 +716,17 @@ def run(args) -> int:
 
 def run_arms(args, arms: list[str]) -> int:
     profiles = load_profiles(Path(args.harnesses))
-    for name in (args.harness, args.grader_harness, args.escalate_grader_harness):
+    try:
+        settings = project_settings()
+        grader = resolve_grader(args, settings["grader"], profiles)
+        if not grader["model"] and not args.dry_run:
+            raise ValueError(f"the grader harness {grader['harness']!r} has no default model: pass --grader-model "
+                             "or declare shared.evalGrader.model")
+    except ValueError as exc:
+        print(f"run_evals: {exc}", file=sys.stderr)
+        return 2
+    args.grader_harness, args.grader_model, args.grader_effort = grader.values()
+    for name in (args.harness, args.escalate_grader_harness):
         if name and name not in profiles:
             print(f"run_evals: no harness profile {name!r} in {args.harnesses}", file=sys.stderr)
             return 2
@@ -612,11 +734,13 @@ def run_arms(args, arms: list[str]) -> int:
         if arm not in ARMS or profile_arm(arm) not in profiles[args.harness].get("arms", {}):
             print(f"run_evals: harness {args.harness!r} has no {arm!r} arm", file=sys.stderr)
             return 2
-    if not args.host:
-        reason = refusal_without_container(args, profiles[args.harness])
-        if reason:
-            print(f"run_evals: {reason}", file=sys.stderr)
-            return 2
+    reason = settle_mode(args, profiles[args.harness], settings["hostFallback"])
+    if reason:
+        print(f"run_evals: {reason}", file=sys.stderr)
+        return 2
+    if args.host:
+        print(f"run_evals: running the arms on the host, with the profile's permission: {args.host_reason}",
+              file=sys.stderr)
     suites = []
     for directory in suite_dirs(args.suite):
         data, errors, _ = check_suite(directory)
@@ -641,7 +765,7 @@ def run_arms(args, arms: list[str]) -> int:
                "grader": grader_record(args),
                "arms": arms, "suites": [],
                **({"baselineRef": args.baseline_sha} if "baseline" in arms else {}),
-               "mode": {"where": "host"} if args.host else
+               "mode": {"where": "host", "reason": args.host_reason} if args.host else
                {"where": "container", "runtime": args.runtime, "image": args.image}}
     for directory, data, cases in suites:
         name = suite_name(directory)
@@ -707,10 +831,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--arms", default="with", help="comma-separated: with, without, baseline (default: with)")
     p.add_argument("--baseline-ref", metavar="REF",
                    help="the commit whose surface the `baseline` arm deploys (e.g. main, HEAD~1, a tag)")
-    p.add_argument("--grader-harness", default=DEFAULT_GRADER_HARNESS,
-                   help=f"the profile the grader runs under (default: {DEFAULT_GRADER_HARNESS})")
-    p.add_argument("--grader-model", default=DEFAULT_GRADER_MODEL,
-                   help=f"the grader's model, fixed across every compared run (default: {DEFAULT_GRADER_MODEL})")
+    p.add_argument("--grader-harness",
+                   help=f"the profile the grader runs under (default: shared.evalGrader, else {DEFAULT_GRADER_HARNESS})")
+    p.add_argument("--grader-model",
+                   help=f"the grader's model, fixed across every compared run (default: shared.evalGrader, else "
+                        f"{DEFAULT_GRADER_MODEL})")
+    p.add_argument("--grader-effort",
+                   help="the grader's effort, in its harness's terms (default: shared.evalGrader)")
     p.add_argument("--escalate-grader-harness",
                    help="the profile that regrades the assertions the grader left `unknown`; needs --escalate-grader-model")
     p.add_argument("--escalate-grader-model", help="the escalation grader's model")
@@ -723,7 +850,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--extra-arg", action="append", default=[], help="an argument added to every arm; repeatable")
     p.add_argument("--grader-extra-arg", action="append", default=[], help="an argument added to the grader")
     p.add_argument("--host", action="store_true",
-                   help="run the arms on the host instead of in a container; no profile widens a permission there")
+                   help="run the arms on the host instead of in a container, with the profile's permission")
     p.add_argument("--image", help="the agent image of the default container mode")
     p.add_argument("--runtime", choices=("docker", "podman"), default="docker", help="the container runtime")
     p.add_argument("--env", action="append", default=[], metavar="NAME",

@@ -24,6 +24,7 @@ pathlib.Path("kept.txt").write_text("COMMITTED CONTENT\\n")
 subprocess.run(["git", "add", "kept.txt"], check=True)
 subprocess.run(["git", "commit", "-q", "-m", "keep"], check=True)
 print("AGENT DONE for: " + sys.argv[-1][:20])
+print("FLAGS=" + " ".join(sys.argv[1:-1]))
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
 SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
@@ -52,11 +53,31 @@ def suite_file(directory: Path, cases: list[dict]) -> None:
         "triggers": {"shouldTrigger": ["do it"], "shouldNotTrigger": ["do something else"]}}))
 
 
+FAKE_HARNESS = """#!{python}
+import json, sys
+with open({log!r}, "a") as handle:
+    handle.write(json.dumps(sys.argv[1:]) + "\\n")
+reply = json.dumps([{{"assertion": a, "result": "pass", "evidence": "AGENT DONE"}} for a in {assertions!r}])
+if sys.argv[1] == "run":
+    for event in ({{"type": "step_start", "part": {{"type": "step-start"}}}},
+                  {{"type": "text", "part": {{"type": "text", "text": reply}}}},
+                  {{"type": "step_finish", "part": {{"type": "step-finish", "tokens": {{"input": 2}}}}}}):
+        print(json.dumps(event))
+else:
+    print(json.dumps({{"result": reply}}))
+"""
+
+
 class Runner(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        self.project = self.tmp / "project"
+        (self.project / ".agents").mkdir(parents=True)
+        patch = mock.patch.object(runner, "CONFIG_ROOT", self.project, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         for name, body in (("agent.py", AGENT), ("sleeper.py", SLEEPER), ("grader.py", GRADER)):
             (self.tmp / name).write_text(body)
         python = sys.executable
@@ -65,6 +86,11 @@ class Runner(unittest.TestCase):
                      "arms": {"with": [], "without": []}, "output": "text"},
             "slow": {"argv": [python, str(self.tmp / "sleeper.py")], "arms": {"with": []}, "output": "text"},
             "dead": {"argv": [str(self.tmp / "no-such-harness")], "arms": {"with": []}, "output": "text"},
+            "permed": {"argv": [python, str(self.tmp / "agent.py"), "{permission}", "{prompt}"],
+                       "arms": {"with": []}, "output": "text",
+                       "container": {"argv": ["agent", "{permission}"], "permission": ["--wide"],
+                                     "credentials": ["FAKE_KEY", "OTHER_KEY"]}},
+            **{name: runner.load_profiles(Path(runner.PROFILES))[name] for name in ("claude", "opencode", "gateway")},
             "grader": {"argv": [python, str(self.tmp / "grader.py"), "{prompt}"], "arms": {}, "output": "text"},
         }}
         self.profiles = self.tmp / "harnesses.json"
@@ -107,7 +133,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(bench["with"]["passRate"], round(4 / 5, 4))
         self.assertEqual(bench["with"]["caseApprovalRate"], 0.5)
         self.assertEqual((bench["unknown"], bench["errors"]), (1, 0))
-        self.assertEqual(bench["grader"], {"harness": "grader", "model": "g1"})
+        self.assertEqual(bench["grader"], {"harness": "grader", "model": "g1", "effort": None})
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(summary["overall"]["with"]["cases"], 2)
         self.assertEqual(summary["overall"]["with"]["caseApprovalRate"], 0.5)
@@ -248,11 +274,17 @@ class Runner(unittest.TestCase):
         self.assertEqual(argv[-1], "Make the file please.")
         self.assertIn("--command", argv[image:])
 
-    def test_host_mode_never_widens_a_permission(self):
+    def test_a_host_arm_gets_the_profile_permission_and_the_grader_never_does(self):
         argv = self.dry_lines("--harness", "opencode", "--host")[0]["argv"]
         self.assertEqual(argv[:2], ["opencode", "run"])
-        self.assertNotIn("--auto", argv)
+        self.assertIn("--auto", argv)
         self.assertNotIn("docker", argv)
+        profiles = runner.load_profiles(Path(runner.PROFILES))
+        values = {"prompt": "p", "model": "m", "workdir": "w", "max_turns": "1"}
+        for name in ("claude", "opencode"):
+            grader = runner.render(profiles[name], None, values, [])
+            self.assertNotIn("--auto", grader)
+            self.assertNotIn("bypassPermissions", grader)
 
     def test_a_permission_lives_only_in_the_container_block(self):
         profiles = json.loads((REPO / "scripts/eval_harnesses.json").read_text())["profiles"]
@@ -260,7 +292,6 @@ class Runner(unittest.TestCase):
         for name, profile in profiles.items():
             self.assertNotIn("--auto", profile["argv"], name)
             self.assertNotIn("bypassPermissions", profile["argv"], name)
-            self.assertNotIn("{permission}", profile["argv"], name)
 
     def test_the_claude_profile_bypasses_permissions_only_inside_the_image(self):
         argv = self.dry_lines("--harness", "claude", "--image", "img")[0]["argv"]
@@ -268,7 +299,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(argv[image + 1:image + 3], ["claude", "-p"])
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "bypassPermissions")
         self.assertGreater(argv.index("--permission-mode"), image)
-        self.assertNotIn("bypassPermissions", self.dry_lines("--harness", "claude", "--host")[0]["argv"])
+        self.assertIn("bypassPermissions", self.dry_lines("--harness", "claude", "--host")[0]["argv"])
 
     def test_the_container_drops_every_capability(self):
         argv = self.dry_lines("--harness", "opencode", "--image", "img")[0]["argv"]
@@ -276,19 +307,21 @@ class Runner(unittest.TestCase):
         self.assertEqual(argv[argv.index("--security-opt") + 1], "no-new-privileges")
         self.assertLess(argv.index("--security-opt"), argv.index("img"))
 
-    def test_the_claude_profile_refuses_anything_but_one_exported_credential(self):
+    def test_the_claude_profile_takes_exactly_one_exported_credential(self):
         names = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
         one, both = {names[0]: "SECRET"}, dict.fromkeys(names, "SECRET")
         flags = ["--env", names[0], "--env", names[1]]
-        for env, passed, refused in (({}, flags, True), (one, [], True), (both, flags, True), (one, flags, False)):
+        for env, passed, expected in (({}, flags, "missing"), (one, [], "missing"), (both, flags, "error"),
+                                      (one, flags, None)):
             args = runner.parser().parse_args(["--harness", "claude", "--image", "i", *passed])
             profile = runner.load_profiles(Path(runner.PROFILES))["claude"]
             with mock.patch.dict(runner.os.environ, env):
                 for name in set(names) - set(env):
                     runner.os.environ.pop(name, None)
-                reason = runner.refusal_without_container(args, profile)
-            self.assertEqual(bool(reason), refused, (env, passed, reason))
-            self.assertNotIn("SECRET", reason or "")
+                missing, error = runner.container_gap(args, profile)
+            got = "missing" if missing else "error" if error else None
+            self.assertEqual(got, expected, (env, passed, missing, error))
+            self.assertNotIn("SECRET", f"{missing}{error}")
 
     @unittest.skipIf(runner.WINDOWS, "the fake runtime is a POSIX script")
     def test_a_timeout_kills_the_container_by_its_name(self):
@@ -366,23 +399,138 @@ class Runner(unittest.TestCase):
         self.assertNotIn("PROVIDER_TOKEN=", " ".join(argv))
         self.assertIn("-e", argv)
 
-    def test_the_default_mode_refuses_without_an_image_or_a_container_block(self):
-        for argv, needle in ((("--harness", "opencode"), "--image"), (("--harnesses", str(self.profiles), "--harness", "fake", "--grader-harness", "grader",
-                                                           "--image", "i"), "container")):
-            buffer = io.StringIO()
-            with contextlib.redirect_stderr(buffer):
-                code = runner.main(["--suite", str(self.suite), "--model", "m", "--grader-model", "g",
-                                    "--run-id", "r", *argv])
-            self.assertEqual(code, 2)
-            self.assertIn(needle, buffer.getvalue())
-            self.assertIn("--host", buffer.getvalue())
+    def container_run(self, *argv: str, env: dict | None = None) -> tuple[int, str, Path]:
+        out = self.tmp / "out-mode"
+        buffer = io.StringIO()
+        with mock.patch.dict(runner.os.environ, env or {}), contextlib.redirect_stdout(buffer), \
+                contextlib.redirect_stderr(buffer):
+            for name in {"FAKE_KEY", "OTHER_KEY"} - set(env or {}):
+                runner.os.environ.pop(name, None)
+            code = runner.main(["--harnesses", str(self.profiles), "--suite", str(self.suite), "--case", "c1",
+                                "--model", "m", "--grader-harness", "grader", "--grader-model", "g",
+                                "--run-id", "r", "--out", str(out), *argv])
+        return code, buffer.getvalue(), out
+
+    def mode_of(self, out: Path) -> dict:
+        return json.loads((out / "summary.json").read_text())["mode"]
+
+    def test_a_run_without_an_image_or_a_credential_goes_to_the_host_and_says_why(self):
+        for argv, needle in ((("--harness", "permed"), "no --image"),
+                             (("--harness", "permed", "--image", "i"), "FAKE_KEY"),
+                             (("--harness", "fake"), "no --image")):
+            with self.subTest(argv=argv):
+                code, text, out = self.container_run(*argv)
+                self.assertEqual(code, 0, text)
+                self.assertIn(needle, text)
+                self.assertIn("on the host", text)
+                mode = self.mode_of(out)
+                self.assertEqual(mode["where"], "host")
+                self.assertIn(needle, mode["reason"])
+        code, text, out = self.container_run("--harness", "permed")
+        self.assertIn("FLAGS=--wide", (out / "suite/c1.with.output.txt").read_text())
+
+    def test_an_explicit_container_that_fails_otherwise_stays_an_error(self):
+        both = {"FAKE_KEY": "x", "OTHER_KEY": "y"}
+        flags = ("--env", "FAKE_KEY", "--env", "OTHER_KEY")
+        code, text, _ = self.container_run("--harness", "permed", "--image", "i", *flags, env=both)
+        self.assertEqual(code, 2, text)
+        code, text, _ = self.container_run("--harness", "fake", "--image", "i")
+        self.assertEqual(code, 2, text)
+        self.assertIn("container", text)
+        if runner.WINDOWS:
+            return
+        script(self.tmp / "docker", "#!/bin/sh\nexit 125\n")
+        (self.tmp / "docker").chmod(0o755)
+        path = f"{self.tmp}{runner.os.pathsep}{runner.os.environ['PATH']}"
+        code, text, out = self.container_run("--harness", "permed", "--image", "i", "--env", "FAKE_KEY",
+                                             env={"FAKE_KEY": "x", "PATH": path})
+        self.assertEqual(self.mode_of(out)["where"], "container", text)
+        grading = json.loads((out / "suite/grading.json").read_text())
+        self.assertEqual(grading[0]["arms"]["with"]["error"], "exit 125")
+
+    def declare(self, **shared) -> None:
+        (self.project / ".agents/quenching.json").write_text(json.dumps({"shared": shared}))
+
+    def test_a_project_turns_the_host_fallback_off(self):
+        self.declare(evalHostFallback=False)
+        code, text, _ = self.container_run("--harness", "permed")
+        self.assertEqual(code, 2, text)
+        self.assertIn("evalHostFallback", text)
+        self.assertIn("--host", text)
+
+    def fake_harnesses(self) -> Path:
+        log = self.tmp / "harness.log"
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        for name in ("claude", "opencode"):
+            file = bin_dir / name
+            script(file, FAKE_HARNESS.format(python=sys.executable, log=str(log), assertions=ASSERTIONS))
+            file.chmod(0o755)
+        patch = mock.patch.dict(runner.os.environ,
+                                {"PATH": f"{bin_dir}{runner.os.pathsep}{runner.os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return log
+
+    def graded(self, *argv: str) -> tuple[int, str, list, dict | None]:
+        log = self.tmp / "harness.log"
+        log.unlink(missing_ok=True)
+        out = self.tmp / "out-grader"
+        code, text = self.run_cli("--harness", "fake", "--model", "m", "--case", "c1", "--run-id", "r",
+                                  "--out", str(out), *argv)
+        calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        summary = json.loads((out / "summary.json").read_text()) if code == 0 else None
+        return code, text, calls, summary
+
+    @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
+    def test_the_declared_grader_wins_over_the_default_and_an_option_wins_over_it(self):
+        self.fake_harnesses()
+        self.declare(evalGrader={"harness": "opencode", "model": "prov/small", "effort": "high"})
+        code, text, calls, summary = self.graded()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(calls[0][calls[0].index("--model") + 1], "prov/small#high")
+        self.assertNotIn("--auto", calls[0])
+        self.assertEqual(summary["grader"], {"harness": "opencode", "model": "prov/small", "effort": "high"})
+        self.assertEqual(summary["overall"]["with"]["passRate"], 1.0)
+        code, text, calls, summary = self.graded("--grader-effort", "low")
+        self.assertEqual(calls[0][calls[0].index("--model") + 1], "prov/small#low")
+        code, text, calls, summary = self.graded("--grader-harness", "claude", "--grader-model", "big")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("--effort", calls[0])
+        self.assertEqual(summary["grader"], {"harness": "claude", "model": "big", "effort": None})
+        code, text, calls, summary = self.graded("--grader-harness", "claude", "--grader-model", "big",
+                                                 "--grader-effort", "max")
+        self.assertEqual(calls[0][calls[0].index("--effort") + 1], "max")
+        self.assertNotIn("bypassPermissions", calls[0])
+
+    @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
+    def test_an_opencode_variant_in_the_model_is_recorded_as_the_effort(self):
+        self.fake_harnesses()
+        self.declare(evalGrader={"harness": "opencode", "model": "prov/small#low"})
+        code, text, calls, summary = self.graded()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(calls[0][calls[0].index("--model") + 1], "prov/small#low")
+        self.assertEqual(summary["grader"], {"harness": "opencode", "model": "prov/small", "effort": "low"})
+
+    def test_a_grader_that_cannot_be_honoured_is_refused_before_any_arm(self):
+        for argv, shared, needle in (
+                (("--grader-effort", "high"), {}, "effort"),
+                (("--grader-harness", "claude", "--grader-model", "m", "--grader-effort", "huge"), {}, "low"),
+                (("--grader-harness", "claude"), {}, "model"),
+                ((), {"evalGrader": {"harness": "opencode", "model": "p/m#low", "effort": "high"}}, "variant"),
+                ((), {"evalGrader": {"harness": "opencode", "model": 5}}, "shared.evalGrader.model")):
+            with self.subTest(argv=argv, shared=shared):
+                self.declare(**shared)
+                code, text, _, _ = self.graded(*argv)
+                self.assertEqual(code, 2, text)
+                self.assertIn(needle, text)
 
     def test_the_default_grader_is_the_flash_gateway_profile(self):
-        args = runner.parser().parse_args([])
-        self.assertEqual((args.grader_harness, args.grader_model),
-                         ("gateway", "system.ai.deepseek-v4-1-flash-1017"))
         profiles = runner.load_profiles(Path(runner.PROFILES))
-        values = {"prompt": "p", "model": args.grader_model, "workdir": "w", "max_turns": "1",
+        grader = runner.resolve_grader(runner.parser().parse_args([]), {}, profiles)
+        self.assertEqual(grader, {"harness": "gateway", "model": "system.ai.deepseek-v4-1-flash-1017",
+                                  "effort": None})
+        values = {"prompt": "p", "model": grader["model"], "workdir": "w", "max_turns": "1",
                   "root": "/r", "prompt_file": "/tmp/p.txt"}
         argv = runner.render(profiles["gateway"], None, values, [])
         self.assertIn("system.ai.deepseek-v4-1-flash-1017", argv)
@@ -440,7 +588,8 @@ class Runner(unittest.TestCase):
 
     def test_the_summary_records_the_mode(self):
         out = self.full_run("fake")
-        self.assertEqual(json.loads((out / "summary.json").read_text())["mode"], {"where": "host"})
+        self.assertEqual(json.loads((out / "summary.json").read_text())["mode"],
+                         {"where": "host", "reason": "--host"})
 
     def test_check_refuses_a_malformed_suite(self):
         bad = self.tmp / "bad"
