@@ -490,6 +490,9 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Origin and precedence.** A value a person fixed (`via: human`) stands over an agent's
   (`via: agent`), which stands over the estimate of the history (spec 2801); with none of them it is
   **no basis**, never zero. Every fixed value carries its author and reason.
+- **The reason is public.** It is stored in the spec, so anyone who reads the store reads it: one
+  line with no e-mail (`sp-effort-bad-why`). The agent's minutes are at most `10080`, a week of work
+  without a pause.
 - **The pin.** An agent run does not replace or withdraw a person's value: `sp-effort-pinned` shows
   who fixed it and why. Every MCP tool call is an agent run. When the person says the value in the
   conversation, the agent records it with `--by human-in-context`, as for `approved`.
