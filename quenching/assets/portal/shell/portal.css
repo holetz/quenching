@@ -745,6 +745,8 @@ details.card[open] > summary { margin-bottom: 10px; }
 .okr-result:first-child { padding-top: 0; border-top: 0; }
 .okr-result-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .okr-result-head h3 { font-size: 14px; color: var(--text); }
+.field-hinted { display: flex; flex-direction: column; gap: 2px; }
+.field-invalid { color: var(--critical-fg); font-weight: 700; }
 .okr-bars { display: flex; flex-direction: column; gap: 6px; }
 .okr-bar { display: grid; grid-template-columns: minmax(150px, 240px) 1fr; gap: 4px 12px; align-items: center; }
 .okr-bar-text { font-variant-numeric: tabular-nums; }

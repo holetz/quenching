@@ -3,7 +3,8 @@
 // tela não soma, não divide e não conta. Medido e estimado são sempre dois números e duas barras; o que não é contado
 // aparece com o motivo, sempre em palavras.
 import {
-  html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, FormDialog, plural, shortDate,
+  html, useState, useEffect, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, FormDialog, plural, shortDate,
+  formatNumber, understood, whyNoBar,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/okrs";
@@ -21,7 +22,7 @@ const DIRECTION = { up: "aumentar", down: "diminuir" };
 const COMBINE = { sum: "soma das specs", average: "média das specs", latest: "o valor mais recente" };
 const ROWS = 50;
 
-const number = (value) => (value === null || value === undefined ? "—" : String(value).replace(".", ","));
+const number = (value) => formatNumber(value) || "—";
 const amount = (value, unit) => `${number(value)}${unit ? " " + unit : ""}`;
 const period = (p) => (p && (p.start || p.end) ? `${p.start ? shortDate(p.start) : "…"} a ${p.end ? shortDate(p.end) : "…"}` : "sem período");
 
@@ -37,7 +38,7 @@ function Bars({ result }) {
       const text = totals[basis] === null || totals[basis] === undefined ? `nenhum valor ${BASIS[basis]}` : `${BASIS[basis]}: ${amount(totals[basis], result.unit)}`;
       return html`<div class="okr-bar" data-basis=${basis} key=${basis}>
         <span class="okr-bar-text">${text}</span>
-        ${share === null || share === undefined ? html`<span class="note">${totals[basis] === null || totals[basis] === undefined ? "" : "sem barra: falta linha de base ou meta"}</span>`
+        ${share === null || share === undefined ? html`<span class="note">${totals[basis] === null || totals[basis] === undefined ? "" : `sem barra: ${whyNoBar(result)}`}</span>`
           : html`<span class="okr-track" role="img" aria-label=${`${BASIS[basis]}: ${amount(totals[basis], result.unit)}, da linha de base até a meta`}>
               <span class=${"okr-fill okr-" + basis} style=${{ width: `${share * 100}%` }}></span></span>`}
       </div>`;
@@ -73,7 +74,7 @@ function Participation({ result }) {
 
 function Result({ result, detail }) {
   return html`<div class="okr-result" data-kr=${result.id}>
-    <div class="okr-result-head"><h3>${result.name || result.id}</h3><${Tag} tone="outline">${result.kind === "measure" ? "medida" : "participação"}<//></div>
+    <div class="okr-result-head"><h3 tabindex="-1">${result.name || result.id}</h3><${Tag} tone="outline">${result.kind === "measure" ? "medida" : "participação"}<//></div>
     ${result.kind === "measure" ? html`<${Bars} result=${result} />` : detail ? html`<p>${result.totals ? plural(result.totals.count, "spec participa", "specs participam") : ""}${result.target ? ` · meta ${plural(result.target, "spec", "specs")}` : ""}</p>`
       : html`<${Participation} result=${result} />`}
     ${result.totals ? html`<${Warnings} result=${result} />` : html`<p class="note">Este store não guarda contribuições.</p>`}</div>`;
@@ -99,9 +100,14 @@ function objectiveFields(item, people) {
   ];
 }
 
+// Um campo de número mostra, ao lado, como foi entendido.
+const numeric = (field) => ({ ...field, hint: understood });
+// O que mudou desde que o diálogo abriu: é só isso que se manda gravar.
+const changed = (fields, values) => Object.fromEntries(fields.filter((f) => values[f.name] !== (f.value || "")).map((f) => [f.name, values[f.name]]));
+
 function resultFields(kind, result) {
   const held = result || {};
-  const text = (name) => (held[name] === undefined || held[name] === null ? "" : String(held[name]));
+  const text = (name) => formatNumber(held[name]);
   return [
     { name: "name", label: "Nome", value: text("name") },
     { name: "when", label: "Quando uma spec conta", type: "textarea", value: text("when") },
@@ -109,20 +115,20 @@ function resultFields(kind, result) {
       { name: "unit", label: "Unidade (ex.: min/mês)", value: text("unit") },
       { name: "direction", label: "Direção", value: text("direction"), options: Object.entries(DIRECTION) },
       { name: "combine", label: "Como juntar as specs", value: text("combine"), options: Object.entries(COMBINE) },
-      { name: "baseline", label: "Linha de base", value: text("baseline"), optional: true },
-      { name: "target", label: "Meta", value: text("target"), optional: true },
+      numeric({ name: "baseline", label: "Linha de base", value: text("baseline"), optional: true }),
+      numeric({ name: "target", label: "Meta", value: text("target"), optional: true }),
       { name: "how", label: "Como medir", type: "textarea", value: text("how"), optional: true },
-    ] : [{ name: "target", label: "Meta (número de specs)", value: text("target"), optional: true }]),
+    ] : [numeric({ name: "target", label: "Meta (número de specs)", value: text("target"), optional: true })]),
   ];
 }
 
 function contributionFields(result, row) {
-  const text = (name) => (row[name] === undefined || row[name] === null ? "" : String(row[name]));
+  const text = (name) => formatNumber(row[name]);
   const statuses = (result.kind === "measure" ? ["valued", "pending", "planned"] : ["linked", "planned"]).map((s) => [s, STATUS[s]]);
   return [
     { name: "status", label: "Situação", value: row.status, options: statuses },
     ...(result.kind === "measure" ? [
-      { name: "value", label: `Valor (${result.unit}), só com "com valor"`, value: text("value"), optional: true },
+      numeric({ name: "value", label: `Valor (${result.unit}), só com "com valor"`, value: text("value"), optional: true }),
       { name: "basis", label: "Origem", value: text("basis"), optional: true, options: Object.entries(BASIS) },
       { name: "evidence", label: "Evidência", type: "textarea", value: text("evidence"), optional: true },
     ] : []),
@@ -135,7 +141,14 @@ function contributionFields(result, row) {
 function useWrites(reload) {
   const [asking, setAsking] = useState(null);
   const [notice, setNotice] = useState("");
-  const run = async (name, body) => {
+  const [landing, setLanding] = useState("");   // o resultado cujo título recebe o foco depois de uma retirada
+  useEffect(() => {
+    if (!landing || asking) return;
+    const heading = document.querySelector(`[data-kr="${landing}"] h3`);
+    if (heading) heading.focus();
+    setLanding("");
+  }, [landing, asking]);
+  const run = async (name, body, land = "") => {
     try {
       await write(name, body);
       setNotice("");
@@ -143,6 +156,7 @@ function useWrites(reload) {
       if (error.status !== 409) throw error;
       setNotice(error.message);
     }
+    setLanding(land);
     reload();
   };
   return { asking, setAsking, notice, run };
@@ -154,25 +168,32 @@ function Forms({ writes, people }) {
   const close = () => setAsking(null);
   const { kind, item, result, row } = asking;
   if (kind === "objective") {
+    const fields = objectiveFields(item, people);
     return html`<${FormDialog} title=${item ? "Editar objetivo" : "Novo objetivo"} action=${item ? "Gravar" : "Criar"} onClose=${close}
-      fields=${objectiveFields(item, people)}
-      onSubmit=${(v) => run("objective", item ? { ...v, id: item.id, version: item.version } : { ...v, create: true })} />`;
+      fields=${fields} onSubmit=${(v) => run("objective", item ? { ...changed(fields, v), id: item.id, version: item.version } : { ...v, create: true })} />`;
   }
   if (kind === "result") {
     const krKind = result ? result.kind : asking.krKind;
+    const fields = resultFields(krKind, result);
     return html`<${FormDialog} title=${result ? `Editar ${result.name}` : `Novo resultado de ${krKind === "measure" ? "medida" : "participação"}`}
-      action=${result ? "Gravar" : "Criar"} onClose=${close} fields=${resultFields(krKind, result)}
-      onSubmit=${(v) => run("result", { ...v, kind: krKind, objective: item.id, version: item.version, ...(result ? { id: result.id } : { create: true }) })} />`;
+      action=${result ? "Gravar" : "Criar"} onClose=${close} fields=${fields}
+      onSubmit=${(v) => run("result", result ? { ...changed(fields, v), objective: item.id, version: item.version, id: result.id }
+        : { ...v, kind: krKind, objective: item.id, version: item.version, create: true })} />`;
   }
   const target = { spec: row.spec, objective: item.id, result: result.id, version: row.version };
   if (kind === "retire") {
     return html`<${FormDialog} title=${`Retirar a contribuição da #${row.spec}`} action="Retirar" onClose=${close}
       note="A contribuição sai das contas; o histórico da spec guarda o que havia e o motivo."
-      fields=${[{ name: "motive", label: "Motivo" }]} onSubmit=${(v) => run("contribution", { ...target, ...v, remove: true })} />`;
+      fields=${[{ name: "motive", label: "Motivo" }]} onSubmit=${(v) => run("contribution", { ...target, ...v, remove: true }, result.id)} />`;
   }
-  return html`<${FormDialog} title=${`Corrigir a contribuição da #${row.spec}`} action="Gravar" onClose=${close}
-    fields=${contributionFields(result, row)}
-    onSubmit=${(v) => run("contribution", { ...target, ...v, unit: v.status === "valued" ? result.unit : "" })} />`;
+  const fields = contributionFields(result, row);
+  return html`<${FormDialog} title=${`Corrigir a contribuição da #${row.spec}`} action="Gravar" onClose=${close} fields=${fields}
+    onSubmit=${(v) => {
+      const delta = changed(fields, v);
+      // A unidade só vai junto de um valor digitado agora: nada é convertido nem renomeado em silêncio.
+      const unit = "value" in delta || delta.status === "valued" ? { unit: result.unit } : {};
+      return run("contribution", { ...target, ...delta, ...unit });
+    }} />`;
 }
 
 // ---- telas -------------------------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import {
 } from "/static/vendor/htm-preact-standalone.module.js";
 
 export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo };
+export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -246,8 +247,9 @@ export function Dialog({ title, children, onClose, test = "dialog" }) {
       <h2>${title}</h2>${children}</div></div>`;
 }
 
-// Um formulário curto em diálogo. `fields`: `[{name, label, type?, options?, value?, optional?}]`, onde `options` é
-// `[[valor, texto]]` e `type` é o do `<input>` ou `textarea`. `onSubmit(valores)` grava: se lançar, a mensagem fica no
+// Um formulário curto em diálogo. `fields`: `[{name, label, type?, options?, value?, optional?, hint?}]`, onde `options`
+// é `[[valor, texto]]`, `type` é o do `<input>` ou `textarea` e `hint(valor)` devolve `{text, invalid}` (ou null), escrito
+// junto ao campo; um `invalid` segura o botão. `onSubmit(valores)` grava: se lançar, a mensagem fica no
 // diálogo; senão ele chama `onClose`. O botão espera todo campo que não é `optional`.
 export function FormDialog({ title, fields, action, onClose, onSubmit, note }) {
   const [values, setValues] = useState(Object.fromEntries(fields.map((f) => [f.name, f.value || ""])));
@@ -267,16 +269,23 @@ export function FormDialog({ title, fields, action, onClose, onSubmit, note }) {
   };
   return html`<${Dialog} title=${title} onClose=${onClose} test="form">
     <form class="form" onSubmit=${save}>
-      ${fields.map((f) => html`<label key=${f.name}>${f.label}${f.optional ? " (opcional)" : ""}${f.options
-        ? html`<select value=${values[f.name]} name=${f.name} onChange=${set(f.name)} required=${!f.optional}>
-            <option value="">${f.optional ? "—" : "Escolha…"}</option>
-            ${f.options.map(([id, text]) => html`<option value=${id} selected=${values[f.name] === id}>${text}</option>`)}</select>`
-        : f.type === "textarea" ? html`<textarea rows="3" name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional}></textarea>`
-        : html`<input type=${f.type || "text"} name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional} />`}</label>`)}
+      ${fields.map((f) => {
+        const hint = f.hint ? f.hint(values[f.name]) : null;
+        const about = f.hint ? "hint-" + f.name : undefined;
+        const label = html`<label key=${f.name}>${f.label}${f.optional ? " (opcional)" : ""}${f.options
+          ? html`<select value=${values[f.name]} name=${f.name} onChange=${set(f.name)} required=${!f.optional}>
+              <option value="">${f.optional ? "—" : "Escolha…"}</option>
+              ${f.options.map(([id, text]) => html`<option value=${id} selected=${values[f.name] === id}>${text}</option>`)}</select>`
+          : f.type === "textarea" ? html`<textarea rows="3" name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional}></textarea>`
+          : html`<input type=${f.type || "text"} name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional}
+              aria-describedby=${about} aria-invalid=${hint && hint.invalid ? "true" : undefined} />`}</label>`;
+        return f.hint ? html`<div class="field-hinted" key=${f.name}>${label}
+          <span class=${"note" + (hint && hint.invalid ? " field-invalid" : "")} id=${about} aria-live="polite">${hint ? hint.text : ""}</span></div>` : label;
+      })}
       ${note ? html`<p class="note">${note}</p>` : null}
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
       <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button>
-        <button type="submit" class="btn primary" disabled=${busy || fields.some((f) => !f.optional && !values[f.name])}>${action}</button></div>
+        <button type="submit" class="btn primary" disabled=${busy || fields.some((f) => (!f.optional && !values[f.name]) || (f.hint && (f.hint(values[f.name]) || {}).invalid))}>${action}</button></div>
     </form><//>`;
 }
 

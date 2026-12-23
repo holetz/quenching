@@ -300,8 +300,17 @@ Its writes: `objective` (create or edit, `okr-set`) and `result` (one key result
 `contribution` (correct or retire with a reason, `okr-link --motive`), `assign`. Each sends the `version` the screen
 read (`--expect`), compared inside the store write: a different one is `409 sp-okr-changed`, nothing is written and the
 screen reloads. The e-mail and leak barriers are the verbs'. The short form in a dialog, `FormDialog`, is part of the
-kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, optional?}], action, onClose,
-onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog.
+kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, optional?, hint?}], action, onClose,
+onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog, and a `hint(value)` answering `invalid` holds
+the button.
+
+**Numbers are read as pt-BR writes them, never guessed** (`js/numbers.js`, and the same rule in the panel): the dot
+groups thousands, the comma is the decimal, `1.500` is one thousand five hundred and `1.5` is refused. The field says
+how the number was understood before saving, and is prefilled with a comma and no grouping, so what opens reads back
+the same. An edit sends only what changed and the panel checks no length of its own, so a record the CLI accepts stays
+editable. **No dialog closes as success when nothing was written:** an unchanged edit is `422
+sp-portal-nothing-new`, and a cleared field of a contribution `422 sp-portal-cleared`, naming it. After a retirement
+the focus goes to the key result's heading.
 
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only

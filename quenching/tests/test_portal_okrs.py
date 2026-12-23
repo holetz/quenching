@@ -3,6 +3,8 @@ that go through `okr-set` and `okr-link`. A temporary git store with a local bar
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -115,6 +117,103 @@ class Screen(Case):
         self.assertEqual(("abandoned", "dropped"), (row["left"], row["step"]))
         self.assertIsNone(data["objectives"][0]["keyResults"][0]["totals"]["measured"])
         self.assertEqual([int(broken)], [int(i) for i in data["unreadableContributions"]])
+
+
+#: Values that must survive the screen: it prefills them in pt-BR and reads them back.
+ROUND_TRIP = (0.5, 1.5, 1000, 1234567.89, -2.5, 10**15)
+NUMBERS_JS = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "numbers.js"
+
+
+def screen_formats(values):
+    """What the screen writes in a field for each value: its own `formatNumber`, run by node."""
+    script = NUMBERS_JS.read_text("utf-8") + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(formatNumber)));"
+    run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                         encoding="utf-8", check=True)
+    return json.loads(run.stdout)
+
+
+class Numbers(Case):
+    def espera(self):
+        return self.objective()["keyResults"][0]
+
+    def edit_result(self, **fields):
+        return {"objective": "cadastro-rapido", "id": "espera", "version": self.objective()["version"], **fields}
+
+    def test_a_thousands_dot_is_never_read_as_a_decimal_point(self):
+        self.declare()
+        for typed, stored in (("1.000", 1000), ("1.500", 1500), ("1.500,25", 1500.25), ("1,5", 1.5), ("-2,5", -2.5)):
+            self.write("result", self.edit_result(target=typed))
+            self.assertEqual(stored, self.espera()["target"], typed)
+        for guess in ("1.5", "1,500.25", "1.00", "1e3", "12 500"):
+            self.refused(422, "sp-portal-bad-input", "result", self.edit_result(target=guess))
+        spec = self.spec()
+        self.link(spec)
+        self.write("contribution", {"spec": spec, "objective": "cadastro-rapido", "result": "espera",
+                                    "version": self.row(spec)["version"], "motive": "releitura", "value": "1.000"})
+        self.assertEqual(1000, self.row(spec)["value"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_opening_and_saving_without_editing_changes_nothing(self):
+        self.declare()
+        spec = self.spec()
+        self.link(spec)
+        for number, shown in zip(ROUND_TRIP, screen_formats(ROUND_TRIP)):
+            with self.subTest(number=number):
+                self.fresh()
+                kr = {"id": "espera", "baseline": number, "target": number}
+                self.assertEqual(0, self.cli("okr-set", "cadastro-rapido", "--kr", json.dumps(kr))[0])
+                self.assertEqual(0, self.cli("okr-link", spec, "cadastro-rapido", "espera",
+                                             "--value", json.dumps(number))[0])
+                self.refused(422, "sp-portal-nothing-new", "result",
+                             self.edit_result(baseline=shown, target=shown))
+                self.refused(422, "sp-portal-nothing-new", "contribution",
+                             {"spec": spec, "objective": "cadastro-rapido", "result": "espera",
+                              "version": self.row(spec)["version"], "motive": "sem mudar", "value": shown})
+                self.assertEqual(number, self.row(spec)["value"])
+
+
+class Edits(Case):
+    def correction(self, spec, **fields):
+        return {"spec": spec, "objective": "cadastro-rapido", "result": "espera",
+                "version": self.row(spec)["version"], "motive": "revisão", **fields}
+
+    def test_a_record_the_cli_accepts_stays_editable(self):
+        self.declare()
+        long = "frase comprida " * 60
+        self.assertEqual(0, self.cli("okr-set", "cadastro-rapido", "--text", long)[0])
+        self.assertEqual(0, self.cli("okr-set", "cadastro-rapido", "--kr",
+                                     json.dumps({"id": "espera", "when": long, "how": long}))[0])
+        self.write("objective", {"id": "cadastro-rapido", "version": self.objective()["version"], "name": "Novo nome"})
+        self.write("objective", {"id": "cadastro-rapido", "version": self.objective()["version"], "text": long + "e mais"})
+        self.write("result", {"objective": "cadastro-rapido", "id": "espera", "version": self.objective()["version"],
+                              "name": "Fila"})
+        item = self.objective()
+        self.assertEqual(("Novo nome", (long + "e mais").strip(), "Fila", long.strip()),
+                         (item["name"], item["text"], item["keyResults"][0]["name"], item["keyResults"][0]["when"]))
+
+    def test_no_write_that_changes_nothing_is_a_success(self):
+        self.declare()
+        spec = self.spec()
+        self.link(spec)
+        version = self.objective()["version"]
+        for name, body in (
+                ("objective", {"id": "cadastro-rapido", "version": version}),
+                ("objective", {"id": "cadastro-rapido", "version": version, "why": "só o motivo"}),
+                ("objective", {"id": "cadastro-rapido", "version": version, "name": "Cadastro rápido"}),
+                ("result", {"objective": "cadastro-rapido", "id": "espera", "version": version}),
+                ("contribution", self.correction(spec)),
+                ("contribution", self.correction(spec, why="parcela"))):
+            self.refused(422, "sp-portal-nothing-new", name, body)
+
+    def test_a_cleared_field_of_a_value_is_refused_never_kept_in_silence(self):
+        self.declare()
+        spec = self.spec()
+        self.link(spec)
+        for field in ("evidence", "value", "basis", "why", "status"):
+            with self.subTest(field=field):
+                self.refused(422, "sp-portal-cleared", "contribution", self.correction(spec, **{field: ""}))
+        self.write("contribution", self.correction(spec, status="pending", value="", basis="", evidence=""))
+        self.assertEqual("pending", self.row(spec)["status"])
 
 
 class Writes(Case):
