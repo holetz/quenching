@@ -109,6 +109,7 @@ class TheSummaries(unittest.TestCase):
         self.assertEqual("propose-then-confirm", tools["confirm"])
         self.assertIn("context", tools["read"])
         self.assertIn("record", tools["write"])
+        self.assertIn("milestone_order", tools["write"])
         # `confirm` covers every `write` verb: `effort` reads and fixes, so a chat proposes it.
         self.assertIn("effort", tools["write"])
         self.assertNotIn("effort", tools["read"])

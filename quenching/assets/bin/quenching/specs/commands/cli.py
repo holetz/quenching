@@ -387,6 +387,11 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}s:`")
         sp.set_defaults(field=field)
 
+    sp = add_json(sub.add_parser("milestone-order", help="order the store's milestones among "
+                                                          "themselves, the first one first"))
+    sp.add_argument("ids", help="comma-separated milestone ids; the ones left out stay unordered")
+    sp.add_argument("--why", help="why this order, kept in the history of each one that moves")
+
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
                                                         "milestone of the store"))
     sp.add_argument("milestone")
@@ -952,6 +957,7 @@ DISPATCH: dict = _LazyDispatch({
     "whoami": "quenching.specs.commands.people:cmd_whoami",
     "roles": "quenching.specs.commands.roles:cmd_roles",
     "areas": "quenching.specs.commands.scope:cmd_areas",
+    "milestone-order": "quenching.specs.commands.plan:cmd_milestone_order",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "okrs": "quenching.specs.commands.okrs:cmd_okrs",

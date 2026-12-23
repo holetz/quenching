@@ -276,6 +276,7 @@
         "specs": {"type": "array", "items": {"$ref": "#/$defs/specRow"}},
         "totals": {"type": "object", "description": "stories in scope: total, done, remaining, blocked (spec 2758)"},
         "missing": {"type": "array", "items": {"type": "object"}, "description": "the stories not concluded, with stage, via, because and otherMilestones (spec 2758)"},
+        "impediments": {"type": "array", "items": {"type": "object"}, "description": "what holds the milestone back: each story not concluded that is blocked or awaited as a dependency, with `why` and `waiting` (spec 2789)"},
         "unresolved": {"type": "array", "items": {"type": "string"}, "description": "ids the scope names that the store does not hold (spec 2758)"}
       },
       "additionalProperties": true
@@ -290,6 +291,7 @@
         "dueVia": {"type": ["string", "null"], "description": "declared or milestone"},
         "dueMilestone": {"type": ["string", "null"], "description": "the milestone id the due comes from"},
         "dueReason": {"type": ["string", "null"], "description": "with a milestone due, why the spec serves it: direct, feature, epic or dependency (spec 2758)"},
+        "direction": {"type": ["object", "null"], "description": "the first milestone not delivered the spec serves: `{milestone, position, order, due, motive, via, because}` (spec 2789)"},
         "dueState": {"type": ["string", "null"], "description": "open, near (within the fixed-date lead) or late on the day read"},
         "daysToDue": {"type": ["integer", "null"], "description": "days from the day read to the due; negative when late"},
         "business": {"type": ["integer", "null"], "description": "relative business value"},
@@ -307,7 +309,7 @@
     },
     "rankList": {
       "type": "object",
-      "description": "The open front in class-of-service order (`cq specs rank`, spec 758): each row carries `rank`, `tier` (0 expedite, 1 fixed-date near or late, 2 by WSJF, 3 intangible), `reason` and `service`.",
+      "description": "The open front in class-of-service order (`cq specs rank`, spec 758): each row carries `rank`, `tier` (0 expedite, 1 fixed-date near or late, 2 by milestone, 3 by WSJF with no milestone, 4 intangible), `group` (what the order compares before `priority.level`), `reason` and `service`.",
       "required": ["schema", "version", "kind", "ok", "count", "specs"],
       "properties": {
         "schema": {"const": "management/v1"},
@@ -700,6 +702,7 @@
         "owner": {"type": ["string", "null"], "description": "who answers for it (spec 2758)"},
         "doneWhen": {"type": "array", "items": {"type": "object"}, "description": "ready-when rows `{text, done}` (spec 2758)"},
         "delivered": {"$ref": "#/$defs/date"},
+        "order": {"type": "integer", "description": "its place among the milestones, 1 first; absent when unordered (spec 2789)"},
         "handles": {"type": "object", "description": "per backend; `github` is a milestone number (spec 753)"},
         "motive": {"type": "string", "description": "why the milestone matters (spec 2787)"},
         "text": {"type": "string", "description": "free text (spec 2787)"},

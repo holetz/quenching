@@ -19,7 +19,7 @@ from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.epics import member_state, parse_items, presentation_level
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
-from quenching.specs.service import rank_key, spec_service
+from quenching.specs.service import order_front
 
 
 def _descend(index: ScopeIndex, root: str) -> list[str]:
@@ -49,7 +49,6 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     (`{id: {via, because}}`). `within` names the specs whose composites order and hold the stories.
     Pure: `prs` carries the PR states the caller read."""
     day = iterations.today()
-    policy = cfg["classesOfService"]
     reach = index if cfg.get("milestones") else None
 
     def state(key: str) -> str:
@@ -58,11 +57,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     stories = [k for k in scope
                if index.is_story(k) and state(k) not in ("done", "dropped", "missing")]
     above = _ancestors(index, within)
-    keys = {}
-    for k in stories:
-        info = index.infos[k]
-        service = spec_service(info, cfg, day, reach)
-        keys[k] = rank_key(service, policy, info["frontmatter"].get("priority"), info["date"], k)
+    keys = {info["id"]: key for key, info, _ in
+            order_front([{**index.infos[k], "id": k} for k in stories], cfg, day, reach)}
     # A feature's stories take, in item order, the ranking slots its stories earned.
     for composite, members in index.members.items():
         if composite not in within or presentation_level(index.infos[composite]) != "feature":

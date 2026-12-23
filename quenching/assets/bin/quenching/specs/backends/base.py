@@ -111,6 +111,10 @@ class SpecBackend:
         """Write one element and the configuration with it, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    def update_elements(self, kind: str, change, label: str) -> None:
+        """Write any number of elements and the configuration, as `change` returns them."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the activity feed (only the git store records one) -------------------- #
     def list_events(self, since: str | None = None,
                     until: str | None = None) -> tuple[list[dict], int]:

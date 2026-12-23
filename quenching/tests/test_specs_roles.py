@@ -107,6 +107,10 @@ class TheAction(unittest.TestCase):
             self.assertIsNone(action_of(cmd, ns(value=None, clear=False)), cmd)
         self.assertEqual("scope", action_of("area", ns(value=None, clear=False, infer=True)))
 
+    def test_the_order_verb_always_asks_the_role_of_prioritizing(self):
+        self.assertEqual("prioritize", action_of("milestone-order", ns(ids="b,a")))
+        self.assertIn("milestone-order", roles.OVERRIDE_VERBS)
+
     def test_effort_is_an_assignment_to_write_or_clear_and_nothing_to_read(self):
         def effort(**given):
             return action_of("effort", ns(**{"agent": None, "decide": None, "review": None,
@@ -350,6 +354,17 @@ class TheChokePoint(GitStoreFixture):
                          (code, obj["created"], obj["milestone"]["due"]), obj)
         code, obj, _ = self.run_cli("milestones", "--json")
         self.assertEqual(["v1"], [m["id"] for m in obj["milestones"]])
+
+    def test_milestone_order_is_refused_out_of_role_and_writes_nothing(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        code, obj, _ = self.run_cli("milestone-order", "v1", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        self.assertNotIn("order", self.run_cli("milestones", "--json")[1]["milestones"][0])
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("milestone-order", "v1", "--json")
+        self.assertEqual((0, [1]), (code, [r["order"] for r in obj["order"]]), obj)
 
     def test_in_role_writes_without_a_roles_block(self):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):

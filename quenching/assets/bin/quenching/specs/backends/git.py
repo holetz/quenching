@@ -1251,26 +1251,66 @@ class GitBackend(SpecBackend):
             if previous is not None and current is None:
                 raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is "
                                "no JSON object; nothing was written")
-            held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
-            document = json.loads(held) if held.strip() else {}
+            document = self._config_document(snapshot)
             element, specs = change(current, dict(document.get("specs") or {}))
             changes: dict[str, str | None] = {}
-            if element is None and previous is not None:
-                changes[path] = None
-            elif element is not None and element != current:
-                text = guard_store_write(elements.render(element), self.repo_root, previous,
-                                         BackendRefusal)
-                check_artifact(ident + ".json", text)
-                changes[path] = text
-            if specs is not None and specs != (document.get("specs") or {}):
-                changes[CONFIG_PATH] = json.dumps({**document, "specs": specs}, indent=2,
-                                                  ensure_ascii=False) + "\n"
+            self._element_change(changes, path, ident, previous, current, element)
+            self._config_change(changes, document, specs)
             return changes, None
 
         if sync:
             self._send_at_once(apply, f"element {kind} {ident}", "an element write")
         else:
             self._store(apply, f"element {kind} {ident}", sync=False)
+
+    def update_elements(self, kind: str, change, label: str) -> None:
+        """Write any number of elements, and the `specs` configuration with them, in ONE commit
+        sent at once.
+
+        `change(elements, specs)` gets every element of the kind by id and returns
+        `({id: element}, specs)`, read as `update_element` reads them; it runs again on a lost
+        push. One element nobody can read refuses the whole write: it can be neither kept in
+        place nor moved."""
+        def apply(snapshot):
+            held = {ident: (path, snapshot[path][1]) for path in snapshot
+                    if (ident := elements.ident_of(kind, path))}
+            current = {ident: elements.parse(text, ident) for ident, (_, text) in held.items()}
+            unread = sorted(ident for ident, element in current.items() if element is None)
+            if unread:
+                raise _refusal("sp-element-unreadable", f"the element of {kind} "
+                               f"`{'`, `'.join(unread)}` on branch '{self.branch}' is no JSON "
+                               "object; nothing was written", ids=unread)
+            document = self._config_document(snapshot)
+            wanted, specs = change(dict(current), dict(document.get("specs") or {}))
+            changes: dict[str, str | None] = {}
+            for ident, element in wanted.items():
+                path, previous = held.get(ident, (elements.element_path(kind, ident), None))
+                self._element_change(changes, path, ident, previous, current.get(ident), element)
+            self._config_change(changes, document, specs)
+            return changes, None
+
+        self._send_at_once(apply, label, "an element write")
+
+    @staticmethod
+    def _config_document(snapshot) -> dict:
+        held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
+        return json.loads(held) if held.strip() else {}
+
+    @staticmethod
+    def _config_change(changes: dict, document: dict, specs: dict | None) -> None:
+        if specs is not None and specs != (document.get("specs") or {}):
+            changes[CONFIG_PATH] = json.dumps({**document, "specs": specs}, indent=2,
+                                              ensure_ascii=False) + "\n"
+
+    def _element_change(self, changes: dict, path: str, ident: str, previous: str | None,
+                        current: dict | None, element: dict | None) -> None:
+        if element is None and previous is not None:
+            changes[path] = None
+        elif element is not None and element != current:
+            text = guard_store_write(elements.render(element), self.repo_root, previous,
+                                     BackendRefusal)
+            check_artifact(ident + ".json", text)
+            changes[path] = text
 
     def author(self) -> str | None:
         """Who an element's history names: the directory person, else git's author name."""
