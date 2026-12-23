@@ -21,6 +21,8 @@ SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
 ASKS = ("question", "decision")
 TARGETS = ("spec", "milestone", "project")
 MAX_TEXT = 600
+# What a `noteHint`'s call holds where the text goes; published as is, it is no note.
+PLACEHOLDER = "<fact, effect, suggestion>"
 MAX_REF = 80
 # The declaration that lets an agent's reply close: the person answered in the chat.
 SPOKEN_BY = "human-in-context"

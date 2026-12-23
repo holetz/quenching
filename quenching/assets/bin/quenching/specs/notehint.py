@@ -7,6 +7,8 @@ note on the spec or a hint for it within `PASS_HOURS`, and at the cap of notes p
 remembered is a file in the git common dir, out of the tree and of the store."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import datetime as _dt
 import json
 import os
@@ -14,7 +16,6 @@ import re
 
 from quenching.specs import notes as model
 from quenching.specs.activity import now_utc, stamp
-from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.iterations import declared_milestones, nearest_milestone
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.roles import is_agent_run
@@ -23,6 +24,18 @@ PASS_HOURS = 6
 # The cap of `specs-develop/notes.md`: agent notes on a spec that are open or unread.
 CAP = 3
 _MEMORY = "quenching-note-hints.json"
+_STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+_MUTED = contextvars.ContextVar("quenching_note_hint_muted", default=False)
+
+
+@contextlib.contextmanager
+def muted():
+    """For a caller that does not show the answer: no hint, and none counted as given."""
+    token = _MUTED.set(True)
+    try:
+        yield
+    finally:
+        _MUTED.reset(token)
 
 
 def _named(cfg: dict, text: str) -> set[str]:
@@ -42,24 +55,28 @@ def _served(backend, cfg: dict, spec: str, fm: dict, text: str) -> dict | None:
 
 
 def _remembered(backend, spec: str, since: str, at: str) -> bool:
-    """Whether a hint for `spec` went out after `since`; when not, this one is remembered."""
-    code, out, _ = backend._git("rev-parse", "--git-common-dir")
-    if code != 0:
+    """Whether a hint for `spec` went out between `since` and `at`; when not, this one is
+    remembered. Any trouble with the file is no memory, and an entry that is no such stamp is
+    dropped."""
+    try:
+        code, out, _ = backend._git("rev-parse", "--git-common-dir")
+        if code != 0:
+            return False
+        path = os.path.join(backend.repo_root, out.decode("utf-8", "replace").strip(), _MEMORY)
+    except Exception:  # noqa: BLE001
         return False
-    common = out.decode("utf-8", "replace").strip()
-    path = os.path.join(backend.repo_root, common, _MEMORY)
     try:
         with open(path, encoding="utf-8") as handle:
-            held = dict(json.load(handle))
-    except (OSError, ValueError, TypeError):
+            held = {k: v for k, v in json.load(handle).items()
+                    if isinstance(v, str) and _STAMP.fullmatch(v) and since <= v <= at}
+    except Exception:  # noqa: BLE001 — a deeply nested file raises `RecursionError`
         held = {}
-    if str(held.get(spec, "")) >= since:
+    if spec in held:
         return True
-    held = {k: v for k, v in held.items() if str(v) >= since}
     try:
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({**held, spec: at}, handle)
-    except OSError:
+    except Exception:  # noqa: BLE001
         pass
     return False
 
@@ -80,7 +97,7 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
               text: str = "") -> dict:
     """`{"noteHint": …}` for the answer of a write on `spec`, or `{}`. The write already landed,
     so nothing here may fail it."""
-    if backend.name != "git" or not is_agent_run():
+    if _MUTED.get() or backend.name != "git" or not is_agent_run():
         return {}
     if not any(m.get("due") and not m.get("delivered") for m in cfg.get("milestones") or []):
         return {}
@@ -94,11 +111,11 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
         if _quiet(backend, cfg, root, spec, since) \
                 or _remembered(backend, spec, since, stamp(moment)):
             return {}
-    except BackendRefusal:
+    except Exception:  # noqa: BLE001
         return {}
     ident = milestone["id"]
     call = (f'specs_write(verb="note", target="{spec}", subject="{subject}", '
-            f'text="<fact, effect, suggestion>", refs=[{json.dumps(ident)}])')
+            f'text="{model.PLACEHOLDER}", refs=[{json.dumps(ident)}])')
     return {"noteHint": f"{ident} is due {milestone['due']} and spec {spec} serves it. If the PO "
                         f"could act on what you just learned, write it now: {call}; then "
                         "specs_external(verb=\"push\"). Three sentences at most, no e-mail or "

@@ -371,11 +371,14 @@ def _record_abandon(repo: str, window: dict, reason: str) -> dict:
     the activity feed. A failure is reported, never raised: the window is closed already."""
     from quenching.git.pull import _Quiet
     from quenching.specs.commands.task import cmd_discover
+    from quenching.specs.notehint import muted
 
     quiet = _Quiet()
     line = f"release window abandoned (opened {window.get('openedAt')}): {reason}"
     try:
-        code = cmd_discover(SimpleNamespace(spec=window["spec"], text=line, json=True), repo, quiet)
+        with muted():
+            code = cmd_discover(SimpleNamespace(spec=window["spec"], text=line, json=True),
+                                repo, quiet)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": str(exc)}
     return {"ok": True} if code == 0 else {

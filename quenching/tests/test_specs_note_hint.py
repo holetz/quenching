@@ -11,7 +11,9 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_notes as notes_suite
+from quenching.git import window
 from quenching.mcp import catalog, grouped
+from quenching.specs import store_loan
 
 SOON = (dt.date.today() + dt.timedelta(days=5)).isoformat()
 MILESTONES = [{"id": "beta-launch", "name": "Beta launch", "due": SOON},
@@ -113,6 +115,38 @@ class Hints(notes_suite.Store):
             with mock.patch("quenching.specs.commands.notes.now_utc", return_value=old):
                 self.note(self.a, "1", text, agent=True)
         self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+
+    def test_the_hint_s_placeholder_is_no_note(self):
+        code, got = self.run_cli(self.a, "note", "1", "--subject", "milestone", "--json", "--",
+                                 "<fact, effect, suggestion>", agent=True)
+        self.assertEqual((2, "sp-note-invalid"), (code, got["code"]), got)
+        self.assertEqual([], self.texts(self.a))
+
+    def test_a_base_red_carries_none_and_spends_none(self):
+        self.linked()
+        self.assertNotIn("noteHint", self.verb("discover", "1", "BASE-RED: x fails on develop"))
+        self.assertIn("noteHint", self.verb("discover", "1", "decision: the scope grew"))
+
+    def test_a_hint_nobody_reads_is_not_spent(self):
+        self.linked()
+        env = {"QUENCHING_AGENT": "1"}
+        window_of = {"spec": "1", "openedAt": "2026-01-01T00:00:00Z"}
+        for unread in (lambda: window._record_abandon(self.a, window_of, "why"),
+                       lambda: store_loan.verb(self.a, ["discover", "1", "--", "a finding"])):
+            with mock.patch.dict(os.environ, env):
+                unread()
+        self.assertIn("noteHint", self.verb("discover", "1", "a finding"))
+
+    def test_a_broken_memory_is_no_memory(self):
+        self.linked()
+        path = os.path.join(self.a, ".git", "quenching-note-hints.json")
+        for held in ("[" * 100_000, "[1]", "junk", '{"1": "zzz"}', '{"1": 5}',
+                     '{"1": "2999-01-01T00:00:00Z"}'):
+            with self.subTest(held[:40]):
+                with open(path, "w") as handle:
+                    handle.write(held)
+                self.assertIn("noteHint", self.verb("discover", "1", "a finding"))
+                self.assertNotIn("noteHint", self.verb("discover", "1", "another"))
 
     def test_the_hint_writes_no_note(self):
         self.linked()
