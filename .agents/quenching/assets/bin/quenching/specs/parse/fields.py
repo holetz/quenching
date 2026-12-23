@@ -72,6 +72,9 @@ def _domain_length(part: str, start: int) -> int:
     """How far the domain at `start` of an address runs, or 0 where there is none. It is read up
     to the first invisible character and again without any: either reading is enough."""
     found = _DOMAIN.match(part, start).group()
+    # No dot, no domain: the cheap way out of a text full of `@`, with one of these at each.
+    if "." not in found:
+        return 0
     seen = _UNSEEN.split(found, maxsplit=1)[0].rstrip("._-")
     whole = _UNSEEN.sub("", found).rstrip("._-")
     if _names_a_person(whole):
@@ -84,12 +87,13 @@ def _addresses(part: str):
     flipped, end = part[::-1], 0
     at = part.find("@")
     while at >= 0:
-        start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
         length = _domain_length(part, at + 1)
-        # `end == at`: the address before read into this one's local part (`a@x.combob@y.org`).
-        if length and (start < at or end == at > 0):
-            end = at + 1 + length
-            yield start, end
+        if length:
+            start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
+            # `end == at`: the address before read into this one's local part (`a@x.combob@y.org`).
+            if start < at or end == at > 0:
+                end = at + 1 + length
+                yield start, end
         at = part.find("@", at + 1)
 
 

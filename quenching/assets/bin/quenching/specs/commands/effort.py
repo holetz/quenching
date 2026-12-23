@@ -178,9 +178,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
                            record=name)
 
-    from quenching.mcp import server      # deferred: `rank` imports this module
-    # A tool call is an agent run whatever the server's environment says.
-    agent = server.in_tool_call() or roles.is_agent_run()
+    agent = roles.is_agent_run()
     spoken = args.by == effort.SPOKEN_BY
     if agent and not spoken:
         refused = _pinned_refusal(args, out, info, touched)
