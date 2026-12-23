@@ -276,23 +276,45 @@ def create(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str,
     return {"milestone": ident}
 
 
+def _unmoved(verb: Verb, ctx: PortalContext, argv: tuple[str, ...], code: str, message: str) -> None:
+    """Run a write that names what it expects to find; the store saying otherwise is the 409 `code`."""
+    try:
+        verb(ctx, *argv)
+    except Refused as refused:
+        if refused.code != "sp-milestone-changed":
+            raise
+        raise Refused(409, code, message) from refused
+
+
+_ORDER_CHANGED = "a ordem dos marcos mudou desde que você a carregou; ela foi recarregada, tente de novo"
+_DATE_CHANGED = "a data deste marco mudou desde que você a carregou; feche, confira a data nova e mude de novo"
+
+
 def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Move the date of a milestone; the reason goes to its history."""
+    """Move the date of a milestone; the reason goes to its history. `was` is the date the screen showed: a date
+    that is no longer that one refuses with 409."""
     ident, due, why = milestone_id(body.get("milestone")), _due(body), _value(body, "why")
+    was = body.get("was")
+    if not isinstance(was, str) or (was and not _DAY.match(was)):
+        raise Refused(422, "sp-portal-bad-input", "`was` é a data que a tela mostrava, ou vazio")
     if not any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
         raise Refused(404, "sp-unknown-milestone", f"não há marco `{ident}`")
-    verb(ctx, "milestone-set", ident, f"--due={due}", f"--why={why}")
+    _unmoved(verb, ctx, ("milestone-set", ident, f"--due={due}", f"--why={why}", f"--expect-due={was}"),
+             "sp-portal-date-changed", _DATE_CHANGED)
     return {"milestone": ident}
 
 
 def reorder(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Write the leadership's order, `order` first to last, refusing with 409 when the places moved since `version`."""
+    """Write the leadership's order, `order` first to last, refusing with 409 when the places moved since `version`:
+    in this clone's view here, and in the store's newest one inside the write."""
     order = body.get("order")
     if (not isinstance(order, list) or not order or len(order) > 200 or len(set(map(str, order))) != len(order)
             or not all(isinstance(i, str) and _ID.match(i) for i in order)):
         raise Refused(422, "sp-portal-bad-input", "`order` é a lista dos marcos, do primeiro ao último, sem repetir")
-    if order_version(verb(ctx, "milestones").get("milestones") or []) != body.get("version"):
-        raise Refused(409, "sp-portal-order-changed",
-                      "a ordem dos marcos mudou desde que você a carregou; ela foi recarregada, tente de novo")
-    verb(ctx, "milestone-order", ",".join(order))
+    held = verb(ctx, "milestones").get("milestones") or []
+    if order_version(held) != body.get("version"):
+        raise Refused(409, "sp-portal-order-changed", _ORDER_CHANGED)
+    places = ",".join(f"{m['id']}:{m['order']}" for m in held if m.get("order"))
+    _unmoved(verb, ctx, ("milestone-order", ",".join(order), f"--expect-order={places}"),
+             "sp-portal-order-changed", _ORDER_CHANGED)
     return {"order": order}

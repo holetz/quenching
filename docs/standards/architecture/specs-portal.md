@@ -272,7 +272,10 @@ project reaches.
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
 `milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`), `milestone-order`
 (`milestone-order`, `prioritize`; `order` and the `version` of the screen, a moved order being
-`409 sp-portal-order-changed`, and a store refusal that names a lost race being 409 as well), `milestone-link` (`milestone <spec> --add`,
+`409 sp-portal-order-changed`, and a store refusal that names a lost race being 409 as well). The order and the date are
+compared inside the store write, on every retry over a newer view (`milestone-order --expect-order`, `milestone-set
+--expect-due`), so a write that lost the race writes nothing (`sp-portal-order-changed`, `sp-portal-date-changed`; the
+screen sends `was`, the date it showed), `milestone-link` (`milestone <spec> --add`,
 `plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
 `epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and

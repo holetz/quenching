@@ -15,7 +15,7 @@ from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import backends as backends_mod
-from quenching.specs import store_loan
+from quenching.specs import elements, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -418,6 +418,49 @@ class Leadership(git_store.GitStoreFixture):
         self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
         self.assertEqual([m["id"] for m in self.read()["milestones"]], ["b", "a"])
 
+    def other_clone(self):
+        """A second writer on the same remote, whose writes this clone has not fetched."""
+        root = find_repo_root(os.path.realpath(self.clone("b")))
+        os.makedirs(os.path.join(root, ".agents"), exist_ok=True)
+        shutil.copy(os.path.join(self.root, ".agents", "quenching.json"), os.path.join(root, ".agents"))
+
+        def run(*argv):
+            code, payload = store_loan.verb(root, list(argv))
+            self.assertEqual(code, 0, payload)
+        return run
+
+    def remote_element(self, ident):
+        return json.loads(self.remote_file(elements.element_path("milestone", ident)))
+
+    def test_an_order_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
+        other = self.other_clone()
+        version = self.read()["version"]
+        other("milestone-order", "b,a")
+        tip = self.remote_tip()
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
+        self.assertEqual(self.remote_tip(), tip)
+        self.assertEqual([self.remote_element(i)["order"] for i in ("b", "a")], [1, 2])
+
+    def test_a_date_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
+        other = self.other_clone()
+        was = self.read()["selected"]["due"]
+        other("milestone-set", "a", "--due=2099-05-05", "--why=Cliente adiou")
+        tip = self.remote_tip()
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x", "was": was})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
+        self.assertEqual(self.remote_tip(), tip)
+        self.assertEqual(self.remote_element("a")["due"], "2099-05-05")
+
+    def test_the_cli_without_an_expected_value_still_writes_over_a_newer_store(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-order", "b,a")
+        self.cli("milestone-order", "a,b")
+        self.assertEqual([self.remote_element(i)["order"] for i in ("a", "b")], [1, 2])
+
     def test_a_bad_order_refuses_before_any_verb(self):
         for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):
             with self.subTest(order=order), self.assertRaises(pm.Refused) as caught:
@@ -436,13 +479,14 @@ class Leadership(git_store.GitStoreFixture):
 
         with self.assertRaises(pm.Refused) as caught:
             portfolio.Portfolio(loan=Lost()).milestone_date(
-                self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x"})
+                self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x", "was": "2099-01-10"})
         self.assertEqual(caught.exception.status, 409)
 
     def test_a_new_date_needs_a_reason_and_the_history_shows_the_old_one(self):
         with self.assertRaises(pm.Refused):
             self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01"})
-        self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "Fornecedor atrasou"})
+        self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "Fornecedor atrasou",
+                                             "was": "2099-01-10"})
         newest = self.read()["selected"]["history"][0]
         self.assertEqual((newest["label"], newest["from"], newest["to"], newest["why"]),
                          ("Data", "2099-01-10", "2099-03-01", "Fornecedor atrasou"))
