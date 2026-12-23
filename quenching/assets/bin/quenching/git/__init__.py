@@ -21,6 +21,7 @@ from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.backmerge import cmd_back_merge
 from quenching.git.base import cmd_base
+from quenching.git.builds import cmd_builds
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
@@ -50,11 +51,12 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
             "release": cmd_release, "inventory": cmd_inventory,
             "promotion-branch": cmd_promotion_branch, "window": cmd_window,
-            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge}
+            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge,
+            "builds": cmd_builds}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity", "inventory", "hotfix-checks")
+              "identity", "inventory", "hotfix-checks", "builds")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -121,6 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--full", action="store_true",
                     help="also print the assessed worktrees, held slots, manifest and groups "
                          "(the default JSON: the result and their counts)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares: list each "
+                                        "one's children with sizes; remove only the listed "
+                                        "paths named by --delete")
+    sp.add_argument("--delete", action="append", metavar="PATH",
+                    help="remove this listed path, after the human confirmed it; repeat for each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
