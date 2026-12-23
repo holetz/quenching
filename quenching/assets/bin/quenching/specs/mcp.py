@@ -164,6 +164,8 @@ FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 
 def _status(args: dict) -> list[str]:
     fields = args.get("fields")
+    if isinstance(fields, str):   # comma-separated, as the CLI's `--fields`
+        fields = [path.strip() for path in fields.split(",")]
     if fields is None:
         picked = []
     elif isinstance(fields, list) and fields and all(
@@ -200,11 +202,12 @@ def _show(args: dict) -> list[str]:
 
 def _headings(args: dict) -> str | None:
     """`headings` as the CLI's one comma-separated argument, given a string or a list of headings."""
+    key = "headings"
     if args.get("heading") is not None:
         if args.get("headings") is not None:
             raise ToolArgs("give `headings` or `heading`, not both")
-        return _text(args, "heading")
-    value = args.get("headings")
+        key = "heading"
+    value = args.get(key)
     if isinstance(value, str) and value.lstrip().startswith("["):
         # a client often sends the list serialized as a string: read it as the list
         try:
@@ -214,12 +217,12 @@ def _headings(args: dict) -> str | None:
         if isinstance(decoded, list):
             value = decoded
     if not isinstance(value, list):
-        return _text(args, "headings")
+        return _text(args, key)
     if len(value) > MAX_SECTIONS:
-        raise ToolArgs(f"`headings` takes at most {MAX_SECTIONS} headings")
-    items = [_text({"headings": item}, "headings", True) for item in value]
+        raise ToolArgs(f"`{key}` takes at most {MAX_SECTIONS} headings")
+    items = [_text({key: item}, key, True) for item in value]
     if any("," in item for item in items):
-        raise ToolArgs("a heading in the `headings` list cannot carry a comma")
+        raise ToolArgs(f"a heading in the `{key}` list cannot carry a comma")
     return ",".join(items) or None
 
 
@@ -260,7 +263,8 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True)] + _contract(args)
+    effort = ["--effort"] if _flag(args, "effort") else []
+    return ["status", "--epic", _id(args, "epic", True), *effort] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -339,7 +343,8 @@ TOOLS: dict[str, tuple] = {
         _schema({"spec": SPEC, "headings": {"type": ["string", "array"],
                                             "items": {"type": "string"},
                                             "maxItems": MAX_SECTIONS},
-                 "heading": {"type": "string", "description": "one heading, as `headings`"},
+                 "heading": {"type": ["string", "array"], "items": {"type": "string"},
+                             "maxItems": MAX_SECTIONS, "description": "same as `headings`"},
                  "moment": {"type": "string", "enum": list(MOMENTS)},
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
@@ -358,7 +363,10 @@ TOOLS: dict[str, tuple] = {
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
-        _schema({"epic": SPEC, **CONTRACT}, ["epic"]), _epic, None),
+        _schema({"epic": SPEC, **CONTRACT,
+                 "effort": {"type": "boolean", "description":
+                            "also the effort totals (reads the whole store)"}}, ["epic"]),
+        _epic, None),
 }
 
 
@@ -471,26 +479,44 @@ def _record_name(args: dict) -> str:
 
 
 def _approved_by(args: dict) -> str:
-    """`by` of an `approved` stamp: `human` unless the call names who else decided."""
-    if _record_name(args) != "approved":
-        if args.get("by") is not None:
-            raise ToolArgs("`by` belongs to `approved`; another record carries it in `fields`")
-        return ""
-    return _choice(args, "by", APPROVED_BY) or "human"
+    """`by` of an `approved` stamp, beside `name` or in `fields`: `human` unless the call names who
+    else decided. `fields` carries nothing else but today's `date`, which the server writes."""
+    by, fields = _choice(args, "by", APPROVED_BY), args.get("fields")
+    if fields is None:
+        return by or "human"
+    if (not isinstance(fields, dict) or not fields or set(fields) - {"by", "date"}
+            or not all(isinstance(value, str) for value in fields.values())):
+        raise ToolArgs("`approved` takes in `fields` only `by` and today's `date`: pass `by` "
+                       f"beside `name` ({', '.join(APPROVED_BY)}; default human, asked through "
+                       "the client)")
+    if "date" in fields and fields["date"].strip() != date.today().isoformat():
+        raise ToolArgs("`approved` is dated today by the server: leave `date` out")
+    inside = _choice(fields, "by", APPROVED_BY)
+    if by and inside and by != inside:
+        raise ToolArgs("`by` and `fields.by` differ: give `by`")
+    return by or inside or "human"
+
+
+def _by_as_field(args: dict) -> dict:
+    """A free record's `by`, sent beside `name`, read as `fields.by`."""
+    by, fields = _text(args, "by"), args.get("fields")
+    if not by or not (fields is None or isinstance(fields, dict)):
+        return args
+    fields = fields or {}
+    if "by" in fields and str(fields["by"]).strip() != by:
+        raise ToolArgs("`by` and `fields.by` differ: give one")
+    return {**args, "fields": {**fields, "by": by}}
 
 
 def _w_record(args: dict) -> list[str]:
     name = _record_name(args)
-    by = _approved_by(args)
     if name == "approved":
-        if args.get("fields") is not None:
-            raise ToolArgs("`approved` takes no `fields`: pass `by` beside `name` "
-                           f"({', '.join(APPROVED_BY)}; default human, asked through the client); "
-                           "the server writes the date")
+        by = _approved_by(args)
         return ["record", _id(args, "spec", True), name,
                 "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
                 *_override(args)]
-    argv = ["record", _id(args, "spec", True), name, *_rec_fields(args), *_override(args)]
+    argv = ["record", _id(args, "spec", True), name, *_rec_fields(_by_as_field(args)),
+            *_override(args)]
     if args.get("supersede") is not None:
         if name != "branch":
             raise ToolArgs("`supersede` moves only `branch.work`")
@@ -660,7 +686,7 @@ WRITES: dict[str, tuple] = {
                  "scope": {"type": "string", "enum": list(SCOPES)}, "sections": SECTIONS},
                 ["spec"]), _w_section, _w_section_stdin, None, None),
     "specs_record": (
-        "Merge fields into ONE record. `approved` takes no fields and only stamps a spec that met "
+        "Merge fields into ONE record. `approved` only stamps a spec that met "
         "the ready gate: with `by` human (the default) it asks the human first and writes date "
         "and by=human after the confirmation; `by` human-in-context (the human already said go "
         "in this conversation, never inferred) and `by` session or orchestrator-forced (no human) "
@@ -670,8 +696,9 @@ WRITES: dict[str, tuple] = {
         _schema({"spec": SPEC, "name": {"type": "string",
                                          "enum": list(FREE_RECORDS + GATED_RECORDS)},
                  "fields": {"type": "object"},
-                 "by": {"type": "string", "enum": list(APPROVED_BY),
-                        "description": "approved only: who decided (default human)"},
+                 "by": {"type": "string",
+                        "description": f"`approved`: {', '.join(APPROVED_BY)} (default human); "
+                                       "else `fields.by`"},
                  "supersede": {"type": "string",
                                "description": "branch only: why the branch was rebuilt"},
                  **OVERRIDE},
@@ -1106,15 +1133,21 @@ def _reject_unknown(schema: dict, args: dict) -> None:
 
 
 # The specs tools' synonyms, as `catalog.SYNONYMS` for the catalog's rows.
-SYNONYMS = {"specs_task": {"sha": "commit"}}
+SYNONYMS = {"specs_task": {"sha": "commit"}, "specs_epic_progress": {"spec": "epic"}}
+
+
+def _canonical(name: str, args: dict) -> dict:
+    """`args` with this tool's synonyms renamed to its own argument names."""
+    if name not in SYNONYMS or not isinstance(args, dict):
+        return args
+    from quenching.mcp import catalog   # lazy: the catalog imports this module
+    return catalog.canonical(SYNONYMS[name], args)
 
 
 def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict, bool]:
     _, schema, build, stdin, gate, pre = WRITES[name]
     try:
-        if name in SYNONYMS and isinstance(args, dict):
-            from quenching.mcp import catalog   # lazy: the catalog imports this module
-            args = catalog.canonical(SYNONYMS[name], args)
+        args = _canonical(name, args)
         _reject_unknown(schema, args)
         root = server.call_root(args, root, repository=True)
         argv = build(args)
@@ -1162,6 +1195,7 @@ def call_tool(name: str, args: dict, root: str,
     try:
         if name == "specs_show" and isinstance(args, dict) and set(args) & set(SECTION_NAMES):
             raise ToolArgs(f"`show` reads no section; call {_section_call(args)}")
+        args = _canonical(name, args)
         _reject_unknown(schema, args)
         root = server.call_root(args, root)
         argv = build(args)

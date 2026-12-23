@@ -28,6 +28,7 @@ AGENT_MAX = 7 * 24 * 60
 # The one authority an agent may claim: a person said the value in the conversation.
 SPOKEN_BY = "human-in-context"
 NO_BASIS = "no basis"
+UNDERESTIMATES = "the range is known to underestimate"
 # The history: the latest measured specs, and the fewest of them that give a number.
 RECENT, MIN_GROUP = 200, 10
 BUCKETS = ((1, 3, "1-3"), (4, 7, "4-7"), (8, None, "8+"))
@@ -272,24 +273,34 @@ def _warnings(pool: list[dict], complexity: str | None, tasks: str | None, metho
         if band and band["samples"] >= MIN_GROUP and band["p85Coverage"] < COVERED[0]:
             short.append(f"{band['p85Coverage']:.0%} of {band['samples']} at {cut}")
     if short:
-        found.append(f"the range is known to underestimate {tasks} tasks: the p85 covered only "
+        found.append(f"{UNDERESTIMATES} {tasks} tasks: the p85 covered only "
                      f"{' and '.join(short)}")
     return found
 
 
-def estimate(rows: list[dict], info: dict) -> dict:
+def _replayed(others: list[dict], memo: dict) -> tuple:
+    """`(backtest, ratios)` of one history, computed once per `memo`."""
+    if "all" not in memo:
+        test = backtest(others)
+        memo["all"] = test, _ratios(_cases(others, "departure"), test["method"])
+    return memo["all"]
+
+
+def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     """The agent history of one spec. `minutes` is the p50; with fewer than `MIN_GROUP` measured
-    specs every number is None."""
+    specs every number is None. A caller asking about several specs of one history passes the
+    same `memo`, so it is replayed once."""
     others = _others(rows, info)
     pool = others[-RECENT:]
     if len(pool) < MIN_GROUP:
         return {"minutes": None, **dict.fromkeys(RANGE), "samples": len(pool), "examples": [],
                 "warnings": []}
     complexity, tasks = complexity_of(info), bucket_of(info)
-    test = backtest(others)
+    shared = memo if memo is not None and len(others) == len(rows) else {}
+    test, ratios = _replayed(others, shared)
     method = test["method"]
     group, peers, fell_back = _peers(method, pool, complexity, tasks)
-    factors = _factors(method, _ratios(_cases(others, "departure"), method), tasks)
+    factors = _factors(method, ratios, tasks)
     p50, p85 = _scaled(_quantiles(peers), factors)
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
@@ -297,6 +308,20 @@ def estimate(rows: list[dict], info: dict) -> dict:
             "examples": examples,
             "warnings": _warnings(pool, complexity, tasks, method, fell_back, test),
             "backtest": test}
+
+
+def estimator(rows):
+    """`info → estimate` over one history. `rows` may be a function: it is called, once, on the
+    first spec asked about."""
+    memo: dict = {}
+    held: list = []
+
+    def one(info: dict) -> dict:
+        if not held:
+            held.append(rows() if callable(rows) else rows)
+        return estimate(held[0], info, memo)
+
+    return one
 
 
 def agent_view(rec, history: dict | None = None) -> dict:
@@ -335,6 +360,86 @@ def effort_of(info: dict, history: dict | None = None) -> dict:
     history = history or {}
     return {"agent": agent_view(fm.get(AGENT_RECORD), history.get("agent")),
             "human": human_view(fm.get(HUMAN_RECORD), history.get("human"))}
+
+
+def _measured_minutes(fm: dict) -> float | None:
+    rec = fm.get("agentTime")
+    try:
+        minutes = float(rec.get("total")) if isinstance(rec, dict) else 0.0
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return minutes if MEASURED_MIN <= minutes <= AGENT_MAX else None
+
+
+def spec_minutes(info: dict, history=None) -> dict:
+    """What one spec brings to a total, `{done, agent, human, range}`: a concluded one the time
+    measured, an open one the value that stands (the fixed one, else the history's p50, with its
+    estimate in `range`). None is no basis."""
+    fm = info.get("frontmatter") or {}
+    done = info.get("phase") == "archive" and is_done(fm)
+    spread = None
+    if done:
+        agent = _measured_minutes(fm)
+    else:
+        agent = agent_view(fm.get(AGENT_RECORD))["minutes"]
+        if agent is None and history:
+            got = history(info)
+            agent, spread = got["minutes"], got if got["minutes"] is not None else None
+    return {"done": done, "agent": agent, "human": human_view(fm.get(HUMAN_RECORD))["total"],
+            "range": spread}
+
+
+def _side(rows: list[tuple], side: str) -> dict:
+    """`{minutes, done, ahead, noBasis}` of one side; a sum over nothing based is None, never 0."""
+    def add(values):
+        return round(sum(values)) if values else None
+    based = [r for _, r in rows if r[side] is not None]
+    return {"minutes": add([r[side] for r in based]),
+            "done": add([r[side] for r in based if r["done"]]),
+            "ahead": add([r[side] for r in based if not r["done"]]),
+            "noBasis": len(rows) - len(based)}
+
+
+def totals(rows: list[tuple]) -> dict:
+    """`{specs, agent, human}` over `(id, spec_minutes)` pairs, one per spec of a scope. The two
+    sides are never added. The agent's sum is of p50s; its p85s are not summed: the widest one is
+    `largestRange`, with the history's `method` and, where most of the total sits in a task band
+    the history underestimates, its warning."""
+    agent, ranged = _side(rows, "agent"), [(i, r) for i, r in rows if r["range"]]
+    spread = [(r["range"]["p85"], r["range"]["p50"], i) for i, r in ranged]
+    widest = max(spread, key=lambda s: s[0]) if spread else None
+    short = [(r["agent"], w) for _, r in ranged for w in r["range"]["warnings"]
+             if w.startswith(UNDERESTIMATES)]
+    warnings = []
+    if short and sum(m for m, _ in short) * 2 > (agent["minutes"] or 0):
+        warnings = [f"most of the agent total ({round(sum(m for m, _ in short))} of "
+                    f"{agent['minutes']} min) is in a band the history underestimates",
+                    *sorted({w for _, w in short})]
+    return {"specs": len(rows),
+            "agent": {**agent, "estimated": len(ranged),
+                      "method": ranged[0][1]["range"]["method"] if ranged else None,
+                      "largestRange": {"id": widest[2], "p50": widest[1], "p85": widest[0]}
+                      if widest else None,
+                      "warnings": warnings},
+            "human": _side(rows, "human")}
+
+
+def totals_text(total: dict) -> str:
+    """The lines a total is printed in: agent and attention apart, no basis as a count."""
+    def side(name, held):
+        if held["minutes"] is None:
+            return f"{name} {NO_BASIS} ({held['noBasis']} of {total['specs']} specs)"
+        parts = f"done {held['done'] or 0}, ahead {held['ahead'] or 0}"
+        return (f"{name} {held['minutes']} min ({parts}; {NO_BASIS} in {held['noBasis']} of "
+                f"{total['specs']} specs)")
+    agent = total["agent"]
+    line = f"  effort: {side('agent', agent)}"
+    if agent["estimated"]:
+        wide = agent["largestRange"]
+        line += (f" [sum of p50, method {agent['method']}; widest range p50 {wide['p50']} · p85 "
+                 f"{wide['p85']} min, #{wide['id']}]")
+    return "\n".join([line, f"  {side('attention', total['human'])}",
+                      *(f"  warning: {w}" for w in agent["warnings"])])
 
 
 def range_text(view: dict) -> str:

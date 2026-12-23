@@ -272,6 +272,9 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--effort", action="store_true",
+                    help="with --epic: the agent and attention totals of its stories (reads the "
+                         "whole store)")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
@@ -811,6 +814,11 @@ def _add_inspection(sub) -> None:
     _add_okrs(sub)
     _add_projects(sub)
     _add_notes(sub)
+    sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
+                                                 "task, open question or decision) and its "
+                                                 "attention minutes"))
+    sp.add_argument("--person", help="a person id, handle or @me")
+
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -1085,6 +1093,7 @@ DISPATCH: dict = _LazyDispatch({
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
+    "waiting": "quenching.specs.commands.effort:cmd_waiting",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "note": "quenching.specs.commands.notes:cmd_note",
     "notes": "quenching.specs.commands.notes:cmd_notes",
