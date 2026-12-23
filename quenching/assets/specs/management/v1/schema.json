@@ -3,13 +3,13 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.16.0",
+  "x-version": "1.17.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects), `noteList` (cq specs notes); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -153,6 +153,7 @@
         },
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
+        "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792)", "properties": {"open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},
         "tags": {"type": "array", "items": {"type": "string"}},
@@ -821,6 +822,40 @@
         "unresolved": {"type": "array", "items": {"type": "string"}},
         "foreign": {"type": "array", "items": {"type": "string"}, "description": "members of another repository the scope lists and does not count"},
         "unresolvedMilestones": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "note": {
+      "type": "object",
+      "description": "One note on a spec, a milestone or a project (spec 2792). `author` is a person id or null, `agent` says an agent run wrote it. `unread` is for the payload's reader and `open` marks a question or decision no person replied to.",
+      "required": ["id", "at", "author", "agent", "subject", "target", "refs", "text", "replyTo"],
+      "properties": {
+        "id": {"type": "string"},
+        "at": {"type": "string"},
+        "author": {"type": ["string", "null"]},
+        "agent": {"type": "boolean"},
+        "subject": {"type": "string"},
+        "target": {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"enum": ["spec", "milestone", "project"]}, "id": {"$ref": "#/$defs/id"}}},
+        "refs": {"type": "array", "items": {"type": "string"}},
+        "text": {"type": "string"},
+        "replyTo": {"type": ["string", "null"]},
+        "unread": {"type": "boolean"},
+        "open": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "noteList": {
+      "type": "object",
+      "description": "The store's notes, filtered, oldest first (`cq specs notes`, spec 2792). `reader` is whose read marks `unread` follows: `single` when `specs.people` is empty, `id` null when the directory does not know the current identity.",
+      "required": ["schema", "version", "kind", "ok", "reader", "count", "notes"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "noteList"},
+        "ok": {"type": "boolean"},
+        "reader": {"type": "object", "required": ["id", "single"], "properties": {"id": {"type": ["string", "null"]}, "single": {"type": "boolean"}}},
+        "count": {"type": "integer"},
+        "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}}
       },
       "additionalProperties": true
     },

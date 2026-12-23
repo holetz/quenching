@@ -127,7 +127,7 @@ class TheAction(unittest.TestCase):
             self.assertIsNone(action_of(cmd, ns(value="x", set=["a=b"], name="priority")), cmd)
 
     def test_every_guarded_verb_carries_the_override(self):
-        self.assertEqual({"new", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
+        self.assertEqual({"new", "note", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
 
@@ -331,6 +331,12 @@ class TheChokePoint(GitStoreFixture):
 
     def priority(self) -> dict | None:
         return GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("priority")
+
+    def test_a_note_is_a_capture(self):
+        self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"capture": ["po"]},
+                                                         "agents": "enforce"}})
+        code, obj, _ = self.run_cli("note", "1", "--subject", "risk", "--json", "--", "x")
+        self.assertEqual((2, "sp-role-forbidden", "capture"), (code, obj["code"], obj["action"]))
 
     def test_out_of_role_refuses_and_writes_nothing(self):
         code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")

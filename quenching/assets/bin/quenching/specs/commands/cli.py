@@ -491,6 +491,41 @@ def _add_projects(sub) -> None:
     _add_contract(sp)
 
 
+# `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
+# the two equal).
+NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
+
+
+def _add_notes(sub) -> None:
+    sp = add_json(sub.add_parser("note", help="write one note on a spec, a milestone or a project, "
+                                              "or reply to one; public where the store is"))
+    target = sp.add_argument("target", help="a spec id, a milestone id or a project id; "
+                                            "`milestone:` or `project:` before it when an id "
+                                            "serves both")
+    target.spec_id = True       # the catalog publishes it as string or integer
+    sp.add_argument("text", help="one short text, at most 600 characters, with no e-mail")
+    sp.add_argument("--subject", required=True, choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--refs", action="append", help="item ids the note cites, comma-separated")
+    sp.add_argument("--reply", metavar="ID", help="the note this one replies to, same target")
+
+    sp = add_json(sub.add_parser("notes", help="the notes of the store, filtered; reading marks "
+                                               "nothing"))
+    sp.add_argument("--unread", action="store_true", help="only the ones the current person has "
+                                                          "not marked read")
+    sp.add_argument("--open", action="store_true", help="only the questions and decisions no "
+                                                        "person replied to")
+    sp.add_argument("--since", help="`7d`, `2w`, YYYY-MM-DD or an ISO timestamp")
+    sp.add_argument("--subject", choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--author", help="a person id, handle or @me")
+    sp.add_argument("--spec", help="only the notes on this spec")
+    sp.add_argument("--milestone", help="only the notes on this milestone")
+    sp.add_argument("--project", help="only the notes on this project")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("note-read", help="mark notes read for the current person"))
+    sp.add_argument("ids", nargs="+", help="note ids, the ones that were shown")
+
+
 def _add_record_promote_task(sub) -> None:
     sp = add_json(sub.add_parser("record", help="read or merge ONE frontmatter record"))
     sp.add_argument("spec")
@@ -727,6 +762,7 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     _add_okrs(sub)
     _add_projects(sub)
+    _add_notes(sub)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -993,6 +1029,9 @@ DISPATCH: dict = _LazyDispatch({
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
+    "note": "quenching.specs.commands.notes:cmd_note",
+    "notes": "quenching.specs.commands.notes:cmd_notes",
+    "note-read": "quenching.specs.commands.notes:cmd_note_read",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
     "context": "quenching.specs.commands.context:cmd_context",
