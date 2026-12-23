@@ -151,6 +151,7 @@ GIT_OTHER = {
     "back-merge": (CODE, ["back-merge"]),
     "release draft": (CODE, ["release", "draft", "9.9.9"]),
     "release tag": (CODE, ["release", "tag", "9.9.9"]),
+    "release push": (CODE, ["release", "push", "9.9.9"]),
     "release publish": (CODE, ["release", "publish", "9.9.9"]),
 }
 

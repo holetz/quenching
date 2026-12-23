@@ -6,7 +6,11 @@ reaches the provider's own release surface (spec 2630).
   `<from>` lacks, and one line per merge of `<from>..<to>` with its PR number and spec id. Without `--write` it only prints; with it, it writes `CHANGELOG.md`.
 * `tag` commits `CHANGELOG.md` alone on the primary branch (`QUENCHING_RELEASE=1`, the only direct
   write the branch-protection githooks let through) and creates the annotated tag whose message is
-  the entry. It never pushes: publishing is the caller's, after it.
+  the entry. It never pushes: publishing is `push`'s.
+* `push` sends the primary branch and that tag in one `--atomic` push (spec 2872): only from the
+  clean primary, the entry present, the tag annotated and on HEAD, the version artifacts in lockstep
+  and the remote a fast-forward. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
+  nothing to push.
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
@@ -193,7 +197,72 @@ def cmd_tag(args) -> int:
                        step="tag", partial=committed and not undone, commit=commit)
     emit(args.json, {"ok": True, "version": version, "tag": version, "branch": primary,
                      "commit": commit, "committed": committed, "notes": body},
-         f"tagged {version} on {primary} ({commit[:7]}); push it, then `cq git release publish {version}`")
+         f"tagged {version} on {primary} ({commit[:7]}); `cq git release push {version}`, then "
+         f"`cq git release publish {version}`")
+    return OK
+
+
+def cmd_push(args) -> int:
+    from quenching.git.push import PUBLISH, remote_ok
+    from quenching.specs.release import lockstep_error
+    version = _version_ok(args)
+    if not version:
+        return _refuse(args.json, "git-release-bad-version", f"'{args.release_version}' is not shaped X.Y.Z")
+    repo = _repo(os.getcwd())
+    if not repo:
+        return _refuse(args.json, "git-release-no-repo", "not inside a git repository")
+    primary = _primary(repo)
+    current = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if current != primary:
+        return _refuse(args.json, "git-release-wrong-branch",
+                       f"this checkout is on '{current}', not the primary branch '{primary}'",
+                       branch=current, primaryBranch=primary)
+    code, status, err = _git_run(repo, "status", "--porcelain", "-z", "--untracked-files=all", raw=True)
+    if code != 0:
+        return _refuse(args.json, "git-release-git-failed", f"git status failed: {err.strip()}")
+    if status.strip("\0"):
+        paths = [record[1] for record in status_records(status)]
+        return _refuse(args.json, "git-release-dirty", "the tree is not clean: " + ", ".join(paths), paths=paths)
+    bare = version.removeprefix("v")
+    text = read_text(os.path.join(repo, CHANGELOG)) or ""
+    if not (has_entry(text, version) or has_entry(text, bare)):
+        return _refuse(args.json, "git-release-no-entry", f"CHANGELOG.md has no entry ## {version}")
+    drift = lockstep_error(repo, bare)
+    if drift:
+        return _refuse(args.json, "git-release-lockstep", drift)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    branch_ref, tag_ref = f"refs/heads/{primary}", f"refs/tags/{version}"
+    if _git_run(repo, "cat-file", "-t", tag_ref)[1].strip() != "tag":
+        return _refuse(args.json, "git-release-tag-missing", f"there is no annotated tag {version}",
+                       remedy=f"cq git release tag {version}")
+    if _git(repo, "rev-parse", f"{tag_ref}^{{commit}}").strip() != head:
+        return _refuse(args.json, "git-release-tag-not-head", f"the tag {version} is not on HEAD")
+    if not remote_ok(repo, args.remote):
+        return _refuse(args.json, "git-release-remote-unreadable", f"not a configured remote: {args.remote}")
+    code, out, err = _git_run(repo, "ls-remote", args.remote, branch_ref, tag_ref)
+    if code != 0:
+        return _refuse(args.json, "git-release-remote-unreadable", f"git could not read {args.remote}: {err.strip()}")
+    held = dict(line.split("\t")[::-1] for line in out.splitlines() if "\t" in line)
+    wanted = {branch_ref: head, tag_ref: _git(repo, "rev-parse", tag_ref).strip()}
+    if tag_ref in held and held[tag_ref] != wanted[tag_ref]:
+        return _refuse(args.json, "git-release-tag-conflict", f"{args.remote} holds another tag {version}")
+    if branch_ref in held and _git_run(repo, "merge-base", "--is-ancestor", held[branch_ref], head)[0] != 0:
+        return _refuse(args.json, "git-release-not-fast-forward",
+                       f"{args.remote}'s {primary} has commits this checkout does not: bring them in first")
+    missing = [ref for ref, sha in wanted.items() if held.get(ref) != sha]
+    base = {"ok": True, "version": version, "remote": args.remote, "commit": head, "pushed": missing}
+    if not missing:
+        message = f"nothing to push: {args.remote} already has {primary} at {head[:7]} and the tag {version}"
+        emit(args.json, {**base, "message": message}, message)
+        return OK
+    code, _, err = _git_run(repo, *PUBLISH, "push", "--atomic", "--porcelain", "--no-follow-tags", "--",
+                            args.remote, f"{branch_ref}:{branch_ref}", f"{tag_ref}:{tag_ref}",
+                            env={**os.environ, "QUENCHING_RELEASE": "1"})
+    if code != 0:
+        return emit_err(args.json, {"code": "git-release-push-refused", "exit": FINDINGS,
+                                    "message": f"push refused, nothing published: {err.strip()}"})
+    message = f"pushed {', '.join(missing)} to {args.remote}"
+    emit(args.json, {**base, "message": message}, message)
     return OK
 
 
@@ -248,7 +317,7 @@ def cmd_publish(args) -> int:
         return _refuse(args.json, "git-release-remote-unreadable", f"git could not read the tags of {args.remote}")
     if not present:
         return _refuse(args.json, "git-release-tag-unpushed", f"{args.remote} has no tag {tag}",
-                       remedy=f"QUENCHING_RELEASE=1 git push {args.remote} <primary> {tag}")
+                       remedy=f"cq git release push {tag} --remote {args.remote}")
     base = {"tag": tag, "provider": provider, "annotated": annotated, "notes": notes}
     if provider == "azure-boards":
         target = azure_target(_remote_url(repo, args.remote))
@@ -283,7 +352,7 @@ def _status(args) -> int:
     return cmd_status(args)
 
 
-ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "publish": cmd_publish, "status": _status}
+ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status}
 
 
 def cmd_release(args) -> int:
@@ -304,6 +373,11 @@ def add_parser(sub) -> None:
     pp = rel.add_parser("tag", help="on the primary branch: commit CHANGELOG.md alone and create the "
                                     "annotated tag whose message is the entry; never pushes")
     pp.add_argument("release_version", metavar="X.Y.Z", help="the tag to create")
+    pp.add_argument("--json", action="store_true", help="machine-readable output")
+    pp = rel.add_parser("push", help="from the clean primary branch: push it and the version's annotated "
+                                     "tag in one atomic push; a second run has nothing to push")
+    pp.add_argument("release_version", metavar="X.Y.Z", help="the tag on HEAD")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = rel.add_parser("publish", help="after the tag is pushed: a GitHub Release with the entry, or "
                                         "on Azure DevOps the tag's link")
