@@ -8,6 +8,7 @@ import {
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
+import { ProjetoView } from "/static/screens/portfolio/projeto.js";
 import { BASE, write, FormDialog } from "/static/screens/portfolio/common.js";
 const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 const HEALTH = { "on-time": ["No prazo", "ok"], risk: ["Em risco", "attention"], late: ["Atrasado", "critical"], undated: ["Sem meta", "neutral"] };
@@ -157,7 +158,11 @@ function Loose({ specs, epics, writable, onDone }) {
 }
 
 function PortfolioView({ tick }) {
-  const res = useResource(`${BASE}/portfolio`, tick);
+  const [project, setProject] = useState("");
+  const res = useResource(`${BASE}/portfolio${project ? "?project=" + encodeURIComponent(project) : ""}`, tick);
+  const [held, setHeld] = useState(null);   // a última leitura, para trocar de projeto sem apagar a tabela
+  const data = res.data || (res.loading ? held : null);
+  if (res.data && res.data !== held) setHeld(res.data);
   const [creating, setCreating] = useState(false);
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Portfólio" }]} title="Portfólio"
       lead="Épicos em ordem de prioridade, por time ou marco. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página."
@@ -167,7 +172,8 @@ function PortfolioView({ tick }) {
       onSubmit=${async (v) => { await write("epic-new", v); res.reload(); }}
       fields=${[{ name: "title", label: "Nome" }, { name: "problem", label: "Problema", type: "textarea" },
         ...(res.data.subjects.length ? [{ name: "subject", label: "Assunto", value: res.data.default_subject, options: res.data.subjects.map((s) => [s.id, s.name]) }] : [])]} />` : null}
-    <${ResourceView} resource=${res}>${(d) => html`
+    <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
+      ${d.projects.length ? html`<div class="toolbar"><${Select} label="Projeto" value=${project} all="Todos" options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="pf-project" /></div>` : null}
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">Consultando ${plural(d.checking, "PR", "PRs")} no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.</p>` : null}
       <${Epics} rows=${d.rows} milestones=${d.milestones} writable=${d.writable} allTeams=${d.teams} version=${d.version} onDone=${res.reload} />
@@ -175,8 +181,9 @@ function PortfolioView({ tick }) {
 }
 
 export default function PortfolioScreen({ view, item, tick }) {
-  const name = view === "gantt" || view === "marcos" ? view : "portfolio";
+  const name = ["gantt", "marcos", "projeto"].includes(view) ? view : "portfolio";
   return html`<div class="page" data-test="portfolio" data-view=${name}>
     ${name === "gantt" ? html`<${GanttView} tick=${tick} />` : name === "marcos" ? html`<${MarcosView} tick=${tick} item=${item} />`
+      : name === "projeto" ? html`<${ProjetoView} tick=${tick} item=${item} />`
       : html`<${PortfolioView} tick=${tick} />`}</div>`;
 }

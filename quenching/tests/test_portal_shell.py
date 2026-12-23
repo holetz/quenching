@@ -84,7 +84,7 @@ class Page(unittest.TestCase):
                                                      *(SHELL / "screens" / "portfolio").glob("*.js")])
         self.assertIn('const BASE = "/api/panels/portfolio"', text)
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
-        for view in ('"portfolio"', '"gantt"', '"marcos"'):
+        for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
         for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
                       '"epic-team"', '"rank"'):
@@ -94,6 +94,12 @@ class Page(unittest.TestCase):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)
         self.assertIn('"#/portfolio/marcos/"', (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
+
+    def test_the_board_opens_on_the_queue_and_keeps_the_choice(self):
+        board = (SHELL / "screens" / "tarefas.js").read_text("utf-8")
+        self.assertIn('["fila", "Fila"], ["step", "Etapa"]', board)
+        self.assertIn('return GROUPS.some(([id]) => id === found) ? found : "fila";', board)
+        self.assertIn('const GROUP_KEY = "portal-board-group";', board)
 
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}
