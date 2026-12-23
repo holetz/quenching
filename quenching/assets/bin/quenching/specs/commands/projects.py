@@ -9,7 +9,7 @@ from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
-from quenching.specs.commands.plan import _emit_json, _ids, scope_view, unknown
+from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, scope_view, unknown
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -164,14 +164,17 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
                                 f"`{printable(given['owner'])}` is no person of `specs.people`",
                                 given=given["owner"]))
         given["owner"] = person
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    if asked.get("add_milestones"):
+        fetch_first(backend)
+        cfg = load_config(root)
     known = {m["id"] for m in cfg["milestones"]}
     for milestone in asked.get("add_milestones", []):
         if milestone not in known:
             refusal = unknown("milestone", milestone, cfg)
             return out.emit_err(args.json, {**refusal, "exit": 2})
-    backend, err = open_backend(root)
-    if err:
-        return out.emit_err(args.json, err)
     composites: set[str] = set()
     if asked.get("add"):
         held = {str(s["id"]) for s in backend.list_specs(None)}

@@ -17,10 +17,12 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
+from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.epics import member_state, parse_items, presentation_level
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
+from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
 
 
@@ -146,10 +148,33 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     out = [{"spec": k, "title": str(index.infos[k]["frontmatter"].get("title") or ""),
             "reason": reason, "waitingOn": waiting, **scope[k]}
            for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
+    for row in out:
+        _say_abandoned(index, above, row)
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],
              "via": "epic", "because": ""} for ref in remote_open]
     return {"order": order, "ready": [r for r in rows if not r["after"]], "rows": rows,
             "leftOut": out, "remaining": len(stories) + len(remote_open), "cycle": cycle}
+
+
+def _say_abandoned(index: ScopeIndex, above: dict[str, set[str]], row: dict) -> None:
+    """A wait on an abandoned spec never ends by itself: `abandoned` names them, `exit` the way
+    out. The row stays `waiting`."""
+    def fm(key: str) -> dict:
+        return (index.infos.get(key) or {}).get("frontmatter") or {}
+
+    gone = [d for d in row["waitingOn"] if d in index.infos
+            and is_abandoned(index.infos[d]["phase"], fm(d).get("outcome"))]
+    if not gone:
+        return
+    ways = []
+    for dep in gone:
+        holders = [h for h in (row["spec"], *sorted(above.get(row["spec"], ())))
+                   if dep in deps_of(fm(h))]
+        ways.append(f"{dep} was abandoned: " + (
+            " and ".join(f"`cq specs depends --spec {h} --remove {dep}`" for h in holders)
+            if holders else f"remove the `after:` that asks for it"))
+    row["abandoned"] = gone
+    row["exit"] = "; ".join(ways) + " — depend on the spec that replaced it, if one did"
 
 
 def _cycle(edges: dict[str, list[str]]) -> list[str] | None:
@@ -229,7 +254,8 @@ def emit(args, out: Emitter, head: dict, built: dict, scoped: bool) -> int:
               + (f"  (after {', '.join(row['after'])})" if row["after"] else ""))
     for row in built["leftOut"]:
         print(f"  left out spec {row['spec']}: {row['reason']}"
-              + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else ""))
+              + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else "")
+              + (f" — {row['exit']}" if "exit" in row else ""))
     return 0
 
 

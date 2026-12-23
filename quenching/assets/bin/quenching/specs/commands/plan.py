@@ -9,6 +9,7 @@ and `milestone-order` writes which milestone comes before which."""
 from __future__ import annotations
 
 import json
+import re
 
 from quenching.specs import activity
 from quenching.specs.areas import spec_scope
@@ -23,6 +24,7 @@ from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan, unread_milestone)
+from quenching.specs.members import fetching_off
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.projects import links
@@ -278,10 +280,16 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         return _refuse(args, out, "sp-scope-conflict",
                        "--why explains a change: give the field that changes")
     expected = getattr(args, "expect_due", None)
+    if expected is not None and expected.strip() and not _day(expected.strip()):
+        return _refuse(args, out, "sp-bad-due", f"`--expect-due` takes a real YYYY-MM-DD date or "
+                       f"nothing, not '{expected}'", given=expected)
+    if expected is not None and not given and not remove:
+        return _refuse(args, out, "sp-scope-conflict",
+                       "--expect-due guards a write: give the field that changes")
 
     def expect(found: dict | None) -> None:
         """Refuses when the milestone no longer holds the date the writer saw (`--expect-due`)."""
-        held_due = str((found or {}).get("due") or "")
+        held_due = str(_day(str((found or {}).get("due") or "")) or "")  # what a reader shows
         if expected is not None and held_due != expected.strip():
             raise _changed(f"the date of `{ident}` is `{held_due or 'none'}`, not `{expected or 'none'}`")
     if not given and not remove:
@@ -331,6 +339,8 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
+    if expected is not None:    # a write that changes nothing is never pushed, so never re-read
+        fetch_first(backend)
     writes = type(backend).update_element is not SpecBackend.update_element if element \
         else hasattr(backend, "update_config")
     if not writes:
@@ -408,8 +418,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             for entry in listed:
                 if not _is_entry(entry, ident):
                     entries.append(entry)
-                elif not remove:
-                    expect(entry)
+                    continue
+                expect(entry)
+                if not remove:
                     new = edited(entry)
                     said["replaced"] = {k: entry[k] for k, v in new.items()
                                         if entry.get(k) not in (None, v)}
@@ -433,11 +444,20 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     item = {**item, "state": milestone_state(item)}
     out.emit(args.json, {"ok": True, "milestone": item, **said},
              "\n".join([_line("milestone", item)]
+                       + (["  created"] if said["created"] else [])
                        + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
                        + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
                           for k, v in said.get("discarded", {}).items()]
                        + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
+
+
+def fetch_first(backend) -> None:
+    """One bounded fetch before judging what a write expects: a no-op write never meets the
+    remote."""
+    fetch = getattr(backend, "fetch_now", None)
+    if fetch and not fetching_off():
+        fetch()
 
 
 def _gone(ident: str, cfg: dict) -> BackendRefusal:
@@ -517,6 +537,8 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     author, agent = backend.author(), is_agent_run()
     said: dict = {}
     expected = getattr(args, "expect_order", None)
+    if expected is not None and not all(re.fullmatch(r"[^:]+:[0-9]+", p) for p in _ids([expected])):
+        return _refuse(args, out, "sp-bad-scalar", "`--expect-order` takes `ID:N,...`, or nothing")
 
     def write(current: dict, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.

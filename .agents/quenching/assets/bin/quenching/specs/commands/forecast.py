@@ -242,7 +242,7 @@ def _scenario(args, ctx: dict, out: Emitter):
         why = unknown("milestone", ident, cfg)
         return _refuse(args, out, why["code"], why["message"], given=ident)
 
-    asked = []
+    asked, total = [], 0
     for item in given:
         kind, found = next(((k, m) for k, p in _SCENARIO.items() if (m := p.fullmatch(item))),
                            (None, None))
@@ -254,9 +254,13 @@ def _scenario(args, ctx: dict, out: Emitter):
             if not due:
                 return bad(f"'{found['due']}' is not a real YYYY-MM-DD date", item)
         if "n" in found.groupdict():
-            count = int(found["n"])
+            digits = found["n"].lstrip("0")       # `int` itself refuses thousands of digits
+            count = int(digits or 0) if len(digits) <= len(str(MAX_ADDED)) else MAX_ADDED + 1
             if not 1 <= count <= MAX_ADDED:
-                return bad(f"`{item}` takes 1..{MAX_ADDED} specs", item)
+                return bad(f"`{item[:80]}` takes 1..{MAX_ADDED} specs", item[:80])
+            total += count
+            if total > MAX_ADDED:
+                return bad(f"the scenario brings more than {MAX_ADDED} specs in all", item[:80])
         if kind == "order":
             if changes["order"] is not None:
                 return bad("one `order=` says the whole order", item)

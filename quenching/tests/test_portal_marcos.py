@@ -7,7 +7,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_git_backend as git_store
@@ -16,6 +18,7 @@ from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import elements, store_loan
+from quenching.specs.backends import git as git_backend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -523,6 +526,75 @@ class Leadership(git_store.GitStoreFixture):
         other("milestone-order", "b,a")
         self.cli("milestone-order", "a,b")
         self.assertEqual([self.remote_element(i)["order"] for i in ("a", "b")], [1, 2])
+
+    def verb(self, *argv):
+        return store_loan.verb(self.root, list(argv))
+
+    def test_a_due_that_is_no_date_can_still_be_given_one(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"backend": "git", "specs": {"milestones": [{"id": "torto", "due": "soon"}]}}, handle)
+        backends_mod._BACKEND_CACHE.clear()
+        self.assertFalse(self.read("torto")["selected"]["due"])
+        self.panel.milestone_date(self.ctx, {"milestone": "torto", "due": "2099-03-01", "why": "x", "was": ""})
+        self.assertEqual(self.remote_element("torto")["due"], "2099-03-01")
+
+    def test_a_stale_screen_sending_its_own_date_again_is_a_409_and_is_then_reloaded(self):
+        other = self.other_clone()
+        was = self.read()["selected"]["due"]
+        other("milestone-set", "a", "--due=2099-05-05", "--why=Cliente adiou")
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": was, "why": "x", "was": was})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
+        self.assertEqual(self.read()["selected"]["due"], "2099-05-05")
+
+    def test_a_malformed_or_idle_expectation_says_so_instead_of_a_lost_race(self):
+        tip = self.remote_tip()
+        for argv, expected in ((("milestone-order", "b,a", "--expect-order=a"), "sp-bad-scalar"),
+                               (("milestone-order", "b,a", "--expect-order=a:x"), "sp-bad-scalar"),
+                               (("milestone-set", "a", "--due=2099-03-01", "--expect-due=soon"), "sp-bad-due"),
+                               (("milestone-set", "a", "--expect-due=2099-01-10"), "sp-scope-conflict")):
+            with self.subTest(argv=argv):
+                code, payload = self.verb(*argv)
+                self.assertEqual((code, payload.get("code")), (2, expected), payload)
+        self.assertEqual(self.remote_tip(), tip)
+
+    @unittest.skipIf(os.name == "nt", "the hanging remote is a shell command")
+    def test_a_remote_that_hangs_refuses_the_expecting_writes_soon_and_writes_nothing(self):
+        was = self.read()["selected"]["due"]
+        tip = self.remote_tip()
+        subprocess.run(["git", "-C", self.root, "config", "remote.origin.uploadpack", "sleep 8; false"], check=True)
+        for argv in (("milestone-set", "a", f"--due={was}", f"--expect-due={was}"),
+                     ("project-set", "p", "--name=P", "--add-milestones=a")):
+            with self.subTest(argv=argv), mock.patch.object(git_backend, "FRESH_FETCH_S", 1):
+                started = time.monotonic()
+                code, payload = self.verb(*argv)
+                self.assertLess(time.monotonic() - started, 6.0)
+                self.assertEqual((code, payload.get("code")), (2, "sp-git-fetch-failed"), payload)
+        self.assertEqual(self.remote_tip(), tip)
+
+    def test_a_project_links_a_milestone_another_clone_just_declared(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-set", "novo", "--name=Novo", "--due=2099-07-07")
+        code, payload = self.verb("project-set", "p", "--name=P", "--add-milestones=novo")
+        self.assertEqual(code, 0, payload)
+
+    def test_a_project_refuses_a_milestone_another_clone_just_removed(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-set", "b", "--remove")
+        code, payload = self.verb("project-set", "p", "--name=P", "--add-milestones=b")
+        self.assertEqual((code, payload.get("code")), (2, "sp-unknown-milestone"), payload)
+
+    def test_the_text_of_a_new_milestone_says_it_was_created(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.root, "milestone-set", "c", "--due=2099-08-08"])
+        self.assertIn("created", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.root, "milestone-set", "c", "--due=2099-09-09"])
+        self.assertNotIn("created", out.getvalue())
 
     def test_a_bad_order_refuses_before_any_verb(self):
         for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):

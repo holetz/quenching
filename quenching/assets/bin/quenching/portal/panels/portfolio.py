@@ -623,7 +623,8 @@ class Portfolio(Panel):
             # An abandoned feature is in no scope, and gantt.js needs it to place the stories it lists in their epic.
             composites = schedule.get("composites") or {}
             kept = within | {str(c["epic"]) for i in within for c in composites.get(i) or ()
-                             if c["level"] == "feature" and str(c["epic"]) in gone}
+                             if c["level"] == "feature" and str(c["epic"]) in gone
+                             and not moved(str(i), str(c["epic"]), composites, everything)}
             nodes_all = [n for n in nodes_all if str(n["id"]) in kept]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
         shown = {str(n["id"]) for n in nodes}

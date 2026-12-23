@@ -278,11 +278,13 @@ def _quoted(pattern: re.Pattern[str], text: str, hidden: bytearray) -> None:
             elif text[index] == quote:
                 inside = not inside and (index == 0 or not text[index - 1].isalnum())
         read = at
-        if inside:
+        after = text[at + 1:at + 2]      # a closing quote is followed by a blank or punctuation
+        if inside and (not after or after.isspace() or after in ".,;:!?)]}"):
             position = match.start() + 1    # what follows may hold a real one
         else:
             hidden[match.end(1):match.end()] = b"\1" * (match.end() - match.end(1))
-            position = match.end()
+            # Under a loose quote the next match is still looked for inside this one, as before.
+            position = match.start() + 1 if inside else match.end()
 
 
 def shown_error(text: str) -> str:
