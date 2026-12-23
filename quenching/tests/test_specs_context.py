@@ -18,6 +18,9 @@ from quenching.specs import context as ctx_mod
 from quenching.specs import contract
 from quenching.specs import forecast as fc
 from quenching.specs import iterations as iterations_mod
+# Imported here, not on first use inside a patch of `backends.open_backend`: a module first
+# imported under that patch keeps the mock for every later test in the process.
+from quenching.specs.commands import notes as _notes, read as _read  # noqa: F401
 
 TODAY = "2026-11-29"
 ANA = {"id": "ana", "name": "Ana", "handles": {"github": "ana-gh"}, "roles": ["po"]}

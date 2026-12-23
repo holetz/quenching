@@ -29,8 +29,8 @@ CHAT_TOOLS = {
              "milestones", "okrs", "projects", "notes", "areas", "people", "teams", "whoami", "roles",
              "epic_progress", "section"],
     "write": ["create", "record", "team", "area", "owner", "assignees",
-              "milestone", "milestone_order", "project_set", "service", "due", "effort", "discover",
-              "note", "note_read", "place"],
+              "milestone", "milestone_order", "okr_link", "project_set", "service", "due", "effort",
+              "discover", "note", "note_read", "place"],
     "confirm": CONFIRM,
 }
 DEMAND_KEYS = ("rank", "tier", "id", "title", "stage", "classOfService", "due", "wsjf", "team",
