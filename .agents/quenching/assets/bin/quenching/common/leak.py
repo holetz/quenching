@@ -387,18 +387,6 @@ def _is_zero(sha: str) -> bool:
     return bool(_SHA.fullmatch(sha)) and not sha.strip("0")
 
 
-def _named_remote(root: str, remote: str) -> str:
-    """The configured remote a push to `remote` reaches: a push by URL hands the hook that URL,
-    which names no tracking ref."""
-    names = _git(root, "remote").split()
-    if remote in names:
-        return remote
-    for name in names:
-        if remote in _git(root, "remote", "get-url", "--push", "--all", name).splitlines():
-            return name
-    return remote
-
-
 def _commits_to_push(root: str, local_sha: str, remote_sha: str,
                      remote: str | None = None) -> list[str]:
     """The commits a push publishes: what the destination's remote-tracking refs and the ref's old
@@ -412,8 +400,6 @@ def _commits_to_push(root: str, local_sha: str, remote_sha: str,
         return []
     if not _SHA.fullmatch(local_sha):
         raise PushInputInvalid("local sha", local_sha)
-    if remote:
-        remote = _named_remote(root, remote)
     if not _is_zero(remote_sha) and _known_commit(root, remote_sha):
         revs = [local_sha, "--not", remote_sha]
         if remote:

@@ -9,7 +9,8 @@ reaches the provider's own release surface (spec 2630).
   the entry. It never pushes: publishing is `push`'s.
 * `push` sends the primary branch and that tag in one `--atomic` push (spec 2872): only from the
   clean primary, the entry present, the tag annotated and on HEAD, the version artifacts in lockstep
-  and the remote a fast-forward. It reads and writes the one resolved push URL, never the name. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
+  and the remote a fast-forward. It reads the one resolved push URL and pushes by the remote's name, so the
+  `pre-push` gates judge it as any push; the URL is resolved again right before. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
   nothing to push. An agent's call publishes only on a person's accept in that moment, asked by the
   MCP server; declined, or with nobody to ask (the CLI), nothing is pushed.
 * `status` says which stages of the release are on, which are done and what comes next
@@ -218,7 +219,14 @@ def _push_target(repo: str, remote: str) -> tuple[str, str | None]:
     prefixes = [line.partition(" ")[2] for line in rules.splitlines()]
     if any(prefix and urls[0].startswith(prefix) for prefix in prefixes):
         return "", "git-release-url-rewritten"
+    if urls[0] in _git_run(repo, "remote")[1].split():
+        return "", "git-release-url-is-a-remote"  # `ls-remote` would read that remote instead
     return urls[0], None
+
+
+def _shown(text: str) -> str:
+    """A URL, or git's message quoting one, with no credential and no query."""
+    return re.sub(r"\?[^\s'\"]+", "?***", without_credentials(text))
 
 
 def cmd_push(args) -> int:
@@ -261,10 +269,10 @@ def cmd_push(args) -> int:
     url, refused = _push_target(repo, args.remote)
     if refused:
         return _refuse(args.json, refused, f"{args.remote} has no single push URL git will use as it is")
-    shown = without_credentials(url)
+    shown = _shown(url)
     code, out, err = _git_run(repo, "ls-remote", "--", url, branch_ref, tag_ref)
     if code != 0:
-        return _refuse(args.json, "git-release-remote-unreadable", f"git could not read {args.remote}: {err.strip()}")
+        return _refuse(args.json, "git-release-remote-unreadable", f"git could not read {args.remote}: {_shown(err.strip())}")
     held = dict(line.split("\t")[::-1] for line in out.splitlines() if "\t" in line)
     wanted = {branch_ref: head, tag_ref: _git(repo, "rev-parse", tag_ref).strip()}
     if tag_ref in held and held[tag_ref] != wanted[tag_ref]:
@@ -292,19 +300,17 @@ def cmd_push(args) -> int:
                            f"and none was given. A person runs `{command}` in their own terminal.",
                            version=version, tag=version, branch=primary, commits=commits,
                            remote=args.remote, url=shown, remedy=command)
-        if _push_target(repo, args.remote)[0] != url:
-            return _refuse(args.json, "git-release-remote-changed",
-                           f"nothing was pushed: {args.remote} no longer points at {shown}, the URL "
-                           "that was confirmed")
+    if _push_target(repo, args.remote)[0] != url:
+        return _refuse(args.json, "git-release-remote-changed",
+                       f"nothing was pushed: {args.remote} no longer points at {shown}, the URL "
+                       "that was confirmed")
     # By sha: what was confirmed, whatever the branch does while the person reads.
     code, _, err = _git_run(repo, *PUBLISH, "push", "--atomic", "--porcelain", "--no-follow-tags", "--",
-                            url, f"{head}:{branch_ref}", f"{wanted[tag_ref]}:{tag_ref}",
+                            args.remote, f"{head}:{branch_ref}", f"{wanted[tag_ref]}:{tag_ref}",
                             env={**os.environ, "QUENCHING_RELEASE": "1"})
     if code != 0:
         return emit_err(args.json, {"code": "git-release-push-refused", "exit": FINDINGS,
-                                    "message": f"push refused, nothing published: {err.strip()}"})
-    if branch_ref in missing:  # what a push by name would have recorded
-        _git_run(repo, "update-ref", f"refs/remotes/{args.remote}/{primary}", head)
+                                    "message": f"push refused, nothing published: {_shown(err.strip())}"})
     message = f"pushed {', '.join(missing)} to {args.remote} ({shown})"
     emit(args.json, {**base, "message": message}, message)
     return OK

@@ -13,7 +13,6 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  (temp root and git isolation)
-from quenching.common.leak import _commits_to_push
 from quenching.git import main as git_main
 from quenching.mcp import catalog, server
 
@@ -290,12 +289,61 @@ class AnAgentReleases(ReleaseFixture):
         self.assertEqual(self.before, self.remote("refs/heads/main"))
         self.assertEqual(self.head, git(self.repo, "rev-parse", "refs/remotes/origin/main"))
 
-    def test_a_url_changed_during_the_question_is_refused(self):
+    def test_a_destination_changed_during_the_question_is_refused(self):
         other = self.other_bare()
-        got, _asked = self.mcp(self.ACCEPT, lambda: git(self.repo, "remote", "set-url", "origin", str(other)))
-        self.assertEqual("git-release-remote-changed", got.get("code"), got)
+        for change in (("remote", "set-url", "origin", str(other)),
+                       ("remote", "set-url", "--push", "origin", str(other)),
+                       ("config", f"url.{other}.insteadOf", str(self.origin)),
+                       ("config", f"url.{other}.pushInsteadOf", str(self.origin))):
+            with self.subTest(change=change):
+                kept = (self.repo / ".git" / "config").read_text()
+                got, _asked = self.mcp(self.ACCEPT, lambda: git(self.repo, *change))
+                (self.repo / ".git" / "config").write_text(kept)
+                self.assertEqual("git-release-remote-changed", got.get("code"), got)
+                self.assertNothingPushed()
+                self.assertEqual(self.before, git(other, "rev-parse", "refs/heads/main"))
+
+    def test_the_push_goes_by_name_so_the_pre_push_hook_judges_it_as_ever(self):
+        hooks = self.repo.parent / "hooks"
+        hooks.mkdir()
+        cq = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
+        (hooks / "pre-push").write_text(
+            f'#!/bin/sh\necho "$1" > "{hooks}/remote"\n'
+            f'exec "{sys.executable}" "{cq}" git identity --pre-push --remote "$1" --root . > "{hooks}/said" 2>&1\n')
+        (hooks / "pre-push").chmod(0o755)
+        (self.repo / ".git" / "info" / "exclude").write_text(".claude/\n", encoding="utf-8")
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude" / "quenching.json").write_text(
+            json.dumps({"shared": {"gitIdentity": {"allowedEmails": ["t@example.com"]}}}))
+        git(self.repo, "config", "core.hooksPath", str(hooks))
+        git(self.repo, "-c", "user.email=other@example.org", "commit", "-q", "--amend",
+            "--no-edit", "--reset-author")
+        git(self.repo, "tag", "-f", "-a", "1.1.0", "-m", "x")
+        got, _asked = self.mcp(self.ACCEPT)
+        self.assertEqual("git-release-push-refused", got.get("code"), got)
+        self.assertIn("email-not-allowed", (hooks / "said").read_text())
+        self.assertEqual("origin", (hooks / "remote").read_text().strip())
         self.assertNothingPushed()
-        self.assertEqual(self.before, git(other, "rev-parse", "refs/heads/main"))
+
+    def test_a_push_url_that_names_another_remote_is_refused(self):
+        git(self.repo, "remote", "add", "backup", str(self.other_bare()))
+        git(self.repo, "remote", "set-url", "--push", "origin", "backup")
+        code, got = self.cq("release", "push", "1.1.0")
+        self.assertEqual((2, "git-release-url-is-a-remote"), (code, got.get("code")), got)
+        self.assertNothingPushed()
+
+    def test_a_query_in_the_url_is_masked(self):
+        shim = self.origin.parent / "transport"
+        shim.write_text(f"#!{sys.executable}\nimport os, sys\nverb = sys.argv[-1].split()[0]\n"
+                        f"os.execvp('git', ['git', verb[4:], {str(self.origin)!r}])\n", encoding="utf-8")
+        shim.chmod(0o755)
+        git(self.repo, "remote", "set-url", "origin", "ssh://host.invalid/r.git?token=abc&sig=zzz9")
+        with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": str(shim), "GIT_SSH_VARIANT": "ssh",
+                                          "GIT_ALLOW_PROTOCOL": "file:ssh"}):
+            got, asked = self.mcp(self.ACCEPT)
+        self.assertIn("host.invalid/r.git?***", asked[0], got)
+        for secret in ("abc", "zzz9"):
+            self.assertNotIn(f"={secret}", asked[0] + json.dumps(got))
 
     def test_a_credential_in_the_url_is_masked(self):
         shim = self.origin.parent / "transport"
@@ -326,11 +374,6 @@ class AnAgentReleases(ReleaseFixture):
         code, got = self.cq("release", "push", "1.1.0")
         self.assertEqual((2, "git-release-url-rewritten"), (code, got.get("code")), got)
         self.assertNothingPushed()
-
-    def test_the_identity_check_reads_a_url_as_its_remote(self):
-        zero = "0" * 40
-        self.assertEqual(_commits_to_push(str(self.repo), self.head, zero, "origin"),
-                         _commits_to_push(str(self.repo), self.head, zero, str(self.origin)))
 
 
 class PlainPush(Repository):

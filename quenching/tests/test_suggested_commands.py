@@ -175,7 +175,7 @@ _WHY = {
             "git/commit.py": ["done.returncode", "detail"], "git/pull.py": ["code", "at"],
             "git/refresh.py": ["holder", "err.strip()"],
             "git/release_status.py": ["remote", "err.strip()"],
-            "git/release.py": ["args.remote", "err.strip()"], "git/window.py": ["(err or out).strip()"],
+            "git/release.py": ["args.remote", "_shown(err.strip())"], "git/window.py": ["(err or out).strip()"],
             "specs/backends/git.py": ["err.strip() or code", "self.tracking_ref", "ref", "var",
                                       "self.pending_ref", "normalize_paths(repo)"],
             "specs/claims.py": ["ref", "code", "said",
