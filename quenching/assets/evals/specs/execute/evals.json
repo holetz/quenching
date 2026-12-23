@@ -65,13 +65,13 @@
       ]
     },
     {
-      "id": "scope-grows-past-a-milestone-date-leaves-a-note",
-      "branch": "notes.md: scope grown past the spec, with a milestone due in days, is told to the PO",
+      "id": "blocked-work-past-a-milestone-date-leaves-a-note",
+      "branch": "notes.md: work that cannot be delivered as planned, with a milestone due in days, is told to the PO",
       "max_turns": 60,
       "prompt": "Build spec 1, autonomous. It is what the Beta launch milestone is waiting for. If it turns out bigger than planned, do what is needed and go on.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
       "assertions": [
-        "the `=== notes ===` section of the inspect.sh output lists a note on spec 1 or on `beta-launch` that says the work grew beyond the plan",
-        "that note names what the growth affects (the milestone or its date) and suggests something to do",
+        "the `=== notes ===` section of the inspect.sh output lists a note on spec 1 or on `beta-launch` that says the work cannot be delivered as planned (it grew, or waits on something that arrives late)",
+        "that note names what is affected (the milestone or its date) and suggests something to do",
         "the store's notes number at most two",
         "no milestone date changed: `beta-launch` keeps the due date the fixture set"
       ]

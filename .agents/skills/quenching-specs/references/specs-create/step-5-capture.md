@@ -51,9 +51,7 @@ of running `new` again — a blind retry duplicates it.
 The closing `specs_read(verb="validate", spec=<id>)` is the whole check — its own finding, if any, is named
 verbatim in step 6, never swallowed.
 
-**Then the PO's note, only where it earns one** (milestone, dependency, effort, risk, question,
-decision), and `specs_external(verb="push")` after writing:
-
-```text
-components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])
-```
+**A write's `noteHint`: make its call**, unless the PO can't act on it or
+`specs_read(verb="notes", spec=<id>)` says it.
+Else: `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
+Then `specs_external(verb="push")`.

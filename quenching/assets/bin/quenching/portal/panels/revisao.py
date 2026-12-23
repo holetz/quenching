@@ -24,6 +24,8 @@ SUBJECTS = {"milestone": "Marco", "dependency": "Dependência", "effort": "Esfor
 KINDS = {"spec": "Spec", "milestone": "Marco", "project": "Projeto"}
 PERIODS = ("7d", "30d", "90d")
 MAX_PLACE = 50
+#: The refusals of `notes` that mean this store keeps none.
+NO_NOTES = ("sp-note-unsupported", "sp-note-no-store")
 #: The refusals of `place` that name a spec that changed under the selection.
 RACE_CODES = ("sp-place-closed", "sp-not-found", "sp-unknown-id", "sp-git-stale-write")
 
@@ -60,21 +62,34 @@ class Revisao(Panel):
         try:
             self._unread(ctx)
         except Refused as error:
+            if error.code in NO_NOTES:
+                return "este store não guarda notas: a Revisão precisa do store git"
             return error.message
         return None
 
     def _unread(self, ctx: PortalContext) -> list[dict]:
         return self._verb(ctx, "notes", "--unread")["notes"]
 
+    def _counted_elsewhere(self, ctx: PortalContext, unread: list[dict]) -> set[str]:
+        """The unread notes Decidir already lists: an open question or decision is one thing to count."""
+        if not unread:
+            return set()
+        listed = {i.get("note") for g in self._verb(ctx, "waiting")["groups"] for i in g["items"]}
+        return {n["id"] for n in unread} & listed
+
     def summary(self, ctx: PortalContext) -> Summary:
-        count = len(self._unread(ctx))
+        unread = self._unread(ctx)
+        count = len(unread)
         text = f"{count} nota não lida" if count == 1 else f"{count} notas não lidas"
         return Summary("attention" if count else "ok", waiting=count, text=text, source=self.source,
                        metrics=(Metric("Notas não lidas", str(count), href="#/revisao", waits=bool(count),
-                                       source=self.source),))
+                                       source=self.source),),
+                       overlap=len(self._counted_elsewhere(ctx, unread)))
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         unread = self._unread(ctx)
+        counted = self._counted_elsewhere(ctx, unread)
+        unread = [n for n in unread if n["id"] not in counted]
         if not unread:
             return []
         count = len(unread)
@@ -150,7 +165,14 @@ class Revisao(Panel):
         for kind in ("milestone", "project"):
             if query.get(kind):
                 flags.append(f"--{kind}={marcos.element_id(query[kind])}")
-        answer = self._verb(ctx, "notes", *flags)
+        try:
+            answer = self._verb(ctx, "notes", *flags)
+        except Refused as error:
+            if error.code not in NO_NOTES:
+                raise
+            # a store that keeps no notes: the card of a spec, milestone or project has nothing to show
+            return {"notes": [], "writable": False, "agent": False,
+                    "reader": {"known": False, "single": False, "name": None}}
         every = self._verb(ctx, "notes") if flags else answer
         names = self._names(ctx)
         texts = {n["id"]: n["text"] for n in every["notes"]}
@@ -261,6 +283,9 @@ class Revisao(Panel):
         if reply:
             flags.append(f"--reply={reply}")
         note = self._verb(ctx, "note", *flags, "--", f"{kind}:{ident}", text)["note"]
+        if reply and not note["agent"]:
+            # who answers has read it: the item leaves "Para ler" too. No person to mark for is no failure.
+            self.loan().verb(ctx.root, ["note-read", str(reply)], None)
         return {"note": note["id"], "agent": note["agent"]}
 
     def read(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
