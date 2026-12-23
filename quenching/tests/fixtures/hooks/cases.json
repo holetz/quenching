@@ -2165,6 +2165,91 @@
    }
   },
   {
+   "name": "commit-msg: another spec's branch prefix is refused on a typed branch",
+   "body": "commit-msg",
+   "branch": "feat/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+",
+     "^feat\\([a-z]+\\): .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "plan/9-z: 1.1 do it\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "on branch"
+   }
+  },
+  {
+   "name": "commit-msg: a semantic subject is allowed on a typed branch",
+   "body": "commit-msg",
+   "branch": "feat/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+",
+     "^feat\\([a-z]+\\): .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "feat(git): 1.1 do it\n"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "commit-msg: a cherry-picked copy keeps its own prefix on a typed branch",
+   "body": "commit-msg",
+   "branch": "feat/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+",
+     "^feat\\([a-z]+\\): .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "plan/9-z: 1.1 do it\n\n(cherry picked from commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)\n"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "commit-msg: another spec's typed prefix is refused on a plan branch",
+   "body": "commit-msg",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^[a-z]+/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "message": "feat/9-z: merge (merge)\n"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "on branch"
+   }
+  },
+  {
    "name": "commit-msg: an agent trailer is refused",
    "body": "commit-msg",
    "branch": "plan/7-x",
