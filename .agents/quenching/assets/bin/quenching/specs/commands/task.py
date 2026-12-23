@@ -378,8 +378,8 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
         block = f"## Discoveries\n\n{entry}\n"
     new_text, _ = upsert_section(info, "Discoveries", block)
     backend.write_spec(info, new_text)
-    # An item captured apart, or a PO's note followed, is nothing the PO has to be told.
-    hint = {} if args.text.strip().startswith(("promoted:", "decision: followed")) else \
+    # Captured apart, declined by the sweep or a PO's note followed: nothing to tell the PO.
+    hint = {} if args.text.strip().startswith(("promoted:", "declined:", "decision: followed")) else \
         note_hint(backend, load_config(root), root, info["id"], info["frontmatter"])
     out.emit(args.json,
              {"ok": True, "id": info["id"], "entry": args.text.strip(),
