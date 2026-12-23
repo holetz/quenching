@@ -84,18 +84,14 @@ def effective(root: str) -> dict:
 
     rows: dict[str, dict] = {}
     warnings: list[str] = []
-    for key, (value, layer) in declared.items():
-        rows[key] = {"key": key, "value": value, "source": layer}
     if "shared.codex" in declared:
         # the Codex executor was removed: a leftover block is named, never refused, so the
         # doctor and the deploy of an already-installed target stay green for one version
         warnings.append("shared.codex is obsolete: the Codex executor was removed (ignored)")
         declared.pop("shared.codex")
-        rows.pop("shared.codex", None)
     for (name, key), defaults in DEFAULT_BLOCKS.items():
         base = f"{name}.{key}"
         block, layer = declared.pop(base, (None, "default"))
-        rows.pop(base, None)
         if (name, key) == ("shared", "autonomy"):
             checked, found = coerce_autonomy(block)
             warnings.extend(found)
@@ -113,6 +109,10 @@ def effective(root: str) -> dict:
         for leaf, given, default in _leaves(base, block, defaults):
             rows[leaf] = ({"key": leaf, "value": given, "source": layer} if given is not None
                           else {"key": leaf, "value": default, "source": "default"})
+    # every other block is cut at registry granularity, so a reader finds a nested key by its name
+    for key, (value, layer) in declared.items():
+        for leaf, given in registry_leaves({key: value}):
+            rows[leaf] = {"key": leaf, "value": given, "source": layer}
     local = _load_local_layer(find_repo_root(root))
     local_info = {"name": "local", "path": local["path"], "present": local["present"],
                   "unparseable": local["unparseable"]}
