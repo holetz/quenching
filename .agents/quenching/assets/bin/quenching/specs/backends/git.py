@@ -589,7 +589,19 @@ class GitBackend(SpecBackend):
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
     # kept apart and only a new read of the elements clears it.
-    element_refusal: dict | None = None
+    element_refusals: dict = {}      # kind -> refusal; replaced, never mutated
+
+    @property
+    def element_refusal(self) -> dict | None:
+        """What `read_elements` still could not give, over every kind, or None."""
+        said = [self.element_refusals[kind] for kind in sorted(self.element_refusals)]
+        if not said:
+            return None
+        return {**said[0], "message": "; ".join(str(r.get("message")) for r in said)}
+
+    def _element_read(self, kind: str, refusal: dict | None) -> None:
+        others = {k: v for k, v in self.element_refusals.items() if k != kind}
+        self.element_refusals = {**others, kind: refusal} if refusal else others
 
     def index_signature(self) -> tuple:
         """`(tip, pending, refusal code)` as they stand, read without the network: it changes
@@ -625,7 +637,7 @@ class GitBackend(SpecBackend):
                 f"'{self.remote}' was never reached from this repository, so nothing was checked "
                 "against it: " if self.never_reached else
                 "the store read was refused, so what the store branch holds "
-                "(configuration, milestones) may be missing or out of date: ")
+                "(configuration, milestones, objectives) may be missing or out of date: ")
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
                 "message": said + normalize_paths(str(err.get("message")), self.repo_root),
                 **({"remedy": err["remedy"]} if err.get("remedy") else {})}
@@ -1245,10 +1257,11 @@ class GitBackend(SpecBackend):
 
     def read_elements(self, kind: str) -> tuple[list[dict], list[str]]:
         """`list_elements` that never raises: what git cannot give is left out and said by
-        `read_notice`, a refused fetch as `read_refusal`, the rest as `element_refusal`."""
+        `read_notice`, a refused fetch as `read_refusal`, the rest under the kind in
+        `element_refusals`, so reading one kind never clears what another could not read."""
         try:
             rows = self.list_elements(kind)
-            self.element_refusal = None
+            self._element_read(kind, None)
             return rows
         except BackendRefusal as refused:
             if refused.err.get("code") == "sp-git-fetch-failed":
@@ -1268,16 +1281,16 @@ class GitBackend(SpecBackend):
             if refused.err.get("code") == "sp-git-fetch-failed":
                 self.read_refusal = refused.err
             else:
-                self.element_refusal = refused.err
+                self._element_read(kind, refused.err)
             return [], []
         if lost:
             first = next(iter(lost.values()))
-            self.element_refusal = {
+            self._element_read(kind, {
                 "code": first.get("code"), "remedy": first.get("remedy"),
                 "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be "
-                           f"read and is left out: {first.get('message')}"}
+                           f"read and is left out: {first.get('message')}"})
         else:
-            self.element_refusal = None
+            self._element_read(kind, None)
         rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
         return ([row for _, row in rows if row is not None],
                 [ident for ident, row in rows if row is None])
