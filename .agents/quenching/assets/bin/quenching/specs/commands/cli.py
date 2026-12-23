@@ -533,8 +533,8 @@ def _add_notes(sub) -> None:
                                                "nothing"))
     sp.add_argument("--unread", action="store_true", help="only the ones the current person has "
                                                           "not marked read")
-    sp.add_argument("--open", action="store_true", help="only the questions and decisions no "
-                                                        "person replied to")
+    sp.add_argument("--open", action="store_true", help="only the questions and decisions "
+                                                        "still waiting for a person's answer")
     sp.add_argument("--since", help="`7d`, `2w`, YYYY-MM-DD or an ISO timestamp")
     sp.add_argument("--subject", choices=list(NOTE_SUBJECTS))
     sp.add_argument("--author", help="a person id, handle or @me")
