@@ -66,7 +66,7 @@ MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
 FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released",
                 "costOfDelay", "testCost", "integrationDecision", "agentTime")
-TASK_ACTIONS = ("check", "uncheck", "block", "descope")
+TASK_ACTIONS = ("check", "uncheck", "block", "descope", "add-files")
 # Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
 # a human's go the session already read in the conversation; `session` and
 # `orchestrator-forced` claim no human. The last three write without asking, as the CLI does.
@@ -504,7 +504,7 @@ def _w_task(args: dict) -> list[str]:
         raise ToolArgs("`action` is required")
     argv = ["task", "--spec", _id(args, "spec", True), f"--{action}", _text(args, "task", True)]
     reason = args.get("reason")
-    if action in ("block", "descope") and not reason:
+    if action in ("block", "descope", "add-files") and not reason:
         raise ToolArgs(f"`reason` is required to {action}")
     for key in ("reason", "subject", "commit", "replaced_by"):
         value = args.get(key)
@@ -512,6 +512,11 @@ def _w_task(args: dict) -> list[str]:
             if not isinstance(value, str) or not value.strip() or "\n" in value:
                 raise ToolArgs(f"`{key}` must be a one-line string")
             argv += [f"--{key.replace('_', '-')}", value.strip()]
+    files = args.get("files")
+    if files is not None:
+        if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
+            raise ToolArgs("`files` must be a list of paths")
+        argv += [f"--file={f}" for f in files]
     return argv
 
 
@@ -673,13 +678,14 @@ WRITES: dict[str, tuple] = {
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
     "specs_task": (
-        "Check, uncheck, block or descope ONE task (`action`, `task`); block and descope need a "
-        "`reason`; check takes optional `subject` and `commit`; descope takes optional `replaced_by`, the task that "
+        "Check, uncheck, block or descope ONE task (`action`, `task`), or `add-files` (`files`) "
+        "to an open one; block, descope and add-files need a `reason`; check takes optional `subject` and `commit`; descope takes optional `replaced_by`, the task that "
         "delivers the work instead.",
         _schema({"spec": SPEC, "action": {"type": "string", "enum": list(TASK_ACTIONS)},
                  "task": {"type": "string"}, "reason": {"type": "string"},
                  "subject": {"type": "string"}, "commit": {"type": "string"},
-                 "replaced_by": {"type": "string"}},
+                 "replaced_by": {"type": "string"},
+                 "files": {"type": "array", "items": {"type": "string"}}},
                 ["spec", "action", "task"]), _w_task, None, None, None),
     "specs_epic_add": (
         "Historical alias of `specs_link_add`: list a spec as a member of another.",
