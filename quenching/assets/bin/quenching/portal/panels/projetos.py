@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import lane, marked, person_of, progress
@@ -110,5 +111,5 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         "milestones": found, "loose": loose, "composites": composites,
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],
         "foreign": [str(i) for i in detail.get("foreign") or ()],
-        "cli": f"cq specs projects {item['id']} --json",
+        "cli": shell_line(["cq", "specs", "projects", item["id"], "--json"]),
     }
