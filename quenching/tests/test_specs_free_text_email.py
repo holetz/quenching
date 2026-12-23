@@ -76,12 +76,45 @@ class TheLinearTime(unittest.TestCase):
         for name, text in (("no-at", "a" * self.SIZE), ("domain", "a@" + "a" * self.SIZE),
                            ("local", "a" * self.SIZE + "@a"), ("labels", "a@" + "a." * half),
                            ("ats", "a@" * half), ("remotes", " git@a:" * (self.SIZE // 8)),
-                           ("dots", "git@a:" + "." * self.SIZE)):
+                           ("dots", "git@a:" + "." * self.SIZE),
+                           ("invisible", "a@" + "a\u200b" * half),
+                           ("x-labels", "a@1" + ".x" * half + "y"),
+                           ("numbers", "a@" + "1." * half + "b")):
             with self.subTest(name=name):
                 started = time.monotonic()
                 has_email(text)
                 redact_email(text)
                 self.assertLess(time.monotonic() - started, 10)
+
+
+class TheGluedAndTheInvisible(unittest.TestCase):
+    """Spec 2854."""
+
+    def test_an_address_glued_to_a_number_is_one(self):
+        for tail in ("-2026", "2", ".2026", "_2026", "-v2", ".com2"):
+            with self.subTest(tail=tail):
+                self.assertTrue(has_email(f"ana@example.com{tail}"))
+                self.assertEqual("<e-mail>", redact_email(f"ana@example.com{tail}"))
+
+    def test_the_named_version_forms_are_no_address(self):
+        for text in ("react@18.x", "react@v4.x.x", "pkg@1.0.0-alpha.beta", "pkg@1.0.0.tar.gz",
+                     "bump react@18.x.", "react@18.x\u200b"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+                self.assertEqual(text, redact_email(text))
+
+    def test_what_was_refused_still_is(self):
+        for text in ("ana@example.c", "ana@1.2.example.com", "ana@1.0.0-x.example.com",
+                     "ana@18.x.example.com", "ana@example.c\u200b1", "ana@163.com"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+    def test_an_invisible_character_in_the_domain_hides_nothing(self):
+        for mark in ("\u00ad", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"):
+            for text in (f"ana@{mark}example.com", f"ana@exam{mark}ple{mark}",
+                         f"ana@example{mark}.com", f"ana@example.{mark}com"):
+                with self.subTest(text=ascii(text)):
+                    self.assertTrue(has_email(text if text.count(".") else text + ".com"))
 
 
 class TheDomain(unittest.TestCase):
