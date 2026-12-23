@@ -3,6 +3,11 @@
 Follow [promote.md](.agents/skills/quenching-git/references/promote.md) from its step 1 with what this
 flow already holds; its back-merge is step 6 here.
 
+- **`signal.undone` or `signal.undoneDoubtful` is there** → stop before anything else, stamping none,
+  whatever `waiting` says: a revert on the primary took out, or may have taken out, what a promote
+  delivered. Report the `remedy` of each row of `git_read(verb="inventory")`'s `undone` and
+  `undoneDoubtful`. Merging the integration branch again brings nothing back: the revert itself is
+  reverted through a PR into the primary. A sub-agent returns `STATE: blocked`, `NOTE: needs-human:`.
 - **`signal.reverted` lists a member** → stop before anything else, stamping none. It has a revert in its
   history, and the human decides: promote it by hand, by the `remedy` of `git_read(verb="inventory")`, or
   take it out of the release spec's `## Tasks`. A sub-agent returns `STATE: blocked`, `NOTE: needs-human:`.

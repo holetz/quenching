@@ -166,6 +166,32 @@ class TheRef(WindowRepo):
         self.assertIn(sha, result["remedy"])
         self.assertEqual("", self.remote_ref())
 
+    def test_open_accepts_a_partial_doubt_and_names_it(self):
+        self.declare({**DOC, "shared": {"git": {**GIT, "promotion": "selective"}}})
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "checkout", "-q", "-b", "plan/55-z")
+        self.flow.write("z/1.txt", "1\n")
+        first = self.flow.commit("plan/55-z: 1.1 one")
+        self.flow.write("z/2.txt", "2\n")
+        self.flow.commit("plan/55-z: 1.2 two")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'plan/55-z'", "plan/55-z")
+        self.flow.push()
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(first, trailer=False)
+        code, result = self.open(specs="55")
+        self.assertEqual((0, {"55": [first]}), (code, result.get("doubts")), result)
+        self.assertIn("cq git inventory --doubts", result["note"])
+        self.cq("window", "close", "--spec", "90")
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                git_pillar.main(["window", "open", "--spec", "90", "--specs", "55"])
+        finally:
+            os.chdir(before)
+        self.assertIn("in doubt on the primary: 55", out.getvalue())
+
     def test_close_belongs_to_the_release_that_opened(self):
         self.open()
         code, result = self.cq("window", "close", "--spec", "91")
