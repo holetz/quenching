@@ -143,6 +143,9 @@ CATALOG: dict[str, Row] = {
     # The declared epic (spec 2756).
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
+    # Objectives and their key results (spec 2796).
+    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "read", "okrs"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
@@ -515,8 +518,9 @@ def _check(action: argparse.Action, value):
             raise ToolArgs(f"`{action.dest}` cannot start with `-`")
 
 
-_INTEGER_TEXT = re.compile(r"-?[0-9]+")
-_NUMBER_TEXT = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+# Bounded, so a string of thousands of digits is refused by `_check`, never `int()`'s crash.
+_INTEGER_TEXT = re.compile(r"-?[0-9]{1,18}")
+_NUMBER_TEXT = re.compile(r"-?[0-9]{1,18}(\.[0-9]{1,18})?")
 
 
 def _coerce(action: argparse.Action, value):
