@@ -24,6 +24,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.specs import activity
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import effort as effort_cmd
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands import fields as fields_mod
 from quenching.specs.commands import read as read_mod
@@ -595,6 +596,9 @@ class OneReading(Fixture):
             self.backend.create_spec("archive", _with(
                 DOC, f"outcome: done\nagentTime: {{total: {20 + n}}}\n"
                      f"reviewed: {{date: 2026-11-{n + 1:02}}}"))
+        patcher = mock.patch.object(effort_cmd, "open_backend", return_value=(self.backend, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         info = self.backend.read_spec(1)[0]
         self.backend.write_spec(info, _with(
             info["text"], "humanEffort: {decide: 5, review: 0, act: 0, via: human}\n"
@@ -614,6 +618,27 @@ class OneReading(Fixture):
         listed = json.loads(raw)["specs"][0]["agentMinutes"]
         shown = self.run_field("service")[1]["service"]["agentMinutes"]
         self.assertEqual([ranked] * 3, [status, listed, shown])
+
+    def status_of_one(self, as_json: bool) -> str:
+        return run_verb(read_mod.cmd_status, self.root, as_json=as_json, spec="1", epic=None,
+                        no_fetch=False)[1]
+
+    def test_the_effort_block_of_status_agrees_with_its_service_and_with_effort(self):
+        said = json.loads(self.status_of_one(True))
+        args = dict(spec="1", agent=None, decide=None, review=None, act=None, clear=False,
+                    only=None, why=None, by=None)
+        shown = json.loads(run_verb(effort_cmd.cmd_effort, self.root, as_json=True, **args)[1])
+        self.assertIsNotNone(said["service"]["agentMinutes"])
+        self.assertEqual([said["service"]["agentMinutes"]] * 2,
+                         [said["effort"]["agent"]["minutes"], shown["effort"]["agent"]["minutes"]])
+        self.assertNotIn("agent no basis", self.status_of_one(False))
+
+    def test_status_reads_no_history_without_recorded_attention(self):
+        info = self.backend.read_spec(1)[0]
+        self.backend.write_spec(info, info["text"].replace("humanEffort:", "heldBack:"))
+        with mock.patch.object(effort_cmd, "agent_history") as history:
+            self.status_of_one(True)
+        history.assert_not_called()
 
 
 class TheDoctor(FiveSpecs):

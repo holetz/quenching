@@ -81,6 +81,30 @@ def _wait(item: Mapping[str, Any]) -> dict:
             "since": str(item.get("since") or ""), "reason": reason, "minutes": item.get("minutes")}
 
 
+def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
+    """The waits of an epic, one per spec, as `waiting` counts them, each with its `label` and its
+    `notes` (where a reply route attaches). A concluded spec keeps only an open question."""
+    held: dict[str, list[dict]] = {}
+    for wait in waits:
+        if wait.get("note") or wait["spec"] not in concluded:
+            held.setdefault(wait["spec"], []).append(wait)
+    out = []
+    for spec, mine in held.items():
+        notes = [{"note": w["note"], "reason": w["reason"]} for w in mine if w.get("note")]
+        # An approval or a block says more than a question; a question alone is not a block.
+        first = min(mine, key=lambda w: bool(w.get("note")))
+        kind = "question" if first.get("note") else first["kind"]
+        asked = f"{len(notes)} pergunta{'s' if len(notes) > 1 else ''}" if notes else ""
+        state = {"approval": "para aprovar", "decision": "bloqueada"}.get(kind, "")
+        reason = first["reason"]
+        if len(notes) > 1:
+            reason = f"{asked} sem resposta" if kind == "question" else f"{reason} · {asked} sem resposta"
+        out.append({"spec": spec, "id": f"spec-{spec}", "title": first["title"], "kind": kind,
+                    "since": mine[0]["since"], "reason": reason, "questions": len(notes),
+                    "label": " · ".join(x for x in (state, asked) if x), "notes": notes})
+    return out
+
+
 def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
     """`(label, href)` of what a wait sits on."""
     if wait.get("spec"):
@@ -733,7 +757,9 @@ class Tarefas(Panel):
             for i in comp.get("items") or ()
         ]
         rows = {r["id"]: r for r in self._open(ctx)}
-        waits = [w for w in self._waiting(ctx) if w.get("spec") in {m["spec"] for m in members}]
+        own = {m["spec"] for m in members}
+        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
+                         {m["spec"] for m in members if m["done"]})
         for m in members:
             row = rows.get(m["spec"]) or {}
             m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),

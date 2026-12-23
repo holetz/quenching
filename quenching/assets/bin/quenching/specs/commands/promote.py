@@ -11,12 +11,13 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.commands.read import _next_phase
+from quenching.specs.completeness import derive
 from quenching.specs.parse import PHASES
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import is_declared_epic, open_items, parse_items
+from quenching.specs.parse.epics import is_declared_epic, parse_items, still_open
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -85,9 +86,14 @@ def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
     if ids:
         members, unreadable = read_members(backend, ids, root)
-        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"],
-                   "spec": i["spec"]}
-                  for i in open_items(info, members, pr_states(members, root), unreadable)]
+        derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+        # A row from below the items says which spec it is: its label is a path nobody wrote.
+        below = [i["label"] for i in derived.get("under", ())]
+        still += [{"id": i["label"], "state": i["status"], "spec": i["spec"],
+                   "text": f"{i['label']} {i['title']}"
+                           + (f" (spec {i['spec']})" if i["label"] in below else "")}
+                  for i in still_open(derived)]
+        ids += [u["spec"] for u in derived.get("under", ())]
     return still, len(info["tasks"]) + len(ids)
 
 

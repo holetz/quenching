@@ -46,17 +46,20 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
                   "epic-link": "plan",
                   "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
+                  "message": "capture", "place": "plan",
                   "effort": "assign"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "note", "type", "portal capture", "portal note", "portal child-new", "portal epic-new"],
+COVERS = {"capture": ["new", "note", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
+                      "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
                          "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link"],
+          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
+                   "portal place"],
           "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200

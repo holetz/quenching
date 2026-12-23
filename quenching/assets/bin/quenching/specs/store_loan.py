@@ -17,14 +17,17 @@ from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
+from quenching.specs.commands.notes import _reader
+from quenching.specs.commands.plan import fetch_first
+from quenching.specs.config import load_config
 from quenching.specs.parse import edit
 
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "okrs", "projects", "rank",
+_READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "waiting"})
-_ANSWERS: dict = {}    # (root, argv) -> (signature, foreign stores read, payload as JSON)
+_ANSWERS: dict = {}    # (root, argv, reader) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
 
@@ -74,7 +77,9 @@ def verb(root: str, argv: list[str], stdin: str | None = None, *, person: bool =
         reset_listing_cache()   # what another process wrote since the last verb is seen
         reading = stdin is None and _reads(argv)
         signature = _signature(root) if reading else None
-        key = (root, tuple(argv))
+        # `notes` answers for one person: another identity never gets the kept answer
+        who = _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
+        key = (root, tuple(argv), who)
         if signature is not None:
             kept = _ANSWERS.get(key)
             if kept and kept[0] == signature \
@@ -108,6 +113,19 @@ def verb(root: str, argv: list[str], stdin: str | None = None, *, person: bool =
         message = (err.getvalue() or out.getvalue()).strip()[-300:] or "the verb produced no result"
         return (code or 2), {"ok": False, "code": "sp-portal-verb", "message": message}
     return (code if isinstance(code, int) else 0), payload
+
+
+def agent_run() -> bool:
+    """Whether this server runs inside an agent: then a note written here is an agent's and closes
+    no question."""
+    return roles.is_agent_run()
+
+
+def fetch(root: str) -> None:
+    """One fetch before a write that judges what the remote holds."""
+    backend, err = open_backend(root)
+    if not err and backend is not None:
+        fetch_first(backend)
 
 
 def open_store(root: str):

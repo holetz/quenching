@@ -59,7 +59,8 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 `objectives` of `specStatus`; `1.20.0` with the history's range in `effort.agent`; `1.21.0` with the
 `by` of `note` and the `news` of `chatContext`; `1.22.0` with the `version` of `okr`, the
 `contributions` of `keyResult` and the `count`, `progress` and `abandoned` of its `totals`; `1.23.0`
-with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and `specRow`).
+with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and
+`specRow`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -636,7 +637,8 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   and printed, as if effort did not exist. Such a row's `service` also carries `attention`
   (`minutes`, `origin`, `by`), `agentMinutes` and `agentOrigin`, its `reason` says both, and its
   `group` ends in the agent's minutes. `status`, `service` and the `list` rows that carry a class
-  answer the same three fields for that spec, from the same history. The departures of the history keep the size without
+  answer the same three fields for that spec, from the same history, and the `effort` block of
+  `status` states that agent time too. The departures of the history keep the size without
   attention (`jobSizeVia` beside it), so throughput is never counted in two units.
 - **The direction of the milestones.** The milestones are the leadership's signal: there is no
   second priority switch. Every spec in a milestone's scope takes its place, one reached by a

@@ -370,6 +370,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/revisao.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
@@ -559,6 +561,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
 
@@ -789,6 +793,8 @@
     ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/projeto.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/revisao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 

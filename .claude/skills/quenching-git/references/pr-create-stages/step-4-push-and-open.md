@@ -26,6 +26,12 @@ and `head=<branch>` (the branch resolved in step 1, never the one the cwd holds)
 returns the PR's `number` and `url`, and with `spec=<id>` stamps the spec's `pr` record with them
 (step 5), reporting it as `pr` in its payload; exit 1 with `reason: stamp-failed` means the PR exists and the record does not. Read
 the created PR's `id`, `webUrl` and `apiUrl` from the normalized JSON/CLI result.
+`pr_create` never pushes: it reads the head on the remote (`origin`, else the only one) first.
+Exit 2 `git-pr-head-not-on-remote` carries the call that solves it in `remedy`: run it, then repeat
+`pr_create`. A payload with `warnings` (the remote could not be read, or its head is behind the
+local branch) is reported as it came. GitHub's "Head sha can't be blank" refusal of a head the remote
+holds is retried once by the verb itself; `adopted: true` means an open PR of that head was taken.
+
 Where the specs or their cards live on Azure Boards, both verbs first read those Boards through
 `az` (one GET on the resolved project), because git authenticates apart from `az` and a push that
 lands before a 401 leaves a branch with no record and no PR. Exit 2 `sp-az-unauthenticated` means

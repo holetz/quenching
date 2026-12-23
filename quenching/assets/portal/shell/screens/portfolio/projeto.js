@@ -1,7 +1,7 @@
 // A tela "Projeto": os épicos, marcos e specs de um projeto numa linha do tempo construída sobre os marcos. Cada marco é
 // um losango na sua data, com as specs que faltam abaixo; só uma spec com data ganha barra; as sem marco ficam num grupo
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
-import { html, useState, useResource, ResourceView, Page, Card, Kpi, Select, plural, dayMonth, EffortTotals } from "/static/js/kit.js";
+import { html, useState, useResource, ResourceView, Page, Card, Kpi, Select, plural, dayMonth, EffortTotals, NotesCard } from "/static/js/kit.js";
 import { BASE } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, Keys, STATE } from "/static/screens/portfolio/gantt.js";
 
@@ -65,6 +65,7 @@ function Project({ p, today, tick }) {
       <${Kpi} label="Avanço" value=${p.totals.total ? `${Math.round((p.totals.done / p.totals.total) * 100)}%` : "—"} /></div>
     <${EffortTotals} path=${`${BASE}/effort-project?id=${encodeURIComponent(p.id)}`} tick=${tick} key=${"effort-" + p.id} />
     <${Timeline} project=${p} today=${today} key=${p.id} />
+    <${NotesCard} kind="project" id=${p.id} tick=${tick} key=${"notes-" + p.id} />
     ${p.unresolved.length ? html`<p class="notice" role="status">Não estão no store: ${p.unresolved.join(", ")}</p>` : null}
     ${p.foreign.length ? html`<p class="notice" role="status">De outro repositório, fora das contagens: ${p.foreign.join(", ")}</p>` : null}`;
 }

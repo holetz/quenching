@@ -4,7 +4,7 @@
 // tela não escreve previsão. "Executar o que está pronto" mostra o comando para copiar: o portal não inicia processo.
 import {
   html, useState, useResource, ResourceView, Page, Card, Segmented, Select, Pill, TypeTag, Dialog, MilestoneChip,
-  STEP_WORD, plural, dayMonth, EffortTotals,
+  STEP_WORD, plural, dayMonth, EffortTotals, NotesCard,
 } from "/static/js/kit.js";
 import { BASE, write, specHref, milestoneHref, FormDialog } from "/static/screens/portfolio/common.js";
 
@@ -147,7 +147,8 @@ export function MarcosView({ tick, item: id }) {
       <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} onOrder=${d.writable ? reorder : null} />
       ${m ? html`<${Selected} m=${m} writable=${d.writable} onDate=${() => { setWas(m.due || ""); setAsking("date"); }} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
         <${EffortTotals} path=${`${BASE}/effort-milestone?id=${encodeURIComponent(m.id)}`} tick=${tick} key=${"effort-" + m.id} />
-        <${Stories} m=${m} key=${m.id} />` : null}`
+        <${Stories} m=${m} key=${m.id} />
+        <${NotesCard} kind="milestone" id=${m.id} tick=${tick} key=${"notes-" + m.id} />` : null}`
       : html`<${Card} data-test="no-milestone"><h2>Nenhum marco declarado</h2>
           <p>Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.</p>
           ${d.writable ? html`<p class="sub-head"><button type="button" class="btn primary" onClick=${() => setAsking("new")}>Criar o primeiro marco</button></p>` : null}<//>`)}<//>

@@ -96,8 +96,8 @@ function FeatureDetail({ feature, number }) {
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? "feito" : "em aberto"} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
     ${feature.depends_on.length ? html`<div><h3>Depende de</h3><p>${feature.depends_on.map((d, i) => html`${i ? " · " : ""}<a href=${viewHref("spec:" + d.id)}>${d.title}</a>`)}</p></div>` : null}
-    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>Decidir: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
-      <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story para decidir</a></div>`)}
+    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? "Responder" : "Decidir"}: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
+      <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story</a></div>`)}
     <p class="note"><a href=${viewHref("spec:" + feature.spec)}>Abrir a feature</a> · <a href=${viewHref("board")}>Ver stories no board</a> · <a href="#/portfolio/gantt">Ver no Gantt</a></p></div><//>`;
 }
 
@@ -191,7 +191,7 @@ export function EpicView({ id, tick }) {
       ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">Esperando você</span>
         <span class="kpi-value">${plural(e.waiting.length, "decisão", "decisões")}</span>
-        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.kind === "approval" ? "para aprovar" : "bloqueada"}`).join(", ") : "nada espera por você"}</span></div>
+        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : "nada espera por você"}</span></div>
     </div>
     <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />
     <div class="columns-2">
