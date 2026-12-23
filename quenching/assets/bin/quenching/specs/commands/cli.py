@@ -791,6 +791,11 @@ def _add_inspection(sub) -> None:
     _add_okrs(sub)
     _add_projects(sub)
     _add_notes(sub)
+    sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
+                                                 "task, open question or decision) and its "
+                                                 "attention minutes"))
+    sp.add_argument("--person", help="a person id, handle or @me")
+
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -1061,6 +1066,7 @@ DISPATCH: dict = _LazyDispatch({
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
+    "waiting": "quenching.specs.commands.effort:cmd_waiting",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "note": "quenching.specs.commands.notes:cmd_note",
     "notes": "quenching.specs.commands.notes:cmd_notes",
