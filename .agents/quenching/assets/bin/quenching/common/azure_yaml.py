@@ -193,17 +193,39 @@ def _unclosed(value: str) -> str:
     return value
 
 
+def _foreign(text: str) -> bool:
+    """Whether the file is one `extends:` or `variables:` key whose value is a plain string or a list
+    of strings. Azure takes a mapping under `extends` and a mapping or a list of mappings under
+    `variables` (learn.microsoft.com/azure/devops/pipelines/yaml-schema/extends and /variables), so
+    this is another tool's file. Anything else, an expression or an alias included, is in doubt."""
+    lines = [line for line in text.removeprefix("\ufeff").split("\n")
+             if line.strip() and not line.lstrip().startswith("#") and line.rstrip() != "---"]
+    head = re.match(r"""["']?(?:extends|variables)["']?\s*:(?:\s+(.*?))?\s*$""", lines[0], re.I) if lines else None
+    if not head or "{{" in text:
+        return False
+    value = re.sub(r"(?:^|\s+)#.*$", "", head.group(1) or "")
+    if value.startswith("["):
+        items = value[1:-1].split(",") if value.endswith("]") and len(lines) == 1 else []
+    elif value:
+        items = [value] if len(lines) == 1 else []
+    else:
+        matches = [re.match(r"\s*-\s+(.*)$", line) for line in lines[1:]]
+        items = [match.group(1) for match in matches if match] if all(matches) else []
+    items = [item.strip() for item in items if item.strip()]
+    return bool(items) and not any(item[0] in "{[*&!|>-" or _KEY.match(item) for item in items)
+
+
 def classify(text: str) -> str | None:
     """`PIPELINE` for a file with a pipeline's body at its top level, `None` for one that cannot be
     an Azure pipeline or template (a top-level key Azure refuses, a top-level list, nothing it could
-    run), `UNKNOWN` for the rest: the reader did not understand the top level, the file may be a
+    run, a lone `extends:` or `variables:` of a shape Azure refuses), `UNKNOWN` for the rest: the reader did not understand the top level, the file may be a
     `variables:` or `extends:` one, or it names a pipeline key somewhere and is not well formed."""
     keys, unread, templated = _top(text)
     if keys & _BODY:
         return PIPELINE
     if unread:
         return UNKNOWN
-    if not keys - _VOCABULARY and (templated or keys & _TEMPLATE_ONLY):
+    if not keys - _VOCABULARY and (templated or keys & _TEMPLATE_ONLY and not _foreign(text)):
         return UNKNOWN
     return UNKNOWN if _NAMES_BODY.search(text) and not _levels(text) else None
 

@@ -57,6 +57,21 @@ class Classify(unittest.TestCase):
             "{{- if .x }}\napiVersion: v1\n{{- end }}\n", "list: [\n  a\n]\nother: {\n}\n",
             "/path/{id}:\n  get: {}\n", "text: |\n  steps: []\n", "url:port: x\n"))
 
+    def test_a_lone_extends_or_variables_of_strings_is_another_tools_file(self):
+        self._all(None, (
+            "extends: eslint:recommended\n", "extends: 'standard'  # note\n", "# c\n---\nextends: base\n",
+            "extends: [a, \"plugin:x/recommended\"]\n", "extends:\n- airbnb\n- plugin:x/recommended\n",
+            "extends:\n  - a\n", "variables: [a, b]\n", "variables:\n- a\n"))
+
+    def test_a_lone_extends_or_variables_in_doubt_stays_unknown(self):
+        self._all(UNKNOWN, (
+            "extends:\n", "extends: {template: a.yml}\n", "extends:\n  template: a.yml\n",
+            "extends:\n  parameters: {}\n", "extends: ${{ parameters.x }}\n", "extends: *base\n",
+            "extends: |\n  a\n", "extends:\n  a\n", "extends: [{template: a.yml}]\n", "extends: []\n",
+            "extends:\n- template: a.yml\n", "extends: a\nparameters: []\n", "extends: a\n  b\n",
+            "variables:\n- name: a\n  value: b\n", "variables:\n- group: g\n", "variables:\n- template: a.yml\n",
+            "variables:\n  a: b\n", "variables: []\n", "variables:\n- *v\n", "variables:\n- ${{ x }}\n"))
+
 
 class TemplateRefs(unittest.TestCase):
     def test_a_reference_resolves_inside_this_repository(self):
