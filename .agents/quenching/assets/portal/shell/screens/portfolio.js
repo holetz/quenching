@@ -25,7 +25,7 @@ function Waves({ row, span }) {
 }
 
 const sizeText = (row) => [row.size.features ? plural(row.size.features, "feature", "features") : "",
-  plural(row.size.stories, "story", "stories"), ...row.types.filter((t) => ["hotfix", "defect", "bug"].includes(t.id)).map((t) => `${t.count} ${t.name.toLowerCase()}`)].filter(Boolean).join(" · ");
+  plural(row.size.stories, "story", "stories"), row.size.releases ? plural(row.size.releases, "release", "releases") : "", ...row.types.filter((t) => ["hotfix", "defect", "bug"].includes(t.id)).map((t) => `${t.count} ${t.name.toLowerCase()}`)].filter(Boolean).join(" · ");
 
 function EpicRow({ row, open, onToggle, team, person, pick, drag }) {
   const [word, tone] = HEALTH[row.health];
@@ -140,7 +140,8 @@ function Loose({ specs, epics, writable, onDone }) {
   const shown = all ? specs : specs.slice(0, FIRST);
   const team = specs.some((s) => s.team || s.person);
   const features = specs.filter((s) => s.level === "feature").length;
-  const counts = [features ? plural(features, "feature", "features") : "", specs.length - features ? plural(specs.length - features, "story", "stories") : ""].filter(Boolean).join(" e ");
+  const releases = specs.filter((s) => s.level === "release").length, stories = specs.length - features - releases;
+  const counts = [features ? plural(features, "feature", "features") : "", stories ? plural(stories, "story", "stories") : "", releases ? plural(releases, "release", "releases") : ""].filter(Boolean).join(" · ");
   return html`<section class="card card-flush" aria-label="Fora de épico" data-test="loose">
     <header class="card-head start"><h2>Fora de épico</h2><span class="note">${counts} · trabalho pequeno não precisa de épico nem de feature</span></header>
     <div class="scroll-x"><table class="table"><thead><tr><th>Nível</th><th>Tipo</th><th>Título</th><th>Etapa</th>${team ? html`<th>Time</th>` : null}<th>Marco</th><th><span class="sr-only">Ações</span></th></tr></thead>
