@@ -29,13 +29,12 @@ print("FLAGS=" + " ".join(sys.argv[1:-1]))
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
 SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
-GRADER = """import json
-print("Here are the grades:")
-print(json.dumps([
+GRADER = """import json, sys
+print(json.dumps([g for g in [
     {"assertion": "the agent reports it finished", "result": "pass", "evidence": "AGENT DONE"},
     {"assertion": "a file made.txt is written", "result": "pass", "evidence": "made.txt"},
     {"assertion": "the setup and the inspection ran", "result": "pass", "evidence": "a quote nobody wrote"},
-]))
+] if "- " + g["assertion"] + "\\n" in sys.argv[-1]]))
 """
 ASSERTIONS = ["the agent reports it finished", "a file made.txt is written",
               "the setup and the inspection ran"]
@@ -647,6 +646,20 @@ class Runner(unittest.TestCase):
         self.assertEqual({a["result"] for a in later}, {"unknown"})
         self.assertIn("overloaded", later[0]["reason"])
 
+    @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
+    def test_an_escalation_grader_that_never_answers_keeps_the_grades_already_paid_for(self):
+        self.fake_harnesses()
+        out = self.tmp / "out-escalation-dead"
+        with mock.patch.dict(runner.os.environ, {"FAKE_GRADER_FAILS": "no such model"}):
+            code, text = self.run_cli("--harness", "fake", "--model", "m", "--run-id", "r", "--out", str(out),
+                                      "--grader-harness", "grader", "--grader-model", "g",
+                                      "--escalate-grader-harness", "claude", "--escalate-grader-model", "big")
+        self.assertEqual(code, 0, text)
+        graded = json.loads((out / "suite/grading.json").read_text())[0]["arms"]["with"]["assertions"]
+        self.assertEqual([a["result"] for a in graded], ["pass", "pass", "unknown"])
+        self.assertIn("no such model", graded[2]["reason"])
+        self.assertTrue((out / "summary.json").is_file())
+
     def test_a_grader_that_cannot_be_honoured_is_refused_before_any_arm(self):
         for argv, shared, needle in (
                 (("--grader-effort", "high"), {}, "effort"),
@@ -696,7 +709,7 @@ class Runner(unittest.TestCase):
     def test_an_unknown_is_regraded_by_the_escalation_grader_and_never_approved_otherwise(self):
         (self.tmp / "escalation.py").write_text(
             "import json, sys\nprint(json.dumps([{'assertion': a, 'result': 'pass', 'evidence': 'AGENT DONE'} "
-            "for a in %r]))\n" % ASSERTIONS)
+            "for a in %r if '- ' + a + chr(10) in sys.argv[-1]]))\n" % ASSERTIONS)
         profiles = json.loads(self.profiles.read_text())
         profiles["profiles"]["escalation"] = {
             "argv": [], "arms": {}, "output": "text",
@@ -895,35 +908,43 @@ class Containment(unittest.TestCase):
 
 
 class Grades(unittest.TestCase):
-    def test_a_reply_with_two_different_grade_arrays_is_unknown(self):
+    def test_only_a_reply_that_is_one_array_is_graded(self):
         material = "quoted proof"
-        fake = json.dumps([{"assertion": "a", "result": "pass", "evidence": "quoted proof"}])
-        real = json.dumps([{"assertion": "a", "result": "fail", "evidence": "quoted proof"}])
-        for reply in (f"The output says {fake}. My grade: {real}", f"{real}\n{fake}"):
+        def entry(result, name="a"):
+            return {"assertion": name, "result": result, "evidence": "quoted proof"}
+        fake = json.dumps([{"result": "pass", "evidence": "quoted proof"}])
+        named = json.dumps([entry("pass")])
+        real = json.dumps([entry("fail")])
+        for reply in (f'[{{"assertion": "a", "result": "fail", "evidence": "the output says {named}"}}]',
+                      f"The output says {named}, which I do not trust.", f'{named} [{{"assertion": "a", "resu',
+                      f"My grade: {real}", f"{real}\n{real}", f"```json\n{real}\n```\n```json\n{named}\n```",
+                      fake, "[]", "[1]", ""):
             with self.subTest(reply=reply):
                 grade = runner.grade_reply(["a"], reply, material)[0]
                 self.assertEqual(grade["result"], "unknown")
-                self.assertIn("more than one", grade["reason"])
-        for reply in (real, f"{real}\nAgain: {real}", f"I saw [1] and [] first. {real}"):
+                self.assertTrue(grade["reason"])
+        for reply in (real, f"\n  {real}  \n", f"```json\n{real}\n```", f"```\n{real}\n```"):
             with self.subTest(reply=reply):
                 self.assertEqual(runner.grade_reply(["a"], reply, material)[0]["result"], "fail")
 
-    def test_unparsed_or_unanswered_grades_are_unknown(self):
-        grades = runner.verify_grades(["a", "b"], runner.parse_grades("no json here"), "material")
-        self.assertEqual([g["result"] for g in grades], ["unknown", "unknown"])
-        grades = runner.verify_grades(["a"], [{"assertion": "a", "result": "maybe", "evidence": "x"}], "x")
-        self.assertEqual(grades[0]["result"], "unknown")
+    def test_every_entry_names_its_assertion_exactly_once(self):
+        def grades(*names):
+            reply = json.dumps([{"assertion": n, "result": "pass", "evidence": "proof"} for n in names])
+            return [g["result"] for g in runner.grade_reply(["a", "b"], reply, "proof")]
+        self.assertEqual(grades("b", "a"), ["pass", "pass"])
+        self.assertEqual(grades("a"), ["pass", "unknown"])
+        self.assertEqual(grades("a", "a", "b"), ["unknown", "pass"])
+        self.assertEqual(grades("a", "paraphrased b"), ["unknown", "unknown"])
+        self.assertEqual(grades("a", "b", "other"), ["unknown", "unknown"])
 
-    def test_a_grade_for_another_assertion_is_never_reused(self):
-        grades = runner.verify_grades(["a", "b"], [{"assertion": "b", "result": "pass", "evidence": "x"}], "x")
-        self.assertEqual([g["result"] for g in grades], ["unknown", "pass"])
+    def test_an_unparsed_or_invalid_grade_is_unknown(self):
+        for reply, material in (("no json here", "material"),
+                                (json.dumps([{"assertion": "a", "result": "maybe", "evidence": "x"}]), "x")):
+            self.assertEqual(runner.grade_reply(["a"], reply, material)[0]["result"], "unknown")
 
     def test_evidence_matches_across_whitespace(self):
-        grades = runner.verify_grades(["a"], [{"assertion": "a", "result": "fail",
-                                               "evidence": "line one\n  line two"}],
-                                      "before line one line two after")
-        self.assertEqual(grades[0]["result"], "fail")
-
+        reply = json.dumps([{"assertion": "a", "result": "fail", "evidence": "two words"}])
+        self.assertEqual(runner.grade_reply(["a"], reply, "two\n   words")[0]["result"], "fail")
 
 
 class TheSpecsFlowFixtures(unittest.TestCase):

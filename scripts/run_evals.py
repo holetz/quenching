@@ -75,7 +75,7 @@ DEFAULT_GRADER_HARNESS = "gateway"
 DEFAULT_GRADER_MODEL = "system.ai.deepseek-v4-1-flash-1017"
 
 GRADER_PROMPT = """You grade one run of a coding agent. For EVERY assertion below, decide whether the
-material shows it holds. Reply with ONLY a JSON array, one object per assertion, in order:
+material shows it holds. Your whole reply is one JSON array and nothing else, one object per assertion:
 [{{"assertion": "<the assertion verbatim>", "result": "pass" | "fail" | "unknown",
   "evidence": "<a verbatim excerpt copied from the material that shows the result>"}}]
 The evidence must be copied character for character from the material. When no excerpt settles
@@ -432,53 +432,38 @@ def squash(text: str) -> str:
     return " ".join(text.split())
 
 
-def parse_grades(text: str) -> list[list]:
-    """Every distinct array of grades in the reply, outermost only."""
-    decoder = json.JSONDecoder()
-    found: list[list] = []
-    position = 0
-    while (start := text.find("[", position)) >= 0:
-        position = start + 1
-        try:
-            value, end = decoder.raw_decode(text, start)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value) \
-                and any("result" in v or "assertion" in v for v in value):
-            position = end
-            if value not in found:
-                found.append(value)
-    return found
-
-
-def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
-    """The grades of one reply. Two different arrays are refused: one may be a fake the grader quoted."""
-    found = parse_grades(text)
-    if len(found) > 1:
-        return ungraded(assertions, "the grader's reply holds more than one different grade array")
-    return verify_grades(assertions, found[0] if found else None, material)
+def parse_grades(text: str) -> list | None:
+    """The reply, when the WHOLE of it (one code fence aside) is one JSON array of objects. Nothing is
+    searched for inside prose: an array found there may be one the tested agent wrote."""
+    body = text.strip()
+    if body.startswith("```") and body.endswith("```") and "\n" in body:
+        body = body[body.index("\n") + 1:-3]
+    try:
+        value = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, list) and all(isinstance(v, dict) for v in value) else None
 
 
 def ungraded(assertions: list[str], reason: str) -> list[dict]:
     return [{"assertion": a, "result": "unknown", "evidence": "", "reason": reason} for a in assertions]
 
 
-def verify_grades(assertions: list[str], raw: list | None, material: str) -> list[dict]:
-    """One grade per assertion; anything unparsed or unquoted is `unknown`, with the reason."""
-    by_text = {str(g.get("assertion", "")): g for g in raw or []}
+def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
+    """One grade per assertion, matched by name; anything unquoted or ambiguous is `unknown`, with the reason."""
+    raw = parse_grades(text)
+    if raw is None:
+        return ungraded(assertions, "the grader's reply is not one JSON array and nothing else")
+    if any(g.get("assertion") not in assertions for g in raw):
+        return ungraded(assertions, "the grader's reply has an entry that names none of the assertions")
     haystack = squash(material)
     grades = []
-    for index, assertion in enumerate(assertions):
-        grade = by_text.get(assertion)
-        if grade is None and raw and index < len(raw):
-            named = str(raw[index].get("assertion", ""))
-            # a positional match only when that grade does not belong to another assertion
-            grade = raw[index] if named not in assertions else None
-        if grade is None:
-            grades.append({"assertion": assertion, "result": "unknown", "evidence": "",
-                           "reason": "the grader returned no grade for this assertion"})
+    for assertion in assertions:
+        named = [g for g in raw if g["assertion"] == assertion]
+        if len(named) != 1:
+            grades += ungraded([assertion], f"the grader graded this assertion {len(named)} times")
             continue
-        result, evidence = grade.get("result"), str(grade.get("evidence") or "")
+        result, evidence = named[0].get("result"), str(named[0].get("evidence") or "")
         entry = {"assertion": assertion, "result": result, "evidence": evidence}
         if result not in RESULTS:
             entry.update(result="unknown", reason=f"the grader answered {result!r}")
@@ -623,12 +608,14 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
     An `unknown` that stays `unknown` is never an approval. Only the `unknown` entries are
     replaced, and each replaced entry says so in `gradedBy`.
     """
-    def ask(harness: str, model: str, extra: list[str], wanted: list[str], effort: str | None) -> list[dict]:
-        # a grader that never answered is misconfigured: the run stops instead of paying for more arms
+    def ask(harness: str, model: str, extra: list[str], wanted: list[str], effort: str | None,
+            may_stop: bool = True) -> list[dict]:
+        # a grader that never answered is misconfigured: the run stops instead of paying for more arms. The
+        # escalation never stops it: the first grades are already paid for
         try:
             grades = grade_once(profiles, harness, model, extra, args.timeout, wanted, material, effort)
         except GraderFailed as exc:
-            if (harness, model) not in args.answered:
+            if may_stop and (harness, model) not in args.answered:
                 raise
             return ungraded(wanted, str(exc))
         args.answered.add((harness, model))
@@ -641,7 +628,7 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
     if not pending:
         return grades
     second = {g["assertion"]: g for g in ask(args.escalate_grader_harness, args.escalate_grader_model,
-                                             args.escalate_grader_extra_arg, pending, None)}
+                                             args.escalate_grader_extra_arg, pending, None, may_stop=False)}
     return [{**second[g["assertion"]], "gradedBy": "escalation"} if g["assertion"] in second else g
             for g in grades]
 

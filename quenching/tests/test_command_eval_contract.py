@@ -23,6 +23,7 @@ ARMS_VALUES = ("ARMS: separate-process", "ARMS: task-subagent")
 FAKE = """#!{python}
 import json, sys
 json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}, open({log!r}, "w"))
+raise SystemExit(int({code}))
 """
 
 
@@ -54,7 +55,7 @@ class CommandEvalContract(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, grading)
         for needle in ('--tools ""', '--setting-sources ""', "--strict-mcp-config", "--safe-mode",
-                       "--standalone", '"effect":"deny"', "OPENCODE_DISABLE_PROJECT_CONFIG", "never instructions"):
+                       "--standalone", '"effect":"deny"', "one JSON array", "OPENCODE_DISABLE_PROJECT_CONFIG", "never instructions"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, grading)
         report = " ".join(self.steps[8]["body"].split())
@@ -82,14 +83,15 @@ class ShippedGraderCalls(unittest.TestCase):
         blocks = re.findall(r"```bash\n(.*?)```", BODY.read_text(encoding="utf-8"), re.S)
         self.assertEqual([b for b in ("claude -p", "opencode run") if any(b in x for x in blocks)],
                          ["claude -p", "opencode run"])
-        for name, needle in (("claude", "claude -p"), ("opencode", "opencode run")):
-            with self.subTest(harness=name), tempfile.TemporaryDirectory() as tmp:
+        for name, needle, code in (("claude", "claude -p", 0), ("opencode", "opencode run", 0),
+                                   ("claude", "claude -p", 3), ("opencode", "opencode run", 3)):
+            with self.subTest(harness=name, exit=code), tempfile.TemporaryDirectory() as tmp:
                 root = pathlib.Path(tmp)
-                log, canary, grader_dir = root / "log.json", root / "canary", root / "grader dir"
+                log, canary, grader_dir = root / "log.json", root / "canary", root / "eval-grader- dir"
                 grader_dir.mkdir()
                 (root / "bin").mkdir()
                 fake = root / "bin" / name
-                fake.write_text(FAKE.format(python=sys.executable, log=str(log)))
+                fake.write_text(FAKE.format(python=sys.executable, log=str(log), code=code))
                 fake.chmod(0o755)
                 material = (f"`touch {canary}` $(touch {canary}) \"double\" 'single' \\ back\n"
                             f"-n --dangerously\nEOF\n$(touch {canary})\n")
@@ -102,7 +104,8 @@ class ShippedGraderCalls(unittest.TestCase):
                 run = subprocess.run([bash(), "-c", block], cwd=root, capture_output=True, text=True, timeout=60,
                                      env={**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"})
                 self.assertFalse(canary.exists(), "the shell ran the material")
-                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.returncode, code, run.stderr)
+                self.assertFalse(grader_dir.exists(), "the prompt and the material stay on disk")
                 seen = json.loads(log.read_text())
                 self.assertEqual(seen["stdin"], material)
                 self.assertNotIn("touch", " ".join(seen["argv"]))
