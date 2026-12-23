@@ -297,8 +297,8 @@ no `## Impact` line.
 
 ## The closing gate may be the PR's CI
 
-Where the repository's CI certifies the PR head on the merged tree, its check is the spec's closing
-gate and no local gate runs; otherwise the local gate stands. The rule, with its conditions, is owned
+Where the repository names the PR check that runs its gate on the head merged into the base, that
+check's `pass` is the spec's closing gate and no local gate runs; otherwise the local gate stands. The rule, with its conditions, is owned
 by `quenching/skills/quenching-specs/references/specs-conclude/step-7-gate.md` §The CI as the closing
 gate. Measured 2026-12-22 with up to eight specs closing on one machine: a 219–364 s suite took
 2354–2395 s waiting for slots, while the same affected gate ran in CI on the merged tree in 6–11
