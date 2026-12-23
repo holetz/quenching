@@ -145,8 +145,8 @@ makes the release one atomic fact on the branch that publishes
 The `cd` in the subshell is what picks the repository — `cq specs` resolves it from the cwd, and
 refuses (exit 2, `sp-release-wrong-branch`) any checkout not on the primary branch. The verb exports
 `QUENCHING_RELEASE=1` to its commit, and `cq git release push` to its one push, because the branch
-protection githooks refuse any other direct write to the primary. From an agent it pushes only on a
-person's accept: on `git-release-unconfirmed`, hand them its command.
+protection githooks refuse any other direct write to the primary. From an agent this CLI call always
+hands the command to the person; only `git_external(verb="release_push")` can ask them.
 ```bash
 ( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq specs release <version> --json )
 ( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git release push <version> --json )
