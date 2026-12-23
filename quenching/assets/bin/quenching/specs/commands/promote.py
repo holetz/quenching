@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import subprocess
 
-from quenching.common.output import shell_line
+from quenching.common.output import root_arg, shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -587,7 +587,7 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             message = (f"cannot archive '{info['id']}' as done — an autonomous conclude records "
                        "its step 6 sweep in `swept` (captured ids or none, declined count); "
                        "run the sweep and stamp it with specs_write(verb=\"record\", "
-                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}), "
+                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}{root_arg()}), "
                        "`captured=none` when it found nothing")
             out.emit(args.json, {"ok": False, "code": "sp-unswept", "id": info["id"],
                                  "message": message},

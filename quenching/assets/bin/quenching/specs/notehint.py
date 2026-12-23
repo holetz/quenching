@@ -17,6 +17,7 @@ import os
 import re
 
 from quenching.common.identity import current_session
+from quenching.common.output import root_arg
 from quenching.specs import notes as model
 from quenching.specs.activity import now_utc, stamp
 from quenching.specs.iterations import declared_milestones, nearest_milestone
@@ -124,10 +125,10 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
         return {}
     ident = milestone["id"]
     call = (f'specs_write(verb="note", target="{spec}", subject="{subject}", '
-            f'text="{model.PLACEHOLDER}", refs=[{json.dumps(ident)}])')
+            f'text="{model.PLACEHOLDER}", refs=[{json.dumps(ident)}]{root_arg()})')
     return {"noteHint": f"{ident} is due {milestone['due']} and spec {spec} serves it. If the PO "
                         f"could act on what you just learned, write it now: {call}; then "
-                        "specs_external(verb=\"push\"). Three sentences at most, no e-mail or "
+                        f"specs_external(verb=\"push\"{root_arg()}). Three sentences at most, no e-mail or "
                         "person's name. Otherwise no note."}
 
 

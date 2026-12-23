@@ -23,7 +23,7 @@ import json
 import os
 import sys
 
-from quenching.common.output import OK
+from quenching.common.output import CALLER_ROOT, OK  # noqa: F401 — re-exported
 from quenching.common.version import VERSION
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -115,10 +115,6 @@ _TOOL_CALL = contextvars.ContextVar("quenching_tool_call", default=False)
 def in_tool_call() -> bool:
     """A verb running for a tool call, which only an agent makes."""
     return _TOOL_CALL.get()
-
-
-# The `root` an MCP call was given, as written: a call the answer suggests repeats it.
-CALLER_ROOT: contextvars.ContextVar[str | None] = contextvars.ContextVar("quenching_caller_root", default=None)
 
 
 def dispatch(main, argv: list[str], stdin: str | None = None,

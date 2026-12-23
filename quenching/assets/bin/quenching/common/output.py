@@ -24,6 +24,7 @@ but a code does not, because callers filter on it.
 """
 
 import argparse
+import contextvars
 import json
 import os
 import re
@@ -56,8 +57,24 @@ def flag_value(flag: str, value: object) -> list[str]:
     return [f"{flag}={value}"] if str(value).startswith("-") else [flag, str(value)]
 
 
+# The `root` an MCP call was given, as written: a call the answer suggests repeats it.
+CALLER_ROOT: contextvars.ContextVar[str | None] = contextvars.ContextVar("quenching_caller_root", default=None)
+
+
+def caller_root() -> dict:
+    """`{"root": …}` of the MCP call being answered, or `{}`."""
+    root = CALLER_ROOT.get()
+    return {"root": root} if root else {}
+
+
+def root_arg() -> str:
+    """`, root="…"` for a suggested call written by hand, or ""; never shortened."""
+    return "".join(f", {k}={json.dumps(v, ensure_ascii=False)}" for k, v in caller_root().items())
+
+
 def mcp_call(tool: str, **args: object) -> str:
     """`tool(name=value, …)` as a suggested MCP call: every value is a JSON literal."""
+    args = {**args, **caller_root()} if "root" not in args else args
     said = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
     return f"{tool}({said})"
 
