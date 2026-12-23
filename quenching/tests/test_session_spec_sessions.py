@@ -67,6 +67,56 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(got, {"live": "7", "removed": "8", "scratch": "7", "elsewhere": "7"})
 
 
+class EvidenceTests(unittest.TestCase):
+    def script(self, code):
+        return spec_sessions.call_ids("execute", {"code": code})
+
+    def test_claim_worktree_and_task_are_evidence_by_any_route(self):
+        self.assertEqual(self.script('const q = tools.quenching; await q.specs_external('
+                                     '{verb:"claim_acquire", claim_id:"5"})'), {"5"})
+        self.assertEqual(self.script("await tools.quenching.git_write({verb: 'worktree_acquire', "
+                                     "branch: 'plan/6-x', spec: 6})"), {"6"})
+        self.assertEqual(spec_sessions.call_ids("mcp__quenching__specs_write",
+                                                {"verb": "task", "spec": "7"}), {"7"})
+        self.assertEqual(spec_sessions.call_ids(
+            "shell", {"command": "cd /repo && .agents/quenching/bin/cq specs task 8 --check 1.1"}), {"8"})
+
+    def test_reading_searching_quoting_and_fixtures_are_not_evidence(self):
+        self.assertEqual(self.script('await tools.quenching.specs_read({verb:"status", spec:"5"})'), set())
+        for command in ('grep -rn "cq specs claim acquire 5" .', "cat <<'E'\ncq specs task 5\nE",
+                        "cd /tmp/fixture && cq specs task 5 --check 1.1"):
+            self.assertEqual(spec_sessions.call_ids("shell", {"command": command}), set(), command)
+        self.assertEqual(spec_sessions.call_ids(
+            "quenching_specs_write", {"verb": "task", "spec": "5", "root": "/tmp/fixture"}), set())
+
+    def test_evidence_beats_mention_two_specs_and_a_verifier_stay_unmeasured(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE session_v2 (id TEXT, agent TEXT, title TEXT);
+            CREATE TABLE session_message (session_id TEXT, type TEXT, seq INT, data TEXT);
+            CREATE TABLE session_part (session_id TEXT, data TEXT);""")
+        rows = [("worker", "quenching-spec-runner", "Construir 1"), ("two", "build", "Build spec 1"),
+                ("errored", "build", "Build spec 3"), ("check", "quenching-spec-verifier", "Verify"),
+                ("under", "general", "a child of the verifier")]
+        db.executemany("INSERT INTO session_v2 VALUES (?,?,?)", rows)
+        db.execute("INSERT INTO session_message VALUES ('check', 'user', 1, ?)",
+                   (json.dumps({"text": "Spec: 1"}),))
+
+        def claim(sid, spec, status="completed"):
+            db.execute("INSERT INTO session_part VALUES (?, ?)", (sid, json.dumps({
+                "type": "tool", "name": "quenching_specs_external",
+                "state": {"status": status, "input": {"verb": "claim_acquire", "claim_id": spec}}})))
+
+        claim("worker", "1")
+        claim("two", "1")
+        claim("two", "2")
+        claim("errored", "4", "error")
+        parents = {sid: None for sid, _, _ in rows} | {"under": "check"}
+        got = spec_sessions.opencode_specs(db, {"session_v2", "session_message", "session_part"}, parents)
+        self.assertEqual(got, {"worker": "1", "two": "", "errored": "3", "check": "", "under": ""})
+
+
 class ClaudeTests(unittest.TestCase):
     def transcript(self, *records):
         tmp = tempfile.TemporaryDirectory()

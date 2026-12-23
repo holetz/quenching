@@ -83,7 +83,8 @@ def _claude(root: Path) -> list:
         main = path if role == "main" else path.parent.parent.with_suffix(".jsonl")
         if not _ran_in(started_in(main if main.is_file() else path), root, known):
             continue
-        if spec := spec_sessions.claude_spec(path):
+        # A verifier is not a builder, whatever spec its transcript names.
+        if not spec_sessions.is_verifier(agent) and (spec := spec_sessions.claude_spec(path)):
             asked: list = []
             intervals = active_time.active(*claude_timeline(path, asked))
             found.append((spec, path, role, agent, intervals, any(map(active_time.is_work, asked))))
@@ -250,6 +251,16 @@ def _was(was: dict) -> str:
     return f"  ({text})"
 
 
+def held_elsewhere(backend) -> dict:
+    """session key -> the specs whose stored record already counts it."""
+    ids = [str(row["id"]) for row in backend.list_specs()]
+    held: dict = {}
+    for sid, info in backend.read_specs(ids).items():
+        for key in (stored_entries(record_of(info, "agentTime") if info else {}) or {}):
+            held.setdefault(key, set()).add(sid)
+    return held
+
+
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
     spec = args.spec or args.spec_id
     if bool(spec) == args.all:
@@ -270,13 +281,25 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                                    + ", ".join(unnamed)})
     sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db))
     measured, kept, pending, overwritten = [], [], [], []
+    held_by = held_elsewhere(backend) if sessions else {}
+    elsewhere: list = []
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
         old = record_of(info, "agentTime") if info else {}
+        own = sessions.get(sid, [])
+        # One session is counted once: a record of another spec that already holds it keeps it.
+        mine = stored_entries(old) or {} if old else {}
+        others = {key: held_by.get(key, set()) - {sid} for key in entries(own)[1] if key not in mine}
+        others = {key: specs for key, specs in others.items() if specs}
+        if others:
+            own = [row for row in own if session_key(row[0], row[1]) not in others]
+            sessions[sid] = own
+            elsewhere.append({"id": sid, "sessions": len(others),
+                              "in": sorted(set().union(*others.values()))})
         new, why, held = ((None, "unreadable-source" if unavailable else None, 0)
                           if unavailable or not info
-                          else combine(old, sessions.get(sid, []), args.replace, sid in overwrite))
+                          else combine(old, own, args.replace, sid in overwrite))
         if sid in overwrite:
             if new and old and "bySession" not in old:
                 overwritten.append({"id": sid, "discarded": changes(old, new)})
@@ -299,6 +322,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             pending.append((info, set_frontmatter_record(info["text"], "agentTime", new)))
         elif not old:
             reason = ("unreadable-spec" if not info else "unreadable-source" if unavailable
+                      else "held-elsewhere" if others and not sessions.get(sid)
                       else "no-time" if sessions.get(sid) else "no-session")
             unmeasured.setdefault(reason, []).append(sid)
     written = 0
@@ -321,7 +345,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                             "message": str(exc)})
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
                "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable,
-               "overwrite": overwritten}
+               "overwrite": overwritten, "elsewhere": elsewhere}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
              + (_was(m["was"]) if "was" in m else "")
@@ -336,6 +360,8 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
               f"  {o['id']:<8}--overwrite {'discarded' if args.write else 'would discard'} "
               f"the stored numbers{_was(o['discarded'])}"
               for o in overwritten]
+    lines += [f"  {e['id']:<8}{e['sessions']} session(s) left out, already in the record of "
+              + ", ".join(e["in"]) for e in elsewhere]
     lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
                  f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))

@@ -312,15 +312,23 @@ record with no `permissionWait` does not say either way: read its absence as unk
 `specs status` and `show` give the record as stored, without the field; `agent-time` reports
 `unknown` for such a record it keeps.
 
-**A session's spec** comes from three signals, always within one repository:
+**A session's spec** is what the session did before what it was told, always within one repository.
+The evidence is a call that works one spec: its build claim, its worktree (`worktree_acquire` or
+`worktree_add` with `spec`) or one of its tasks, by the MCP tool, a Code Mode script or `cq`. A call
+that errored, or one aimed at a temporary directory, is none. One spec in the evidence is the
+session's; **two or more leave the session with no spec**, and its time is never split. Without
+evidence, three signals are read:
 
 1. its title, `Build spec <id>`;
 2. its first request: `Spec: <id>`, else `plan/<id>`;
 3. on Claude Code, the branches it ran on.
 
-Signals that disagree leave the session with no spec, and a child session with no signal of its own
-takes its parent's. A removed OpenCode worktree is recognised by its project id; a removed Claude
-Code worktree only inside a checkout still on disk. Only ids and instants leave a session store.
+Signals that disagree leave the session with no spec, and a child session with neither takes its
+parent's. A verifier is not the builder: its session and its children have no spec. A session
+another spec's record already counts is left there and reported under `elsewhere`, so none is
+counted twice; a record written before this rule keeps the sessions it holds. A removed OpenCode
+worktree is recognised by its project id; a removed Claude Code worktree only inside a checkout
+still on disk. Only ids and instants leave a session store.
 
 **No session, no record.** A spec with no session here, or whose store cannot be read, gets no
 `agentTime` and the reason, never a zero.

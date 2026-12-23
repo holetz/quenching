@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / 
 from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
-from quenching.specs.parse.fields import drop_frontmatter_record  # noqa: E402
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
 
 MINUTE = 60_000
@@ -113,6 +113,21 @@ class AgentTimeTests(unittest.TestCase):
         self.store([(0, 3), (5, 15)])
         self.run_verb(self.ids[0], "--write", "--replace")
         self.assertEqual(self.stored(self.ids[0])["total"], "13.0")
+
+    def test_a_session_another_record_holds_is_not_counted_again(self):
+        self.run_verb(self.ids[0], "--write")
+        held = self.stored(self.ids[0])
+        self.old_record_of(self.ids[1], held)
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        self.backend.write_spec(info, drop_frontmatter_record(info["text"], "agentTime"))
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], got["unmeasured"], got["elsewhere"]),
+                         (0, {"held-elsewhere": [self.ids[0]]},
+                          [{"id": self.ids[0], "sessions": 2, "in": [self.ids[1]]}]), got)
+
+    def old_record_of(self, sid, record):
+        info = self.backend.read_specs([sid])[sid]
+        self.backend.write_spec(info, set_frontmatter_record(info["text"], "agentTime", record))
 
     def test_two_copies_of_one_session_are_one_session(self):
         one = ("claude", "s", [(0, 600)], False, [(0, 600)])
