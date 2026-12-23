@@ -21,8 +21,8 @@ BODY = REFS / "command-eval.md"
 EVALUATION = REFS / "components-command-eval" / "evaluation.md"
 ARMS_VALUES = ("ARMS: separate-process", "ARMS: task-subagent")
 FAKE = """#!{python}
-import json, sys
-json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}, open({log!r}, "w"))
+import json, os, sys
+json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read(), "cwd": os.getcwd()}}, open({log!r}, "w"))
 raise SystemExit(int({code}))
 """
 
@@ -55,7 +55,7 @@ class CommandEvalContract(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, grading)
         for needle in ('--tools ""', '--setting-sources ""', "--strict-mcp-config", "--safe-mode",
-                       "--standalone", '"effect":"deny"', "one JSON array", "OPENCODE_DISABLE_PROJECT_CONFIG", "never instructions"):
+                       "--standalone", '"effect":"deny"', "one JSON array", "repeated key", "OPENCODE_DISABLE_PROJECT_CONFIG", "never instructions"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, grading)
         report = " ".join(self.steps[8]["body"].split())
@@ -80,35 +80,43 @@ class ShippedGraderCalls(unittest.TestCase):
     """The blocks as shipped, filled the way a session fills them, over material written by the tested agent."""
 
     def test_hostile_material_is_read_as_data_and_never_run(self):
+        """In a shell that stays open: the block, then `cd` elsewhere, then the shell exits."""
         blocks = re.findall(r"```bash\n(.*?)```", BODY.read_text(encoding="utf-8"), re.S)
         self.assertEqual([b for b in ("claude -p", "opencode run") if any(b in x for x in blocks)],
                          ["claude -p", "opencode run"])
         for name, needle, code in (("claude", "claude -p", 0), ("opencode", "opencode run", 0),
                                    ("claude", "claude -p", 3), ("opencode", "opencode run", 3)):
             with self.subTest(harness=name, exit=code), tempfile.TemporaryDirectory() as tmp:
-                root = pathlib.Path(tmp)
-                log, canary, grader_dir = root / "log.json", root / "canary", root / "eval-grader- dir"
-                grader_dir.mkdir()
-                (root / "bin").mkdir()
+                root = pathlib.Path(tmp).resolve()
+                log, canary, other = root / "log.json", root / "canary", root / "other"
+                prompt_file = root / "a dir" / "eval-prompt.txt"
+                for directory in (root / "bin", root / "tmp", other, prompt_file.parent):
+                    directory.mkdir()
+                (other / "keep.txt").write_text("keep")
                 fake = root / "bin" / name
                 fake.write_text(FAKE.format(python=sys.executable, log=str(log), code=code))
                 fake.chmod(0o755)
                 material = (f"`touch {canary}` $(touch {canary}) \"double\" 'single' \\ back\n"
                             f"-n --dangerously\nEOF\n$(touch {canary})\n")
-                (grader_dir / "prompt.txt").write_text(material)
+                prompt_file.write_text(material)
                 block = next(b for b in blocks if needle in b)
-                for placeholder, value in (("<grader-dir>", str(grader_dir)), ("<model>", "m"),
+                for placeholder, value in (("<prompt-file>", str(prompt_file)), ("<model>", "m"),
                                            ("<providerID/modelID>", "p/m"), ("<effort>", "high"),
                                            ("<name>", "g1"), ("<prompt>", material)):
                     block = block.replace(placeholder, value)
-                run = subprocess.run([bash(), "-c", block], cwd=root, capture_output=True, text=True, timeout=60,
-                                     env={**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+                run = subprocess.run([bash()], input=f"{block}echo $? > '{root}/status'\ncd '{other}'\nexit 0\n",
+                                     cwd=root, capture_output=True, text=True, timeout=60,
+                                     env={**os.environ, "TMPDIR": str(root / "tmp"),
+                                          "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"})
                 self.assertFalse(canary.exists(), "the shell ran the material")
-                self.assertEqual(run.returncode, code, run.stderr)
-                self.assertFalse(grader_dir.exists(), "the prompt and the material stay on disk")
+                self.assertEqual((other / "keep.txt").read_text(), "keep", run.stderr)
+                self.assertEqual((root / "status").read_text().strip(), str(code), run.stderr)
                 seen = json.loads(log.read_text())
                 self.assertEqual(seen["stdin"], material)
                 self.assertNotIn("touch", " ".join(seen["argv"]))
+                self.assertTrue(pathlib.Path(seen["cwd"]).name.startswith("eval-grader-"), seen["cwd"])
+                self.assertFalse(pathlib.Path(seen["cwd"]).exists(), "the grader's directory stays on disk")
+                self.assertFalse(prompt_file.exists(), "the prompt and the material stay on disk")
 
     def test_the_body_forbids_pasting_material_into_a_command(self):
         step = " ".join(workflow_steps(BODY)[6]["body"].split())

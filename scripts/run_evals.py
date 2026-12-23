@@ -432,6 +432,14 @@ def squash(text: str) -> str:
     return " ".join(text.split())
 
 
+def unrepeated(pairs: list[tuple]) -> dict:
+    """An object with a repeated key is refused: Python would keep the last value, and material copied
+    unescaped into a string can add one."""
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError("repeated key")
+    return dict(pairs)
+
+
 def parse_grades(text: str) -> list | None:
     """The reply, when the WHOLE of it (one code fence aside) is one JSON array of objects. Nothing is
     searched for inside prose: an array found there may be one the tested agent wrote."""
@@ -439,8 +447,8 @@ def parse_grades(text: str) -> list | None:
     if body.startswith("```") and body.endswith("```") and "\n" in body:
         body = body[body.index("\n") + 1:-3]
     try:
-        value = json.loads(body)
-    except json.JSONDecodeError:
+        value = json.loads(body, object_pairs_hook=unrepeated)
+    except ValueError:
         return None
     return value if isinstance(value, list) and all(isinstance(v, dict) for v in value) else None
 
@@ -453,7 +461,9 @@ def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
     """One grade per assertion, matched by name; anything unquoted or ambiguous is `unknown`, with the reason."""
     raw = parse_grades(text)
     if raw is None:
-        return ungraded(assertions, "the grader's reply is not one JSON array and nothing else")
+        return ungraded(assertions, "the grader's reply is not one JSON array, with no repeated key, and nothing else")
+    if any(set(g) - {"assertion", "result", "evidence"} for g in raw):
+        return ungraded(assertions, "the grader's reply has an entry with a key that was not asked for")
     if any(g.get("assertion") not in assertions for g in raw):
         return ungraded(assertions, "the grader's reply has an entry that names none of the assertions")
     haystack = squash(material)
@@ -615,6 +625,8 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
         try:
             grades = grade_once(profiles, harness, model, extra, args.timeout, wanted, material, effort)
         except GraderFailed as exc:
+            if not may_stop:
+                print(f"run_evals: the escalation grader failed: {exc}", file=sys.stderr)
             if may_stop and (harness, model) not in args.answered:
                 raise
             return ungraded(wanted, str(exc))

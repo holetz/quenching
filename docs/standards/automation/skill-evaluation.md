@@ -151,9 +151,9 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   `EVAL_GATEWAY_TOKEN`. On the 36 spike H1 cases it agreed with Opus on 116 of 120 assertions (96.7%),
   with no risky verdict, at about a tenth of the cost (`spikes/h1/REGRADE.md` in the forge).
 - **A grade is earned, or it is `unknown`.** The whole reply, one code fence aside, is one JSON array
-  naming each assertion exactly once, and each quoted excerpt is verbatim in the arm's output or the
-  snapshot. No array is searched for inside prose, where the tested agent's own text may sit. Over 784
-  saved `claude` grader replies this rule refused one.
+  naming each assertion exactly once, with no repeated or unasked key, and each quoted excerpt is verbatim in the arm's output or the
+  snapshot. No array is searched for inside prose, where the tested agent's own text may sit. Of 787
+  saved `claude` grader replies, 782 pass this rule and 5 are refused.
 - **An `unknown` never counts as an approval**, whatever caused it. A declared escalation grader
   (`--escalate-grader-harness`, `--escalate-grader-model`) regrades it and is recorded; if that one
   fails, the grades already made stand.
