@@ -108,6 +108,13 @@ def _int(args: dict, key: str, default: int, low: int, high: int) -> int:
     return value
 
 
+def _flag(args: dict, key: str) -> bool:
+    value = args.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise ToolArgs(f"`{key}` must be true or false")
+    return bool(value)
+
+
 def _page(args: dict) -> tuple[int, int]:
     return _int(args, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT), _int(args, "offset", 0, 0, 10**9)
 
@@ -225,7 +232,7 @@ def _next(args: dict) -> list[str]:
     if epic:
         limit, offset = _page(args)
         return ["next", "--epic", epic, "--limit", str(limit), "--offset", str(offset),
-                *(["--autonomous"] if args.get("autonomous") else [])]
+                *(["--autonomous"] if _flag(args, "autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
     return ["next", "--front", *scope]
@@ -484,7 +491,7 @@ def _w_epic_add(args: dict) -> list[str]:
         value = _text(args, key)
         if value:
             argv += [f"--{key}", value]
-    return argv + (["--move"] if args.get("move") is True else [])
+    return argv + (["--move"] if _flag(args, "move") else [])
 
 
 MAX_MEMBERS = 50
