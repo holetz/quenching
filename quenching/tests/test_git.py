@@ -1262,7 +1262,7 @@ class Audit(RepoCase):
     def test_grants_say_so_when_a_template_path_with_an_expression_may_name_the_file(self):
         self._commit_on_main("azure-pipelines.yml", "steps:\n- template: ci/${{ parameters.kind }}.txt\n")
         _run(self.wt, "merge", "-q", "main")
-        for rel in ("ci/a.txt", "docs/a.txt"):
+        for rel in ("ci/a.txt", "other/a.txt"):
             self._commit_file(rel, "note\n", rel)
         self.assertEqual(self._grants(), [
             {"path": "ci/a.txt", "kind": "unknown", "added": ["(pipeline not ruled out)"]}])

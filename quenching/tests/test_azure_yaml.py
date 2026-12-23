@@ -84,7 +84,7 @@ class TemplateRefs(unittest.TestCase):
                  ("/${{ parameters.folder }}/a.txt", "x/a.txt", True),
                  ("${{ parameters.path }}", "ci/a.yml", True),
                  ("${{ parameters.path }}", "ci/run.sh", False),
-                 ("${{ parameters.path }}", "docs/a.yml", False))
+                 ("${{ parameters.path }}", "other/a.yml", False))
         for value, path, expected in cases:
             for line in (f"- template: {value}\n", f"- {{template: '{value}'}}\n"):
                 with self.subTest(line=line, path=path):
