@@ -31,9 +31,8 @@ Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree
 through `gh` moves; a local `<base>` reads stale and charges a dependency's files to this
 spec). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
 
-`<branch>` is the one the worker or the prompt declares; omit it only when neither declares one. The payload's `branch` says
-what was audited (`ref`), who chose it (`source`: `named` or `worktree`) and what is checked out (`checkedOut`, `null` on a
-detached HEAD): in a spec worktree, a declared branch other than `checkedOut` is FAIL, quoting both.
+`<branch>` is the worker's or prompt's, else the spec's `branch.work`, else omitted. The payload's `branch` gives
+`ref`, `source` (`named` or `worktree`) and `checkedOut` (`null` on a detached HEAD), for check 7.
 
 The payload carries `errors` and `complete`: a git read that failed (a corrupt index, a timeout)
 is an entry of `errors` with `complete: false`. When `complete` is false, every
@@ -79,7 +78,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    `base` is the base (it reads GitHub or Azure DevOps, whichever the origin names).
    Counts: the `ok` and `base` of `pr view`. Does not count: the PR's checks, reviews or mergeability.
 7. History: every sha the worker named in `SHAS` is `true` under the payload's `ancestry`, and
-   `rewrites.branch` plus `rewrites.head` are empty. A rewrite is a reflog move that is not a
+   `rewrites.branch` plus `rewrites.head` are empty. In a spec worktree, a declared branch other than `checkedOut` is FAIL, quoting both. A rewrite is a reflog move that is not a
    fast-forward, decided by the audit from the commit graph, so
    a ref moved by hand, with no message or a forged one, is listed like any other.
    The creation of the branch and of the worktree is the oldest reflog entry and is not listed.

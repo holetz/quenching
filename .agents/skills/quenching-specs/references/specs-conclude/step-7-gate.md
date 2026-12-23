@@ -135,7 +135,7 @@ the lease: the build is not over. The reconcile deletes whatever lease a termina
 The one home of this rule; other surfaces cite it. It holds only when all of:
 
 - the target's harness (`AGENTS.md`) or the spec's `## Validation` names the PR check that runs the repository gate on the head merged into its base;
-- on Azure, where `results` names a build policy by its own display name, the name is not `Build`, which names no pipeline; two policies with one name cannot be told apart, so the gate's name must be unique;
+- on Azure, where `results` names a build policy by its own display name, the name is not `Build`, which names no pipeline; two policies with one name carry their `policy` id there, and each entry of the gate's name must pass;
 - this step opens the PR itself (`autonomous`, or the `low` chain);
 - the spec is not a hotfix, whose full-scope gate above stays local.
 
