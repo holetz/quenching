@@ -161,6 +161,35 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
     })
 
 
+def _lock_reason() -> str:
+    return f"{READ_ONLY_ENV} is on" if os.environ.get(READ_ONLY_ENV, "") not in ("", "0") \
+        else "the specs backend is read-only"
+
+
+def stamp_refusal(stamp: str, without: str | None = None) -> dict | None:
+    """The pre-check of a verb that acts first and stamps the spec store after: the refusal to
+    emit BEFORE the action while the guard is on, else None. `stamp` names what would be left
+    unwritten; `without` the flag whose absence drops the stamp, when there is one."""
+    if not transport_read_only():
+        return None
+    ways = f"run it without `{without}`, or turn the lock off" if without \
+        else "turn the lock off and run it again"
+    return {"code": "sp-read-only", "exit": 2,
+            "message": f"{_lock_reason()}: this verb acts first and then stamps {stamp}, which "
+                       f"the specs store would refuse, so nothing was done — {ways}"}
+
+
+def require_store_writes() -> None:
+    """Refuse a write of the git store (its branch, its pending commit, its coordination refs)
+    while the guard is on, before anything is built or sent."""
+    if not transport_read_only():
+        return
+    raise BackendRefusal({
+        "code": "sp-read-only", "exit": 2,
+        "message": f"{_lock_reason()}: the git specs store takes no write — nothing was written",
+    })
+
+
 ARTIFACT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 MAX_ARTIFACT_BYTES = 1024 * 1024
 STANDALONE_OWNER = "_handoffs"

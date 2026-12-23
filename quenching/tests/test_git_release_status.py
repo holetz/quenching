@@ -119,8 +119,11 @@ class WhatIsOn(Release):
         self.assertEqual("sp-selective-config-invalid", self.status(code=2)["code"])
         self.configure({"releaseBranch": "main", "promotion": "selective"})
         self.assertEqual("git-promotion-needs-integration", self.status(code=2)["code"])
-        for wrong in ({"integrationBranch": ["develop"]}, {"integrationBranch": ""},
-                      {**INTEGRATION, "releaseBranch": ["main"]}, ["develop"]):
+        for wrong in ({**INTEGRATION, "releaseBranch": ["main"]}, {"integrationBranch": ["develop"]}):
+            with self.subTest(git=wrong):
+                self.configure(wrong)
+                self.assertEqual("git-config-value-invalid", self.status(code=2)["code"])
+        for wrong in ({"integrationBranch": ""}, ["develop"]):
             with self.subTest(git=wrong):
                 self.configure(wrong)
                 self.assertEqual("git-release-config-invalid", self.status(code=2)["code"])

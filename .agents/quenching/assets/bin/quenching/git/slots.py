@@ -497,7 +497,10 @@ def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _setup, _stamp_branch
     from quenching.git.pull import _spec_vs_head
+    from quenching.specs.backends.base import stamp_refusal
 
+    if args.spec and (locked := stamp_refusal("the `branch` record", "--spec")):
+        return refuse(locked, args.json)
     cwd = os.getcwd()
     missing = [f"--{k}" for k in ("branch", "base") if not getattr(args, k)]
     if missing:
