@@ -37,6 +37,10 @@ resolved, or the run stopped on one of them.
 git fetch <remote> <base> <releaseBranch>
 git log --merges --format='%H%x09%s' <remote>/<releaseBranch>..<remote>/<base>
 ```
+`git_read(verb="inventory")` lists `undone` or `undoneDoubtful` → a revert on the primary took out, or
+may have, what an earlier promote delivered: report each `remedy` and **stop**, stamping nothing.
+Merging again brings nothing back, so the person reverts that revert through a PR into the primary; a
+sub-agent returns `needs-human:`.
 Nothing ahead (`git rev-list --count <remote>/<releaseBranch>..<remote>/<base>` is 0) → report
 "nothing to promote" and go to step 4. Otherwise the title is `Promote <base> → <releaseBranch>
 (<YYYY-MM-DD>)` and the body lists each integrated spec — the merge subjects, with the spec id
@@ -74,9 +78,12 @@ caller's, and this flow never infers it. Read what the integration branch carrie
 git fetch <remote> <base> <releaseBranch>
 ```
 ```text
-git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies}], unowned, reverted[{spec, reverts, commits, remedy}]
+git_read(verb="inventory")   # specs[{spec, merge, entered, ageDays, commits, paths, probableDependencies, doubts}], doubtful, unowned, unownedDoubtful, reverted[{spec, reverts, commits, remedy}], undone, undoneDoubtful
 ```
-An id the inventory does not list in `specs` → stop and name it. One in `reverted` has a revert in its
+An id the inventory does not list in `specs` → stop and name it. One in `doubtful`, and every row of
+`unownedDoubtful`, matches the primary by patch alone: report its `doubts` and `remedy`; a person picks
+the way out, never this flow (`git-promotion-doubtful-spec` says the same; a sub-agent returns
+`needs-human:`). One in `reverted` has a revert in its
 history: report its `reverts` (sha, `on` which branch, what it `undoes`) and its `remedy`, the promotion by hand. A chosen spec whose `probableDependencies`
 names a spec left out, or whose `dependsOn` (`specs_read(verb="status", spec=<id>)`) names one still
 listed, goes on the sheet as a warning; never add it yourself. `unowned` commits are listed and

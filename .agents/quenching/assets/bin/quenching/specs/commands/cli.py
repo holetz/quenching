@@ -16,15 +16,17 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
+import re
 import sys
 
-from quenching.common.output import CQArgumentParser, OK, fold_option, refuse
+from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
+                                     fold_option, refuse, verb_at)
 from quenching.common.version import VERSION
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, said_store_read
 from quenching.specs import roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
@@ -54,7 +56,8 @@ def add_json(sp):
 # Verbs that take the spec id as a positional as well as `--spec`; True = the id is required.
 SPEC_POSITIONAL = {"status": False, "show": True, "parallel": True, "estimate": True,
                    "depends": True, "schedule": False, "delegate": True, "validate": False,
-                   "task": True, "next": False, "activity": False}
+                   "task": True, "next": False, "activity": False,
+                   "agent-time": False}
 
 
 def add_spec(sp, required: bool, flag_help: str | None = None):
@@ -74,6 +77,109 @@ def _id_first(sub) -> dict:
         if first is not None and first.dest == "spec" and "--spec" not in sp._option_string_actions:
             out[name] = sp
     return out
+
+
+def _split_verb(argv: list[str], parser, verb: str, flags: tuple[str, ...]):
+    """`(head, verb parser, rest, values, tail)` of a call of `verb`: `values` is what each of
+    `flags` was given, out of `rest`, and `tail` what follows `--`. None for another verb."""
+    found = verb_at(argv, parser, (verb,))
+    if found is None:
+        return None
+    start, sp = found
+    end = argv.index("--", start) if "--" in argv[start:] else len(argv)
+    rest, values, at = [], [], start
+    while at < end:
+        name, eq, value = argv[at].partition("=")
+        # `--text --json` is a flag missing its value, never the value `--json`: that needs `=`.
+        if name in flags and (eq or at + 1 < end and not argv[at + 1].startswith("-")):
+            at += 0 if eq else 1
+            values.append((name, value if eq else argv[at]))
+        else:
+            take = 2 if name == "--spec" or _takes_value(sp, argv[at]) else 1
+            rest += argv[at:at + (1 if eq else take)]
+            at += 0 if eq else take - 1
+        at += 1
+    return argv[:start], sp, rest, values, argv[end:]
+
+
+def _record_pairs(argv: list[str], parser) -> list[str]:
+    """`record`'s `--by V`, `--field k=v` and loose `k=v` pairs as `--set`."""
+    split = _split_verb(argv, parser, "record", ("--by", "--field"))
+    if split is None:
+        return argv
+    head, sp, rest, values, tail = split
+    pairs = [f"by={value}" if flag == "--by" else value for flag, value in values]
+    loose = [at for at in _positional_at(rest, sp) if re.match(r"[A-Za-z_]\w*=", rest[at])]
+    pairs += [rest[at] for at in loose]
+    if not pairs:
+        return argv
+    rest = [token for at, token in enumerate(rest) if at not in loose]
+    given = [token[6:] if token.startswith("--set=") else (rest + [""])[at + 1]
+             for at, token in enumerate(rest) if token.split("=", 1)[0] == "--set"]
+    added = []
+    for pair in pairs:
+        field = pair.partition("=")[0]
+        same = [one for one in given if one.partition("=")[0] == field]
+        if any(one != pair for one in same):
+            sp.error(f"the field `{field}` was given twice and differs "
+                     f"({', '.join([*same, pair])})")
+        if not same:
+            given.append(pair)
+            added.append(f"--set={pair}")
+    return head + rest + added + tail
+
+
+# The verbs whose second positional a flag also names; True = extra positionals join it by comma.
+SECOND_POSITIONAL = {"section": (("--heading", "--headings"), True), "discover": (("--text",), False)}
+
+
+def _second_positional(argv: list[str], parser) -> list[str]:
+    """`section`'s `--heading`/`--headings` and several titles, and `discover`'s `--text`, as
+    the verb's second positional. The id may still come as `--spec`, folded after this."""
+    for verb, (flags, join) in SECOND_POSITIONAL.items():
+        split = _split_verb(argv, parser, verb, flags)
+        if split is None:
+            continue
+        head, sp, rest, values, tail = split
+        spec = next((token.partition("=")[2] or (rest + [""])[at + 1]
+                     for at, token in enumerate(rest) if token.split("=", 1)[0] == "--spec"), None)
+        at_spec = {at + 1 for at, token in enumerate(rest) if token == "--spec"}
+        places = [at for at in _positional_at(rest, sp) if at not in at_spec]
+        # Without `--spec` the first positional is the id; with it, only a restated or a second id.
+        own = places[:1] if places and (spec is None or rest[places[0]] == spec
+                                        or rest[places[0]].isdigit()) else []
+        others = places[len(own):]
+        if not values and not (join and len(others) > 1):
+            return argv
+        positional = [rest[at] for at in others]
+        flagged = [value for _, value in values]
+        if join:
+            positional, flagged = [",".join(positional)] if positional else [], \
+                [",".join(flagged)] if flagged else []
+        if flagged and len({*positional, *flagged}) > 1:
+            sp.error(f"the {flags[0].lstrip('-')} was given twice and differs "
+                     f"({', '.join([*positional, *flagged])})")
+        value = (positional or flagged)[0]
+        insert = own[0] + 1 if own else 0
+        kept = [token for at, token in enumerate(rest) if at not in others]
+        if value.startswith("-") and " " not in value:
+            return head + kept + (tail or ["--"]) + [value]
+        return head + kept[:insert] + [value] + kept[insert:] + tail
+    return argv
+
+
+def _read_aliases(argv: list[str], parser) -> list[str]:
+    """The names a read goes by elsewhere, as the canonical verb, before the parse: `read` is
+    `show`, and `epic progress` (or `epic-progress`) is `status`. No write verb has a second name:
+    grants and guards match the command text."""
+    for at in _positional_at(argv, parser)[:1]:
+        if argv[at] == "read":
+            return [*argv[:at], "show", *argv[at + 1:]]
+        if argv[at] == "epic-progress":
+            return [*argv[:at], "status", *argv[at + 1:]]
+        if argv[at:at + 2] == ["epic", "progress"]:
+            return [*argv[:at], "status", *argv[at + 2:]]
+    return argv
 
 
 def _add_new(sub) -> None:
@@ -155,6 +261,8 @@ def _add_read(sub) -> None:
     sp.add_argument("--epic", help="force the composition view for a spec ID")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
+    sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
+                                     "tasks.checked): one line of JSON with `id` and only those")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
@@ -273,13 +381,16 @@ def _add_section_and_fields(sub) -> None:
         sp.set_defaults(field=field)
 
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
-                                                        "milestone of the store's config"))
+                                                        "milestone of the store"))
     sp.add_argument("milestone")
     sp.add_argument("--name")
     sp.add_argument("--due", help="YYYY-MM-DD")
     sp.add_argument("--owner", help="a person id")
     sp.add_argument("--done-when", action="append", metavar="TEXT", help="`[x] `: done")
     sp.add_argument("--delivered", metavar="DAY", help="YYYY-MM-DD")
+    sp.add_argument("--motive", help="why it matters")
+    sp.add_argument("--text", help="free text")
+    sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
@@ -371,13 +482,16 @@ def _add_next_and_epic(sub) -> None:
                     help="with --front: also list specs another machine holds a live lease on "
                          "(left out by default)")
     sp.add_argument("--epic", help="a spec ID: its member specs ready to run now — "
-                                   "dependencies done, approved or ready, not blocked")
-    sp.add_argument("--limit", type=int, help="with --epic: at most N ready specs")
+                                   "dependencies done, approved or ready, not blocked; a "
+                                   "declared epic answers its approved stories in rank order")
+    sp.add_argument("--milestone", help="a milestone ID: what is left for its date, "
+                                        "dependencies first")
+    sp.add_argument("--limit", type=int, help="with --epic/--milestone: at most N ready specs")
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
-                    help="with --epic: ready specs to skip")
+                    help="with --epic/--milestone: ready specs to skip")
     sp.add_argument("--autonomous", action="store_true",
-                    help="with --epic: also list the members below approved whose dependencies "
-                         "are done, as needsDevelop")
+                    help="with --epic/--milestone: also list the specs below approved, those "
+                         "below the ready gate as needsDevelop")
 
     sp = sub.add_parser("epic", help="the historical alias of `link add`")
     esub = sp.add_subparsers(dest="epic_cmd")
@@ -420,6 +534,18 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--task", help="project ONE task's executor context and judge the small-tier "
                                    "conditions (ADR 0014) instead of the section reading")
 
+    sp = add_json(sub.add_parser("agent-time", help="measure the agent's active build time from this "
+                                                    "machine's sessions"))
+    add_spec(sp, False)
+    sp.add_argument("--all", action="store_true", help="every concluded spec")
+    sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
+    sp.add_argument("--replace", action="store_true",
+                    help="lower or drop this machine's stored sessions; rewrite a record with no "
+                         "per-session detail when this machine reproduces its numbers")
+    sp.add_argument("--overwrite", action="append", metavar="ID[,ID]",
+                    help="discard the stored numbers of these specs' records with no per-session detail")
+    sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
+
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
                                                    "check coverage; writes nothing"))
@@ -451,8 +577,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("find", help="resolve a branch, a commit, or a PR back to "
                                               "the spec that owns it"))
     sp.add_argument("--branch", help="an exact `branch.work` value")
-    sp.add_argument("--commit", help="a commit sha, resolved to its subject and matched "
-                                     "against each task's recorded `subject:`")
+    sp.add_argument("--commit", help="a commit sha, matched against each task's recorded "
+                                     "`commit:`, the branch that brought it, then `subject:`")
     sp.add_argument("--pr", help="a PR number or URL, matched against `pr`/`merge.pr`")
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
@@ -732,6 +858,7 @@ DISPATCH: dict = _LazyDispatch({
     "schedule": "quenching.specs.commands.deps:cmd_schedule",
     "estimate": "quenching.specs.commands.estimate:cmd_estimate",
     "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
+    "agent-time": "quenching.specs.commands.agent_time:cmd_agent_time",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
@@ -809,6 +936,8 @@ def _force_utf8_output() -> None:
 def main(argv: list[str]) -> int:
     _force_utf8_output()
     parser, sub = build_parser()
+    argv = _read_aliases(argv, parser)
+    argv = _second_positional(_record_pairs(argv, parser), parser)
     args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
     if args.version:
         print(f"cq specs {VERSION}")
@@ -834,30 +963,32 @@ def main(argv: list[str]) -> int:
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
     overridden = False
-    try:
-        # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
-        warning, refusal = roles.guard(args.cmd, args, root)
-        if refusal:
-            return out.emit_err(args.json, refusal)
-        out.roles = warning
-        if warning and warning["why"] == "override":
-            from quenching.specs import activity
-            activity.set_override({"role": warning["role"], "reason": warning["reason"]})
-            overridden = True
-        return DISPATCH[args.cmd](args, root, out)
-    except BackendRefusal as e:
-        # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
-        # fail in the middle of a primitive that has no error channel, and the contract is
-        # a legible refusal and never a traceback — so the failure is raised where it
-        # happens, carrying the message already built, and converted exactly once here.
-        return out.emit_err(args.json, e.err)
-    except UnclosedFence as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    except RecordNotReadBack as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    finally:
-        if overridden:
-            from quenching.specs import activity
-            activity.set_override(None)
+    # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
+    with said_store_read(root, args.json and args.cmd != "mcp"):
+        try:
+            # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
+            warning, refusal = roles.guard(args.cmd, args, root)
+            if refusal:
+                return out.emit_err(args.json, refusal)
+            out.roles = warning
+            if warning and warning["why"] == "override":
+                from quenching.specs import activity
+                activity.set_override({"role": warning["role"], "reason": warning["reason"]})
+                overridden = True
+            return DISPATCH[args.cmd](args, root, out)
+        except BackendRefusal as e:
+            # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
+            # fail in the middle of a primitive that has no error channel, and the contract is
+            # a legible refusal and never a traceback — so the failure is raised where it
+            # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except UnclosedFence as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        except RecordNotReadBack as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        finally:
+            if overridden:
+                from quenching.specs import activity
+                activity.set_override(None)

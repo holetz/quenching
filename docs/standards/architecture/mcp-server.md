@@ -7,7 +7,7 @@ tags: [architecture, mcp, distribution, tooling]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749 and 2751; protocol, catalog, resources and installed-launcher tests
+source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749, 2751 and 2826; protocol, catalog, resources and installed-launcher tests
 maintainer: quenching
 ---
 
@@ -31,7 +31,10 @@ The `mcp` package belongs to `quenching-specs`, under [source-layout.md](source-
 The workspace is the launch cwd or launch-time `--root`. One call may name another tree with
 `root`, which every tool takes: the CLI's `--root`, an existing directory, relative to the
 workspace; the call runs with it as the verb's `--root` and as its cwd, and anything else is a
-`mcp-bad-arguments` refusal.
+`mcp-bad-arguments` refusal. A write of `git` or `specs` also refuses a `root` in no repository.
+The variables by which git takes a checkout over the cwd (`server.GIT_LOCATION_ENV`, `GIT_DIR` and
+`GIT_INDEX_FILE` among them) are dropped at startup and around each dispatch: a hook or a parent
+process that leaks them does not move a call off its `root`.
 Each call isolates stdin and captures stdout/stderr, restores cwd and stdin in `finally`, and turns
 `SystemExit` into an exit code. A verb without JSON output returns `{ok, exit, text}`.
 

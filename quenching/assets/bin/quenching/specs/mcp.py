@@ -64,7 +64,7 @@ MAX_BODY = 200_000
 MAX_SECTIONS = 13
 GATED_RECORDS = ("approved",)
 FREE_RECORDS = ("priority", "refined", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released",
-                "costOfDelay", "testCost", "integrationDecision")
+                "costOfDelay", "testCost", "integrationDecision", "agentTime")
 TASK_ACTIONS = ("check", "uncheck", "block", "descope")
 # Who decided an `approved` stamp: `human` is asked through the client; `human-in-context` is
 # a human's go the session already read in the conversation; `session` and
@@ -156,17 +156,27 @@ def _list(args: dict) -> list[str]:
 
 
 MAX_BRIEF = 20
+FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 
 
 def _status(args: dict) -> list[str]:
+    fields = args.get("fields")
+    if fields is None:
+        picked = []
+    elif isinstance(fields, list) and fields and all(
+            isinstance(f, str) and FIELD.fullmatch(f) for f in fields):
+        picked = ["--fields", ",".join(fields)]
+    else:
+        raise ToolArgs("`fields` must be a list of dotted paths of the payload, such as "
+                       "`tasks.checked`")
     specs = args.get("specs")
     if specs is None:
-        return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
+        return ["status", "--spec", _id(args, "spec", True)] + picked + _contract(args)
     if args.get("spec") is not None or args.get("contract") is not None:
         raise ToolArgs("give `specs` alone, or `spec` (with `contract`) — not both")
     if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_BRIEF:
         raise ToolArgs(f"`specs` must be a list of 1 to {MAX_BRIEF} spec ids")
-    return ["status", "--specs", ",".join(_id({"specs": s}, "specs", True) for s in specs)]
+    return ["status", "--specs", ",".join(_id({"specs": s}, "specs", True) for s in specs)] + picked
 
 
 def _show(args: dict) -> list[str]:
@@ -224,14 +234,16 @@ def _section(args: dict) -> list[str]:
 
 def _next(args: dict) -> list[str]:
     epic, spec = _id(args, "epic"), _id(args, "spec")
-    if epic and spec:
-        raise ToolArgs("give `epic` or `spec`, not both")
+    milestone = _text(args, "milestone", False)
+    if sum(x is not None and x != "" for x in (epic, spec, milestone)) > 1:
+        raise ToolArgs("give one of `epic`, `spec` or `milestone`")
     scope = _scope(args)
-    if scope and (epic or spec):
+    if scope and (epic or spec or milestone):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
-    if epic:
+    if epic or milestone:
         limit, offset = _page(args)
-        return ["next", "--epic", epic, "--limit", str(limit), "--offset", str(offset),
+        asked = ["--epic", epic] if epic else ["--milestone", milestone]
+        return ["next", *asked, "--limit", str(limit), "--offset", str(offset),
                 *(["--autonomous"] if _flag(args, "autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
@@ -296,9 +308,11 @@ TOOLS: dict[str, tuple] = {
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "
         "Carries no section body. `specs` (a list, at most 20) instead returns one brief row "
-        "per spec from one read: stage, stamped record names, ready, task counts.",
+        "per spec from one read: stage, stamped record names, ready, task counts. `fields` "
+        "(dotted paths, e.g. `tasks.checked`) returns `id` and only those.",
         _schema({"spec": SPEC, "specs": {"type": "array", "items": SPEC, "minItems": 1,
                                          "maxItems": 20},
+                 "fields": {"type": "array", "items": {"type": "string"}},
                  **CONTRACT}), _status, None),
     "specs_show": (
         "One spec's map, or only the named tasks (`tasks`: ids) with their files, pattern and "
@@ -319,12 +333,13 @@ TOOLS: dict[str, tuple] = {
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
         "The next action of one spec (`spec`, composition-aware: a ready task, else the ready "
-        "members), the member specs of a composite ready to run now (`epic`), or the ranked "
-        "front of every active spec (neither), paged; `team`, `area`, `owner`, `assignee` "
+        "members), the specs of a composite (`epic`) or of a `milestone` ready to run now and "
+        "those left out with why, or the ranked "
+        "front of every active spec (none), paged; `team`, `area`, `owner`, `assignee` "
         "narrow the front to a scope.",
-        _schema({"spec": SPEC, "epic": SPEC, **PAGE, **SCOPE,
+        _schema({"spec": SPEC, "epic": SPEC, "milestone": {"type": "string"}, **PAGE, **SCOPE,
                  "autonomous": {"type": "boolean", "description":
-                                "with `epic`: also the members to develop first (needsDevelop)"}}),
+                                "with `epic`/`milestone`: also the specs below approved"}}),
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
@@ -1072,7 +1087,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
             from quenching.mcp import catalog   # lazy: the catalog imports this module
             args = catalog.canonical(SYNONYMS[name], args)
         _reject_unknown(schema, args)
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, repository=True)
         argv = build(args)
         body = stdin(args) if stdin else None
         question = gate(args) if gate else None

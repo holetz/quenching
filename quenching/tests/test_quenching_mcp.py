@@ -265,6 +265,13 @@ class Argv(unittest.TestCase):
         cmd, _ = catalog.argv(catalog.CATALOG["git_base"], {}, "/repo")
         self.assertEqual(cmd, ["git", "base", "--root=/repo", "--json"])
 
+    def test_pr_view_takes_a_url_or_a_number_and_requires_neither(self):
+        schema = catalog.describe("git_pr_view", catalog.CATALOG["git_pr_view"])["inputSchema"]
+        self.assertIn("url", schema["properties"])
+        self.assertNotIn("number", schema.get("required", []))
+        cmd, _ = catalog.argv(catalog.CATALOG["git_pr_view"], {"url": "u"}, "/r")
+        self.assertIn("--url=u", cmd)
+
     def test_the_verb_path_fills_a_positional_with_choices(self):
         cmd, _ = catalog.argv(catalog.CATALOG["git_worktree_add"], {"branch": "b"}, "/r")
         self.assertEqual(cmd[:3], ["git", "worktree", "add"])
@@ -368,7 +375,8 @@ class Surface(unittest.TestCase):
                                             "allow_open_deps", "reason"})
         self.assertEqual(flags["add"], {"path", "branch", "base", "remote", "spec", "no_setup"})
         self.assertEqual(flags["retire"], {"path", "branch", "base", "remote", "discard_ignored"})
-        self.assertEqual(flags["release"], {"path", "branch", "base"})
+        self.assertEqual(flags["release"], {"path", "branch", "base", "spec", "session",
+                                            "force"})
         self.assertEqual(flags["slots"], set())
         self.assertEqual(flags["link"], set())
         described = [t["description"] for t in tools.values()]
@@ -378,6 +386,13 @@ class Surface(unittest.TestCase):
                              if name.endswith(("slots", "link")) else "", name)
             for prop in t["inputSchema"]["properties"].values():
                 self.assertNotRegex(prop.get("description", ""), r"^[a-z]+(/[a-z]+)*(?: --\w+)?: ")
+
+    def test_the_commit_tool_stages_and_ticks_but_never_renews(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        properties = tools["git_commit"]["inputSchema"]["properties"]
+        self.assertTrue({"paths", "spec", "task"} <= set(properties))
+        self.assertNotIn("renew", properties)
+        self.assertEqual(properties["paths"]["type"], "array")
 
     def test_property_descriptions_keep_the_first_clause_and_stay_under_a_ceiling(self):
         self.assertEqual(catalog.first_sentence("a b. c d"), "a b.")

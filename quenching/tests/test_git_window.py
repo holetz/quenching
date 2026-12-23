@@ -31,6 +31,7 @@ GIT = DOC["shared"]["git"]
 MALFORMED_FLOWS = (
     ([], "`shared` must be"), ("develop", "`shared` must be"), ({"git": []}, "`shared.git` must be"),
     ({"git": {**GIT, "integrationBranch": 7}}, "integrationBranch"),
+    ({"git": {**GIT, "integrationBranch": ""}}, "integrationBranch"),
     ({"git": {**GIT, "integrationBranch": "  "}}, "integrationBranch"),
     ({"git": {**GIT, "releaseBranch": ["main"]}}, "releaseBranch"))
 MALFORMED_WINDOWS = ({"files": [1]}, {"files": [["tables/a/model.sql"]]}, {"files": [{}]},
@@ -153,6 +154,43 @@ class TheRef(WindowRepo):
         self.declare({"backend": "git"})
         self.assertEqual((2, "git-window-trunk"), (lambda c, r: (c, r["code"]))(*self.open()))
         self.assertEqual("", self.remote_ref())
+
+    def test_open_refuses_a_member_the_primary_matches_by_patch_alone(self):
+        self.declare({**DOC, "shared": {"git": {**GIT, "promotion": "selective"}}})
+        sha = git(self.repo, "rev-parse", "origin/develop^^2").strip()   # the commit of 11
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(sha, trailer=False)
+        code, result = self.open(specs="11,12")
+        self.assertEqual((2, "git-window-doubtful-spec", ["11"]),
+                         (code, result["code"], result["specs"]), result)
+        self.assertIn(sha, result["remedy"])
+        self.assertEqual("", self.remote_ref())
+
+    def test_open_accepts_a_partial_doubt_and_names_it(self):
+        self.declare({**DOC, "shared": {"git": {**GIT, "promotion": "selective"}}})
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "checkout", "-q", "-b", "plan/55-z")
+        self.flow.write("z/1.txt", "1\n")
+        first = self.flow.commit("plan/55-z: 1.1 one")
+        self.flow.write("z/2.txt", "2\n")
+        self.flow.commit("plan/55-z: 1.2 two")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'plan/55-z'", "plan/55-z")
+        self.flow.push()
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(first, trailer=False)
+        code, result = self.open(specs="55")
+        self.assertEqual((0, {"55": [first]}), (code, result.get("doubts")), result)
+        self.assertIn("cq git inventory --doubts", result["note"])
+        self.cq("window", "close", "--spec", "90")
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                git_pillar.main(["window", "open", "--spec", "90", "--specs", "55"])
+        finally:
+            os.chdir(before)
+        self.assertIn("in doubt on the primary: 55", out.getvalue())
 
     def test_close_belongs_to_the_release_that_opened(self):
         self.open()

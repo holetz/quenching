@@ -78,8 +78,10 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                                      due=due, remedy="pull it now: `cq specs rank` puts it "
                                                      "right after the expedite ones"))
         if cls == "fixed-date" and not due:
+            lacks = ("and its due is unknown: a milestone could not be read"
+                     if service["dueReason"] == "milestone-unread" else "with no due")
             findings.append(_finding("sp-fixed-date-no-due", "warn",
-                                     f"spec {sid} is fixed-date with no due", path=str(sid),
+                                     f"spec {sid} is fixed-date {lacks}", path=str(sid),
                                      remedy=f"`cq specs due {sid} <YYYY-MM-DD>`, or a milestone "
                                             f"with a due"))
     if leftover:
@@ -169,7 +171,9 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
+    # `declaredMilestones` is `milestone-set`'s working copy, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k != "declaredMilestones"}
+    out.emit(args.json, {"ok": True, **front_fields(root), **shown}, "\n".join(lines))
     return 0
 
 
@@ -217,10 +221,11 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
                   + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])
                   + cfg.get("typeIssues", [])):
-        extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
+        extra = {k: v for k, v in issue.items() if k not in ("code", "message", "remedy")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
-                                 remedy=f"fix `specs.{issue['key']}` in the store branch's "
-                                        f"quenching.json (or {name})", **extra))
+                                 remedy=issue.get("remedy") or
+                                 f"fix `specs.{issue['key']}` in the store branch's "
+                                 f"quenching.json (or {name})", **extra))
     for key in RESERVED_TYPES:
         if key in cfg.get("workItemTypes", {}):
             findings.append(_finding(

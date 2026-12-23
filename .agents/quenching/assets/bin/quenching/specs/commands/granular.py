@@ -331,7 +331,9 @@ def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
 def _refuse_frozen_tasks(args, out: Emitter, ids: list[str]) -> int:
     msg = (f"## Tasks is append-only after `approved`: task(s) {', '.join(ids)} were removed or "
            "had their text, `verify:`, `files:` or `cwd:` changed — retire scope with "
-           "`task --descope --reason`, or add a task instead")
+           "`task --descope --reason`, or add a task instead; a task that wrote no file is "
+           "replaced by an appended `files: (operational)` one, ticked, with "
+           "`task --descope <id> --replaced-by <new-id>`")
     out.emit(args.json, {"ok": False, "code": "sp-tasks-frozen", "tasks": ids, "message": msg},
              f"error: {msg}")
     return 2

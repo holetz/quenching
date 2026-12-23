@@ -1126,7 +1126,7 @@ class Audit(RepoCase):
                                    "  - template: /root.yml\n",
             "templates/steps.yml": "steps: []\n",
             "root.yml": "steps: []\n",
-            "other.yml": "steps: []\n"})
+            "other.yml": "note: x\n"})
         self.assertEqual(sorted(got), ["azure-pipelines.yml", "root.yml", "templates/build.yml",
                                        "templates/steps.yml"])
 
@@ -1178,7 +1178,7 @@ class Audit(RepoCase):
         got = self._ci_surface({
             "azure-pipelines-docs.yml": "extends:\n  template: templates/main.yml@self\n",
             "templates/main.yml": "steps:\n- template: other.yml@tools\n",
-            "templates/other.yml": "steps: []\n"})
+            "templates/other.yml": "note: x\n"})
         self.assertEqual(sorted(got), ["azure-pipelines-docs.yml", "templates/main.yml"])
 
     def test_grants_keep_a_nested_azure_pipelines_file_and_a_real_root(self):
@@ -1187,6 +1187,111 @@ class Audit(RepoCase):
         self._commit_file("azure-pipelines.yml", "steps: []\n", "root")
         self.assertEqual(sorted(g["path"] for g in self._grants()),
                          ["azure-pipelines.yml", "integrations/foo/assets/deep/x/azure-pipelines-prod.yaml"])
+
+    def test_grants_read_an_azure_pipeline_under_any_name_and_its_templates(self):
+        got = self._ci_surface({
+            "azure_pipelines/release/pipeline.yml": "trigger: none\nstages:\n- template: ../shared/deploy.yml\n",
+            "azure_pipelines/shared/deploy.yml": "stages:\n- template: tail.txt\n",
+            "azure_pipelines/shared/tail.txt": "stages: []\n",
+            ".azure/check.YAML": "steps:\n- script: x\n",
+            "deploy/compose.yml": "services: {}\n",
+            "deploy/pod.yaml": "apiVersion: v1\nkind: Pod\n",
+            "tail.txt": "note\n"})
+        self.assertEqual(sorted(got), [".azure/check.YAML", "azure_pipelines/release/pipeline.yml",
+                                       "azure_pipelines/shared/deploy.yml", "azure_pipelines/shared/tail.txt"])
+        self.assertEqual({entry for entry in map(str, got.values())}, {"('surface', ['x: y'])"})
+
+    def test_grants_read_an_azure_pipeline_the_branch_adds_empties_or_deletes(self):
+        for rel in ("ci/emptied.yml", "ci/gone.yml"):
+            self._commit_on_main(rel, "steps:\n- script: x\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/new.yml", "pr: [main]\n", "new")
+        self._commit_file("ci/emptied.yml", "title: x\n", "emptied")
+        _run(self.wt, "rm", "-q", "ci/gone.yml")
+        _run(self.wt, "commit", "-q", "-m", "gone")
+        got = {(g["path"], g["kind"]): g["added"] for g in self._grants()}
+        self.assertEqual(got, {
+            ("ci/new.yml", "surface"): ["pr: [main]"],
+            ("ci/emptied.yml", "surface"): ["title: x"],
+            ("ci/emptied.yml", "unknown"): ["(removed or rewritten lines)"],
+            ("ci/gone.yml", "unknown"): ["(deleted)"]})
+
+    def test_grants_say_so_when_a_yaml_may_be_an_azure_pipeline(self):
+        for rel, text in {"ci/vars.yml": "variables:\n  a: b\n", "ci/flow.yml": "{steps: []}\n",
+                          "ci/lint.yml": "extends: base\nrules: {}\n"}.items():
+            self._commit_file(rel, text, rel)
+        self.assertEqual(self._grants(), [
+            {"path": rel, "kind": "unknown", "added": ["(pipeline not ruled out)"]}
+            for rel in ("ci/flow.yml", "ci/vars.yml")])
+
+    def test_grants_leave_out_another_tools_extends_and_keep_a_pipeline_that_loses_its_own(self):
+        self._commit_on_main("ci/p.yml", "extends:\n  template: a.yml\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file(".eslintrc.yml", "extends: eslint:recommended\n", "lint")
+        self.assertEqual(self._grants(), [])
+        self._commit_file("ci/p.yml", "extends: base\n", "rewritten")
+        self.assertEqual([g["path"] for g in self._grants()], ["ci/p.yml"])
+
+    def _without_blob(self, rev, rel):
+        """Drop the blob of `rel` at `rev`, as a partial clone that never fetched it."""
+        blob = subprocess.run(["git", "rev-parse", f"{rev}:{rel}"], cwd=self.repo, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        loose = pathlib.Path(self.repo, ".git", "objects", blob[:2], blob[2:])
+        loose.chmod(0o644)
+        loose.unlink()
+        return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main", "--branch", "spec/1")
+
+    def test_a_side_of_a_changed_yaml_that_cannot_be_read_is_never_dropped(self):
+        self._commit_on_main("ci/p.yml", "steps:\n- script: x\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/p.yml", "title: x\n", "emptied")
+        got = self._without_blob("main", "ci/p.yml")
+        self.assertEqual([{"path": "ci/p.yml", "kind": "unknown", "added": ["(pipeline not ruled out)"]}],
+                         got["grants"])
+        self.assertFalse(got["complete"])
+        self.assertIn("show", " ".join(e["read"] for e in got["errors"]))
+
+    def test_an_unchanged_yaml_that_cannot_be_read_leaves_the_audit_incomplete(self):
+        self._commit_on_main("ci/p.yml", "steps:\n- template: t.txt\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/t.txt", "steps: []\n", "template")
+        got = self._without_blob("main", "ci/p.yml")
+        self.assertFalse(got["complete"])
+
+    def test_grants_follow_a_flow_template_and_a_named_root_past_a_foreign_suffix(self):
+        got = self._ci_surface({
+            "ci/p.yml": "steps:\n- {template: t.txt}\n", "ci/t.txt": "steps: []\n",
+            "azure-pipelines.yml": "extends: {template: ci/base.txt}\n",
+            "ci/base.txt": "phases:\n- template: deep.txt\n", "ci/deep.txt": "note\n",
+            "ci/note.txt": "note\n"})
+        self.assertEqual(sorted(got), ["azure-pipelines.yml", "ci/base.txt", "ci/deep.txt", "ci/p.yml",
+                                       "ci/t.txt"])
+
+    def test_grants_say_so_when_a_template_path_with_an_expression_may_name_the_file(self):
+        self._commit_on_main("azure-pipelines.yml", "steps:\n- template: ci/${{ parameters.kind }}.txt\n")
+        _run(self.wt, "merge", "-q", "main")
+        for rel in ("ci/a.txt", "other/a.txt"):
+            self._commit_file(rel, "note\n", rel)
+        self.assertEqual(self._grants(), [
+            {"path": "ci/a.txt", "kind": "unknown", "added": ["(pipeline not ruled out)"]}])
+
+    def test_grants_say_so_when_a_malformed_yaml_names_a_pipeline_key(self):
+        self._commit_file("ci/p.yml", "title: x\n  steps:\n  - script: y\n", "malformed")
+        self.assertEqual(self._grants(), [
+            {"path": "ci/p.yml", "kind": "unknown", "added": ["(pipeline not ruled out)"]}])
+
+    def test_grants_follow_the_templates_of_more_pipelines_than_the_read_cap(self):
+        from quenching.git import audit
+        for n in range(4):
+            self._commit_on_main(f"many/p{n}.yml", f"steps:\n- template: t{n}.yml\n")
+            self._commit_on_main(f"many/t{n}.yml", "steps: []\n")
+        with mock.patch.object(audit, "CI_READS", 2):
+            errors: list = []
+            env = audit._inert_env(self.repo)
+            audit._ci_includes(self.repo, ("main",), env, errors, {})
+            found, unknown = audit._azure_by_content(self.repo, ("main",), [], env, errors, {})
+        self.assertEqual((errors, unknown), ([], set()))
+        self.assertEqual({path for _k, path in found}, {f"many/t{n}.yml" for n in range(4)})
 
     def test_grants_take_a_github_uses_of_the_root_as_the_whole_repository(self):
         got = self._ci_surface({
@@ -4263,7 +4368,7 @@ class PullRequestView(unittest.TestCase):
     def view(self, provider, payload, code=0):
         from quenching.git import pull
         out = json.dumps(payload) if payload is not None else ""
-        args = SimpleNamespace(action="view", number=7, json=True)
+        args = SimpleNamespace(action="view", number=7, url=None, json=True)
         with mock.patch.object(pull, "_provider", return_value=provider), \
                 mock.patch.object(pull, "_az", return_value=(code, out, "boom")) as az, \
                 mock.patch.object(pull, "_gh", return_value=(code, out, "boom")) as gh, \

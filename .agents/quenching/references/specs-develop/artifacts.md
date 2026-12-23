@@ -197,15 +197,26 @@ the deploy **deletes** it, or `validate` warns `sp-deploy-mirror-undeclared` (th
 ### Tasks without a commit
 
 **An operational task declares `files: (operational)`**: a redeploy, a `systemctl is-active`, the
-repository gate. Its `verify:` is its only proof (`sp-operational-no-verify` warns when absent), and a
-path beside the marker is refused (`sp-files-operational`). Readers return `operational: true`, which
+repository gate. The gate task is written like this:
+
+```markdown
+- [ ] 4.2 Run the closing gate
+      files: (operational)
+      verify: <the repository's declared gate>
+```
+
+Globs such as `tests/**` there leave a task with no commit that the verifier FAILs
+(`sp-gate-task-files` warns before `approved`; `sp-task-no-commit` at the tick). Its `verify:` is its
+only proof (`sp-operational-no-verify` warns when absent), and a path beside the marker is refused
+(`sp-files-operational`). Readers return `operational: true`, which
 is what excuses the commit sha; a task that simply has no `files:` line returns the same empty list
 without the flag.
 
 **An abandoned task replaced by another is marked `(dropped → <id>)`** in its line
-(`- [x] 1.3 Root por chamada (dropped → 1.6)`), written by `descope` with `replaced_by`. The target
-must be a live task of this spec (`sp-dropped-target`). The verifier excuses the missing sha when the
-replacement is checked and has its own sha, or is checked and `(operational)`. A checked task that
+(`- [x] 1.3 Root por chamada (dropped → 1.6)`), written by `descope` with `replaced_by`. A
+replacement may itself be replaced: the chain of markers must end at a live task of this spec
+(`sp-dropped-target`). The verifier excuses the missing sha when the task at the end of the chain is
+checked and has its own sha, or is checked and `(operational)`. A checked task that
 wrote no file is settled the same way: append an operational task and descope the old one to it. A
 task descoped with no replacement (`"descoped": true`) owes no sha; its reason goes in `## Outcome`.
 

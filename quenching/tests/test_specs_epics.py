@@ -259,16 +259,16 @@ class Scenarios:
         self.assertTrue(all(r["needsDevelop"] for r in got["ready"]))
         self.assertEqual(2, got["readyTotal"])
 
-    def test_next_orders_by_priority_and_honours_limit(self):
+    def test_a_feature_runs_in_item_order_and_honours_limit(self):
         b = self.backend
         b.create_spec("plans", epic_doc())
         for n, level in ((1, 3), (2, 1), (3, 2)):
             b.create_spec("plans", doc(f"M{n}", "approved: yes\n"
                                        f"priority: {{level: {level}, criticality: high}}\n"))
             add(b, n + 1)
-        self.assertEqual(["S2", "S3", "S1"], ready_labels(b))
+        self.assertEqual(["S1", "S2", "S3"], ready_labels(b))
         _, got = run(next_cmd.cmd_next, b, epic=EPIC_ID, spec=None, front=False, limit=2)
-        self.assertEqual(["S2", "S3"], [r["label"] for r in got["ready"]])
+        self.assertEqual(["S1", "S2"], [r["label"] for r in got["ready"]])
         self.assertEqual(3, got["readyTotal"])
 
     def test_add_refuses_a_bad_target(self):

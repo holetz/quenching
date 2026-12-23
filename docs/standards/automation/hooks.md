@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-17
+timestamp: 2026-12-22
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
@@ -139,7 +139,9 @@ co-authorship included. Declared, it:
 
 - refuses a subject (first non-blank, non-comment line) matching none of the patterns;
 - refuses a `plan/` subject whose prefix is not the checked-out `plan/<id>-<handle>` branch, read
-  from `HEAD` without a process; another branch or a detached `HEAD` is not judged;
+  from `HEAD` without a process, and, on any spec's branch (`plan/` or typed), a subject prefixed with
+  the branch of another spec; a message with the `cherry-pick -x` trailer, any other branch and a detached
+  `HEAD` are not judged;
 - refuses an AI coding agent's co-authorship anywhere in the message, with the one identity list
   and the opt-outs of `deny-claude-coauthor`;
 - only warns on a subject above 72 characters.
@@ -481,7 +483,16 @@ the value of another option (`--title -R --head develop`) hides neither the head
 earlier command to a directory the event does not carry; the repository named by `-R`/`--repo` or `--repository`, whose head is
 judged by the local refs; a base that is a variable, is not declared or, in `gh pr edit`, hides in a brace expansion; a `git push` whose configuration (`remote.<x>.push`) or `pre-push` hook does more than send the branch;
 what runs after or beside the PR in the same command; an alias, a script or `gh api` that opens the PR; a PR opened
-clean whose branch receives integration commits later; and, in the OpenCode guard, a base hidden by a brace expansion or by a `-R` that is an option's value. The server's branch policy is the block for those. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
+clean whose branch receives integration commits later; and, in the OpenCode guard, a base hidden by a brace expansion or by a `-R` that is an option's value. The server's branch policy is the block for those. **A flow that cannot be read.** With an `integrationBranch` or
+`releaseBranch` that is not text, or a `promotion` other than `merge` and `selective` (`null` and blank are the default),
+both guards replace the rules above by one: they deny `gh pr create`, `gh pr new`, `az repos pr create` and
+`gh pr edit --base` when the PR goes into a primary, from any head, naming the key. A primary is the branch
+`origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
+and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
+branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
+corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
+also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of

@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-18
 audience: both
@@ -219,8 +219,9 @@ stays inside one, `?` is one character, and a glob ending in `/` owns everything
 ## Milestones
 
 A milestone is **an agreed date**, outside the story/feature/epic hierarchy, and it relates to specs
-many to many. It lives beside the directory and the areas, in `specs.milestones`: a list in the
-branch store's `quenching.json` (or `.agents/quenching.json`, the same layering). Days are
+many to many. On the git store each one is an **element of the store** (§The milestone element); it
+may also be declared in `specs.milestones`, the list in the branch store's `quenching.json` (or
+`.agents/quenching.json`, the same layering), which is the only form on the other backends. Days are
 `YYYY-MM-DD`; nothing here counts hours — that is the forecast's (spec 754). Iterations left with
 spec 2613 (§Continuous flow is the model). A milestone belongs to one repository; the same id may be
 repeated in another.
@@ -243,12 +244,15 @@ repeated in another.
   delivered keeps charging its due, a past one included. The system never delivers a milestone: a
   person confirms the ready-when list and stamps `delivered`.
 - **Creating, moving and delivering.** `cq specs milestone-set <id> [--name] [--due] [--owner]
-  [--done-when TEXT]… [--delivered DAY] [--remove]` writes the store's config and sends it at once:
-  with the remote unreachable it refuses and keeps nothing; no flag reads. `--done-when` sets the whole list and keeps the `done`
-  of an unchanged text; an empty value clears a field; `--owner` is a person of the directory when
-  there is one. `--remove` is refused while an open spec cites the milestone
-  (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy). Only the
-  git store has a writable config; the other backends declare the list in the repository file
+  [--done-when TEXT]… [--delivered DAY] [--motive] [--text] [--why] [--remove]` writes the element
+  and sends it at once: with the remote unreachable it refuses and keeps nothing; no flag reads.
+  `--motive` says why the milestone matters, `--text` is free text, `--why` says why this change and
+  is kept in its history. `--done-when` sets the whole list and keeps the `done` of an unchanged
+  text; an empty value clears a field; `--owner` is a person of the directory when there is one; no
+  value holds an e-mail. The answer lists in `replaced` the previous value of every field it wrote
+  over. `--remove` takes the element and the entry, and is refused while an open spec cites the
+  milestone (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy).
+  Only the git store writes a milestone; the other backends declare the list in the repository file
   (`sp-milestone-unsupported`).
 - **A spec's list** is the frontmatter key `milestones: [a, b]`; the older `milestone:` key is read
   too and joined without repeats. `cq specs milestone <id> [ids] [--add IDS] [--remove IDS]
@@ -277,6 +281,64 @@ repeated in another.
   that defines the due (not delivered first, then the earliest); the Azure store sets
   `System.IterationPath` only to the static `azurePlacement.iterationPath`. Nothing is read back or
   cleared: the key lives in the document and the store is the source of truth.
+
+### The milestone element
+
+One JSON file per milestone, `specs/artifacts/_milestones/<id>.json` on the store branch: the area
+of the artifacts that belong to no spec, so every sync carries it, a `cq` 9.0.0 sharing the clone
+included. The shared part (`quenching.specs.elements`: path, parse, history, merge) serves any kind
+of element. It is JSON because the store's frontmatter holds flat scalars only.
+
+- **Fields.** Those of a list entry (`id`, `name`, `due`, `owner`, `doneWhen`, `delivered`, `team`,
+  `handles`) plus `motive`, `text` and `history`, one `{at, actor, agent, field, from, to, why}` per
+  changed field. A moved date keeps the previous one, who moved it and why. `actor` is the directory
+  person, else git's author name.
+- **Id.** A new one is letters, digits, `.`, `_` and `-`, starting with a letter or digit, because it
+  names a file. A declared id of another shape stays readable, editable, deliverable and removable
+  in the list; only `--motive`, `--text` and `--why` ask for a new id (`sp-milestone-id-format`).
+- **The list is still read.** `specs.milestones` and the elements are one list, the element winning
+  by id. The first edit of a listed milestone creates the element and removes the entry, in one
+  commit; an edit that changes nothing leaves it. There is no mass migration.
+- **Two writers.** A write reads the newest element before it changes it. Writes merged at a sync
+  are compared field by field; `history` is the union. When both changed one field, the local value
+  stands, both stay in the history and the sync warns.
+- **An older `cq`** does not see a migrated milestone (`sp-unknown-milestone`, visible on purpose)
+  and may recreate the entry: the element still wins and `cq specs doctor` warns `sp-milestone-both`.
+  The write that drops the entry records each value of it that differs from the element: a `history`
+  row (`from` the entry's, `to` the element's), and `discarded` (field to values, every dropped
+  entry) in the answer; `replaced` keeps what the edit itself replaced, and takes a discarded
+  value only for a field the edit left alone. `--remove` discards the
+  milestone whole and records nothing. An element that is no JSON object is not read
+  (`sp-element-unreadable`).
+- **An element git cannot give** (its blob is not in the clone) is left out alone: the others are
+  read, and the refused read below names it and `git fetch --refetch <remote> <branch>`. A write
+  over it is refused. A write to another element goes on, since it writes only that file over the
+  current tree; whoever reads the whole set to rewrite it (`migrate`) reads strictly and refuses.
+- **No whole local path in a store error.** The git store rewrites them (`normalize_paths`) where
+  git's stderr enters (`GitBackend._git`), so every error and warning built from it carries the same
+  form; a path a verb returns as data stays whole.
+- **A refused read is said.** The config loader answers without what it could not read, and the
+  answer says so: `storeRead` on every JSON object of a `cq specs` verb, a warning on stderr,
+  `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until a later
+  fetch answers. The portal's background fetch records its refusal too, and `/api/shell` and the
+  panel reads carry `storeRead`. Every `--json` answer is held until the verb returns
+  or first flushes, so one that serves or streams must flush what it wants read. The message's
+  paths under the repository and the home are rewritten (`normalize_paths`).
+  A ref of the store that git does not answer for (tracking or pending) is said the same way
+  (`refusal: sp-git-ref-unread`), so an empty `list` or an `sp-unknown-id` built on it is not read
+  as an empty store, and the portal keeps no answer carrying `storeRead`.
+- **Unread is not undeclared.** A guarded write tells three cases apart: no store yet (the remote
+  answered without the branch) and a store declaring no policy go on; a store that could not be
+  read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
+  whose fetch was refused. With a local ref, offline work is judged by it. A repository started here
+  that holds nothing from any remote (none created yet, or unreachable) goes on, and `storeRead`
+  says the policy was not read and the remote never reached; anything in doubt refuses, and the
+  refusal names the sign that made it doubt. An empty `FETCH_HEAD`, what a failed fetch leaves, is
+  no sign.
+  The policy is judged on the writer's machine only: a write left pending without reading it is not
+  checked again when it is sent.
+- **Changing store.** A move to a tracker, which holds no elements, prints them as
+  `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
 ## Classes of service, due dates and the cost of delay
 

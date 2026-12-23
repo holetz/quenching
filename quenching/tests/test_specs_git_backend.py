@@ -465,8 +465,11 @@ class Reading(GitStoreFixture):
             info, _ = outside.read_spec(1)
             outside.write_spec(info, info["text"].replace(
                 "title: Alpha", "title: Renamed outside the portal", 1))
-            outside.push()
+            sent = outside.push()
+            self.assertIsNotNone(sent["commit"], sent)    # the writer's side: the edit left
             _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
+            self.assertEqual(sent["commit"],              # and reached the portal's clone
+                             _sh(a_path, "rev-parse", "refs/remotes/origin/quenching").strip())
             status, hdrs, _ = portal.handle("GET", board, {**headers, "If-None-Match": etag})
             self.assertEqual(200, status)
             self.assertNotEqual(etag, hdrs["ETag"])
@@ -555,6 +558,66 @@ class PendingWrites(GitStoreFixture):
             two.push()
         self.assertIn("One", self.remote_file("specs/2.md"))
         self.assertIsNotNone(two._pending())
+
+    @staticmethod
+    def _unanswered(backend: GitBackend, *commands: str):
+        """`backend._git` where git gives no answer to `commands` on the pending ref."""
+        real = backend._git
+
+        def git(*argv, **kw):
+            if argv[0] in commands and any(backend.pending_ref in a for a in argv):
+                return git_mod.GIT_NO_ANSWER, b"", "injected: no answer"
+            return real(*argv, **kw)
+        return mock.patch.object(backend, "_git", side_effect=git)
+
+    def test_a_push_that_cannot_read_the_pending_ref_refuses_and_keeps_the_write(self):
+        _, backend = self._seeded(1)
+        backend.push()
+        sent = self.remote_tip()
+        self._append(backend, 1, "unsent")
+        with mock.patch.object(git_mod, "TIP_MEMO_S", -1), self._unanswered(backend, "rev-parse"), \
+                self.assertRaises(BackendRefusal) as caught:
+            backend.push()
+        self.assertEqual("sp-git-pending-unread", caught.exception.err["code"])
+        self.assertIn("cq specs push", caught.exception.err["message"])
+        self.assertEqual(sent, self.remote_tip())
+        self.assertEqual([1], backend.pending_state()["specs"])
+        self.assertEqual(backend.push()["commit"], self.remote_tip())
+        self.assertIn("unsent", GitBackend(self.clone("reader")).read_spec(1)[0]["text"])
+
+    def test_an_unanswered_cleanup_after_a_landed_push_is_not_a_refusal(self):
+        _, backend = self._seeded(1)
+        self._append(backend, 1, "sent")
+        real, pushed = backend._git, []
+
+        def git(*argv, **kw):
+            if argv[0] == "push":
+                pushed.append(True)
+            elif pushed and backend.pending_ref in " ".join(argv):
+                return git_mod.GIT_NO_ANSWER, b"", "injected: no answer"
+            return real(*argv, **kw)
+        with mock.patch.object(backend, "_git", side_effect=git):
+            commit = backend.push()["commit"]
+        self.assertEqual(commit, self.remote_tip())
+        self.assertEqual("unchanged", backend.push()["history"])   # the next sync retires the ref
+        self.assertIsNone(backend.pending_state())
+
+    def test_an_unreachable_or_absent_remote_still_takes_local_writes(self):
+        path = self.clone("a")
+        _sh(path, "remote", "set-url", "origin", os.path.join(self.tmp, "gone.git"))
+        for name in ("unreachable", "absent"):
+            if name == "absent":
+                _sh(path, "remote", "remove", "origin")
+            with self.subTest(name), mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+                backend = GitBackend(path)
+                before = len(backend.list_specs())     # nothing pending is still no refusal
+                backend.create_spec("plans", canonical._case_doc(name), push=False)
+                self.assertEqual(before + 1, len(backend.list_specs()))
+                self.assertIsNotNone(backend.pending_state())
+                with self.assertRaises(BackendRefusal) as caught:
+                    backend.push()
+                self.assertNotEqual("sp-git-pending-unread", caught.exception.err["code"])
+                self.assertIsNotNone(backend.pending_state())
 
     def test_a_deferred_write_leaves_the_remote_untouched(self):
         _, backend = self._seeded()

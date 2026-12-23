@@ -44,6 +44,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/access.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/azure_yaml.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/brand.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/cache.py": "source",
@@ -226,6 +228,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/base.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/build_policy.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
@@ -243,6 +247,8 @@
     ".agents/quenching/assets/bin/quenching/git/ignored.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/inventory.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/liveness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/pr.py": "source",
 
@@ -348,6 +354,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
@@ -383,6 +391,8 @@
     ".agents/quenching/assets/bin/quenching/security/model.py": "source",
 
     ".agents/quenching/assets/bin/quenching/security/probe.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/session/active_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/cachebar.py": "source",
 
@@ -426,6 +436,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/quotabar.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/spec_sessions.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/transcript.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/worktrees.py": "source",
@@ -455,6 +467,8 @@
     ".agents/quenching/assets/bin/quenching/specs/claims.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/activity.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/agent_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
 
@@ -510,6 +524,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/scope.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
@@ -533,6 +549,8 @@
     ".agents/quenching/assets/bin/quenching/specs/contract.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/directory.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
@@ -732,7 +750,11 @@
 
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
@@ -1364,6 +1386,7 @@
       "report-check",
       "warn-git-add-all",
       "guard-shell",
+      "scripts/hooks/guard-test-scope.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py"

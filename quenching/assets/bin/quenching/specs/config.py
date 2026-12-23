@@ -17,7 +17,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_nam
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
-from quenching.specs.iterations import iterations_leftover, read_milestones
+from quenching.specs.iterations import iterations_leftover, read_milestones, with_elements
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy
 from quenching.specs.service import read_policy
@@ -188,6 +188,11 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
         from quenching.specs.backends.git import branch_config   # deferred: git imports parse
         out["backend"] = "git"
         branch_values = branch_config(root)
+        if not branch_values:           # empty, or unreadable: only the second stops a write
+            from quenching.specs.backends.git import held_config
+            branch_values, unread = held_config(root)
+            if unread:
+                out["configUnread"] = unread
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]
@@ -414,7 +419,8 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
            "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
-           "iterationsDeclared": False, "milestones": [], "planIssues": [],
+           "iterationsDeclared": False, "milestones": [], "declaredMilestones": [],
+           "planIssues": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
@@ -451,7 +457,23 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # Iterations left with spec 2613: a leftover list is read for nothing but `doctor`'s
     # `sp-iterations-removed`, and every other command ignores it.
     out["iterationsDeclared"] = iterations_leftover(values)
-    out["milestones"], out["planIssues"] = read_milestones(values, out["teams"])
+    held, unreadable = [], []
+    if out["backend"] == "git":
+        from quenching.specs.backends.git import branch_elements   # deferred, like branch_config
+        held, unreadable = branch_elements(root, "milestone")
+    united, element_issues = with_elements(values, held, unreadable)
+    # What `specs.milestones` itself declares, which `milestone-set` rewrites.
+    listed = values.get("milestones")
+    out["declaredMilestones"] = listed if isinstance(listed, list) else []
+    out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
+    out["planIssues"] += element_issues
+    if out["backend"] == "git":
+        from quenching.specs.backends.git import refused_read
+        refused = refused_read(root)
+        if refused:
+            out["planIssues"].append({
+                "remedy": "restore access to the store's remote and run the command again",
+                **refused, "key": "milestones"})
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
     out["flow"], out["flowIssues"] = read_flow(values)
     out["rolePolicy"], out["roleIssues"] = read_role_policy(values)

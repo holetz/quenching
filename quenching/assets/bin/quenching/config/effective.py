@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from quenching.common.config import (NAMESPACES, _load_local_layer, _load_user_layer,
                                      find_repo_root, repository_document)
+from quenching.common.io import duplicate_keys_message
 from quenching.config.autonomy import DEFAULTS as AUTONOMY_DEFAULTS, coerce as coerce_autonomy
 from quenching.config.ci import DEFAULTS as CI_DEFAULTS, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST_DEFAULTS
@@ -34,6 +35,8 @@ def _read_repository(root: str) -> tuple[dict, dict]:
     document, found, refusal = repository_document(root)
     info = {"name": "repository", "path": found["path"], "present": found["present"],
             "unparseable": found["unparseable"], "provider": found["name"]}
+    if found.get("duplicateKeys"):
+        info["duplicateKeys"] = found["duplicateKeys"]
     if refusal:
         info["refusal"] = refusal["message"]
     return document or {}, info
@@ -44,11 +47,16 @@ def _branch_layer(root: str, repository: dict) -> tuple[dict, dict]:
             "unparseable": None, "applies": repository.get("backend") == "git"}
     if not info["applies"]:
         return {}, info
-    from quenching.specs.backends.git import branch_config   # deferred: git imports parse
+    from quenching.specs.backends.git import branch_config, branch_elements  # deferred: git imports parse
     from quenching.specs.config import BRANCH_CONFIG_KEYS
+    from quenching.specs.elements import unite
     values = branch_config(root)
     kept = {key: values[key] for key in BRANCH_CONFIG_KEYS if key in values}
-    info["present"] = bool(values)
+    held = branch_elements(root, "milestone")[0]
+    if held:                        # the milestone elements are part of the branch's list
+        declared = (repository.get("specs") or {}).get("milestones")
+        kept["milestones"] = unite(kept.get("milestones", declared), held)
+    info["present"] = bool(values) or bool(held)
     return kept, info
 
 
@@ -84,6 +92,10 @@ def effective(root: str) -> dict:
 
     rows: dict[str, dict] = {}
     warnings: list[str] = []
+    local = _load_local_layer(find_repo_root(root))
+    for found in (user, repo_info, local):
+        if found.get("duplicateKeys"):
+            warnings.append(duplicate_keys_message(found["path"], found["duplicateKeys"]))
     if "shared.codex" in declared:
         # the Codex executor was removed: a leftover block is named, never refused, so the
         # doctor and the deploy of an already-installed target stay green for one version
@@ -113,7 +125,11 @@ def effective(root: str) -> dict:
     for key, (value, layer) in declared.items():
         for leaf, given in registry_leaves({key: value}):
             rows[leaf] = {"key": leaf, "value": given, "source": layer}
-    local = _load_local_layer(find_repo_root(root))
+    if branch_info["applies"]:
+        from quenching.specs.backends.git import refused_read
+        refused = refused_read(root)
+        if refused:
+            warnings.append(refused["message"])
     local_info = {"name": "local", "path": local["path"], "present": local["present"],
                   "unparseable": local["unparseable"]}
     for key, value in registry_leaves(local["namespaces"]):
