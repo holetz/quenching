@@ -20,6 +20,7 @@ import test_specs_okrs as okrs
 from quenching.specs import backends as backends_mod
 from quenching.specs import contract, elements, projects, roles
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import build_parser
@@ -81,6 +82,65 @@ class Store(store.GitStoreFixture):
         report = migrate(MemoryBackend(), target, {"projects": [{"id": "p1"}, {"id": "p2"}]},
                          write=False)
         self.assertEqual([{"id": "p2"}], report["branchConfig"]["projects"])
+
+
+def _named(name):
+    def change(current, specs):
+        element, _ = elements.revise(current or {"id": "p1"}, {"name": name}, at="t",
+                                     actor="ana", agent=False)
+        return element, None
+    return change
+
+
+class Batch(store.GitStoreFixture):
+    """`write_batch`: spec documents and projects in one commit, all or nothing (spec 2794)."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend = GitBackend(self.clone("a"))
+        self.backend.create_spec("plans", canonical._case_doc("One"))
+        self.backend.push()
+
+    def mark(self, text: str) -> str:
+        return text.replace("# One", "# One\n\nbatched")
+
+    def test_one_commit_holds_the_specs_and_the_projects(self):
+        with mock.patch.object(GitBackend, "_push", autospec=True,
+                               side_effect=GitBackend._push) as push:
+            self.backend.write_batch({1: self.mark}, {"p1": _named("Portal")}, "place")
+        self.assertEqual(1, push.call_count)
+        self.assertIn("batched", self.remote_file("specs/1.md"))
+        self.assertEqual(["p1"], [p["id"] for p in
+                                  GitBackend(self.clone("b")).list_elements("project")[0]])
+
+    def test_a_lost_race_is_run_again_over_the_newer_view(self):
+        other = GitBackend(self.clone("b"))
+        real, won = GitBackend._push, []
+
+        def race(this, lease, commit):
+            if this is self.backend and not won:
+                won.append(True)
+                info, _ = other.read_spec(1)
+                other.write_spec(info, info["text"] + "\nfrom the winner\n")
+                other.push()
+            return real(this, lease, commit)
+
+        with mock.patch.object(GitBackend, "_push", race):
+            self.backend.write_batch({1: self.mark}, {"p1": _named("Portal")}, "place")
+        text = self.remote_file("specs/1.md")
+        self.assertIn("batched", text)
+        self.assertIn("from the winner", text)
+
+    def test_one_bad_row_writes_nothing(self):
+        def refuse(current, specs):
+            raise BackendRefusal({"code": "sp-unknown-project"})
+
+        tip = self.remote_tip()
+        for documents, projects_ in (({1: self.mark, 99: self.mark}, {}),
+                                     ({1: self.mark}, {"p1": refuse})):
+            with self.assertRaises(BackendRefusal):
+                self.backend.write_batch(documents, projects_, "place")
+        self.assertEqual((tip, None), (self.remote_tip(), self.backend._pending()))
 
 
 class Renumbering(MemoryBackend):

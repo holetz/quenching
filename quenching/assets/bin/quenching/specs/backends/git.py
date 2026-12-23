@@ -1369,6 +1369,42 @@ class GitBackend(SpecBackend):
 
         self._send_at_once(apply, label, "an element write")
 
+    def write_batch(self, documents: dict, projects: dict, label: str) -> None:
+        """Write spec documents and project elements in ONE commit sent at once: all of them or
+        none.
+
+        `documents` is `{spec id: edit(text) -> text}`; `projects` is `{id: change(element,
+        specs)}`, read as `update_element` reads it. Both run again on a lost push, over the
+        newer view, so nothing read before the call is written back over it."""
+        def apply(snapshot):
+            index = self._index(snapshot)
+            changes: dict[str, str | None] = {}
+            for spec_id, edit in documents.items():
+                if spec_id not in index:
+                    raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                                   f"'{self.branch}'", id=spec_id)
+                path = index[spec_id][1]
+                text = snapshot[path][1]
+                new = guard_store_write(edit(text), self.repo_root, text, BackendRefusal)
+                if new != text:
+                    changes[path] = new
+            document = self._config_document(snapshot)
+            specs = dict(document.get("specs") or {})
+            for ident, change in projects.items():
+                path = elements.element_path("project", ident)
+                previous = snapshot[path][1] if path in snapshot else None
+                current = elements.parse(previous, ident)
+                if previous is not None and current is None:
+                    raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' "
+                                   "is no JSON object; nothing was written")
+                element, replaced = change(current, dict(specs))
+                self._element_change(changes, path, ident, previous, current, element)
+                specs = specs if replaced is None else replaced
+            self._config_change(changes, document, specs)
+            return changes, None
+
+        self._send_at_once(apply, label, "a batch write")
+
     @staticmethod
     def _config_document(snapshot) -> dict:
         held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""
