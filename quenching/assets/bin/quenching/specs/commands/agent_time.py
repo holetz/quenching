@@ -21,6 +21,7 @@ from quenching.session.opencode_transcript import opencode_timeline
 from quenching.session.transcript import claude_timeline, started_in
 from quenching.session.worktrees import same_repository
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.parse.records import record_of
@@ -310,6 +311,11 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                 for info, text in pending:
                     backend.write_spec(info, text)
             written = len(pending)
+        except BackendRefusal as exc:
+            if exc.err.get("code") == "sp-read-only":
+                raise
+            return out.emit_err(args.json, {"code": "sp-agent-time-write-failed", "exit": 2,
+                                            "message": str(exc)})
         except Exception as exc:  # noqa: BLE001 — the store's own refusal, reported as one
             return out.emit_err(args.json, {"code": "sp-agent-time-write-failed", "exit": 2,
                                             "message": str(exc)})
