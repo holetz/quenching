@@ -434,6 +434,20 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
     return 0
 
 
+def _notes(backend, spec_id) -> dict:
+    """`{notes: {open, answers}}`, or `{}`. The notes module is imported only when the store
+    holds a note, so a store without one costs `status` no module."""
+    try:
+        texts = backend.read_log("notes")
+    except BackendRefusal:
+        return {}
+    if not texts:
+        return {}
+    from quenching.specs.notes import spec_summary
+    summary = spec_summary(texts, spec_id)
+    return {"notes": summary} if summary else {}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = None
@@ -508,6 +522,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # Agent time and human attention, side by side and never summed.
         "effort": _effort(info),
         "path": display_locator(info["path"], root),
+        # The questions still open on it and the replies it received; absent when none.
+        **_notes(backend, info["id"]),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),
@@ -610,6 +626,11 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(f"    {mark} ## {s['heading']}")
     if obj["strays"]:
         print(f"  strays: {', '.join(obj['strays'])}")
+    if obj.get("notes"):
+        from quenching.specs.notes import line_of
+        for key, label in (("open", "open question"), ("answers", "answer")):
+            for note in obj["notes"][key]:
+                print(f"  {label}: {line_of(note)}")
     if ready:
         if not ready["ok"]:
             print(f"  ready gate: missing {', '.join(ready['missing'] + ready['malformed'])}")
