@@ -446,11 +446,11 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
 
 
 def fetch_first(backend) -> None:
-    """One fetch before judging what a write expects: a no-op write never meets the remote."""
-    refresh = getattr(backend, "refresh_remote", None)
-    if refresh and not fetching_off():
-        refresh()
-        backend.index_signature()      # drops the memoized tip, so the next read sees the new one
+    """One bounded fetch before judging what a write expects: a no-op write never meets the
+    remote."""
+    fetch = getattr(backend, "fetch_now", None)
+    if fetch and not fetching_off():
+        fetch()
 
 
 def _gone(ident: str, cfg: dict) -> BackendRefusal:

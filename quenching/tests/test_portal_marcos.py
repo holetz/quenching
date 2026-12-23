@@ -7,7 +7,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_git_backend as git_store
@@ -16,6 +18,7 @@ from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import elements, store_loan
+from quenching.specs.backends import git as git_backend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -553,6 +556,20 @@ class Leadership(git_store.GitStoreFixture):
             with self.subTest(argv=argv):
                 code, payload = self.verb(*argv)
                 self.assertEqual((code, payload.get("code")), (2, expected), payload)
+        self.assertEqual(self.remote_tip(), tip)
+
+    @unittest.skipIf(os.name == "nt", "the hanging remote is a shell command")
+    def test_a_remote_that_hangs_refuses_the_expecting_writes_soon_and_writes_nothing(self):
+        was = self.read()["selected"]["due"]
+        tip = self.remote_tip()
+        subprocess.run(["git", "-C", self.root, "config", "remote.origin.uploadpack", "sleep 8; false"], check=True)
+        for argv in (("milestone-set", "a", f"--due={was}", f"--expect-due={was}"),
+                     ("project-set", "p", "--name=P", "--add-milestones=a")):
+            with self.subTest(argv=argv), mock.patch.object(git_backend, "FRESH_FETCH_S", 1):
+                started = time.monotonic()
+                code, payload = self.verb(*argv)
+                self.assertLess(time.monotonic() - started, 6.0)
+                self.assertEqual((code, payload.get("code")), (2, "sp-git-fetch-failed"), payload)
         self.assertEqual(self.remote_tip(), tip)
 
     def test_a_project_links_a_milestone_another_clone_just_declared(self):
