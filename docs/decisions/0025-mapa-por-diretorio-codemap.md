@@ -4,7 +4,7 @@ title: Custo da leitura exploratória do spec-runner, contra um mapa por diretó
 description: Medição, sobre 194 transcrições de spec-runner, de quanto contexto vai para leitura exploratória, comparada com o tamanho real dos codemap.md do oh-my-opencode-slim; a recomendação de não construir o mapa por diretório
 resource: quenching/agents/spec-runner.md
 tags: [decision, cost, measured, specs, spec-runner]
-timestamp: 2026-11-29
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: spec 587
@@ -105,11 +105,47 @@ manutenção e regra nova de leitura, contra a orientação de não inflar o pro
 retorno. Se a leitura exploratória voltar a ser frente, o alvo medido são as rodadas da cauda e a
 precisão dos `files:` e `pattern:` que o develop escreve, não um mapa para todo diretório.
 
+## Remedição de 2026-12-23
+
+A medição acima não se reproduz mais: as transcrições dela saíram da máquina. A spec 2766 refez a
+conta com um script que também reconhece o OpenCode, e guardou o script e os totais como artefatos,
+para que a perda das transcrições não apague a prova.
+
+```bash
+cq specs artifact read --spec 2766 --name medir-exploracao-v2 --out medir-exploracao-v2.py
+python3 -I medir-exploracao-v2.py --since 2026-11-29 --until 2026-12-23T00:00:00Z
+cq specs artifact read --spec 2766 --name totais-exploracao   # os totais publicados
+```
+
+São 296 transcrições de runner, de 2026-12-11 a 2026-12-22, 223 delas do OpenCode: 93 neste
+repositório e 203 em repositórios-alvo.
+
+| Chave | Valor |
+| --- | --- |
+| `all_result_chars` | 64491868 |
+| `explore_chars` / `search_chars` | 7932819 / 4560700 |
+| `structure_chars` | 1387145 |
+| `procedure_chars` | 17332409 |
+| `ceiling_chars` / `ceiling_share` | 12493519 / 0.194 |
+
+Na rodada mediana o teto é 16539 caracteres, em 2 diretórios (9379 por diretório), e a parte que só
+lista a árvore é 2,2% do total. A recomendação se mantém, com margem menor que a da primeira medida:
+um mapa mediano do slim (11838) passa do que há a evitar por diretório, e a ordem de leitura
+recomendada (39365) custa mais que o dobro do teto mediano inteiro.
+
+### Grafo de código (SpannerCG, CodeGraph e similares)
+
+Avaliado na spec 2766 e não adotado. A busca por símbolo é 3% do volume de resultados de
+ferramenta, até 14% no critério largo. Num
+[teste independente](https://max.nardit.com/articles/spannercg-code-graph-claude-code-token-test)
+do SpannerCG com o Claude Code, os tokens caíram em 1 de 6 tarefas. O índice reflete o último
+commit indexado, não a worktree em edição, que é onde o runner trabalha.
+
 ## Limites
 
 - As transcrições ficam nesta máquina; a reprodução exige o mesmo `~/.claude/projects`, e o corte
   `--until` mantém os números fixos.
-- Runners rodados no OpenCode não entram: o script lê só o formato do Claude Code.
+- Runners rodados no OpenCode não entram na primeira medição; entram na remedição de 2026-12-23.
 - A detecção de escrita por Bash (`sed -i`, `>`, `tee`, heredoc Python) é heurística: uma edição não
   detectada conta a leitura como exploratória, o que só eleva o teto.
 - Os tamanhos do slim são os de `master` em `45e2de3`; um mapa mais curto baixaria o custo, mas

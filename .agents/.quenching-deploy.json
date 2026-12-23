@@ -320,6 +320,8 @@
 
     ".agents/quenching/assets/bin/quenching/mcp/server.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/mcp/shorten.py": "source",
+
     ".agents/quenching/assets/bin/quenching/opensource/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/opensource/aggregate.py": "source",
@@ -964,6 +966,12 @@
 
     ".agents/skills/quenching-git/SKILL.md": "source",
 
+    ".agents/skills/quenching-git/references/branch-stages/step-1-load-the-rules-and-the-state-in.md": "source",
+
+    ".agents/skills/quenching-git/references/branch-stages/step-3-take-the-worktree.md": "source",
+
+    ".agents/skills/quenching-git/references/branch-stages/step-4-take-a-slot.md": "source",
+
     ".agents/skills/quenching-git/references/branch.md": "source",
 
     ".agents/skills/quenching-git/references/cleanup.md": "source",
@@ -975,6 +983,14 @@
     ".agents/skills/quenching-git/references/conflict-resolve.md": "source",
 
     ".agents/skills/quenching-git/references/merge.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-1-confirm-the-route-exists.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-2-resolve-title.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-4-push-and-open.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-5-stamp.md": "source",
 
     ".agents/skills/quenching-git/references/pr-create.md": "source",
 
@@ -1172,6 +1188,12 @@
 
     ".claude/skills/quenching-git/SKILL.md": "source",
 
+    ".claude/skills/quenching-git/references/branch-stages/step-1-load-the-rules-and-the-state-in.md": "source",
+
+    ".claude/skills/quenching-git/references/branch-stages/step-3-take-the-worktree.md": "source",
+
+    ".claude/skills/quenching-git/references/branch-stages/step-4-take-a-slot.md": "source",
+
     ".claude/skills/quenching-git/references/branch.md": "source",
 
     ".claude/skills/quenching-git/references/cleanup.md": "source",
@@ -1183,6 +1205,14 @@
     ".claude/skills/quenching-git/references/conflict-resolve.md": "source",
 
     ".claude/skills/quenching-git/references/merge.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-1-confirm-the-route-exists.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-2-resolve-title.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-4-push-and-open.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-5-stamp.md": "source",
 
     ".claude/skills/quenching-git/references/pr-create.md": "source",
 
