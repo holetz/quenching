@@ -360,6 +360,14 @@ class DeliveryResults(unittest.TestCase):
                          [(w["path"], w["jobs"]) for w in payload["inventory"]["workflows"]])
         self.assertEqual(([], 0), (payload["findings"], code))
 
+    def test_a_template_reached_only_by_an_expression_is_not_listed_as_a_workflow(self):
+        payload, code = self._run({
+            "ci/p.yml": "trigger: [main]\njobs:\n- template: jobs/${{ parameters.os }}.yml\n",
+            "ci/jobs/linux.yml": "jobs:\n- job: a\n  steps:\n  - checkout: none\n  - script: make\n",
+        })
+        self.assertEqual(["ci/p.yml"], [w["path"] for w in payload["inventory"]["workflows"]])
+        self.assertNotIn("delivery-checkout-missing", [f["code"] for f in payload["findings"]])
+
     def _azure(self, body, **templates):
         files = {"ci/p.yml": "trigger: [main]\n" + body}
         files |= {f"ci/{name}.yml": text for name, text in templates.items()}

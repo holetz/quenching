@@ -313,6 +313,16 @@ def _yaml_files(root: Path) -> list[str]:
     return sorted(listed)
 
 
+def _reached(name: str, text: str, candidates: list[str]) -> list[str]:
+    """The files a `${{ }}` path of `name` may include. A pattern counts only with text of its own past
+    the folder of `name`: `${{ x }}.yml` could be any neighbour, another pipeline included."""
+    here = posixpath.dirname(name)
+    patterns = [p for p in dynamic_refs(name, text)
+                if re.sub(r"\.ya?ml$", "", p.removeprefix(here), flags=re.I).replace("*", "").strip("/.")]
+    return [other for other in candidates
+            if other != name and any(may_name(pattern, other) for pattern in patterns)]
+
+
 def find_pipelines(root: Path) -> dict[str, list[str]]:
     """`{pipeline: templates it includes, transitively}` of a checkout, as relative paths. A file
     others include is a pipeline too only when it has a trigger. The default name at the root is
@@ -326,11 +336,13 @@ def find_pipelines(root: Path) -> dict[str, list[str]]:
             texts[name] = _text(root / name)
         return [ref for ref in template_refs(name, texts[name]) if ref != name and (root / ref).is_file()]
 
-    included = {ref for name in shaped + named for ref in refs(name)}
+    reached = {name: _reached(name, texts[name], shaped) for name in shaped + named}
+    included = {ref for name in shaped + named for ref in refs(name) + reached[name]}
     found = {}
     for name in sorted(named + [n for n in shaped if n not in included or _top(texts[n])[0] & _TRIGGERS]):
         templates: set[str] = set()
-        queue = refs(name)
+        # What only an expression reaches is still read with its pipeline: `proof` looks for tests there.
+        queue = refs(name) + [n for n in reached[name] if not _top(texts[n])[0] & _TRIGGERS]
         while queue:
             ref = queue.pop()
             if ref != name and ref not in templates:

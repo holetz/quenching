@@ -132,6 +132,21 @@ class FindPipelines(unittest.TestCase):
         self.assertEqual({"a.yml": ["b.yml"], "b.yml": []}, self._find({
             "a.yml": "steps:\n- template: b.yml\n", "b.yml": "trigger: [main]\nsteps:\n- script: x\n"}))
 
+    def test_a_template_reached_only_by_an_expression_is_not_a_pipeline_of_its_own(self):
+        steps = "steps:\n- script: pytest\n"
+        files = {"ci/p.yml": "trigger: [main]\nsteps:\n- template: steps/${{ parameters.os }}.yml\n",
+                 "ci/steps/linux.yml": steps, "ci/steps/own.yml": "trigger: [main]\n" + steps,
+                 "other/linux.yml": steps}
+        self.assertEqual({"ci/p.yml": ["ci/steps/linux.yml"], "ci/steps/own.yml": [], "other/linux.yml": []},
+                         self._find(files))
+
+    def test_an_expression_that_names_no_folder_or_file_hides_no_neighbour(self):
+        steps = "steps:\n- script: x\n"
+        for ref in ("${{ parameters.path }}", "${{ parameters.name }}.yml"):
+            with self.subTest(ref=ref):
+                self.assertEqual(["ci/a.yml", "ci/b.yml"], list(self._find(
+                    {"ci/a.yml": f"steps:\n- template: {ref}\n", "ci/b.yml": steps})))
+
 
 if __name__ == "__main__":
     unittest.main()
