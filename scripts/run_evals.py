@@ -458,7 +458,8 @@ def ungraded(assertions: list[str], reason: str) -> list[dict]:
 
 
 def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
-    """One grade per assertion, matched by name; anything unquoted or ambiguous is `unknown`, with the reason."""
+    """One grade per assertion, matched by name. A reply that does not name each exactly once is refused
+    whole; an unquoted or invalid grade is `unknown`, with the reason."""
     raw = parse_grades(text)
     if raw is None:
         return ungraded(assertions, "the grader's reply is not one JSON array, with no repeated key, and nothing else")
@@ -466,13 +467,14 @@ def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
         return ungraded(assertions, "the grader's reply has an entry with a key that was not asked for")
     if any(g.get("assertion") not in assertions for g in raw):
         return ungraded(assertions, "the grader's reply has an entry that names none of the assertions")
+    for assertion in assertions:
+        times = sum(1 for g in raw if g["assertion"] == assertion)
+        if times != 1:
+            return ungraded(assertions, f"the grader graded `{assertion}` {times} times, not once")
     haystack = squash(material)
     grades = []
     for assertion in assertions:
         named = [g for g in raw if g["assertion"] == assertion]
-        if len(named) != 1:
-            grades += ungraded([assertion], f"the grader graded this assertion {len(named)} times")
-            continue
         result, evidence = named[0].get("result"), str(named[0].get("evidence") or "")
         entry = {"assertion": assertion, "result": result, "evidence": evidence}
         if result not in RESULTS:
