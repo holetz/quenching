@@ -7,6 +7,7 @@ import {
 } from "/static/vendor/htm-preact-standalone.module.js";
 
 export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo };
+export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -15,6 +16,7 @@ export const ICONS = {
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
+  okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
@@ -243,6 +245,48 @@ export function Dialog({ title, children, onClose, test = "dialog" }) {
   return html`<div class="dialog-backdrop" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="dialog" role="dialog" aria-modal="true" aria-label=${title} data-test=${test} ref=${box}>
       <h2>${title}</h2>${children}</div></div>`;
+}
+
+// Um formulário curto em diálogo. `fields`: `[{name, label, type?, options?, value?, optional?, hint?}]`, onde `options`
+// é `[[valor, texto]]`, `type` é o do `<input>` ou `textarea` e `hint(valor)` devolve `{text, invalid}` (ou null), escrito
+// junto ao campo; um `invalid` segura o botão. `onSubmit(valores)` grava: se lançar, a mensagem fica no
+// diálogo; senão ele chama `onClose`. O botão espera todo campo que não é `optional`.
+export function FormDialog({ title, fields, action, onClose, onSubmit, note }) {
+  const [values, setValues] = useState(Object.fromEntries(fields.map((f) => [f.name, f.value || ""])));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (name) => (event) => setValues({ ...values, [name]: event.target.value });
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await onSubmit(values);
+      onClose();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return html`<${Dialog} title=${title} onClose=${onClose} test="form">
+    <form class="form" onSubmit=${save}>
+      ${fields.map((f) => {
+        const hint = f.hint ? f.hint(values[f.name]) : null;
+        const about = f.hint ? "hint-" + f.name : undefined;
+        const label = html`<label key=${f.name}>${f.label}${f.optional ? " (opcional)" : ""}${f.options
+          ? html`<select value=${values[f.name]} name=${f.name} onChange=${set(f.name)} required=${!f.optional}>
+              <option value="">${f.optional ? "—" : "Escolha…"}</option>
+              ${f.options.map(([id, text]) => html`<option value=${id} selected=${values[f.name] === id}>${text}</option>`)}</select>`
+          : f.type === "textarea" ? html`<textarea rows="3" name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional}></textarea>`
+          : html`<input type=${f.type || "text"} name=${f.name} value=${values[f.name]} onInput=${set(f.name)} required=${!f.optional}
+              aria-describedby=${about} aria-invalid=${hint && hint.invalid ? "true" : undefined} />`}</label>`;
+        return f.hint ? html`<div class="field-hinted" key=${f.name}>${label}
+          <span class=${"note" + (hint && hint.invalid ? " field-invalid" : "")} id=${about} aria-live="polite">${hint ? hint.text : ""}</span></div>` : label;
+      })}
+      ${note ? html`<p class="note">${note}</p>` : null}
+      ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
+      <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button>
+        <button type="submit" class="btn primary" disabled=${busy || fields.some((f) => (!f.optional && !values[f.name]) || (f.hint && (f.hint(values[f.name]) || {}).invalid))}>${action}</button></div>
+    </form><//>`;
 }
 
 // Alternar entre poucas opções: `[[valor, texto, contagem?]]`.
