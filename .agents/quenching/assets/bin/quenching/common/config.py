@@ -14,7 +14,7 @@ from quenching.common.git import _git, remember_remote_url, remembered_remote_ur
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import read_text, write_text
+from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
 from quenching.common.paths import native_path
 
 
@@ -106,7 +106,8 @@ class ConfigProvider(Protocol):
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
-    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read.
+    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read,
+    plus `duplicateKeys` where the provider can tell a key was declared twice.
     A provider only changes the origin of the document; the merge with the user layer, the legacy
     refusal and the meaning of every namespace stay in `load_config` and in each front.
     """
@@ -129,7 +130,7 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj = json.loads(read_text(path) or "")
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
         except json.JSONDecodeError as exc:
             info["unparseable"] = str(exc)
             return None, info
@@ -495,7 +496,7 @@ def _load_user_layer() -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out
@@ -523,7 +524,7 @@ def _load_local_layer(repo_root: str) -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out
@@ -532,6 +533,19 @@ def _load_local_layer(repo_root: str) -> dict:
         return out
     out["namespaces"] = {k: v for k, v in obj.items() if k in NAMESPACES and isinstance(v, dict)}
     out["ignoredKeys"] = sorted(k for k in obj if k not in out["namespaces"])
+    return out
+
+
+def layer_warnings(repo_root: str) -> list[str]:
+    """One warning for each of the user and local layer files that cannot be read or declares a
+    key twice."""
+    out = []
+    for layer in (_load_user_layer(), _load_local_layer(repo_root)):
+        if layer["unparseable"]:
+            out.append(f"{layer['path']} cannot be read, so nothing in it applies: "
+                       f"{layer['unparseable']}")
+        elif layer.get("duplicateKeys"):
+            out.append(duplicate_keys_message(layer["path"], layer["duplicateKeys"]))
     return out
 
 
