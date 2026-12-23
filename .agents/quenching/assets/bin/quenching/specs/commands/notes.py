@@ -83,6 +83,18 @@ def _target(backend, cfg: dict, raw: str) -> tuple[dict | None, dict | None]:
                           "project of this store")
 
 
+def _inherited(parent: dict, raw: str) -> dict | None:
+    """The target of the note answered, when `raw` names it: a reply needs no lookup, so it
+    still reaches a milestone or a project that is gone."""
+    kind, sep, ident = raw.strip().partition(":")
+    if not sep:
+        kind, ident = None, kind
+    held = parent["target"]
+    if kind not in (None, held["kind"]) or ident.removeprefix("#") != str(held["id"]):
+        return None
+    return dict(held)
+
+
 def _clean(root: str, value: str) -> str:
     """One free value of a note through the leak gate; refused with nothing written."""
     if not writable(value):
@@ -110,13 +122,15 @@ def cmd_note(args, root: str, out: Emitter) -> int:
     backend, err = _store(root)
     if err:
         return out.emit_err(args.json, err)
-    target, err = _target(backend, cfg, args.target)
-    if err:
-        return out.emit_err(args.json, err)
     reply = (args.reply or "").strip() or None
+    parent = next((n for n in model.parse_notes(backend.read_log("notes"))
+                   if n["id"] == reply), None) if reply else None
+    target = _inherited(parent, args.target) if parent else None
+    if target is None:
+        target, err = _target(backend, cfg, args.target)
+        if err:
+            return out.emit_err(args.json, err)
     if reply:
-        parent = next((n for n in model.parse_notes(backend.read_log("notes"))
-                       if n["id"] == reply), None)
         if parent is None:
             return out.emit_err(args.json, _refusal("sp-note-unknown",
                                 f"no note `{printable(reply)}` to reply to", ids=[reply]))
