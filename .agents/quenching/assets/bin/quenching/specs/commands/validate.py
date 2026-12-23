@@ -31,7 +31,8 @@ from quenching.specs.parse.sections import (duplicate_headings, gate_report, par
                                             section_spans, section_state, stray_headings)
 from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks, _annotation, _files_bad_annotation,
                                          files_unreadable, malformed_tasks,
-                                         operational_entries, verify_pipe_masked)
+                                         operational_entries, verify_pipe_masked,
+                                         verify_pipe_early_close, PIPE_FORM)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
                                     canonical_headings, is_done, load_schema)
@@ -516,7 +517,15 @@ def validate_spec(backend: SpecBackend, s: dict,
                                     f"`verify: {t['verify']}` — {why}", spec=spec_id,
                                     path=where, task=t["id"] or t["index"],
                                     remedy="run it with no pipe, or start the command with "
-                                           "`set -o pipefail;`"))
+                                           f"`set -o pipefail;` and end the pipe in {PIPE_FORM}"))
+            why = verify_pipe_early_close(t["verify"])
+            if why:
+                out.append(_finding("sp-verify-pipe-early-close", "warn",
+                                    f"{where}: task {t['id'] or t['index']} declares "
+                                    f"`verify: {t['verify']}` — {why}", spec=spec_id,
+                                    path=where, task=t["id"] or t["index"],
+                                    remedy="run it with no pipe, or end the pipe in a reader "
+                                           f"that reads to the end: {PIPE_FORM}"))
 
     # `(operational)` is EXCLUSIVE. The parser hands an operational task on as `files: []`,
     # so a path beside the marker survives here as a mixed declaration: the marker would

@@ -33,7 +33,8 @@ e. **Then verify, commit and tick the spec task as ONE chained call.**
 
    **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
    the command's own, never a `tail` or `head` stage's; shorten the output when reading it. A
-   declared pipe without `pipefail` is `sp-verify-pipe-masked`.
+   declared pipe without `pipefail` is `sp-verify-pipe-masked`. A gating pipe ends in
+   `grep … >/dev/null`, never `grep -q` (`sp-verify-pipe-early-close`).
 
    Any failure stops the operation. `reason: tick-failed` keeps the commit: run the payload's
    `retry`, never the commit again. Run `verify:` only
