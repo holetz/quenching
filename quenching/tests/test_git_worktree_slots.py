@@ -276,39 +276,6 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(out["code"], "git-worktree-release-not-a-slot")
 
 
-class AFlowTheRecordCannotReadRefusesBeforeCutting(SlotRepo):
-    """`--spec` stamps `branch:` after the cut, so what would refuse the stamp refuses first."""
-
-    BROKEN = {
-        "git-flow-collision": {"integrationBranch": "main"},
-        "git-flow-branch-missing": {"integrationBranch": "develop"},
-        "git-config-value-invalid": {"releaseBranch": ["main"]},
-    }
-
-    def refusals(self, verb, **kw):
-        for code, block in self.BROKEN.items():
-            with self.subTest(verb=verb.__name__, code=code):
-                with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
-                    json.dump({"shared": {"git": block}}, fh)
-                buf = io.StringIO()
-                with mock.patch("quenching.git.pull._spec_vs_head", return_value=None), \
-                        mock.patch("quenching.git.slots.open_dependencies", return_value=[]), \
-                        mock.patch("quenching.git.worktree._spec_vs_head", return_value=None), \
-                        contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-                    exit_code = verb(_args(spec="7", branch="plan/7-x", **kw))
-                out = json.loads(buf.getvalue())
-                self.assertEqual((2, code), (exit_code, out["code"]), out)
-                self.assertTrue(out["remedy"])
-                self.assertEqual(1, _git(self.main, "worktree", "list").count("\n"))
-                self.assertEqual("", _git(self.main, "branch", "--list", "plan/7-x"))
-
-    def test_acquire(self):
-        self.refusals(slots.acquire)
-
-    def test_add(self):
-        self.refusals(worktree._add, path=os.path.join(self.base, "one-off"))
-
-
 class TheCeiling(SlotRepo):
     def test_concurrent_takers_get_distinct_slots_and_the_extra_one_is_refused(self):
         procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
@@ -1024,6 +991,39 @@ class EolDrift(SlotRepo):
             code = slots.acquire(_args(branch="plan/1-x"))
         self.assertEqual(code, 0)
         self.assertIsNone(json.loads(out.getvalue())["eolDrift"])
+
+
+class AFlowTheRecordCannotReadRefusesBeforeCutting(SlotRepo):
+    """`--spec` stamps `branch:` after the cut, so what would refuse the stamp refuses first."""
+
+    BROKEN = {
+        "git-flow-collision": {"integrationBranch": "main"},
+        "git-flow-branch-missing": {"integrationBranch": "develop"},
+        "git-config-value-invalid": {"releaseBranch": ["main"]},
+    }
+
+    def refusals(self, verb, **kw):
+        for code, block in self.BROKEN.items():
+            with self.subTest(verb=verb.__name__, code=code):
+                with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
+                    json.dump({"shared": {"git": block}}, fh)
+                buf = io.StringIO()
+                with mock.patch("quenching.git.pull._spec_vs_head", return_value=None), \
+                        mock.patch("quenching.git.slots.open_dependencies", return_value=[]), \
+                        mock.patch("quenching.git.worktree._spec_vs_head", return_value=None), \
+                        contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    exit_code = verb(_args(spec="7", branch="plan/7-x", **kw))
+                out = json.loads(buf.getvalue())
+                self.assertEqual((2, code), (exit_code, out["code"]), out)
+                self.assertTrue(out["remedy"])
+                self.assertEqual(1, _git(self.main, "worktree", "list").count("\n"))
+                self.assertEqual("", _git(self.main, "branch", "--list", "plan/7-x"))
+
+    def test_acquire(self):
+        self.refusals(slots.acquire)
+
+    def test_add(self):
+        self.refusals(worktree._add, path=os.path.join(self.base, "one-off"))
 
 
 if __name__ == "__main__":
