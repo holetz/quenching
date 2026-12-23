@@ -31,6 +31,10 @@ Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree
 through `gh` moves; a local `<base>` reads stale and charges a dependency's files to this
 spec). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
 
+`<branch>` is the one the worker or the prompt declares; omit it only when neither declares one. The payload's `branch` says
+what was audited (`ref`), who chose it (`source`: `named` or `worktree`) and what is checked out (`checkedOut`, `null` on a
+detached HEAD): in a spec worktree, a declared branch other than `checkedOut` is FAIL, quoting both.
+
 The payload carries `errors` and `complete`: a git read that failed (a corrupt index, a timeout)
 is an entry of `errors` with `complete: false`. When `complete` is false, every
 check that reads a field named in `errors` is `unread`, the verdict is FAIL with the error quoted, and an empty `status` or `stash` proves nothing.

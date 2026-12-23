@@ -259,6 +259,8 @@ def _print(out: dict, args, how: str) -> int:
         print(json.dumps(out, indent=2, ensure_ascii=False))
     else:
         print(f"subagents: {out['subagents']}  ({how})")
+        if "measured" in out:
+            print(out["measured"]["note"])
         print(f"{'agentType':<22}{'model':<26}{'req':>6}{'input':>9}{'cacheRead':>12}"
               f"{'cacheWrite':>12}{'output':>9}{'maxWindow':>11}")
         for g in out["groups"]:
@@ -277,10 +279,12 @@ def _cost_opencode(args) -> int:
     """The tree of an OpenCode session, from its database (opened read-only)."""
     from quenching.session import opencode_cost  # these import commands.cache, which imports this module
     from quenching.session.opencode_transcript import OpenCodeError
-    if getattr(args, "self_marker", None):
+    marker = getattr(args, "self_marker", None)
+    if marker and not args.transcript:
         return refuse({"code": "se-opencode-self", "message":
-                       "--self selects a Claude Code subagent transcript by its latest call; on OpenCode pass "
-                       "--descendants-of with the orchestrator's session id"}, args.json)
+                       "on OpenCode --self finds no session by itself: pass the caller's own session id as "
+                       "transcript=<session id> ($OPENCODE_SESSION_ID in its shell); the answer then measures "
+                       "that session's descendants"}, args.json)
     since, bad = _since(args)
     if bad:
         return refuse(bad, args.json)
@@ -289,7 +293,11 @@ def _cost_opencode(args) -> int:
                                                             getattr(args, "opencode_db", None))
     except OpenCodeError as error:
         return refuse({"code": error.code, "message": error.message}, args.json)
-    out = opencode_cost.aggregate(sessions, root, getattr(args, "descendants_of", None),
+    # A subagent is a session of its own, so the id already names the caller and the marker selects nothing.
+    descendants_of = root if marker else getattr(args, "descendants_of", None)
+    measured = (f"measured the descendants of session {root}, not the session itself; the --self marker "
+                "was not used") if marker else None
+    out = opencode_cost.aggregate(sessions, root, descendants_of,
                                   getattr(args, "nested", False),
                                   int(since.timestamp() * 1000) if since else None,
                                   getattr(args, "latest_orchestrator", False))
@@ -300,9 +308,14 @@ def _cost_opencode(args) -> int:
         return refuse({"code": "se-no-transcript", "message":
                        f"--descendants-of: session {out['unknownScope']} is not in the tree of {root}"}, args.json)
     if not out["groups"]:
-        return refuse({"code": "se-no-requests", "message": f"no session with tokens under {root} in {path}"},
+        message = f"no session with tokens under {root} in {path}"
+        return refuse({"code": "se-no-requests", "message": f"{message}: {measured}" if marker else message},
                       args.json)
     out.update(ok=True, subagents=f"{path}#{root}", resolvedBy=how)
+    if marker:
+        out["measured"] = {"scope": "descendants", "session": root, "selfMarker": "ignored", "note":
+                           f"{measured}; context peaks are not measured on OpenCode, so an empty "
+                           "overBudget proves nothing"}
     if getattr(args, "usd", False):
         price_rows(out)
     return _print(out, args, how)

@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 5440b7b4b6c5b83a3cccb23935c8d80ac3fa7047d8ba7699ddd5609c33c61adc -->
+<!-- source_sha256: 0ec030f5e44d3783541d443dda1995df221d2b6ee3b3207a1d5f6713d1d90179 -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -77,8 +77,8 @@
 *[empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[Entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
-*[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
-*[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[Epic]: a spec that declares level: epic: it gathers features and loose stories and is not built; autopilot closes it once it is complete (progress done = total, stories under an abandoned feature included); never a work-item type.
+*[epic]: a spec that declares level: epic: it gathers features and loose stories and is not built; autopilot closes it once it is complete (progress done = total, stories under an abandoned feature included); never a work-item type.
 *[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.

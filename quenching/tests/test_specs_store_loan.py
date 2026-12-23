@@ -174,6 +174,10 @@ class ReadCache(Signed):
         self.assertEqual(first, second)
         self.assertEqual(self.main.call_count, 1)
 
+    def test_the_objectives_read_is_kept_too(self):
+        first, second = (store_loan.verb(self.root, ["okrs"]) for _ in range(2))
+        self.assertEqual((first, 1), (second, self.main.call_count))
+
     def test_a_write_a_new_reservation_or_another_day_run_it_again(self):
         self._read()
         store_loan.verb(self.root, ["section", self.ids[0], "Proposal", "--write"], stdin="x\n")

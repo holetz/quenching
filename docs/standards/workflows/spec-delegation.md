@@ -4,7 +4,7 @@ title: Spec delegation contract
 description: How an approved spec is delivered to the GitHub Copilot cloud agent — the facts the delegation requires (`approved`, `branch:`, the `github` project, a GitHub provider and the branch on `origin`), the briefing that carries the protocol and never the spec's body, the spec branch as the pull request's base, the setup workflow on the default branch, the `REVIEW.md` seed, and the records the delegation never writes
 resource: quenching/assets/bin/quenching/specs/commands/delegate.py, quenching/assets/bin/quenching/specs/commands/runset.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/deploy/tree.py, quenching/assets/bin/quenching/deploy/translate.py, quenching/references/specs-develop/specs-surface.md, quenching/references/align/tool-resolution.md
 tags: [workflows, specs, delegation, copilot, branch, records]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: spec 464 (epic 453, S12); GitHub Docs pages for the Copilot cloud agent environment, custom agents, the GitHub CLI `agent-task` preview and code-review custom instructions, retrieved 2026-11-25
@@ -29,7 +29,7 @@ text of a flow, and a flow only reads it.
 | Asked for | What runs, in what order | What never happens |
 | --- | --- | --- |
 | feature (`next --epic`) | every member from start to end: among the ready ones, the item order (wave, then position), in-flight first; `priority` does not reorder it | — |
-| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | `next` and `orchestrate` close no epic (`autopilot` closes one whose members are all terminal) |
+| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | `next` and `orchestrate` close no epic (`autopilot` closes one that is complete: `progress` `done` = `total`, stories under an abandoned feature included) |
 | milestone (`next --milestone`) | what is left of the milestone's scope for that date, same eligibility and order; a `dependsOn` or `after:` dependency that does not cite it is in the set | the milestone is never marked delivered |
 
 - **The answer.** An epic and a milestone answer `order`, `ready` (startable now, paged), `rows` (each

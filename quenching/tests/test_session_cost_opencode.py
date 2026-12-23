@@ -121,6 +121,37 @@ class OpenCodeCost(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertNotIn("OpenCode", data["message"])
 
+    def test_a_self_marker_with_a_session_id_measures_that_sessions_descendants(self):
+        code, data = run("ses_orch2", "--self", "orchestrator-2868")
+        self.assertEqual(code, 0)
+        self.assertEqual(set(self.rows(data)), {("spec-runner", "opus")})       # the session itself is out
+        self.assertEqual(data["groups"][0]["sessions"], 2)
+        measured = data["measured"]
+        self.assertEqual((measured["scope"], measured["session"], measured["selfMarker"]),
+                         ("descendants", "ses_orch2", "ignored"))
+        self.assertIn("descendants of session ses_orch2", measured["note"])
+        self.assertIn("marker was not used", measured["note"])
+
+    def test_the_text_answer_says_what_it_measured(self):
+        args = build_parser().parse_args(["cost", "ses_orch2", "--self", "MARK"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(args.func(args), 0)
+        self.assertIn("descendants of session ses_orch2", out.getvalue())
+
+    def test_a_session_without_descendants_is_refused_by_name_under_a_marker(self):
+        code, data = run("ses_run1", "--self", "MARK")
+        self.assertEqual((code, data["code"]), (2, "se-no-requests"))
+        self.assertIn("descendants of session ses_run1", data["message"])
+        self.assertIn("marker was not used", data["message"])
+
+    def test_a_self_marker_with_no_session_id_is_refused_and_says_how(self):
+        os.environ["OPENCODE_SESSION_ID"] = "ses_orch2"
+        for argv in ((), ("--opencode-db", str(self.db))):
+            code, data = run(*argv, "--self", "MARK")
+            self.assertEqual((code, data["code"]), (2, "se-opencode-self"))
+            self.assertIn("transcript=<session id>", data["message"])
+
     def test_refusals_say_why(self):
         code, data = run("ses_missing")
         self.assertEqual((code, data["code"]), (2, "se-no-transcript"))
@@ -128,8 +159,6 @@ class OpenCodeCost(unittest.TestCase):
         self.assertEqual((code, data["code"]), (2, "se-no-transcript"))
         code, data = run("ses_orch1", "--latest-orchestrator")
         self.assertEqual((code, data["code"]), (2, "se-no-orchestrator"))
-        code, data = run("ses_root", "--self", "MARK")
-        self.assertEqual((code, data["code"]), (2, "se-opencode-self"))
         code, data = run("ses_root", "--since", "yesterday")
         self.assertEqual((code, data["code"]), (2, "se-bad-since"))
         self.db.unlink()
