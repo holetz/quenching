@@ -92,6 +92,13 @@ class Cores(unittest.TestCase):
         self.assertEqual(3, slots.share(10, 3))
         self.assertEqual(1, slots.share(1, 4))
 
+    def test_a_lone_gate_may_take_a_declared_budget_whole_and_peers_split_it(self):
+        self.assertEqual(10, slots.share(10, 1, declared=True))
+        self.assertEqual(5, slots.share(10, 2, declared=True))
+        self.assertTrue(slots.declared_total({slots.SLOTS_ENV: "4"}))
+        self.assertFalse(slots.declared_total({slots.SLOTS_ENV: "nonsense"}))
+        self.assertFalse(slots.declared_total({}))
+
 
 class Acquisition(unittest.TestCase):
     def setUp(self):
@@ -168,6 +175,100 @@ class Acquisition(unittest.TestCase):
         self.assertEqual("1", os.environ.get(slots.HELD_ENV))
         held.release()
         self.assertIsNone(os.environ.get(slots.HELD_ENV))
+
+
+@unittest.skipUnless(slots.HAS_XDIST and importlib.util.find_spec("pytest"), "needs pytest-xdist")
+class RealRun(unittest.TestCase):
+    """What a real pytest gets: only there does xdist compete for the `auto` answer."""
+
+    def taken(self, workers: str, declared: str | None = None) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "test_x.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+            env = {key: value for key, value in os.environ.items()
+                   if key not in (slots.HELD_ENV, slots.SLOTS_ENV, "PYTEST_ADDOPTS",
+                                  "PYTEST_XDIST_AUTO_NUM_WORKERS")}
+            env[slots.ROOT_ENV] = str(pathlib.Path(tmp) / "slots")
+            env["PYTHONPATH"] = str(REPO_ROOT)
+            if declared:
+                env[slots.SLOTS_ENV] = declared
+            done = subprocess.run(
+                [sys.executable, "-m", "pytest", "-p", "scripts.toolchain.slots",
+                 "-p", "no:cacheprovider", "-n", workers, "test_x.py"],
+                cwd=tmp, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        line = next(line for line in done.stderr.splitlines() if "slot(s) under" in line)
+        return line.split(" slot(s)")[0].removeprefix("[slots] ")
+
+    def test_auto_and_an_explicit_count_stay_within_half_the_machine(self):
+        total = slots.total_slots({})
+        expected = f"{max(1, total // 2)} of {total}"
+        self.assertEqual(expected, self.taken("auto"))
+        self.assertEqual(expected, self.taken(str(total)))
+
+    def test_auto_takes_the_whole_of_a_declared_budget(self):
+        self.assertEqual("3 of 3", self.taken("auto", declared="3"))
+
+
+class Queue(unittest.TestCase):
+    """One slot, held here, so every other gate has to wait its turn."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name)
+        saved = os.environ.pop(slots.HELD_ENV, None)
+        self.addCleanup(lambda: os.environ.__setitem__(slots.HELD_ENV, saved)
+                        if saved is not None else os.environ.pop(slots.HELD_ENV, None))
+        self.holder = self.take(timeout=1)
+        self.assertEqual(1, len(self.holder))
+
+    def take(self, **kwargs):
+        got = slots.acquire(root=self.root, total=1, stream=io.StringIO(), **kwargs)
+        self.addCleanup(got.release)
+        return got
+
+    def waiter(self, queued: int):
+        """A child that waits for the slot, returned once `queued` tickets are in the queue."""
+        peer = child(self.root, total=1, timeout=30, sleep=60)
+        self.addCleanup(peer.communicate)
+        self.addCleanup(peer.kill)
+        deadline = time.monotonic() + 20
+        while len(self.tickets()) < queued:
+            self.assertLess(time.monotonic(), deadline, "the waiter never queued")
+            time.sleep(0.02)
+        return peer
+
+    def tickets(self):
+        return sorted(self.root.glob("wait-*.lock"))
+
+    def test_waiters_are_served_in_arrival_order_and_a_newcomer_does_not_jump_them(self):
+        first = self.waiter(1)
+        second = self.waiter(2)
+        self.holder.release()
+        self.assertEqual(0, len(self.take(timeout=0)))
+        self.assertEqual("held [0]", first.stdout.readline().strip())
+        self.assertIsNone(second.poll())
+        first.kill()
+        self.assertEqual("held [0]", second.stdout.readline().strip())
+        self.assertEqual([], self.tickets())
+
+    def test_a_dead_waiter_never_blocks_the_queue(self):
+        peer = self.waiter(1)
+        peer.kill()
+        peer.wait(timeout=30)
+        self.holder.release()
+        self.assertEqual(1, len(self.take(timeout=5)))
+        self.assertEqual([], self.tickets())
+
+    def test_a_place_kept_across_retries_stays_ahead(self):
+        place = slots.Place()
+        self.addCleanup(place.release)
+        self.assertEqual(0, len(self.take(timeout=0.1, place=place)))
+        self.assertEqual([place.path], self.tickets())
+        self.holder.release()
+        self.assertEqual(0, len(self.take(timeout=0)))
+        self.assertEqual(1, len(self.take(timeout=1, place=place)))
+        self.assertEqual([], self.tickets())
 
 
 class Plugin(unittest.TestCase):
