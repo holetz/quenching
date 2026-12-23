@@ -13,7 +13,7 @@ import sys
 import threading
 
 from quenching.common.dates import today
-from quenching.specs import claims, roles
+from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
@@ -24,7 +24,7 @@ _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "flow", "forecast", "list", "milestones", "rank", "schedule", "section", "show",
                     "status"})
-_ANSWERS: dict = {}    # (root, argv) -> (signature, payload as JSON)
+_ANSWERS: dict = {}    # (root, argv) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
 
@@ -69,12 +69,15 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         key = (root, tuple(argv))
         if signature is not None:
             kept = _ANSWERS.get(key)
-            if kept and kept[0] == signature:
-                return 0, json.loads(kept[1])
+            if kept and kept[0] == signature \
+                    and all(members.foreign_signature(url) == was for url, was in kept[1].items()):
+                members.used(kept[1])
+                return 0, json.loads(kept[2])
         held = sys.stdin
         sys.stdin = io.StringIO(stdin or "")
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
@@ -87,7 +90,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
             if len(_ANSWERS) >= MAX_ANSWERS:
                 _ANSWERS.clear()
-            _ANSWERS[key] = (signature, out.getvalue())
+            _ANSWERS[key] = (signature, foreign, out.getvalue())
     try:
         payload = json.loads(out.getvalue())
     except ValueError:
@@ -108,7 +111,7 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     read waits on the network; setting the returned event stops it. A clone with no local copy of
     the store fetches once first, or the first page would be empty."""
     if hasattr(backend, "fetch_on_read"):
-        if not backend.has_local_ref():
+        if not (backend.has_local_ref() or members.fetching_off()):
             backend.refresh_remote()
         backend.fetch_on_read = False
     claims.keep(root)
@@ -117,7 +120,7 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     def renew() -> None:
         while not stop.is_set():
             try:
-                if hasattr(backend, "refresh_remote"):
+                if hasattr(backend, "refresh_remote") and not members.fetching_off():
                     backend.refresh_remote()
                 claims.refresh(root)
             except Exception as exc:  # noqa: BLE001 — a network failure keeps what is held
@@ -138,6 +141,7 @@ def pending_lookups() -> int:
 def serve_in_background(root: str, backend) -> None:
     """What a long-lived server turns on so no read waits on the network."""
     defer_lookups()
+    members.renew_in_background()
     keep_fresh(root, backend)
 
 

@@ -56,6 +56,20 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
+- **Members of another repository** (spec 2774). A kept answer also holds the signature of each
+  foreign store the read opened, and no request fetches such a store after its first read. A mirror
+  is renewed every 30 s only while some answer needed it in the last 90 s (three of the page's 30 s
+  polls), each repository on its own thread; with no such request nothing is fetched. Any open,
+  visible page counts as use, whatever its screen: it polls `/api/shell`, whose Portfólio summary
+  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. With a
+  remote that answers in a few seconds, a push shows at the second page poll (60 s) at the latest,
+  and at the first only when a renewal ran between the push and that poll: 120 fetches an hour leave
+  no room to renew ahead of it. The first request after an idle time answers what
+  the mirror holds, **unmarked**, and starts the renewal. One still running after 25 s over a mirror
+  older than 60 s answers `unreadable`, as does one that failed, never `missing`. A repository no
+  epic names any more ages out the same way.
+- **`QUENCHING_SPECS_NO_FETCH`** stops the portal's renewal of its own store and of the foreign
+  mirrors. It does not cover the reservations, which are still fetched every 30 s.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
 provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s.
