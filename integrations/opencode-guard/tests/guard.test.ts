@@ -558,7 +558,7 @@ describe("cada parte que aperta falha sozinha", () => {
   it("a leitura ANSI-C vê além da aspa escapada", () => {
     expect(decision(ANSI)).toBe("deny")
     expect(decision("echo $'it\\'s' && git push -f origin main")).toBe("deny")
-    expect(decision("echo $'it\\'s' && git push origin main")).toBe("allow")
+    expect(decision("echo $'it\\'s' && git fetch origin main")).toBe("allow")
   })
 
   it("a leitura ANSI-C que lança é descartada sozinha", () => {
