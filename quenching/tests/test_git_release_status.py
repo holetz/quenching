@@ -340,6 +340,61 @@ class NotOver(ReleaseOfTwo):
         self.assertEqual(("publish", []), self.promoted(self.status("90"), "waiting"))
 
 
+class UndoneOnThePrimary(ReleaseOfTwo):
+    """A promote reverted on the primary is never done, and nothing asks for a date (spec 2816)."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(INTEGRATION, {"publish": False})
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #5 from x/develop", "develop")
+        self.flow.push()
+        git(self.repo, "revert", "--no-edit", "-m", "1", "HEAD")
+        self.flow.push()
+        self.revert = self.flow.head()
+
+    def test_without_a_spec_the_promote_stays_open_until_the_revert_is_reverted(self):
+        for backmerged in (False, True):
+            with self.subTest(backmerged=backmerged):
+                payload = self.status()
+                seen = self.signal(payload, "promote")
+                self.assertEqual(("promote", ["11", "12", "13"]), (payload["next"], seen["undone"]))
+                self.flow.back_merge()
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "revert", "--no-edit", self.revert)
+        self.flow.push()
+        self.assertNotIn("undone", self.signal(self.status(), "promote"))
+
+    def test_the_text_names_the_undone_specs(self):
+        payload = release_status.release_status(self.repo, "origin", None)
+        self.assertIn("undone on the primary: 11, 12, 13", release_status._human(payload))
+
+    def test_a_member_is_not_ready_to_be_stamped_even_when_it_already_was(self):
+        for released in ("", "{date: 2026-12-22}"):
+            with self.subTest(released=released):
+                for n in (11, 12):
+                    self.member(n, released=released)
+                payload = self.status("90")
+                self.assertEqual(("promote", ["11", "12"]),
+                                 (payload["next"], self.signal(payload, "promote")["undone"]))
+
+    def test_a_member_outside_the_revert_is_not_held(self):
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "revert", "--no-edit", self.revert)
+        git(self.repo, "revert", "--no-edit", self.commits[13])
+        self.flow.push()
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertNotIn("undone", self.signal(self.status("90"), "promote"))
+
+    def test_a_message_edited_by_hand_keeps_it_open(self):
+        git(self.repo, "commit", "-q", "--amend", "-m", "take it back")
+        self.flow.push()
+        payload = self.status()
+        self.assertEqual(("promote", [self.flow.head()]),
+                         (payload["next"], self.signal(payload, "promote")["undoneDoubtful"]))
+
+
 class WhatGitDoesNotAnswer(ReleaseOfTwo):
     """A git call that fails is exit 2, never a stage done."""
 

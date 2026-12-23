@@ -9,8 +9,9 @@ leave behind, so any session resumes a release from the answer.
   artifacts): `test-cost.json`, `testCost.by`, and `testCost.actual` (without a declared
   `testCost`, `verdict: pass`); no member reopened. A release already promoted counts as tested.
 * `promote` (integration flow): every member carries `released.date` and none has a commit waiting on
-  the integration branch, `reverted` there or not; without a spec, the primary holds what the
-  integration branch carries.
+  the integration branch, `reverted` there or not, or undone on the primary after a promote
+  (`undone`, `undoneDoubtful`, spec 2816); without a spec, the primary holds what the integration
+  branch carries and undoes nothing a promote brought.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
   member's `released.version`, stamped once the provider has the release, is a tag of the remote;
   without a spec, nothing on the primary follows its last version tag.
@@ -195,7 +196,11 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
 
     signals = {"select": (bool(members), {"members": ids})}
     if members:
-        promoted = not pending and all(row["date"] for row in members)
+        landed = not pending and all(row["date"] for row in members)
+        undone = [r["spec"] for r in inventory["undone"] if r["spec"] in ids]
+        unsure = [r["sha"] for r in inventory["undoneDoubtful"]
+                  if not r["specs"] or set(r["specs"]) & set(ids)]
+        promoted = landed and not undone and not unsure
         seen = {"branch": branch, "missing": missing, "waiting": sorted(pending),
                 "reverted": [row["spec"] for row in inventory["reverted"] if row["spec"] in pending],
                 "doubtful": [row["spec"] for row in rows if row.get("doubts") and row["spec"] in pending],
@@ -203,14 +208,20 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
     else:
         same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0
-        promoted = not conductor and (same or _contained(repo, base, release))
-        doubtful = []
-        if promoted and not conductor and resolve_promotion(cfg, flow) == "selective":
+        landed = not conductor and (same or _contained(repo, base, release))
+        doubtful, undone, unsure = [], [], []
+        if not conductor and flow["flow"] == "integration":
             left = build_inventory(repo, cfg, flow, remote)
-            doubtful = [r["spec"] for r in left["specs"] + left["doubtful"] if r["doubts"]]
-            doubtful += [r["sha"] for r in left["unownedDoubtful"]]
-            promoted = not doubtful
-        seen = {"ahead": not promoted, **({"doubtful": doubtful} if doubtful else {})}
+            undone = [r["spec"] or r["commits"][0]["sha"] for r in left["undone"]]
+            unsure = [r["sha"] for r in left["undoneDoubtful"]]
+            if landed and resolve_promotion(cfg, flow) == "selective":
+                doubtful = [r["spec"] for r in left["specs"] + left["doubtful"] if r["doubts"]]
+                doubtful += [r["sha"] for r in left["unownedDoubtful"]]
+        landed = landed and not doubtful
+        promoted = landed and not undone and not unsure
+        seen = {"ahead": not landed, **({"doubtful": doubtful} if doubtful else {})}
+    seen.update({key: found for key, found in (("undone", undone), ("undoneDoubtful", unsure))
+                 if found})
     signals["promote"] = (promoted, seen)
 
     if conductor:
@@ -221,7 +232,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
         reopened = [row["spec"] for row in members if row["phase"] != "archive"]
         ran = (cost.get("actual") is not None if config["testCost"]
                else cost.get("verdict") == "pass")
-        signals["test"] = (promoted or bool(table and cost.get("by") and ran and not reopened),
+        # an undone promote was tested: what is left to do is to promote it again
+        signals["test"] = (landed or bool(table and cost.get("by") and ran and not reopened),
                            {"table": table, "approvedBy": cost.get("by"),
                             "verdict": cost.get("verdict"), "actual": cost.get("actual"),
                             "branch": branch, "window": holder, "reopened": reopened})
@@ -289,6 +301,9 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
 def _human(payload: dict) -> str:
     lines = [f"{'done' if s['done'] else 'open' if s['enabled'] else 'off':<5} {s['name']:<8} "
              f"{s['why']}" for s in payload["stages"]]
+    seen = next(s["signal"] for s in payload["stages"] if s["name"] == "promote")
+    lines += [f"{said} on the primary: {', '.join(seen[key])} (`cq git inventory` says how)"
+              for key, said in (("undone", "undone"), ("undoneDoubtful", "maybe undone")) if key in seen]
     lines.append(f"next: {payload['next'] or 'nothing: the release is over'}")
     return "\n".join([*lines, *(f"finding: {f['message']}" for f in payload["findings"])])
 
