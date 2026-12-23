@@ -46,6 +46,7 @@ WRITES = {
     ("milestone",): ["milestone", "1", "m1"],
     ("milestone-set",): ["milestone-set", "m2", "--name", "Two"],
     ("okr-set",): ["okr-set", "o2", "--name", "Two"],
+    ("okr-link",): ["okr-link", "1", "o2", "r1", "--why", "w"],
     ("project-set",): ["project-set", "p2", "--name", "Two"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],

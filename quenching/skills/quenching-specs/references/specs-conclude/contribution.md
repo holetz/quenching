@@ -1,4 +1,4 @@
-# /quenching-specs conclude — step 4: the contribution to key results
+# /quenching-specs conclude — the contribution to key results
 
 Loaded only when the store holds an objective, from
 [step-4-outcome.md](.agents/skills/quenching-specs/references/specs-conclude/step-4-outcome.md).

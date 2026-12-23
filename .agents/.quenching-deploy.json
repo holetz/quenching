@@ -1030,13 +1030,13 @@
 
     ".agents/skills/quenching-specs/references/po/playbooks.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-2-review.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-3-docs.md": "source",
-
-    ".agents/skills/quenching-specs/references/specs-conclude/step-4-contribution.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-4-outcome.md": "source",
 
@@ -1238,13 +1238,13 @@
 
     ".claude/skills/quenching-specs/references/po/playbooks.md": "source",
 
+    ".claude/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
+
     ".claude/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-2-review.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-3-docs.md": "source",
-
-    ".claude/skills/quenching-specs/references/specs-conclude/step-4-contribution.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-4-outcome.md": "source",
 
