@@ -56,8 +56,13 @@ class EmbeddedAssets(unittest.TestCase):
         """
         on_disk = json.loads((ASSETS / "schema.json").read_text(encoding="utf-8"))
         self.assertNotEqual(on_disk, DEFAULT_SCHEMA)
-        self.assertEqual([], [key for key in PROSE_KEYS
-                              if key in json.dumps(_behavioral(on_disk))])
+        # Keys, not text: a record may declare a FIELD named `why` (`agentEffort`).
+        def keys(node):
+            if isinstance(node, dict):
+                return set(node).union(*(keys(v) for v in node.values()))
+            return set().union(*(keys(v) for v in node)) if isinstance(node, list) else set()
+
+        self.assertEqual(set(), set(PROSE_KEYS) & keys(_behavioral(on_disk)))
 
 
 if __name__ == "__main__":
