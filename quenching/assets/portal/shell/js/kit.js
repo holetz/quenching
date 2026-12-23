@@ -432,9 +432,7 @@ export function useSelection(limit) {
 export const changed = () => window.dispatchEvent(new Event("portal:changed"));
 
 const NOTES = "/api/panels/revisao";
-export const writeNote = async (name, body) => {
-  return api(`${NOTES}/${name}`, { method: "POST", body });
-};
+export const writeNote = (name, body) => api(`${NOTES}/${name}`, { method: "POST", body });
 export const AGENT_WARNING = "O portal roda dentro de um agente: o que você escrever aqui conta como nota de agente e não encerra pergunta nem decisão.";
 
 const dayTime = (iso) => `${shortDate(iso)} ${clock(iso)}`;
