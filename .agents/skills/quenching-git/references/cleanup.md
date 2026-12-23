@@ -115,7 +115,9 @@ removed, or its refusal is reported.
 git_external(verb="prune", slot=<path>, expect_tip=<tip>, id=<id>, confirm_inactive=true)
 ```
 The verb re-reads the report and releases only a slot it still lists as a `kind: slot` candidate
-at that tip and id (exit 2 otherwise), through `git_write(verb="worktree_release")` itself. Report each
+at that tip and id (exit 2 otherwise), through `git_write(verb="worktree_release")` itself. A slot
+whose holder is a live session is listed preserved, `holder-live`, with its `spec` and `session`:
+report both and offer no command for it. Report each
 release with the handoff files it moved (`handoff: [{from, to}]`) and whether the branch was
 deleted; a release that stays held (exit 1) is reported with its message and the slot is left
 standing. **Done when:** every chosen slot is released, or its refusal is reported.

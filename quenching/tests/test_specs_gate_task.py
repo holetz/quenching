@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -50,6 +51,21 @@ class GateTaskWithGlobFiles(unittest.TestCase):
                 found = self.findings("tests/**, src/*.py", verify)
                 self.assertEqual([(f["severity"], f["task"]) for f in found], [("warn", "1.1")])
                 self.assertIn("(operational)", found[0]["remedy"])
+
+    def without_proof_module(self, declared: bool) -> list[tuple[str, str]]:
+        if not declared:
+            pathlib.Path(self.repo, ".agents", "quenching.json").write_text("{}")
+        backend = MemoryBackend()
+        backend.create_spec("plans", _doc(f"- [ ] 1.1 Gate\n      files: tests/**\n"
+                                          f"      verify: {GATE}\n"))
+        with mock.patch.dict(sys.modules, {"quenching.proof.config": None}):
+            found = validate_spec(backend, backend.list_specs()[0], repo=self.repo)
+        return [(f["code"], f["severity"]) for f in found if f["code"].startswith("sp-gate-task")]
+
+    def test_without_the_proof_module_only_a_declaring_repository_is_told(self):
+        self.assertEqual(self.without_proof_module(declared=True),
+                         [("sp-gate-task-unchecked", "warn")])
+        self.assertEqual(self.without_proof_module(declared=False), [])
 
     def test_the_neighbours_stay_quiet(self):
         for files, verify, box in (("(operational)", GATE, " "),

@@ -86,7 +86,8 @@
         "why": "observed build usage cannot be reconstructed from task files or git after its explicitly scoped transcript is lost. source carries runtime, transcript/agent scope and measurement coverage; measurements is a compact JSON scalar of per-model observed request counts and input/cache/output totals, plus maxRequestExposureTokens (reported request exposure, never silently relabelled a context peak). Unknown or unavailable telemetry has status unavailable, an empty measurements scalar and a reason, never fabricated zeros or estimates. The declared-reading heuristic is derived output and never belongs in this record. Conclude may replace unavailable with new evidence, writing every field so stale reasons or measurements cannot survive a re-stamp."
       },
       "agentTime": {
-        "fields": ["total", "elapsed", "sessions", "runtime", "scope", "date"],
+        "fields": ["total", "elapsed", "sessions", "runtime", "scope", "date", "permissionWait", "bySession"],
+        "permissionWait": {"levels": ["none", "not-discounted"]},
         "scope": {"levels": ["build"]},
         "writtenBy": "conclude",
         "writeOnce": false,

@@ -1082,9 +1082,99 @@ def tracks(directory, branch: str, integration: str) -> bool:
         f"refs/heads/{integration}"]
 
 
+def unreadable_keys(settings: dict) -> list[str]:
+    """What is wrong with each flow key `cq` refuses to read (`git-config-value-invalid`): a branch
+    key that is not text, or a `promotion` other than `merge` and `selective`. `null` and blank text
+    are the default."""
+    found = [f"`shared.git.{key}` must be a branch name (text)"
+             for key in ("integrationBranch", "releaseBranch")
+             if not isinstance(settings.get(key), (str, type(None)))]
+    promotion = settings.get("promotion")
+    if promotion is not None and not (isinstance(promotion, str)
+                                      and promotion.strip() in ("", "merge", "selective")):
+        found.append("`shared.git.promotion` must be `merge` or `selective`")
+    return found
+
+
+def remote_default(directory) -> str | None:
+    """The branch `origin/HEAD` points at, read from the files without a process; None when the
+    clone does not say."""
+    root = repository(directory)
+    if root is None:
+        return None
+    git = os.path.join(root, ".git")
+    try:
+        if os.path.isfile(git):
+            with open(git, encoding="utf-8") as handle:
+                git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+            common = os.path.join(git, "commondir")
+            if os.path.isfile(common):
+                with open(common, encoding="utf-8") as handle:
+                    git = os.path.join(git, handle.read().strip())
+        with open(os.path.join(git, "refs", "remotes", "origin", "HEAD"), encoding="utf-8") as handle:
+            head = handle.read().strip()
+    except (OSError, ValueError):
+        return None
+    prefix = "ref: refs/remotes/origin/"
+    return head[len(prefix):] if head.startswith(prefix) else None
+
+
+def config_file(directory) -> str:
+    """The configuration `cq deploy` reads to write the `rules.json` judged by: the legacy
+    `.claude/quenching.json` while it exists."""
+    rules = _rules()
+    path = rules._walk(repository(directory))
+    legacy = ".claude/quenching.json"
+    if path and os.path.isfile(os.path.join(path[:-len(rules.RELATIVE)], legacy)):
+        return legacy
+    return ".agents/quenching.json"
+
+
+def unreadable_reason(wrong: list[str], what: str, config: str) -> str:
+    """The denial of a PR under a flow that cannot be read; `what` names what is denied."""
+    return (f"the branch flow cannot be read ({'; '.join(wrong)}), so {what} is "
+            f"denied: correct the key in `{config}`, run `cq deploy "
+            "--write` (the guard reads `rules.json`) and open it again; a PR into "
+            "another branch, a commit and a push are not affected.")
+
+
+def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
+    """The rule of a flow that cannot be read, which stands in for the ones that read it: a PR into
+    the primary is denied from any head. The primary may be the remote's default branch (`main` and
+    `master` when unknown) or the declared `releaseBranch` (`main` when that is not a name); the
+    default is left out when it is the declared integration branch, so the correction can reach it.
+    `implicit` says the call may name no base, and so go into the default branch. False, and nothing judged,
+    when the flow can be read."""
+    settings = git_settings(directory)
+    wrong = unreadable_keys(settings)
+    if not wrong:
+        return False
+    default = remote_default(directory)
+    primaries = {default} if default else {"main", "master"}
+    integration, release = settings.get("integrationBranch"), settings.get("releaseBranch")
+    if isinstance(integration, str):
+        primaries.discard(integration)
+    if not (isinstance(release, str) and release.strip()):
+        primaries.add("main")
+    if isinstance(release, str) and release:
+        primaries.add(release.removeprefix("refs/heads/"))
+    named = [base.removeprefix("refs/heads/") for base in bases if base]
+    hit = next((base for base in named if base in primaries), None)
+    if hit is None and not implicit:
+        return True
+    target = f"into `{hit}`" if hit else "with no base, which goes into the remote's default branch,"
+    found["deny"].append(unreadable_reason(wrong, f"a PR {target}", config_file(directory)))
+    return True
+
+
 def selective(directory) -> bool:
     settings = git_settings(directory)
     return bool(settings.get("integrationBranch")) and settings.get("promotion") == "selective"
+
+
+def braces_matter(directory) -> bool:
+    """Whether a base hidden by a brace expansion could open a PR the flow rules deny."""
+    return bool(unreadable_keys(git_settings(directory))) or selective(directory)
 
 
 def judge_release_pr(bases, directory, found: dict) -> None:
@@ -1147,7 +1237,7 @@ OWN_COMMAND = ("is judged before the command runs, and this one may change the b
 def judge_braces(words: list[str], directory, found: dict) -> None:
     """Under `promotion: selective`, a `pr create` or `pr new` with a brace expansion among its
     words: the options, the base included, are not the ones the text shows."""
-    if not words or not any("{" in word for word in words) or not selective(directory):
+    if not words or not any("{" in word for word in words) or not braces_matter(directory):
         return
     text = " ".join(words)
     if (os.path.basename(words[0]) in ("gh", "az") or words[0].startswith("{")) \
@@ -1155,6 +1245,11 @@ def judge_braces(words: list[str], directory, found: dict) -> None:
             and (re.search(r"\bpr\b.*\bcreate\b|\bpr[\s,{}]+new\b", text, re.S)
                  or (gh_call(words) or [])[:2] == ["pr", "new"]) \
             and expands(_command)[1]:
+        wrong = unreadable_keys(git_settings(directory))
+        if wrong:
+            found["deny"].append(unreadable_reason(
+                wrong, "a PR with a brace expansion, which hides its base,", config_file(directory)))
+            return
         branch = current_branch(directory) or "HEAD"
         release = git_settings(directory).get("releaseBranch") or "main"
         found["deny"].append(f"a PR from `{branch}` into `{release}` {OWN_COMMAND}")
@@ -1225,6 +1320,8 @@ def gh_readings(args: list[str], whole: list[str], long: str, short: str) -> lis
 def judge_retarget(bases, directory, found: dict) -> None:
     """`gh pr edit --base <release>` in the integration flow: the command does not say which head the
     open PR has, so it is denied from every checkout and under every `promotion`."""
+    if judge_unreadable(bases, directory, found, implicit=False):
+        return
     settings = git_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
@@ -1255,6 +1352,9 @@ def judge_gh(args: list[str], directory, found: dict, settled: bool = True,
         judge_retarget(bases, directory, found)
         return
     bases.append(option_value(args[2:], "--base", "-B"))
+    # the last one is the naive reading, which may take another option's value for the base
+    if judge_unreadable(bases, directory, found, implicit=not all(bases[:-1])):
+        return
     if selective(directory):
         judge_selective_pr(bases, gh_readings(args[2:], whole, "--head", "-H"), directory, found,
                            settled)
@@ -1304,6 +1404,9 @@ def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> N
         targets = [value.removeprefix("refs/heads/") for value in
                    (option_value(rest, "--target-branch", "-t"),
                     az_option(rest, "--target-branch", "-t")) if value]
+        if judge_unreadable(targets, directory, found,
+                            implicit=not az_option(rest, "--target-branch", "-t")):
+            return
         if selective(directory):
             judge_selective_pr(targets, (az_option(rest, "--source-branch", "-s"),), directory, found,
                                settled)

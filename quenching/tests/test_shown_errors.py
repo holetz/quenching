@@ -1,0 +1,82 @@
+"""What an error message may show: no whole home path, also when `$HOME` is a symlink."""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.common.leak import normalize_paths
+from quenching.git import preflight, pull
+from quenching.specs.backends import azure, github
+
+
+class LinkedHome(unittest.TestCase):
+    def setUp(self):
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="quenching-home-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.real = os.path.join(tmp, "real", "ana")
+        self.link = os.path.join(tmp, "ana")
+        os.makedirs(self.real)
+        try:
+            os.symlink(self.real, self.link)
+        except OSError:
+            self.skipTest("no symlinks here")
+        patcher = mock.patch.dict(os.environ, {"HOME": self.link, "USERPROFILE": self.link})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_both_spellings_of_the_home_are_rewritten(self):
+        self.assertEqual("'~/r.git' and ~/w", normalize_paths(f"'{self.real}/r.git' and {self.link}/w"))
+
+    def test_a_longer_name_is_another_directory(self):
+        for text in (self.real + "2/x", self.link + "2/x"):
+            self.assertEqual(text, normalize_paths(text))
+
+
+class ThirdPartyErrors(unittest.TestCase):
+    HOME = "/home/quenching-fixture"
+    SAID = "cannot read /home/quenching-fixture/.config/x for https://ana:tok3n@host.invalid/r"
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"HOME": self.HOME, "USERPROFILE": self.HOME})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_clean(self, text):
+        self.assertNotIn(self.HOME, text)
+        self.assertNotIn("tok3n", text)
+        self.assertIn("~/.config/x", text)          # what the person needs to fix it stays
+        self.assertIn("host.invalid/r", text)
+
+    def test_the_first_line_of_a_gh_and_an_az_error(self):
+        self.assert_clean(github.gh_refusal("reading", 1, "", self.SAID)["message"])
+        self.assert_clean(azure.az_refusal("reading", 1, "", "ERROR: " + self.SAID)["message"])
+
+    def test_a_timeout_that_names_its_arguments(self):
+        boom = subprocess.TimeoutExpired(["gh", "pr", "create", "--body-file", self.HOME + "/.config/x",
+                                          "https://ana:tok3n@host.invalid/r"], 1)
+        with mock.patch("subprocess.run", side_effect=boom):
+            code, _, err = pull._tool("gh", "pr", "create")
+            self.assertEqual(127, code)
+            self.assert_clean(err)
+        with mock.patch("subprocess.run", side_effect=OSError(self.SAID)):
+            self.assert_clean(pull._tool("gh", "x")[2])
+            self.assert_clean(preflight._tool(".", "gh", "x")[2])
+
+    def test_the_answer_of_a_successful_call_is_left_as_the_host_wrote_it(self):
+        done = subprocess.CompletedProcess([], 0, self.HOME + "/x", "")
+        with mock.patch("subprocess.run", return_value=done):
+            self.assertEqual(self.HOME + "/x", pull._tool("gh", "api")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -143,6 +143,12 @@ class Validation(unittest.TestCase):
                          validate("shared.git.subjectPatterns", ["^release: "]))
         self.assertIsNotNone(validate("shared.git.subjectPatterns", "^release: ")[1])
 
+    def test_the_branch_naming_key_defaults_to_plan(self):
+        entry = REGISTRY["shared.git.branchNaming"]
+        self.assertEqual(("enum", "project", "plan", ["plan", "semantic"]),
+                         (entry["type"], entry["scope"], entry["default"], entry["choices"]))
+        self.assertIsNotNone(validate("shared.git.branchNaming", "ticket")[1])
+
     def test_the_protect_branches_key_is_an_opt_in_project_boolean(self):
         entry = REGISTRY["shared.git.protectBranches"]
         self.assertEqual(("boolean", "project", False),

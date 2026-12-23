@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from quenching.deploy import tree as deploy_tree  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 
 try:
@@ -56,7 +58,35 @@ def mixed(text, every=3):
     return "".join(line + ("\n" if at % every == 1 else "\r\n") for at, line in enumerate(lines[:-1])) + lines[-1]
 
 
+def copy_source(source, into):
+    """A copy of what the deploy reads: `source` (the `quenching/` folder) and the guard plugin
+    beside it. Returns the copied source."""
+    skip = shutil.ignore_patterns("__pycache__", "tests", "node_modules")
+    copied = into / source.name
+    shutil.copytree(source, copied, ignore=skip)
+    guard = source.parent / "integrations" / "opencode-guard"
+    if guard.is_dir():
+        shutil.copytree(guard, into / "integrations" / "opencode-guard", ignore=skip)
+    return copied
+
+
+@contextlib.contextmanager
+def frozen_source():
+    """The deploy reads a copy of its source, taken once, while this lasts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copied = copy_source(deploy_tree.source_root(), pathlib.Path(tmp))
+        with mock.patch.object(deploy_tree, "source_root", return_value=copied):
+            yield
+
+
 class TheDeploy(unittest.TestCase):
+    """Two deploys of one test must read the same bytes, and the checkout's own source may be
+    edited while the suite runs, so these read a frozen copy of it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(frozen_source())
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -129,6 +159,17 @@ class TheDeploy(unittest.TestCase):
         _files, after = self.cycle(crlf)
         for rel in FILES:
             self.assertEqual(after[rel].count("\n"), after[rel].count("\r\n"), rel)
+
+    def test_an_edit_of_the_live_source_between_two_deploys_is_not_read(self):
+        live = copy_source(deploy_tree.source_root(), self.target.parent / "live")
+        reference = live / "references" / "align" / "tool-resolution.md"
+        with mock.patch.object(deploy_tree, "source_root", return_value=live):
+            # Without the copy, `--check` answers for the edit and not for what `--write` did.
+            for isolation, expected in ((contextlib.nullcontext, 1), (frozen_source, 0)):
+                with isolation():
+                    self.assertEqual(0, self.deploy("--write")[0])
+                    reference.write_bytes(reference.read_bytes() + b"An edit.\n")
+                    self.assertEqual(expected, self.deploy("--check")[0], isolation.__name__)
 
     def test_lf_files_stay_lf(self):
         _files, after = self.cycle(str)

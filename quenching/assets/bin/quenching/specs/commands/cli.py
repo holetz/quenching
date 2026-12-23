@@ -26,7 +26,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, said_store_read
 from quenching.specs import effort, roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
@@ -393,6 +393,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
+    _add_okr_set(sub)
+
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
     for verb, key, value_help in (
@@ -426,6 +428,29 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("spec")
     sp.add_argument("value", nargs="?", help="omit to read; a declared type to set")
     sp.add_argument("--clear", action="store_true", help="remove the type")
+
+
+def _add_okr_set(sub) -> None:
+    sp = add_json(sub.add_parser("okr-set", help="create or edit one objective of the store, "
+                                                 "one key result per call"))
+    sp.add_argument("okr")
+    sp.add_argument("--name")
+    sp.add_argument("--start", help="first day of the period, YYYY-MM-DD")
+    sp.add_argument("--end", help="last day of the period, YYYY-MM-DD")
+    sp.add_argument("--owner", help="a person id")
+    sp.add_argument("--state", choices=("active", "closed"))
+    sp.add_argument("--text", help="free text")
+    sp.add_argument("--kr", metavar="JSON", help="one key result by `id`: kind measure or "
+                                                 "participation, name, when, how, unit, "
+                                                 "direction, combine, baseline, target")
+    sp.add_argument("--why", help="why this change, kept in its history")
+
+
+def _add_okrs(sub) -> None:
+    sp = add_json(sub.add_parser("okrs", help="the store's objectives, or one and its key "
+                                              "results"))
+    sp.add_argument("okr", nargs="?", help="id of one objective")
+    _add_contract(sp)
 
 
 def _add_record_promote_task(sub) -> None:
@@ -496,13 +521,16 @@ def _add_next_and_epic(sub) -> None:
                     help="with --front: also list specs another machine holds a live lease on "
                          "(left out by default)")
     sp.add_argument("--epic", help="a spec ID: its member specs ready to run now — "
-                                   "dependencies done, approved or ready, not blocked")
-    sp.add_argument("--limit", type=int, help="with --epic: at most N ready specs")
+                                   "dependencies done, approved or ready, not blocked; a "
+                                   "declared epic answers its approved stories in rank order")
+    sp.add_argument("--milestone", help="a milestone ID: what is left for its date, "
+                                        "dependencies first")
+    sp.add_argument("--limit", type=int, help="with --epic/--milestone: at most N ready specs")
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
-                    help="with --epic: ready specs to skip")
+                    help="with --epic/--milestone: ready specs to skip")
     sp.add_argument("--autonomous", action="store_true",
-                    help="with --epic: also list the members below approved whose dependencies "
-                         "are done, as needsDevelop")
+                    help="with --epic/--milestone: also list the specs below approved, those "
+                         "below the ready gate as needsDevelop")
 
     sp = sub.add_parser("epic", help="the historical alias of `link add`")
     esub = sp.add_subparsers(dest="epic_cmd")
@@ -550,7 +578,11 @@ def _add_inspection(sub) -> None:
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true", help="every concluded spec")
     sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
-    sp.add_argument("--replace", action="store_true", help="let --write replace a stored measure")
+    sp.add_argument("--replace", action="store_true",
+                    help="lower or drop this machine's stored sessions; rewrite a record with no "
+                         "per-session detail when this machine reproduces its numbers")
+    sp.add_argument("--overwrite", action="append", metavar="ID[,ID]",
+                    help="discard the stored numbers of these specs' records with no per-session detail")
     sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
 
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
@@ -584,8 +616,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("find", help="resolve a branch, a commit, or a PR back to "
                                               "the spec that owns it"))
     sp.add_argument("--branch", help="an exact `branch.work` value")
-    sp.add_argument("--commit", help="a commit sha, resolved to its subject and matched "
-                                     "against each task's recorded `subject:`")
+    sp.add_argument("--commit", help="a commit sha, matched against each task's recorded "
+                                     "`commit:`, the branch that brought it, then `subject:`")
     sp.add_argument("--pr", help="a PR number or URL, matched against `pr`/`merge.pr`")
 
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
@@ -655,6 +687,7 @@ def _add_inspection(sub) -> None:
     sp.add_argument("milestone", nargs="?", help="id: its scope and what is missing")
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
+    _add_okrs(sub)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -912,6 +945,8 @@ DISPATCH: dict = _LazyDispatch({
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
+    "okrs": "quenching.specs.commands.okrs:cmd_okrs",
+    "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
@@ -971,30 +1006,32 @@ def main(argv: list[str]) -> int:
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
     overridden = False
-    try:
-        # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
-        warning, refusal = roles.guard(args.cmd, args, root)
-        if refusal:
-            return out.emit_err(args.json, refusal)
-        out.roles = warning
-        if warning and warning["why"] == "override":
-            from quenching.specs import activity
-            activity.set_override({"role": warning["role"], "reason": warning["reason"]})
-            overridden = True
-        return DISPATCH[args.cmd](args, root, out)
-    except BackendRefusal as e:
-        # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
-        # fail in the middle of a primitive that has no error channel, and the contract is
-        # a legible refusal and never a traceback — so the failure is raised where it
-        # happens, carrying the message already built, and converted exactly once here.
-        return out.emit_err(args.json, e.err)
-    except UnclosedFence as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    except RecordNotReadBack as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    finally:
-        if overridden:
-            from quenching.specs import activity
-            activity.set_override(None)
+    # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
+    with said_store_read(root, args.json and args.cmd != "mcp"):
+        try:
+            # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
+            warning, refusal = roles.guard(args.cmd, args, root)
+            if refusal:
+                return out.emit_err(args.json, refusal)
+            out.roles = warning
+            if warning and warning["why"] == "override":
+                from quenching.specs import activity
+                activity.set_override({"role": warning["role"], "reason": warning["reason"]})
+                overridden = True
+            return DISPATCH[args.cmd](args, root, out)
+        except BackendRefusal as e:
+            # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
+            # fail in the middle of a primitive that has no error channel, and the contract is
+            # a legible refusal and never a traceback — so the failure is raised where it
+            # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except UnclosedFence as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        except RecordNotReadBack as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        finally:
+            if overridden:
+                from quenching.specs import activity
+                activity.set_override(None)

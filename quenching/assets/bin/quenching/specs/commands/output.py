@@ -1,6 +1,9 @@
 """The specs pillar's output layer and its single resolution entry point."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
 
 from quenching.specs.config import load_config
@@ -28,6 +31,53 @@ def front_fields(root: str) -> dict:
     # the remote points at, so it is the fallback, never the answer.
     cfg = load_config(root)
     return {"backend": cfg.get("backend") or cfg.get("provider"), "root": None}
+
+
+class _HeldStdout:
+    """stdout kept back until the verb returns OR first flushes it: a verb that serves or streams
+    must flush to be read through a pipe, so it is never held and no list of them is kept."""
+
+    def __init__(self, out, root: str) -> None:
+        self.out, self.root, self.released = out, root, False
+        self.held = io.StringIO()
+
+    def write(self, text: str) -> int:
+        return (self.out if self.released else self.held).write(text)
+
+    def flush(self) -> None:
+        if not self.released and self.held.tell():
+            self.release()
+        self.out.flush()
+
+    def release(self) -> None:
+        """Pass what was held on, saying a refused store read; from here on nothing is held."""
+        from quenching.specs.backends.git import refused_read
+        self.released = True
+        text, refused = self.held.getvalue(), refused_read(self.root)
+        if refused:
+            print(f"warning: {refused['message']}", file=sys.stderr)
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                text = json.dumps({**payload, "storeRead": refused}, indent=2,
+                                  ensure_ascii=False) + "\n"
+        self.out.write(text)
+
+
+@contextlib.contextmanager
+def said_store_read(root: str, as_json: bool):
+    """Tell whoever asked that a store read was refused, on the ONE path every verb goes through:
+    a warning on stderr, and `storeRead` added to the JSON object the verb printed, however it
+    printed it. With no refusal the output passes byte for byte."""
+    held = _HeldStdout(sys.stdout, root)
+    try:
+        with contextlib.redirect_stdout(held) if as_json else contextlib.nullcontext():
+            yield
+    finally:
+        if not held.released:
+            held.release()
 
 
 def display_locator(locator: str, root: str) -> str:

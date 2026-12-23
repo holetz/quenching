@@ -48,6 +48,9 @@ GLOBAL = (
     "quenching/references/",
     "scripts/verify_repo.sh",
     "scripts/toolchain/",
+    # The repository's own declaration, read by tests from the checkout; a change to it alone once
+    # broke `test_git_azure_merge`, and the rest of `.agents/` is a generated mirror.
+    ".agents/quenching.json",
 )
 IRRELEVANT = (
     ".agents/",
@@ -74,7 +77,7 @@ RULES: tuple[Rule, ...] = (
          ("test_git", "test_git_*", "test_identity_*", "test_orchestrator_*", "test_spec_runner_wait")),
     Rule(("quenching/assets/bin/quenching/specs/",),
          ("test_specs_*", "test_spec_runner_wait", "test_handoff_command", "test_orchestrator_*",
-          "test_autopilot_*")),
+          "test_autopilot_*", "test_golden")),
     Rule(("quenching/assets/bin/quenching/components/",),
          ("test_components*", "test_commands_catalog", "test_router_descriptions",
           "test_readme_surface", "test_surface_listings")),
@@ -97,18 +100,18 @@ RULES: tuple[Rule, ...] = (
     Rule(("quenching/assets/bin/quenching/session/",),
          ("test_session*", "test_context_distribution", "test_autopilot_*")),
     Rule(("quenching/assets/bin/quenching/config/",),
-         ("test_config_*", "test_user_config_layer", "test_owner_controls")),
+         ("test_config_*", "test_user_config_layer", "test_owner_controls", "test_golden")),
     Rule(("quenching/assets/bin/quenching/controls/",), ("test_owner_controls",)),
     Rule(("quenching/skills/quenching-specs/",),
          ("test_specs_*", "test_autopilot_*", "test_handoff_command", "test_spec_runner_wait",
-          "test_orchestrator_*")),
-    Rule(("quenching/skills/quenching-git/",), ("test_git*", "test_identity_*")),
+          "test_orchestrator_*", "test_deploy")),
+    Rule(("quenching/skills/quenching-git/",), ("test_git*", "test_identity_*", "test_deploy")),
     Rule(("quenching/skills/quenching-knowledge/",),
          ("test_knowledge*", "test_frontmatter*", "test_sections", "test_front_mold",
-          "test_study_material")),
+          "test_study_material", "test_deploy")),
     Rule(("quenching/skills/quenching-components/",),
          ("test_components*", "test_commands_catalog", "test_router_descriptions",
-          "test_surface_listings")),
+          "test_surface_listings", "test_deploy")),
     Rule(("quenching/references/proof-align/",), ("test_proof",)),
     Rule(("quenching/references/ops-align/",), ("test_ops",)),
     Rule(("quenching/references/delivery-align/",), ("test_delivery",)),
@@ -119,7 +122,7 @@ RULES: tuple[Rule, ...] = (
     Rule(("quenching/references/knowledge-align/",), ("test_knowledge*", "test_front_mold", "test_align_contract")),
     Rule(("quenching/references/components-align/",), ("test_components*", "test_align_contract")),
     Rule(("quenching/skills/quenching-specs/references/handoff",), ("test_handoff_command",)),
-    Rule(("quenching/skills/quenching-align/",), ("test_align_contract",)),
+    Rule(("quenching/skills/quenching-align/",), ("test_align_contract", "test_deploy")),
     Rule(("quenching/agents/",),
          ("test_components*", "test_opensource_controls", "test_public_readiness")),
     Rule(("quenching/assets/knowledge/",),
@@ -152,7 +155,10 @@ RULES: tuple[Rule, ...] = (
 # nor the import graph finds them; any change under the prefix adds them on top of its own rule.
 SWEEPS: tuple[Rule, ...] = (
     Rule(("quenching/assets/bin/",),
-         ("test_subprocess_text_encoding", "test_output", "test_suite")),
+         ("test_subprocess_text_encoding", "test_output", "test_suite", "test_config_file_named",
+          "test_deploy_advice",
+          # Its assertions read the real import graph, which any shipped module can change.
+          "test_toolchain_affected_tree")),
 )
 
 

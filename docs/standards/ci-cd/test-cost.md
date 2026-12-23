@@ -48,6 +48,10 @@ inside its parent's quota instead of queuing behind it. A run that takes every c
 concurrent gates into two slow gates: the measured contention case here ran 399 s against 227 s once
 the workers were bounded.
 
+Every pytest request is cut to the gate's share — `-n auto` and `-n N` alike. A lone gate takes half
+the physical cores; with peers, `cores // live`. Gates waiting for a slot are served in arrival order, and a waiter
+that dies leaves the queue with its kernel lock.
+
 **How many gates are running is a count of locks, never of processes.** `pgrep -fc verify_repo.sh`
 counts every process of the wrapper (a gate is three, plus any shell whose command line holds the
 string) and cannot see a full `pytest` run started by hand. `scripts/verify_repo.sh` and a whole-suite
@@ -60,7 +64,7 @@ A killed run leaks nothing: an entry counts only while its owner pid is alive.
 peer that starts a second later finds its half free. A CI runner holds exactly one gate and no peer
 ever arrives, so the workflow sets the budget to the runner's logical CPUs (`QUENCHING_TEST_SLOTS`);
 left at the default, the gate ran on 2 workers on a 4-vCPU runner while the unbudgeted cell beside
-it ran on 4.
+it ran on 4. A declared budget is the one case a lone gate takes whole; peers still split it.
 
 ## Coverage is measured where it is cheap
 

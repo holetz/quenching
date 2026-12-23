@@ -344,7 +344,15 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   `selective` makes `/quenching-git promote` copy only the chosen specs onto a promotion branch
   cut from the primary (`cq git inventory`, `cq git promotion-branch`). `selective` without
   `integrationBranch` refuses `git-promotion-needs-integration` (exit 2); `cq git base` reports it
-  as `promotion` ([branching.md](../git/branching.md) §The selective promotion).
+  as `promotion` ([branching.md](../git/branching.md) §The selective promotion). A `promotion`
+  other than these two, or an `integrationBranch` or `releaseBranch` that is not text, is never read
+  as the default: the flow reader refuses `git-config-value-invalid` (exit 2), naming the key, the
+  expected type and the file; `null`, absent and empty text are the default. The one exception
+  is the release window, which `cq git pr merge`, `window check` and `specs context` read: an
+  `integrationBranch` of empty text, or with one declared an empty `releaseBranch`, is held as not
+  judgeable, because reading a half-written flow as trunk would let a held PR merge
+  ([branching.md](../git/branching.md) §The release window); remove the key to declare the
+  default.
 - `shared.git.generated` — globs of the files a command regenerates; a selective promotion keeps
   the branch's version on a conflict there and regenerates them in the same commit. Absent:
   nothing is regenerated.
@@ -396,6 +404,21 @@ task's commit that stages a `code` file and no `tests` file. The deploy carries 
 so a change takes effect at the next `cq deploy --write`; `cq git conventions` shows it. A value that
 cannot judge is warned about and judges nothing. What the hook judges is owned by
 [hooks.md](../automation/hooks.md) §The test-beside-code check.
+
+## The `shared.git.branchNaming` key
+
+`shared.git.branchNaming` is `plan` (the default) or `semantic`, a project key. `semantic` declares
+the whole convention at once: `cq git conventions` answers, in `config`, the directives
+`branchName` (`<type>/<id>-<handle>`), `commitSubject` (`<type>(<scope>): <task-id> <task title>`),
+`prTitle` (`<type>(<scope>): <spec title>`) and `mergeSubject` (`<branch>: merge (<strategy>)`) that
+the target did not write itself in `shared.gitConventions`; a directive it wrote wins. The type is
+the spec's main effect, and `hotfix` is chosen only when a human asked for a hotfix, because it
+changes the base ([branching.md](../git/branching.md) §Hotfix and the return to the integration
+branch). A `plan/<id>-…` branch already cut keeps its name and its subjects.
+
+The key widens no hook: `branchPattern` and `subjectPatterns` accept what they declare and nothing
+else. A pattern that would refuse the convention is named in `namingRefusedBy`, and the target edits
+it. An unknown value is reported in `configBad` and reads as `plan`.
 
 ## The `shared.git.branchPattern` key
 

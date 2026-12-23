@@ -282,6 +282,17 @@ run_check "MCP catalog coverage" \
   python3 -m unittest discover -s quenching/tests -p test_quenching_mcp_coverage.py
 run_check "open source controls catalog" \
   python3 scripts/check_opensource_controls.py
+# `cq config check` also exits 1 for seeded keys this repository leaves at their default; a refusal
+# (a repeated key, a file that does not parse) and any other outcome fail.
+config_check() {
+  local out rc=0
+  out="$(python3 quenching/assets/bin/cq config check 2>&1)" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 1 ] && [[ "$out" != *Traceback* ]] && return 0
+  printf '%s\n' "$out" >&2
+  return 1
+}
+run_check "repository configuration keys" config_check
 run_check "proof doctor" \
   python3 quenching/assets/bin/cq proof doctor
 # The ops front is not adopted here (no `ops.opsRoot`/`ops.router`): `op-config-missing` is expected

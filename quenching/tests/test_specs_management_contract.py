@@ -23,7 +23,8 @@ from quenching.specs.commands.cli import DISPATCH, build_parser
 from quenching.specs.commands.output import Emitter
 
 ENTITIES = ("specList", "specRow", "specStatus", "epic", "person", "team", "area", "iteration",
-            "milestone", "event")
+            "milestone", "event",
+            "keyResult", "okr", "okrList", "okrDetail")
 
 
 class PublishedSchema(unittest.TestCase):

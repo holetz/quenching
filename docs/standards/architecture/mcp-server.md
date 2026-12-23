@@ -7,7 +7,7 @@ tags: [architecture, mcp, distribution, tooling]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749 and 2751; protocol, catalog, resources and installed-launcher tests
+source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749, 2751 and 2826; protocol, catalog, resources and installed-launcher tests
 maintainer: quenching
 ---
 
@@ -31,7 +31,10 @@ The `mcp` package belongs to `quenching-specs`, under [source-layout.md](source-
 The workspace is the launch cwd or launch-time `--root`. One call may name another tree with
 `root`, which every tool takes: the CLI's `--root`, an existing directory, relative to the
 workspace; the call runs with it as the verb's `--root` and as its cwd, and anything else is a
-`mcp-bad-arguments` refusal.
+`mcp-bad-arguments` refusal. A write of `git` or `specs` also refuses a `root` in no repository.
+The variables by which git takes a checkout over the cwd (`server.GIT_LOCATION_ENV`, `GIT_DIR` and
+`GIT_INDEX_FILE` among them) are dropped at startup and around each dispatch: a hook or a parent
+process that leaks them does not move a call off its `root`.
 Each call isolates stdin and captures stdout/stderr, restores cwd and stdin in `finally`, and turns
 `SystemExit` into an exit code. A verb without JSON output returns `{ok, exit, text}`.
 
@@ -65,13 +68,20 @@ and their schemas (`of=<verb>` narrows it to one), a bad argument is refused wit
 `inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs. The description
 names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
 
+**A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
+an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
+objects too, only where the declared type leaves one reading: `true` or `false` for a boolean, plain
+digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object. A field
+typed `string`, a union that admits `string` (a spec id) and an untyped one are never converted.
+Anything else stays as sent and the verb's validation refuses it, naming the argument.
+
 **The list says the arguments.** The description of the `verb` property carries each verb's compact
 signature, `history_diff(revs, path?, name_only?)`, `?` marking the optional ones. `grouped.signature`
 reads it off the schema that validates the call and nothing is written by hand; types and
 descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
 `as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
 `gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
-32,000 characters and below a third of the one-tool-per-verb list.
+37,000 characters and below a third of the one-tool-per-verb list.
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,

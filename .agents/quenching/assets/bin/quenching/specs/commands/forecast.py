@@ -253,8 +253,11 @@ def _target(args, ctx: dict, out: Emitter):
     if kind == "milestone":
         ms = next((m for m in cfg["milestones"] if m["id"] == args.milestone), None)
         if ms is None:
-            return None, _refuse(args, out, "sp-unknown-milestone",
-                                 f"`{args.milestone}` is no milestone of `specs.milestones`",
+            from quenching.specs.commands.plan import unknown
+            why = unknown("milestone", args.milestone, cfg)["message"] \
+                if iterations.unread_milestone(args.milestone, cfg) else \
+                f"`{args.milestone}` is no milestone of `specs.milestones`"
+            return None, _refuse(args, out, "sp-unknown-milestone", why,
                                  given=args.milestone)
         reach = ctx["reach"]
         left = {k for k in reach.stories(ms["id"]) if not reach.done(k)}

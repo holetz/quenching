@@ -235,6 +235,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   the integration flow: the specs whose commits the integration branch carries and the primary does
   not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry
   date and age, commits, paths and probable dependencies, plus the `unowned` commits no spec names.
+- [**Key result**](standards/workflows/management-model.md) — what an objective expects from a spec
+  that contributes to it: a `measure` (a number in a fixed unit) or a `participation` (the link
+  alone), with `when` a spec counts written for the agent that concludes it.
 - [**Language declaration**](standards/agents/communication.md) — the single line on a repo's
 - [**Layer**](standards/architecture/proof-front.md) — a declared, disjoint slice of a test suite
   whose reach and wall-clock budget describe what kind of verification it provides.
@@ -264,6 +267,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Normalized script pattern**](standards/architecture/ops-front.md) — a stable vocabulary for
   routine project operations, derived from GitHub's pattern so contributors can use predictable
   names without learning each repository's internal layout.
+- [**Objective (OKR)**](standards/workflows/management-model.md) — a named goal with a period, an
+  owner and a state, and its key results; on the git store one element per objective, written by
+  `cq specs okr-set` and linked to no project and no milestone.
 - [**OKF**](documentation/okf-bundle.md) — Open Knowledge Format, the fixed-shape `/docs/` bundle
   (homes, `index.md` listings, typed concept docs) this plugin ships and validates.
 - [**Ops front**](standards/architecture/ops-front.md) — the plugin front that defines the canonical

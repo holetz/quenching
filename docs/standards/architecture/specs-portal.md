@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -163,7 +163,7 @@ runs `cq specs <verb> --json` in this process under one lock on the process's st
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`tag`, `type` (the spec's `workItemType`, shown under its
+`milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
@@ -173,7 +173,7 @@ stands in the `blocked` column, keeps its lane, and its card carries the lines i
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
-waves, members, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
+waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
 `approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
@@ -206,20 +206,53 @@ ported from bricksmith's `panels/home.py`) has no read of its own: its screen re
 first, then oldest (`Portal.shell`). An item's primary action is a POST to a write of the panel that owns it, so it
 passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
-`work`, order 20, ported from `panels/portfolio.py`) is read-only and reads through `store_loan.verb`: `portfolio`
+`work`, order 20, ported from `panels/portfolio.py`) reads through `store_loan.verb`: `portfolio`
 (one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
-done, blocked and total, the stage mix, the open members that are blocked or slipping with the reason, the dates of
-its dated members, the progress in `segments`, the `health` (`late` on a slipping member, `risk` on a blocked
-one, `on-time` with a date, else `undated`), the goal and the next step; an epic that cannot be read is its own row
-with the error; plus `loose`, the open specs outside every epic, and `indicators`, from `cq specs flow` read at
-most every 10 minutes, each left out when the store has too little history) and `gantt?epic=&zoom=`
-(the bars, the edges, the critical path, the bars grouped by epic with the state of each, and the open specs without a date, from `cq specs schedule --all`, because
-the default selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or
-`end`, never derived: a spec with only a target is a milestone, one with no date is listed apart, and the critical
-path and the slip are the schedule's. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). There is no tag
-filter, because neither `list` nor `status` carries a spec's tags. The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows
-with measures set as style objects: the critical path is outlined and named in words, a dependency is written in
-the row of the spec that waits, and the same bars are repeated as a table.
+done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
+its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
+`health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
+the next step; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
+epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
+each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
+the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
+selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or `end`, never
+derived: a spec with none of them says so, and the critical path and the slip are the schedule's. `zoom` is `week` or
+`month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
+measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
+stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
+under their team in the directory). Team filters every mode; type and "Só o que falta" filter the milestone mode. A
+milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
+dependencies, the critical path and the slip. With no milestone declared it opens by epic.
+
+**Marcos.** The panel's read `marcos[?id=]` (`panels/marcos.py`, spec 2760; an unknown id is `404
+sp-unknown-milestone`) answers every milestone as a card and the chosen one (by default the next open one) with its
+forecast, "pronto quando", the stories it shares with other open milestones and every story of its scope with why it
+is there. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos screen, the
+Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is `cq specs forecast
+--milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are written. The
+situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked story, or a
+forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
+`/quenching-specs orchestrate <ids>` to copy: the portal starts no process.
+
+**Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
+`milestone-new` and `milestone-date` (`milestone-set`, `prioritize`), `milestone-link` (`milestone <spec> --add`,
+`plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
+`epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
+`Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
+`child-new` (Tarefas: a story, or a feature with its first story, listed by the parent; `capture`, and the `plan` role
+is checked before anything is created, because it links). A feature is a spec that lists members, so none is created
+empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
+would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
+
+**Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
+catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
+when it is no story). The board groups by step, feature, milestone or team, where a spec of two milestones appears
+under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
+view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
+and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
+features into their stories with the stories of no feature apart, and has a panel per feature with its words,
+acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Marcos,
+Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in

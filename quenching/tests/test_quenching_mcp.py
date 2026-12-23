@@ -375,7 +375,8 @@ class Surface(unittest.TestCase):
                                             "allow_open_deps", "reason"})
         self.assertEqual(flags["add"], {"path", "branch", "base", "remote", "spec", "no_setup"})
         self.assertEqual(flags["retire"], {"path", "branch", "base", "remote", "discard_ignored"})
-        self.assertEqual(flags["release"], {"path", "branch", "base"})
+        self.assertEqual(flags["release"], {"path", "branch", "base", "spec", "session",
+                                            "force"})
         self.assertEqual(flags["slots"], set())
         self.assertEqual(flags["link"], set())
         described = [t["description"] for t in tools.values()]
@@ -385,6 +386,13 @@ class Surface(unittest.TestCase):
                              if name.endswith(("slots", "link")) else "", name)
             for prop in t["inputSchema"]["properties"].values():
                 self.assertNotRegex(prop.get("description", ""), r"^[a-z]+(/[a-z]+)*(?: --\w+)?: ")
+
+    def test_the_commit_tool_stages_and_ticks_but_never_renews(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        properties = tools["git_commit"]["inputSchema"]["properties"]
+        self.assertTrue({"paths", "spec", "task"} <= set(properties))
+        self.assertNotIn("renew", properties)
+        self.assertEqual(properties["paths"]["type"], "array")
 
     def test_property_descriptions_keep_the_first_clause_and_stay_under_a_ceiling(self):
         self.assertEqual(catalog.first_sentence("a b. c d"), "a b.")
@@ -531,7 +539,8 @@ class ErrorRule(unittest.TestCase):
     def test_a_pending_merge_is_an_answer_and_any_other_reason_is_not(self):
         args = {"url": "https://github.com/o/r/pull/1"}
         for reason, expected in (("pending", False), ("failed", True), ("base-moved", True),
-                                 ("window-open", True)):
+                                 ("window-open", True), ("merge-refused", True),
+                                 ("merge-state", True)):
             with self.subTest(reason):
                 self.assertIs(self.failed("git_pr_merge", 1, {"ok": False, "reason": reason}, args),
                               expected)

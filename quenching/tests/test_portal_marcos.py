@@ -1,0 +1,262 @@
+"""The Marcos screen's data and the milestones the other listing screens show (spec 2760). Every count is checked
+for parity with `cq specs milestones <id>`, the one computation of a milestone's scope."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.config import find_repo_root
+from quenching.portal import panel as pm
+from quenching.portal.panels import marcos, portfolio, tarefas
+from quenching.specs import backends as backends_mod
+from quenching.specs import store_loan
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.cli import main
+
+CONFIG = {"specs": {"milestones": [
+    {"id": "primeiro", "name": "Primeira data", "due": "2099-01-10", "doneWhen": ["Uma coisa", "[x] Outra"]},
+    {"id": "segundo", "name": "Segunda data", "due": "2099-02-20"},
+    {"id": "vazio", "name": "Sem specs", "due": "2099-03-01"}]}}
+
+
+def spec(title, extra="", tasks=""):
+    return f"---\ntitle: {title}\ndate: 2026-01-01\n{extra}---\n\n## Problem\n\nx\n{tasks}"
+
+
+class MarcosCase(unittest.TestCase):
+    """A feature with one story, a story that serves both milestones, one that the first needs and a loose one."""
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp(prefix="quenching-marcos-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        self.root = find_repo_root(os.path.realpath(tmp))
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(CONFIG, handle)
+        self.backend = MemoryBackend()
+        backends_mod._BACKEND_CACHE.clear()
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        self.base = self.add(spec("Base"))
+        self.story = self.add(spec("Historia", f"dependsOn: [{self.base}]\n"))
+        self.both = self.add(spec("Dupla", "milestones: [primeiro, segundo]\nworkItemType: defect\n"))
+        self.loose = self.add(spec("Avulsa"))
+        self.feature = self.add(spec("Recurso", "milestones: [primeiro]\n",
+                                     f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        self.epic = self.add(spec("Programa", "level: epic\n",
+                                  f"\n## Tasks\n\n- [ ] S1 Recurso — spec: #{self.feature}\n"
+                                  f"- [ ] S2 Dupla — spec: #{self.both}\n"))
+        self.ctx = pm.PortalContext(self.root, "p")
+        self.panel = portfolio.Portfolio(loan=store_loan)
+        self.tasks = tarefas.Tarefas(loan=store_loan)
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def cli(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            main(["--root", self.root, *argv, "--json"])
+        return json.loads(out.getvalue())
+
+
+class Screen(MarcosCase):
+    def test_the_counts_are_the_ones_the_verb_answers_in_every_screen(self):
+        data = self.panel.marcos(self.ctx, {"id": "primeiro"})
+        cards = {m["id"]: m for m in data["milestones"]}
+        for ident in ("primeiro", "segundo"):
+            self.assertEqual(cards[ident]["totals"], self.cli("milestones", ident)["totals"])
+        gantt = {m["id"]: m for m in self.panel.gantt(self.ctx, {})["milestones"]}
+        self.assertEqual(gantt["primeiro"]["totals"], cards["primeiro"]["totals"])
+        board = self.tasks.board(self.ctx, {"milestone": "primeiro"})
+        ids = {c["id"] for col in board["columns"] for c in col["cards"]}
+        missing = {str(m["id"]) for m in self.cli("milestones", "primeiro")["missing"]}
+        self.assertEqual(ids - {self.feature}, missing)
+
+    def test_the_selected_milestone_says_why_each_story_is_there_and_what_it_shares(self):
+        selected = self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]
+        rows = {r["id"]: r for r in selected["rows"]}
+        self.assertEqual(set(rows), {self.story, self.both, self.base})
+        self.assertEqual(rows[self.story]["why"], "Pela feature")
+        self.assertEqual(rows[self.both]["why"], "Ligada direto")
+        self.assertEqual(rows[self.base]["why"], f"Dependência: {self.story} precisa dela")
+        self.assertEqual([m["id"] for m in rows[self.both]["also"]], ["segundo"])
+        self.assertEqual([(s["spec"], s["holds"]) for s in selected["shared"]],
+                         [(self.both, "Vale o prazo deste marco, que vem antes.")])
+        self.assertEqual(selected["done_when"], [{"text": "Uma coisa", "done": False},
+                                                 {"text": "Outra", "done": True}])
+        self.assertIn("Feature · Recurso", rows[self.story]["place"])
+        self.assertEqual(selected["epics"], 1)
+
+    def test_a_story_of_two_milestones_is_in_both_and_names_the_other(self):
+        selected = self.panel.marcos(self.ctx, {"id": "segundo"})["selected"]
+        (row,) = selected["rows"]
+        self.assertEqual((row["id"], [m["id"] for m in row["also"]]), (self.both, ["primeiro"]))
+        self.assertEqual(selected["shared"][0]["holds"], "Vale o prazo do outro, que vem antes.")
+
+    def test_a_store_with_no_history_states_no_forecast_and_no_on_time(self):
+        selected = self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]
+        self.assertIsNone(selected["forecast"])
+        self.assertIsNone(selected["situation"])
+        self.assertIsNone(self.panel.marcos(self.ctx, {"id": "vazio"})["selected"]["situation"])
+
+    def test_an_unknown_milestone_is_a_404(self):
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.marcos(self.ctx, {"id": "nada"})
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_the_situation_word_follows_the_totals_the_date_and_the_forecast(self):
+        totals = {"total": 2, "done": 0, "remaining": 2, "blocked": 0}
+        self.assertEqual(marcos.situation({"due": "2000-01-01"}, totals, None), "late")
+        self.assertEqual(marcos.situation({"due": "2099-01-01"}, {**totals, "blocked": 1}, None), "risk")
+        self.assertEqual(marcos.situation({"due": "2099-01-01"}, totals, {"risk": "on-track"}), "on-time")
+        self.assertEqual(marcos.situation({}, {**totals, "remaining": 0}, None), "delivered")
+
+
+class Seals(MarcosCase):
+    def test_the_portfolio_shows_the_next_milestone_and_the_level_of_what_is_outside_epics(self):
+        data = self.panel.portfolio(self.ctx, {})
+        (row,) = data["rows"]
+        self.assertEqual((row["next_milestone"]["id"], row["next_milestone"]["more"]), ("primeiro", 1))
+        self.assertEqual(row["size"], {"features": 1, "stories": 2})
+        # The waves the row opens count what the row counts: the feature stands for its stories.
+        self.assertEqual(sum(w["total"] for w in row["waves"]), sum(row["segments"].values()))
+        self.assertEqual(sum(row["segments"].values()), 2)
+        loose = {s["id"]: s for s in data["loose"]}
+        self.assertEqual(set(loose), {self.base, self.loose})
+        self.assertEqual(loose[self.loose]["level"], "story")
+
+    def test_the_epic_opens_its_features_and_keeps_the_stories_with_none_apart(self):
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        (feature,) = data["features"]
+        self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
+        self.assertEqual([s["spec"] for s in data["loose_stories"]], [self.both])
+        self.assertEqual([m["id"] for m in data["loose_stories"][0]["milestones"]], ["primeiro", "segundo"])
+
+    def test_the_spec_view_names_the_milestone_its_due_comes_from(self):
+        data = self.tasks.spec(self.ctx, {"id": self.story})
+        self.assertEqual((data["due"], data["due_via"]), ("2099-01-10", "milestone"))
+        self.assertEqual([(m["id"], m["why"]) for m in data["milestones"]], [("primeiro", "Pela feature")])
+        self.assertEqual(data["epic"]["id"], self.epic)  # through the feature
+
+    def test_the_spec_view_counts_each_task_commit_once(self):
+        done = self.add(spec("Feita", "", "\n## Tasks\n\n### 1. A\n\n- [x] 1.1 um\n  - files: a\n  commit: abc1234\n"
+                                            "- [x] 1.2 dois\n  - files: b\n  commit: abc1234\n"))
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": done})["commits"], 1)
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.loose})["commits"], 0)
+
+    def test_a_story_with_no_feature_and_no_epic_is_on_every_listing(self):
+        board = {c["id"] for col in self.tasks.board(self.ctx, {})["columns"] for c in col["cards"]}
+        self.assertIn(self.loose, board)
+        self.assertIn(self.loose, {s["id"] for s in self.panel.portfolio(self.ctx, {})["loose"]})
+        self.assertIn(self.loose, self.panel.gantt(self.ctx, {})["items"])
+
+
+class EpicScreen(MarcosCase):
+    def test_the_epic_names_its_teams_and_each_feature_its_criteria_and_dependencies(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        self.cli("team", self.both, "forja")
+        store_loan.verb(self.root, ["section", self.feature, "Validation", "--write"], "- [x] Pronta\n- Falta\n")
+        self.cli("depends", "--spec", self.feature, "--add", self.loose)
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        self.assertEqual([(t["name"], t["total"], t["done"]) for t in data["teams"]], [("Time Forja", 1, 0)])
+        (feature,) = data["features"]
+        self.assertEqual([d["id"] for d in feature["depends_on"]], sorted([self.base, self.loose]))  # its story needs base
+        self.assertEqual(feature["criteria"], [{"done": True, "text": "Pronta"}, {"done": False, "text": "Falta"}])
+
+    def test_the_new_story_and_the_new_feature_are_listed_by_their_parent(self):
+        story = self.tasks.child_new(self.ctx, {"parent": self.feature, "title": "Mais uma", "problem": "x"})["spec"]
+        feature = self.tasks.child_new(self.ctx, {"parent": self.epic, "kind": "feature", "title": "Outro recurso",
+                                                  "story": "A primeira", "problem": "x"})["spec"]
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        features = {f["spec"]: [s["spec"] for s in f["stories"]] for f in data["features"]}
+        self.assertIn(story, features[self.feature])
+        self.assertEqual(len(features[feature]), 1)
+
+
+class PartialWrites(MarcosCase):
+    def specs(self):
+        return {str(s["id"]) for s in self.cli("list")["specs"]}
+
+    def test_a_problem_that_would_open_a_section_refuses_before_any_spec(self):
+        before = self.specs()
+        for body in ({"parent": self.epic, "title": "Uma", "problem": "## Outra"},
+                     {"parent": self.epic, "kind": "feature", "title": "Uma", "story": "Duas", "problem": "## Outra"}):
+            with self.assertRaises(pm.Refused):
+                self.tasks.child_new(self.ctx, body)
+        self.assertEqual(self.specs(), before)
+
+    def test_a_failure_after_the_first_write_says_what_was_recorded(self):
+        class NoLink:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "link":
+                    return 2, {"ok": False, "code": "sp-x", "message": "recusado"}
+                return store_loan.verb(root, argv, stdin)
+
+        before = self.specs()
+        with self.assertRaises(pm.Refused) as caught:
+            tarefas.Tarefas(loan=NoLink()).child_new(self.ctx, {"parent": self.epic, "title": "Uma", "problem": "x"})
+        (made,) = self.specs() - before
+        self.assertIn(f"já gravado: a #{made}", caught.exception.message)
+
+    def test_a_team_change_checks_every_choice_before_the_first_write(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        with self.assertRaises(pm.Refused):
+            self.panel.epic_team(self.ctx, {"specs": [self.epic, "9999"], "team": "forja"})
+        self.assertIsNone(self.cli("status", self.epic).get("team"))
+
+
+class PortfolioWrites(MarcosCase):
+    def test_a_new_epic_is_a_row_and_a_selection_changes_its_team(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
+        made = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja"})
+        data = self.panel.portfolio(self.ctx, {})
+        self.assertEqual({r["id"]: r["team"] for r in data["rows"]}, {made: "Time Forja", self.epic: "Time Forja"})
+        self.assertEqual({r["id"]: r["next"]["text"] for r in data["rows"]}[made], "")  # nothing to conclude
+        first, second = (r["id"] for r in data["rows"])
+        self.panel.rank(self.ctx, {"spec": second, "before": first, "version": data["version"]})
+        self.assertEqual([r["id"] for r in self.panel.portfolio(self.ctx, {})["rows"]], [second, first])
+        for body in ({"specs": [], "team": "forja"}, {"specs": [made], "team": "nada"}):
+            with self.assertRaises(pm.Refused):
+                self.panel.epic_team(self.ctx, body)
+
+
+class Writes(MarcosCase):
+    def test_linking_a_spec_and_an_epic_run_the_verbs(self):
+        self.panel.milestone_link(self.ctx, {"spec": self.loose, "milestone": "segundo"})
+        self.assertIn(self.loose, {str(m["id"]) for m in self.cli("milestones", "segundo")["missing"]})
+        self.panel.epic_link(self.ctx, {"spec": self.loose, "epic": self.epic})
+        self.assertIn(self.loose, {s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["loose_stories"]})
+
+    def test_a_bad_input_or_a_repeated_name_refuses_before_any_verb(self):
+        for body, write in (({"name": "Primeiro", "due": "2099-01-01"}, self.panel.milestone_new),
+                            ({"name": "Nova", "due": "amanhã"}, self.panel.milestone_new),
+                            ({"milestone": "--remove", "due": "2099-01-01"}, self.panel.milestone_date),
+                            ({"spec": "--all", "milestone": "primeiro"}, self.panel.milestone_link)):
+            with self.assertRaises(pm.Refused):
+                write(self.ctx, body)
+
+    def test_read_only_refuses_every_write(self):
+        ctx = pm.PortalContext(self.root, "p", read_only=True)
+        for name, action in self.panel.writes().items():
+            with self.subTest(write=name), self.assertRaises(pm.Refused) as caught:
+                action.run(ctx, {})
+            self.assertEqual(caught.exception.status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -87,7 +87,9 @@ CATALOG: dict[str, Row] = {
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
-    **_rows("git", "write", "commit", "worktree link", "worktree add", "specs", "workarea"),
+    # `--renew` pushes the reservation to the remote, which a write tool never reaches.
+    "git_commit": Row("git", ("commit",), "write", hidden=frozenset({"renew"})),
+    **_rows("git", "write", "worktree link", "worktree add", "specs", "workarea"),
     **_rows("git", "external", "push", "pr create", "pr record"),
     # `spec` stamps the `merge` record once the PR merged, as the CLI's `--spec` does: the
     # record is not a gated decision (the approval already covers the close-out).
@@ -141,6 +143,9 @@ CATALOG: dict[str, Row] = {
     # The declared epic (spec 2756).
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
+    # Objectives and their key results (spec 2796).
+    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "read", "okrs"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # Agent time and human attention: reads with no value, fixes or withdraws with one.
@@ -187,7 +192,9 @@ CATALOG: dict[str, Row] = {
     # The test-cost gate (spec 2697) runs the target's estimator, which may reach its cluster;
     # it writes nothing, the record and the artifact are the release flow's.
     **_rows("specs", "external", "test-cost"),
-    "specs_agent_time": Row("specs", ("agent-time",), "write", hidden=frozenset({"opencode_db"})),
+    # `--overwrite` discards recorded numbers: a person types it on the CLI.
+    "specs_agent_time": Row("specs", ("agent-time",), "write",
+                            hidden=frozenset({"opencode_db", "overwrite"})),
 }
 
 
@@ -513,8 +520,9 @@ def _check(action: argparse.Action, value):
             raise ToolArgs(f"`{action.dest}` cannot start with `-`")
 
 
-_INTEGER_TEXT = re.compile(r"-?[0-9]+")
-_NUMBER_TEXT = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+# Bounded, so a string of thousands of digits is refused by `_check`, never `int()`'s crash.
+_INTEGER_TEXT = re.compile(r"-?[0-9]{1,18}")
+_NUMBER_TEXT = re.compile(r"-?[0-9]{1,18}(\.[0-9]{1,18})?")
 
 
 def _coerce(action: argparse.Action, value):
@@ -615,7 +623,7 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
     try:
         if not isinstance(args, dict):
             raise ToolArgs("`arguments` must be an object")
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, row.cls != "read" and row.pillar in ("git", "specs"))
         cmd, as_json = argv(row, {k: v for k, v in args.items() if k != "root"}, root)
     except ToolArgs as exc:
         return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True

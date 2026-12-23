@@ -32,19 +32,23 @@ RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approv
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
                   "team": "scope", "area": "scope", "owner": "scope",
-                  "assignees": "assign", "effort": "assign", "type": "capture"}
+                  "assignees": "assign", "effort": "assign", "type": "capture",
+                  "okr-set": "prioritize"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
-                  "rank": "prioritize", "note": "capture"}
+                  "rank": "prioritize", "note": "capture",
+                  "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                  "epic-link": "plan",
+                  "child-new": "capture", "epic-new": "capture", "epic-team": "scope"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "type", "portal capture", "portal note"],
+COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal child-new", "portal epic-new"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
-                         "milestone-set",
-                         "portal reorder", "portal rank"],
+                         "milestone-set", "okr-set",
+                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level"],
-          "scope": ["team", "area", "owner"],
+          "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
+          "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
@@ -121,6 +125,10 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "effort":
         writes = getattr(args, "clear", False) or any(
             getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "okr-set":
+        writes = any(getattr(args, k, None) is not None
+                     for k in ("name", "start", "end", "owner", "state", "text", "kr", "why"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd in SETTER_ACTIONS:
         writes = getattr(args, "value", None) is not None or getattr(args, "clear", False) \
@@ -212,6 +220,8 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
+    if cfg.get("configUnread"):     # an unread policy is not the default one
+        return None, cfg["configUnread"]
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
     if policy["mode"] == "off":
         return None, None
