@@ -124,7 +124,7 @@ def _spec_for(backend, branch: str | None) -> tuple[int | str | None, str | None
     if backend is None or not branch:
         return None, None
     try:
-        hit = find_match(backend, branch=branch, commit_subject=None, pr=None)
+        hit = find_match(backend, branch=branch)
     except BackendRefusal as refusal:
         return None, f"the spec of branch '{branch}' could not be read: {refusal.err.get('message')}"
     return (hit["info"]["id"] if hit else None), None
