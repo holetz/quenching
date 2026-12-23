@@ -25,10 +25,12 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from quenching.specs import forecast as fc
 from quenching.specs import iterations as iterations_mod
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
+from test_specs_git_backend import GitStoreFixture, _sh
 
 TODAY = "2026-11-29"
 POLICY = dict(fc.FLOW)
@@ -575,6 +577,151 @@ class TheForecastVerb(Fixture):
                            trials=50, due="2026-12-31")
         self.assertRegex(text, r"3 item\(s\): 50% by 2026-1\d-\d\d")
         self.assertIn("due 2026-12-31", text)
+
+
+class TheWhatIf(Fixture):
+    """`forecast --what-if` (spec 2791): the fixture's queue with a second milestone behind."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = write_repo(os.path.join(self.tmp.name, "w"), {
+            "milestones": [{"id": "r1", "due": "2026-12-20"}, {"id": "r2", "due": "2026-12-02"}]})
+        for n in range(3):
+            self.backend.create_spec("plans", doc(f"later {n}", milestone="r2"))
+
+    def ask(self, *items, **flags) -> dict:
+        code, obj = self.call(self.cmd.cmd_forecast, what_if=list(items), seed=5, trials=300,
+                              **flags)
+        self.assertEqual(0, code, obj)
+        return obj
+
+    def rows(self, *items) -> dict:
+        return {m["id"]: m for m in self.ask(*items)["forecast"]["milestones"]}
+
+    def test_a_scenario_that_changes_nothing_differs_by_zero(self):
+        for items in ((), ("",), ("due:r1=2026-12-20",)):
+            block = self.ask(*items)["forecast"]
+            self.assertEqual(("ok", []), (block["status"], block["worse"]))
+            self.assertEqual(["r2", "r1"], [m["id"] for m in block["milestones"]])
+            for m in block["milestones"]:
+                self.assertEqual((m["before"], 0, 0), (m["after"], m["moved"], m["delta"]))
+
+    def test_an_empty_scenario_reads_what_the_dues_read_under_the_same_seed(self):
+        _, today = self.call(self.cmd.cmd_forecast, dues=True, seed=5, trials=300)
+        dues = {r["position"]: r for r in today["forecast"]["specs"]}
+        for m in self.ask("")["forecast"]["milestones"]:
+            row = dues[m["before"]["position"]]
+            self.assertEqual({k: row[k] for k in ("p50", "p85", "probabilityByDue", "risk")},
+                             {k: m["before"][k] for k in ("p50", "p85", "probabilityByDue",
+                                                          "risk")})
+
+    def test_a_milestone_put_first_gains_and_the_one_it_passed_does_not(self):
+        rows = self.rows("order=r1,r2")
+        self.assertLess(rows["r1"]["moved"], 0)
+        self.assertGreaterEqual(rows["r1"]["delta"], 0)
+        self.assertGreater(rows["r2"]["moved"], 0)
+        self.assertLessEqual(rows["r2"]["delta"], 0)
+        self.assertTrue(rows["r2"]["worse"])
+
+    def test_added_specs_push_the_milestone_and_the_ones_behind_it(self):
+        rows = self.rows("add:r2=5")
+        self.assertEqual((3, 8, 5), (rows["r2"]["before"]["items"], rows["r2"]["after"]["items"],
+                                     rows["r2"]["moved"]))
+        self.assertEqual(5, rows["r1"]["moved"])
+        self.assertEqual(["r2", "r1"], self.ask("add:r2=5")["forecast"]["worse"])
+
+    def test_a_new_demand_is_a_row_of_its_own_and_a_due_is_redated(self):
+        rows = self.rows("new=4@2026-12-05", "due:r1=2026-12-03")
+        self.assertEqual((True, None, 4, "2026-12-05"),
+                         (rows["new"]["new"], rows["new"]["before"],
+                          rows["new"]["after"]["items"], rows["new"]["after"]["due"]))
+        self.assertIn("probabilityByDue", rows["new"]["after"])
+        self.assertEqual(("2026-12-20", "2026-12-03"),
+                         (rows["r1"]["before"]["due"], rows["r1"]["after"]["due"]))
+        self.assertLess(rows["r1"]["delta"], 0)
+        first = self.rows("new=4@2026-12-05", "order=new,r2,r1")
+        self.assertEqual(4, first["new"]["after"]["position"])
+        self.assertEqual(4, first["r2"]["moved"])
+
+    def test_a_thin_history_answers_with_no_number(self):
+        block = self.ask("add:r1=1", team="docs")["forecast"]
+        self.assertEqual((fc.INSUFFICIENT, []), (block["status"], block["milestones"]))
+        code, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False,
+                              what_if=["add:r1=1"], team="docs")
+        self.assertIn("insufficient history", text)
+
+    def test_a_bad_scenario_is_refused(self):
+        for items, code in ((["up:r1"], "sp-forecast-bad-scenario"),
+                            (["add:r1=0"], "sp-forecast-bad-scenario"),
+                            (["new=2@2026-02-31"], "sp-forecast-bad-scenario"),
+                            (["order=r1,r1"], "sp-forecast-bad-scenario"),
+                            (["order=r1", "order=r2"], "sp-forecast-bad-scenario"),
+                            (["due:r1=2026-12-01", "due:r1=2026-12-02"],
+                             "sp-forecast-bad-scenario"),
+                            (["add:nope=1"], "sp-unknown-milestone"),
+                            (["order=new,r1"], "sp-unknown-milestone")):
+            exit_code, obj = self.call(self.cmd.cmd_forecast, what_if=items)
+            self.assertEqual((2, code), (exit_code, obj["code"]), items)
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, what_if=[""], dues=True)[0])
+        self.assertEqual(2, self.call(self.cmd.cmd_forecast, what_if=[""], due="2026-12-01")[0])
+
+    def test_the_text_and_the_contract(self):
+        from quenching.specs import contract
+        obj = self.ask("order=r1,r2", contract="management/v1")
+        self.assertEqual(("forecast", "what-if", []),
+                         (obj["kind"], obj["target"]["kind"], contract.validate(obj)))
+        self.assertEqual(["order=r1,r2"], obj["target"]["scenario"])
+        _, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False,
+                           what_if=["order=r1,r2"], seed=5, trials=300)
+        self.assertRegex(text, r"r2: #\d+ 85% by .* → #\d+ 85% by .*worse")
+
+
+class TheWhatIfWritesNothing(GitStoreFixture):
+    """The real CLI over a git store: no ref, config or event changes, whatever the answer."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.clone("a")
+        _sh(self.path, "commit", "--quiet", "--allow-empty", "-m", "seed")
+        _sh(self.path, "push", "--quiet", "origin", "HEAD")
+        os.makedirs(os.path.join(self.path, ".agents"))
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "w") as fh:
+            json.dump({"backend": "git"}, fh)
+        backend = GitBackend(self.path)
+        backend.write_config({"milestones": [{"id": "r1", "due": "2026-12-20"}]})
+        for n in range(12):
+            day = fc.add_days(TODAY, -n)
+            backend.create_spec("archive", doc(f"done {n}", outcome="done",
+                                               reviewed=f"{{date: {day}}}"))
+        backend.create_spec("plans", doc("open", milestone="r1"))
+        backend.push()
+
+    def state(self) -> tuple:
+        refs = tuple(_sh(where, "for-each-ref", "--format=%(refname) %(objectname)")
+                     for where in (self.path, self.remote))
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "rb") as fh:
+            config = fh.read()
+        backend = GitBackend(self.path)
+        return (refs, config, backend.list_events(),
+                _sh(self.path, "status", "--porcelain", "--untracked-files=all"))
+
+    def test_every_path_leaves_the_store_as_it_was(self):
+        from quenching.specs.commands import cli
+        before = self.state()
+        for argv, expected in (
+                (["--what-if", ""], 0),
+                (["--what-if", "order=new,r1", "--what-if", "new=3@2026-12-10"], 0),
+                (["--what-if", "add:r1=2", "--what-if", "due:r1=2026-12-01"], 0),
+                (["--what-if", "add:r1=2", "--team", "nobody"], 0),
+                (["--what-if", "add:nope=2"], 2),
+                (["--what-if", "nonsense"], 2),
+                (["--what-if", "add:r1=1", "--dues"], 2),
+                (["--what-if", "add:r1=1", "--trials", "0"], 2)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = cli.main(["--root", self.path, "forecast", *argv, "--json"])
+            self.assertEqual(expected, code, f"{argv}: {out.getvalue()}")
+        self.assertEqual(before, self.state())
 
 
 def setUpModule():
