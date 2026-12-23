@@ -56,6 +56,10 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
+- **Members of another repository** (spec 2774). A kept answer also holds the signature of each
+  foreign store the read opened. Those mirrors are renewed every 30 s on a second daemon thread
+  (`keep_foreign_fresh`), and no request fetches one after its first read. A foreign store whose
+  renewal fails answers `unreadable`, neither its last state nor `missing`.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
 provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s.
