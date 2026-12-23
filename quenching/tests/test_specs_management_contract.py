@@ -54,6 +54,22 @@ class PublishedSchema(unittest.TestCase):
             self.assertIn("DEPRECATED in spec 2613", props["iteration"]["description"], entity)
             self.assertNotIn("iteration", defs[entity].get("required", []), entity)
 
+    def test_the_okr_keys_of_spec_2798_are_declared(self):
+        schema = contract.load_contract()
+        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 22, 0))
+        defs = schema["$defs"]
+        self.assertIn("version", defs["okr"]["properties"])
+        self.assertIn("contributions", defs["keyResult"]["properties"])
+        self.assertLessEqual({"spec", "version", "left"}, set(defs["contribution"]["properties"]))
+        self.assertLessEqual({"count", "progress", "abandoned"},
+                             set(defs["keyResult"]["properties"]["totals"]["properties"]))
+        result = {"id": "k", "name": "K", "kind": "measure", "when": "w"}
+        for bad in ({"totals": {"count": "1"}}, {"totals": {"abandoned": 3}},
+                    {"totals": {"progress": {"measured": "half"}}},
+                    {"contributions": [{"spec": 1, "version": 2}]}):
+            with self.subTest(bad=bad):
+                self.assertTrue(contract.validate({**result, **bad}, "keyResult"))
+
     def test_every_entity_is_open_so_v1_stays_additive(self):
         for name, node in contract.load_contract()["$defs"].items():
             if node.get("type") == "object":

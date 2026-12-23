@@ -362,11 +362,15 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/okrs.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/projetos.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/revisao.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
@@ -762,6 +766,8 @@
 
     ".agents/quenching/assets/portal/shell/js/kit.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/numbers.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/shell.js": "source",
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
@@ -772,6 +778,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/okrs.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
@@ -781,6 +789,8 @@
     ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/projeto.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/revisao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
