@@ -260,7 +260,7 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    effort = ["--effort"] if args.get("effort") else []
+    effort = ["--effort"] if _flag(args, "effort") else []
     return ["status", "--epic", _id(args, "epic", True), *effort] + _contract(args)
 
 
