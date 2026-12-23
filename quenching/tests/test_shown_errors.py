@@ -103,6 +103,7 @@ class BareTokens(unittest.TestCase):
             self.assertEqual("bad key *** here", shown_error(f"bad key {prefix}{self.BODY} here"))
         for text in ("task-" + self.BODY, "a disk-sk-" + self.BODY,
                      "branch sk-proj-rename-the-long-module-of-the-store",
+                     "branch sk-proj-migrate-the-store-v2-layout",
                      "sk-learn-pipeline-with-a-very-long-descriptive-name-2024"):
             self.assertEqual(text, shown_error(text))
 
