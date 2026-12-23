@@ -153,7 +153,8 @@ class Undone(unittest.TestCase):
 
     def test_a_failed_read_refuses_instead_of_reading_no_revert(self):
         self.revert(self.promote(), "-m", "1")
-        for needle in ("--diff-merges=first-parent", "--first-parent"):
+        self.amend("take the release back")   # the diffs are read only for what no message explains
+        for needle in ("--diff-merges=first-parent", "--full-history", "--first-parent"):
             with self.subTest(needle=needle), failing_git(needle):
                 with self.assertRaises(InventoryRefusal):
                     self.flow.inventory(MERGE)

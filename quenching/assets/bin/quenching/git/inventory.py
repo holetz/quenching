@@ -283,22 +283,26 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set
 
 
 def _history(repo: str, tip: str) -> dict[str, dict]:
-    """Every commit `tip` reaches, with its parents, message and the `(path, old blob, new blob)` it
-    changes, a merge against its first parent."""
-    out = _read(repo, "log", "--topo-order", "--no-renames", "--diff-merges=first-parent", "--raw",
-                "--no-abbrev", "--format=%x1e%H%x1f%P%x1f%B%x1d", tip, "--")
+    """Every commit `tip` reaches, with its parents and message."""
+    out = _read(repo, "log", "--topo-order", "--format=%x1e%H%x1f%P%x1f%B", tip, "--")
     found = {}
     for record in out.split("\x1e")[1:]:
-        head, _, raw = record.rpartition("\x1d")
-        sha, parents, body = head.split("\x1f", 2)
-        changes = set()
-        for line in raw.split("\n"):
-            if line.startswith(":"):
-                meta, _, path = line.partition("\t")
-                fields = meta.split()
-                changes.add((path, fields[2], fields[3]))
-        found[sha] = {"parents": parents.split(), "body": body, "changes": changes,
-                      "subject": body.partition("\n")[0]}
+        sha, parents, body = record.split("\x1f", 2)
+        found[sha] = {"parents": parents.split(), "body": body, "subject": body.partition("\n")[0]}
+    return found
+
+
+def _changes(repo: str, stdin: str, *argv: str) -> dict[str, set]:
+    """Of each commit listed, the `(path, old blob, new blob)` it changes, a merge against its first
+    parent."""
+    out = _read(repo, "log", "--no-renames", "--diff-merges=first-parent", "--raw", "--no-abbrev",
+                "--format=%x1e%H", *argv, stdin=stdin)
+    found = {}
+    for record in out.split("\x1e")[1:]:
+        head, _, raw = record.partition("\n")
+        found[head] = {(path, fields[2], fields[3])
+                       for line in raw.split("\n") if line.startswith(":")
+                       for meta, _, path in [line.partition("\t")] for fields in [meta.split()]}
     return found
 
 
@@ -356,6 +360,53 @@ def _deliveries(repo: str, history: dict[str, dict], release: str,
     return entries, at
 
 
+def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str, int],
+            explained: set[str], cancelled: set[str], settled) -> list[tuple[str, str, set[str]]]:
+    """`(sha, reason, delivered commits it may undo)` of the primary's own entries that may be a
+    revert and name no commit this clone can read."""
+    first = min(at.values())
+    own = [(index, sha, new) for index, (sha, new, promote) in enumerate(entries)
+           if index > first and not promote and not new & (explained | cancelled)]
+    if not own:
+        return []
+    mine = _changes(repo, "".join(f"{sha}\n" for _, sha, _ in own), "--no-walk", "--stdin")
+    paths = sorted({path for changes in mine.values() for path, _, _ in changes})
+    if not paths:
+        return []
+    # the history of those paths alone; all of it where the list would not fit a command line
+    limit = [f":(literal){path}" for path in paths] if sum(map(len, paths)) < 20000 else []
+    theirs = _changes(repo, "", "--full-history", release, "--", *limit)
+    brought: list[set] = [set() for _ in entries]
+    for commit, index in at.items():
+        brought[index] |= theirs.get(commit, set())
+    delivered: set = set()   # what the promotes made, up to the entry being read
+    shipped: set[str] = set()
+    found = []
+    mine_at = {index: (sha, new) for index, sha, new in own}
+    for index, (sha, new, promote) in enumerate(entries):
+        if promote:
+            made = brought[index] | theirs.get(sha, set())
+            delivered |= made
+            shipped |= {path for path, _, _ in made}
+        if index not in mine_at or not mine.get(sha):
+            continue
+        undoing = _inverse(mine[sha])
+        touched = {path for path, _, _ in mine[sha]}
+        if undoing <= delivered:
+            reason = "its diff is the exact inverse of what a promote delivered"
+        elif touched & shipped and any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new):
+            reason = "it says it reverts and changes what a promote delivered"
+        else:
+            continue
+        if any(undoing <= theirs.get(later, set()) for later, _, _ in entries[index + 1:]) \
+                or settled(sha, {sha}):
+            continue
+        found.append((sha, reason, {c for c, i in at.items()
+                                    if i < index and len(history[c]["parents"]) == 1
+                                    and touched & {p for p, _, _ in theirs.get(c, set())}}))
+    return found
+
+
 def _settle(who: str, shas: list[str]) -> str:
     lines = " ".join(f'-m "(cherry picked from commit {sha})"' for sha in shas)
     return f'`git commit --allow-empty -m "settle {who}" {lines}`'
@@ -398,31 +449,8 @@ def _undone(repo: str, release: str, integration: str,
         for h in undone - settled(sha, undone):
             hits.setdefault(h, []).append(revert)
 
-    unsure: list[tuple[str, str, set[str]]] = []
-    explained = {r["sha"] for r in on if r["hits"]}
-    delivered: set = set()   # the changes the promotes made, up to the entry being read
-    for index, (sha, new, promote) in enumerate(entries):
-        row = history[sha]
-        if promote:
-            delivered |= row["changes"].union(*(history[c]["changes"] for c in new if at.get(c) == index))
-            continue
-        if not delivered or not row["changes"] or new & (explained | cancelled):
-            continue
-        paths = {path for path, _, _ in delivered}
-        if _inverse(row["changes"]) <= delivered:
-            reason = "its diff is the exact inverse of what a promote delivered"
-        elif (any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new)
-              and paths & {path for path, _, _ in row["changes"]}):
-            reason = "it says it reverts and changes what a promote delivered"
-        else:
-            continue
-        if any(_inverse(row["changes"]) <= history[later]["changes"]
-               for later, _, _ in entries[index + 1:]) or settled(sha, {sha}):
-            continue
-        touched = {path for path, _, _ in row["changes"]}
-        unsure.append((sha, reason, {c for c, i in at.items()
-                                     if i < index and len(history[c]["parents"]) == 1
-                                     and touched & {p for p, _, _ in history[c]["changes"]}}))
+    unsure = _unsaid(repo, release, history, entries, at, {r["sha"] for r in on if r["hits"]},
+                     cancelled, settled)
 
     wanted = set(hits).union(*(commits for _, _, commits in unsure))
     brought = _bringers(repo, (release, integration), wanted) if wanted else {}
