@@ -14,9 +14,9 @@ Stdlib only; the config and the actor are imported where a guarded write needs t
 from __future__ import annotations
 
 import os
-import re
 
 from quenching.specs.directory import ROLES
+from quenching.specs.parse.fields import has_email
 
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
 MODES = ("enforce", "warn", "off")
@@ -55,7 +55,6 @@ COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal ch
           "assign": ["assignees", "effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
-_EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
 
 
@@ -179,7 +178,7 @@ def check_override(role, reason, action: str, policy: dict) -> dict | None:
                    f"override it")
     if "\n" in reason or len(reason) > MAX_REASON:
         return bad(f"the reason is one line of at most {MAX_REASON} characters")
-    if _EMAIL.search(reason):
+    if has_email(reason):
         return bad("the reason goes to the activity feed, which never carries an e-mail")
     return None
 
