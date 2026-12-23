@@ -43,6 +43,16 @@ describe("a negação via permissão", () => {
     expect(event.message).toContain("--force-with-lease")
   })
 
+  it("nega o que pediria confirmação, nomeando o fluxo e a chamada", () => {
+    const root = repo("deny-consent")
+    for (const [command, call] of [["git push origin x", "/quenching-git push"], ["sh -c 'git branch -D x'", "/quenching-git cleanup"]]) {
+      const event = evaluation("bash", { metadata: { command, cwd: root } })
+      guard(environment(), root).evaluate(event)
+      expect(event.effect, command).toBe("deny")
+      for (const text of ["/quenching-git", call, "own terminal"]) expect(event.message).toContain(text)
+    }
+  })
+
   it("nega co-autoria de agente numa mensagem de commit", () => {
     const root = repo("deny-coauthor")
     const event = evaluation("bash", {
@@ -559,6 +569,7 @@ describe("cada parte que aperta falha sozinha", () => {
     expect(decision(ANSI)).toBe("deny")
     expect(decision("echo $'it\\'s' && git push -f origin main")).toBe("deny")
     expect(decision("echo $'it\\'s' && git fetch origin main")).toBe("allow")
+    expect(decision("echo $'it\\'s' && git push origin main")).toBe("ask")
   })
 
   it("a leitura ANSI-C que lança é descartada sozinha", () => {

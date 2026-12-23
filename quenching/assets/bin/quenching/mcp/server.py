@@ -112,6 +112,16 @@ def dump(payload) -> str:
 _TOOL_CALL = contextvars.ContextVar("quenching_tool_call", default=False)
 
 
+_SESSION = contextvars.ContextVar("quenching_session", default=None)
+
+
+def confirm(message: str) -> bool | None:
+    """`Session.confirm` of the tool call in course, for a verb that needs a person mid-run; None
+    outside one (the CLI), where there is nobody to ask."""
+    session = _SESSION.get()
+    return session.confirm(message) if session else None
+
+
 def in_tool_call() -> bool:
     """A verb running for a tool call, which only an agent makes."""
     return _TOOL_CALL.get()
@@ -286,7 +296,11 @@ def handle(message, root: str, session: Session | None, surface):
         name, args = params.get("name"), params.get("arguments") or {}
         if not isinstance(name, str) or not surface.has_tool(name) or not isinstance(args, dict):
             return _error(request_id, BAD_PARAMS, f"unknown tool or bad arguments: {name!r}")
-        payload, failed = surface.call_tool(name, args, root, session)
+        token = _SESSION.set(session)
+        try:
+            payload, failed = surface.call_tool(name, args, root, session)
+        finally:
+            _SESSION.reset(token)
         return _result(request_id, {"content": [{"type": "text", "text": dump(payload)}],
                                     "isError": failed})
     return _error(request_id, -32601, f"method not found: {method}")

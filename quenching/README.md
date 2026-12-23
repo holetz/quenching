@@ -681,6 +681,7 @@ them, and `cq deploy --target <repo> --check` reports drift in between.
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and
+`cq git release push <version>` sends the primary branch and the tag together, and
 `cq git release publish <version>` turns the pushed tag into the GitHub Release. See
 [`ci-cd/versioning-release.md`](../docs/standards/ci-cd/versioning-release.md) for the release
 contract.
