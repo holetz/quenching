@@ -618,6 +618,24 @@ class ProofFixtureTrees(unittest.TestCase):
                              {row.provider for row in rows})
             self.assertTrue(all(row.runs_gate for row in rows))
 
+    def test_an_azure_pipeline_in_any_folder_proves_with_what_its_templates_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = {
+                "azure_pipelines/check/pipeline.yml":
+                    "pr: [main]\nvariables:\n  PYTEST_ADDOPTS: --random-order\nsteps:\n- template: steps/run.yml\n",
+                "azure_pipelines/check/steps/run.yml": "steps:\n- script: pytest\n",
+                "azure_pipelines/release/pipeline.yml": "trigger: none\nsteps:\n- script: ./deploy\n",
+                "tests/fixtures/pipeline.yml": "steps:\n- script: pytest\n",
+            }
+            for relative, source in files.items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(source, encoding="utf-8")
+            rows = discover_ci(str(root))
+        self.assertEqual([("azure_pipelines/check/pipeline.yml", "azure-pipelines", True, True),
+                          ("azure_pipelines/release/pipeline.yml", "azure-pipelines", False, False)],
+                         [(row.path, row.provider, row.runs_gate, row.randomizes_order) for row in rows])
+
     def test_all_five_commands_refuse_to_execute_the_target_suite(self):
         from quenching.proof.cli import main
 

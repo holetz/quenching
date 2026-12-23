@@ -123,6 +123,17 @@ class ListingSurfaceTests(unittest.TestCase):
         for stale in ("workflow_dispatch", "apply enabled", "checkout of `develop`"):
             self.assertNotIn(stale, root_readme)
 
+    def test_no_merge_loses_its_develop_run_and_a_pr_still_cancels_the_older_one(self):
+        # A push tests only its own diff (base `github.event.before`) and a group keeps one pending
+        # run, so a push needs a group of its own; a PR keeps the group of its ref.
+        declared = (REPO_ROOT / ".github" / "workflows" / "ci-develop.yml").read_text(encoding="utf-8")
+        block = re.search(r"(?m)^concurrency:\n((?:  .*\n)+)", declared).group(1)
+        self.assertEqual(
+            "  group: ci-develop-${{ github.event_name == 'push' && github.sha || github.ref }}\n"
+            "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
+            block,
+        )
+
     def test_windows_job_fails_a_step_that_runs_zero_tests(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)
