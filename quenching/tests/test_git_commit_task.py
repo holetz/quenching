@@ -20,7 +20,6 @@ from quenching.git import main as git_main
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
-from quenching.git.slots import has_own_work
 
 SPEC = """---
 title: S
@@ -199,60 +198,107 @@ class Interrupted(CommitCase):
         self.assertEqual((130, self.head()), (code, out["sha"]), out)
         self.assertIn(f"--commit {self.head()}", out["retry"])
 
-    def test_the_reflog_still_reads_as_a_commit_of_the_branch(self):
-        git(self.repo, "checkout", "-qb", "plan/1-y")
-        code, _ = self.commit(*self.ARGS[:2])
-        self.assertEqual(0, code)
-        self.assertTrue(has_own_work(self.repo, "plan/1-y"))
-        entry = git(self.repo, "reflog", "show", "-1", "--format=%gs", "plan/1-y")
-        self.assertRegex(entry, rf"^commit \(quenching [0-9a-f]+\): {SUBJECT}$")
+    def assert_unclear(self, code, out):
+        self.assertEqual((1, "head-unclear", " "), (code, out["reason"], self.task()["state"]), out)
+        self.assertNotIn("sha", out)
+        self.assertNotIn("retry", out)
+        self.assertIn("git reflog", out["message"])
 
-    def test_the_first_commit_of_a_branch_reads_as_initial(self):
+    def reflog(self, ref="HEAD"):
+        return git(self.repo, "reflog", "show", "-1", "--format=%gs", ref)
+
+    def test_a_plain_commit_leaves_the_reflog_text_git_writes(self):
+        self.assertEqual(0, self.commit(*self.ARGS[:2])[0])
+        self.assertEqual(f"commit: {SUBJECT}", self.reflog())
+
+    def test_the_first_commit_of_a_branch_is_recognised(self):
         git(self.repo, "checkout", "-q", "--orphan", "fresh")
         git(self.repo, "rm", "-rq", "--cached", ".")
         code, out = self.commit(*self.ARGS[:2])
         self.assertEqual((0, self.head()), (code, out.get("sha")), out)
-        self.assertTrue(git(self.repo, "reflog", "show", "--format=%gs", "fresh")
-                        .startswith("commit (initial) (quenching "))
+        self.assertEqual(f"commit (initial): {SUBJECT}", self.reflog("fresh"))
 
-    def test_a_reset_a_hook_runs_is_not_taken_for_the_commit(self):
+    def test_a_merge_in_progress_is_recognised_with_its_parents(self):
+        git(self.repo, "checkout", "-qb", "side")
+        self.write("side.txt")
+        git(self.repo, "add", "side.txt")
+        git(self.repo, "commit", "-qm", "side")
+        git(self.repo, "checkout", "-q", "plan/1-x")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+        parents = f"{self.head()} {git(self.repo, 'rev-parse', 'side')}"
+        code, out = self.commit()
+        self.assertEqual((0, self.head()), (code, out.get("sha")), out)
+        self.assertEqual(parents, git(self.repo, "log", "-1", "--format=%P"))
+        self.assertEqual(f"commit (merge): {SUBJECT}", self.reflog())
+
+    def test_a_commit_a_post_commit_hook_amends_is_ticked_amended(self):
+        self.hook("post-commit", '[ -n "$AMENDING" ] || { echo b > b.txt; git add b.txt; '
+                                 'AMENDING=1 git commit -q --amend --no-edit; }')
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, self.head()), (code, out.get("sha")), out)
+        self.assertEqual(self.head(), self.task()["commit"])
+
+    def test_a_pre_commit_that_commits_and_refuses_is_unclear_and_keeps_the_index(self):
+        self.hook("pre-commit", f"{self.other_commit()}; exit 1")
+        self.assert_unclear(*self.commit(*self.ARGS))
+        self.assertIn("a.txt", git(self.repo, "ls-files"))
+
+    def test_another_commit_on_top_is_unclear(self):
+        self.hook("post-commit", self.other_commit())
+        self.assert_unclear(*self.commit(*self.ARGS))
+
+    def test_a_post_commit_reset_to_where_head_was_is_not_committed(self):
+        self.hook("post-commit", 'git reset -q --soft "HEAD~1"')
+        before = (self.head(), self.index())
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, " "), (code, self.task()["state"]), out)
+        self.assertIn("something undid it", out["message"])
+        self.assertEqual(before, (self.head(), self.index()))
+
+    def test_a_reset_past_where_head_was_is_unclear(self):
         self.write("seed.txt", "two\n")
         git(self.repo, "commit", "-qam", "second")
-        self.hook("pre-commit", 'git reset -q --soft "HEAD~1"')
-        code, out = self.commit(*self.ARGS)
-        self.assertEqual((1, " "), (code, self.task()["state"]), out)
-        self.assertNotIn("sha", out)
+        self.hook("post-commit", 'git reset -q --soft "HEAD~2"')
+        self.assert_unclear(*self.commit(*self.ARGS))
 
-    def test_another_commit_on_head_is_not_taken_for_this_one(self):
-        self.hook("post-commit", self.other_commit())
-        code, out = self.commit(*self.ARGS)
-        ours = git(self.repo, "rev-parse", "HEAD^")
-        self.assertEqual((0, ours, ["a.txt"]), (code, out["sha"], out["paths"]), out)
-        self.assertEqual(ours, self.task()["commit"])
+    def test_a_post_commit_checkout_is_unclear_and_keeps_its_reflog_text(self):
+        git(self.repo, "branch", "side")
+        for target in ("side", "-b copy"):
+            with self.subTest(target):
+                git(self.repo, "checkout", "-qf", "plan/1-x")
+                self.write("a.txt", f"{target}\n")
+                self.hook("post-commit", f"git checkout -q {target}")
+                self.assert_unclear(*self.commit(*self.ARGS))
+                self.assertEqual(f"checkout: moving from plan/1-x to {target.split()[-1]}",
+                                 self.reflog())
 
-    def test_head_moved_by_another_leaves_the_index_and_says_so(self):
-        self.hook("pre-commit", f"{self.other_commit()}; exit 1")
+    def test_a_replaced_subject_is_unclear(self):
+        self.hook("commit-msg", 'echo replaced > "$1"')
         code, out = self.commit(*self.ARGS)
-        self.assertEqual((1, " "), (code, self.task()["state"]), out)
-        self.assertNotIn("sha", out)
-        self.assertIn("index was not put back", out["message"])
-        self.assertIn("a.txt", git(self.repo, "ls-files"))
+        self.assert_unclear(code, out)
+        self.assertEqual(self.head(), out["headAfter"]["sha"])
 
     def test_a_head_that_cannot_be_read_leaves_the_index_and_says_so(self):
         self.hook("pre-commit", "exit 1")
-        with mock.patch("quenching.git.commit._head", side_effect=[self.head(), None]):
+        before = ("refs/heads/plan/1-x", self.head())
+        with mock.patch("quenching.git.commit._head", side_effect=[before, None]):
             code, out = self.commit(*self.ARGS)
-        self.assertEqual(1, code, out)
-        self.assertIn("HEAD could not be read", out["message"])
+        self.assert_unclear(code, out)
+        self.assertIn("is unreadable", out["message"])
         self.assertIn("a.txt", git(self.repo, "ls-files"))
 
-    def test_an_unreadable_sha_is_said_in_words_and_no_broken_call_is_offered(self):
-        with mock.patch("quenching.git.commit._landed", return_value=""):
-            code, out = self.commit(*self.ARGS)
-        self.assertEqual((1, "sha-unreadable", None), (code, out["reason"], out["sha"]), out)
-        self.assertNotIn("retry", out)
-        self.assertNotIn("--commit HEAD", out["message"])
-        self.assertIn("git reflog", out["message"])
+    def test_an_interrupt_before_the_commit_lands_puts_the_index_back(self):
+        real, before = subprocess.run, (self.head(), self.index())
+
+        def run(argv, *a, **k):
+            if argv[:2] == ["git", "commit"]:
+                raise KeyboardInterrupt
+            return real(argv, *a, **k)
+
+        with mock.patch("quenching.git.commit.subprocess.run", side_effect=run), \
+                self.assertRaises(KeyboardInterrupt):
+            self.commit(*self.ARGS)
+        self.assertEqual(before, (self.head(), self.index()))
 
 
 class Tick(CommitCase):
@@ -324,13 +370,6 @@ class Tick(CommitCase):
         self.assertIn(f"specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
                       out["retry"])
         self.assertIn("task 1.1 not ticked", out["message"])
-
-    def test_a_subject_a_hook_replaced_is_not_ticked(self):
-        self.hook("commit-msg", 'echo replaced > "$1"')
-        code, out = self.commit(*self.ARGS)
-        self.assertEqual((1, "subject-replaced", self.head()), (code, out["reason"], out["sha"]))
-        self.assertEqual(" ", self.task()["state"])
-        self.assertIn(f"--commit {self.head()}", out["retry"])
 
     def test_a_prefix_a_hook_adds_is_ticked_as_recorded(self):
         self.hook("commit-msg", 'sed -i.bak "1s/^/T-1 /" "$1"')

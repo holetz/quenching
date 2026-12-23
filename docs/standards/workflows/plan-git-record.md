@@ -102,7 +102,7 @@ is staged.
 | --- | --- | --- |
 | a refusal before the commit | 2 | HEAD, the index and the task as they were |
 | git or a hook rejects the commit | 1 | HEAD and the task as they were; the index put back byte for byte |
-| a hook replaced the subject (`subject-replaced`) | 1 | the commit; the task unticked, reported as a finding; `retry` ticks once it is settled |
+| HEAD moved some other way, or cannot be read (`head-unclear`) | 1 | nothing undone, nothing ticked; the payload says what HEAD was and is and how to look and tick |
 | the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks |
 | anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` ticks it |
 
@@ -131,10 +131,13 @@ accepted together or alone by the same `task --check`; neither is a replacement 
 
 ### Where each form can fail
 
-Whether the call committed is read from its own reflog entry, never from how `git commit` returned:
-the index goes back only when HEAD did not move. An interrupt after the commit answers as any other
-failure and exits 130; a sha git cannot give is said in words (`sha-unreadable`), with no call that
-guesses it.
+Whether the call committed is read from HEAD before and after, never from how `git commit` ended,
+and git runs with no environment or configuration of the call's own. Unmoved: nothing was committed
+and the index goes back. A commit on the same ref, with the old HEAD as first parent (every parent,
+in a merge) and the subject asked for, amended or not, is this call's. Anything else is
+`head-unclear`: a replaced subject, another commit, a reset, a checkout. An interrupt after the
+commit answers as any other failure and exits 130. Known limit: a concurrent commit with the same
+parent and subject cannot be told apart.
 
 A `commit-msg` hook that **replaces** the subject outright breaks a subject-anchored link; substring
 matching survives every hook that merely *adds*, which is nearly all of them. `/quenching-specs execute`
