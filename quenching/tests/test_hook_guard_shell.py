@@ -71,14 +71,20 @@ class ForcedPush(Repository):
 
     def test_a_lease_or_a_mention_passes(self):
         for command in ("git push --force-with-lease", "git push --force-with-lease=x origin x",
-                        "git push origin x", "git push -o ci.skip origin x",
-                        "git push --force-if-includes", 'echo "git push --force"',
+                        'echo "git push --force"',
                         "git commit -m 'never git push -f'", "ls # git push --force",
                         "cat <<'EOF'\ngit push --force\nEOF",
                         'git commit -m "$(cat <<\'EOF\'\nsay "no\ngit push -f\nEOF\n)"',
-                        "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
+                        ):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+    def test_a_push_outside_a_flow_is_warned_to_name_the_flow(self):
+        for command in ("git push origin x", "git push -o ci.skip origin x",
+                        "git push --force-if-includes",
+                        "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "/quenching-git push")
 
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
@@ -627,7 +633,11 @@ class SelectivePromotion(Repository):
                             f'{create} --title "a {{b,c}} * \\$(d) # e" --body-file body.md',
                             f"{create} --title t # it's $(x) {{a,b}}"):
                 with self.subTest(command=command):
-                    self.assertSilent(command)
+                    # a push without a lease warns (2628); neither shape is refused
+                    if command.startswith(("git push &&", "git push -u")):
+                        self.assertWarned(command, "/quenching-git push")
+                    else:
+                        self.assertSilent(command)
 
     def test_a_text_that_bash_rewrites_denies(self):
         self.clean()
@@ -720,11 +730,16 @@ class BranchNames(Repository):
                 self.assertWarned(command, "branchPattern")
 
     def test_a_matching_branch_or_no_creation_is_silent(self):
-        for command in ("git checkout -b plan/8-y", "git switch develop", "git branch -d fix/x",
+        for command in ("git checkout -b plan/8-y", "git switch develop",
                         "git branch --list 'fix/*'", "git branch 2>/dev/null", "git branch",
                         "git checkout -b $NAME", 'echo "git checkout -b fix/x"'):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+    def test_deleting_a_branch_is_warned_to_name_the_flow(self):
+        for command in ("git branch -d fix/x", "git branch -D fix/x", "git branch --delete fix/x"):
+            with self.subTest(command=command):
+                self.assertWarned(command, "/quenching-git cleanup")
 
     def test_it_is_opt_in(self):
         self.declare(FLOW)
