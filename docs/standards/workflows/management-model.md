@@ -304,7 +304,13 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   stands, both stay in the history and the sync warns.
 - **An older `cq`** does not see a migrated milestone (`sp-unknown-milestone`, visible on purpose)
   and may recreate the entry: the element still wins and `cq specs doctor` warns `sp-milestone-both`.
-  An element that is no JSON object is not read (`sp-element-unreadable`).
+  The write that drops the entry records each value of it that differs from the element: a `history`
+  row (`from` the entry's, `to` the element's) and `replaced` in the answer. `--remove` discards the
+  milestone whole and records nothing. An element that is no JSON object is not read
+  (`sp-element-unreadable`).
+- **A refused read is said.** The config loader answers without what it could not read, and the
+  answer says so: `storeRead` on the payload, a warning on stderr, `sp-store-read-refused` in
+  `doctor` and a warning in `cq config show --effective`, until a later fetch answers.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
