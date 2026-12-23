@@ -622,6 +622,55 @@ class Audit(RepoCase):
         self.assertTrue(payload["reflog"]["head"])
         self.assertNotIn("gate", payload)
 
+    def _audit_branch(self, *argv: str) -> dict:
+        return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main", *argv)
+
+    def test_branch_omitted_or_head_reads_the_worktree_checkout(self):
+        for argv in ((), ("--branch", "HEAD")):
+            with self.subTest(argv=argv):
+                payload = self._audit_branch(*argv)
+                self.assertEqual(payload["branch"], {"ref": "spec/1", "sha": self.sha,
+                                                     "source": "worktree", "checkedOut": "spec/1"})
+                self.assertEqual(payload["changed"], ["b.txt"])
+                self.assertTrue(payload["reflog"]["branch"])
+
+    def test_a_named_branch_is_audited_even_when_another_is_checked_out(self):
+        _run(self.repo, "branch", "other", "main")
+        for name, sha in (("spec/1", self.sha), ("other", _sha(self.repo, "main"))):
+            with self.subTest(name=name):
+                payload = self._audit_branch("--branch", name)
+                self.assertEqual(payload["branch"], {"ref": name, "sha": sha, "source": "named",
+                                                     "checkedOut": "spec/1"})
+
+    def test_the_text_output_says_the_branch_and_who_chose_it(self):
+        base = [sys.executable, CQ, "git", "audit", "--worktree", self.wt, "--base", "main"]
+        for argv, said in (((), "read from the worktree"), (("--branch", "spec/1"), "named by the caller")):
+            out = subprocess.run([*base, *argv], cwd=self.repo, capture_output=True, text=True,
+                                 check=True).stdout
+            self.assertIn("branch: spec/1", out)
+            self.assertIn(said, out)
+
+    def test_a_detached_head_is_refused_with_its_own_code(self):
+        _run(self.wt, "checkout", "-q", "--detach")
+        for argv in ((), ("--branch", "HEAD")):
+            proc = self._audit("--worktree", self.wt, "--base", "main", *argv)
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertEqual(json.loads(proc.stdout)["code"], "audit-head-detached")
+        named = self._audit_branch("--branch", "spec/1")
+        self.assertIsNone(named["branch"]["checkedOut"])
+
+    def test_a_refused_name_shows_the_branch_checked_out(self):
+        for name in ("?", "__", "plan/353", ""):
+            with self.subTest(name=name):
+                proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", name)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                payload = json.loads(proc.stdout)
+                self.assertEqual(payload["code"], "audit-ref-invalid")
+                self.assertIn("checked out: spec/1", payload["message"])
+        _run(self.wt, "checkout", "-q", "--detach")
+        proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "__")
+        self.assertIn("detached HEAD", json.loads(proc.stdout)["message"])
+
     def test_reflog_drops_a_reset_that_moved_nothing_and_keeps_a_real_one(self):
         pathlib.Path(self.wt, "b.txt").write_text("changed\n", encoding="utf-8")
         _run(self.wt, "reset", "-q", "--hard", "HEAD")  # moves nothing, like `git merge --abort`
