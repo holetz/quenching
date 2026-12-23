@@ -92,6 +92,16 @@ class WhatIsOn(Release):
         self.assertEqual((["select", "test", "promote", "return"], "select"),
                          (self.enabled(payload), payload["next"]))
 
+    def test_the_run_command_carries_the_id_of_a_known_release_only(self):
+        self.configure(INTEGRATION, {"run": "make tests R={id} D=$HOME/{ids}"})
+        self.member(11)
+        settings = self.status("11")["settings"]
+        self.assertEqual(("make tests R=11 D=$HOME/{ids}", None),
+                         (settings["run"], settings.get("templates")))
+        settings = self.status()["settings"]
+        self.assertEqual((None, {"run": "make tests R={id} D=$HOME/{ids}"}),
+                         (settings["run"], settings["templates"]))
+
     def test_the_declared_publish_wins_over_the_changelog(self):
         self.configure(INTEGRATION, {"publish": True})
         self.assertIn("publish", self.enabled(self.status()))

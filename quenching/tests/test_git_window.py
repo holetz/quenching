@@ -109,6 +109,24 @@ class TheRef(WindowRepo):
         self.assertEqual({"generated": ["gen/**"], "ignore": ["shared/**", "reg.yml"]},
                          shown["notCompared"])
 
+    def test_show_fills_the_id_of_the_open_release_and_only_then(self):
+        commands = {"open": "make shadow R={id}", "close": "make unshadow R={id}"}
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
+        absent = ({"open": None, "close": None}, commands)
+        shown = self.cq("window", "show")[1]
+        self.assertEqual(absent, (shown["commands"], shown["templates"]))
+        self.open()
+        shown = self.cq("window", "show")[1]
+        self.assertEqual({"open": "make shadow R=90", "close": "make unshadow R=90"},
+                         shown["commands"])
+        self.assertNotIn("templates", shown)
+        for ident in ("90;id", "abc", "\u0663"):   # the ref comes from the remote
+            document = {"spec": ident, "members": ["11"], "files": []}
+            self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
+                                         window._remote_sha(self.repo)))
+            shown = self.cq("window", "show")[1]
+            self.assertEqual(absent, (shown["commands"], shown["templates"]), ident)
+
     def test_a_malformed_ignore_opens_no_window(self):
         self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
         code, result = self.open()

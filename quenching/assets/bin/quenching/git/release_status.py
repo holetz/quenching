@@ -46,7 +46,7 @@ from quenching.specs.commands.testcost import ARTIFACT
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import RELEASE_TITLE, parse_items
 from quenching.specs.parse.records import record_of
-from quenching.specs.selective import load_release_stages
+from quenching.specs.selective import load_release_stages, release_commands
 
 
 class StatusRefusal(Exception):
@@ -294,13 +294,15 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
         done = on and reached and own
         reached = reached and (done or not on)
         stages.append({"name": name, "enabled": on, "why": why, "done": done, "signal": seen})
+    run, templates = release_commands({"run": config["run"]},
+                                      str(conductor["info"]["id"]) if conductor else None)
+    settings = {k: config[k] for k in ("testIndex", "executorRoot", "workItemType")} | run
     return {"ok": not findings, "spec": spec,
             "members": conductor["members"] if conductor else [],
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],
             "releaseBranch": flow["releaseBranch"], "stages": stages,
             "next": next((s["name"] for s in stages if s["enabled"] and not s["done"]), None),
-            "settings": {k: config[k] for k in ("testIndex", "executorRoot", "run",
-                                                "workItemType")},
+            "settings": settings | ({"templates": templates} if templates else {}),
             "findings": findings}
 
 

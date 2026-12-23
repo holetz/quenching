@@ -37,7 +37,8 @@ from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_tex
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
-from quenching.specs.selective import WINDOW_COMMANDS, load_release_window
+from quenching.specs.selective import (WINDOW_COMMANDS, load_release_window,
+                                         release_commands)
 
 REF = "refs/quenching/release-window"
 FILE = "window.json"
@@ -410,8 +411,12 @@ def _show(args, repo: str) -> int:
     human = ("no release window open" if window is None else
              f"release {window['spec']} · members {', '.join(window['members'])} · since "
              f"{window.get('openedAt')} · {window.get('openedBy')}")
+    commands, templates = release_commands(
+        {k: declared[k] for k in WINDOW_COMMANDS} if declared else {},
+        window and window["spec"])
     emit(args.json, {"ok": True, "open": window is not None, "window": window,
-                     "commands": declared and {k: declared[k] for k in WINDOW_COMMANDS},
+                     "commands": commands if declared else None,
+                     **({"templates": templates} if templates else {}),
                      "notCompared": globs},
          f"{human}\nnot compared: {', '.join(globs['generated'] + globs['ignore']) or 'none'}")
     return OK
