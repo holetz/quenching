@@ -86,6 +86,17 @@ _NAMED_SECRETS = (
     re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
                r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
 )
+# The whole of a password the patterns above cut at a blank or a quote. Read on the text as it
+# came: run after them, or before them, one match would take the word another needs.
+_WHOLE_PASSWORDS = (
+    # Between quotes, to the closing one or the end of the line. One that opens with a blank and
+    # never closes is the closing quote of `'password='`.
+    re.compile(r"""(?i)(password[=:][ \t]*")(?![<$*{])(?![ \t][^"\n]*$)(?:\\.|[^"\\\n])+""", re.M),
+    re.compile(r"""(?i)(password[=:][ \t]*')(?![<$*{])(?![ \t][^'\n]*$)(?:\\.|[^'\\\n])+""", re.M),
+    # After a blank with no quote, the value needs a digit or a symbol, so prose stays.
+    re.compile(r"""(?i)(password[=:][ \t]+)(?![<$*{"'])"""
+               r"""(?=(?:[^\W\d_]|[.,:!?()\[\]-])*(?![^\W\d_])[^.,:!?()\[\]\s"'&;-])[^\s"'&;]+"""),
+)
 
 
 class DenylistMissing(Exception):
@@ -237,6 +248,8 @@ def secret_mask(text: str) -> tuple[str, bytearray]:
     filled = text
     for pattern in (*_BARE_TOKENS.values(), *_NAMED_SECRETS):
         filled = pattern.sub(fill, filled)
+    for pattern in _WHOLE_PASSWORDS:
+        pattern.sub(fill, text)     # only `hidden` is wanted
     return filled, hidden
 
 

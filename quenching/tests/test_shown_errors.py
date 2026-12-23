@@ -127,6 +127,23 @@ class BareTokens(unittest.TestCase):
         # A login that takes the word the mask needs shows nothing the mask hid.
         self.assertNotIn(value, shown_error(f"https://password=@{value}"))
 
+    def test_a_password_after_a_blank_or_between_quotes_is_hidden_whole(self):
+        value = "Zq7" * 4
+        for head in ("password: ", "password= ", "PGPASSWORD:\t"):
+            self.assertEqual(f"{head}*** rest", shown_error(f"{head}{value} rest"))
+        self.assertEqual("password: *** rest", shown_error("password: kx#vw rest"))
+        for quote in "\"'":
+            said = shown_error(f"password={quote}um {value} &; dois{quote} rest")
+            self.assertEqual(f"password={quote}***{quote} rest", said)
+            self.assertEqual(f"password: {quote}***{quote}", shown_error(f"password: {quote}um dois{quote}"))
+            self.assertEqual(f"password={quote}***", shown_error(f"password={quote}um {value}"))
+        self.assertNotIn(value, shown_error(f'password="a \\" {value}" rest'))
+        # A quoted value that holds `password=` does not hide the one that follows it.
+        self.assertNotIn(value, shown_error(f'password="abc password="{value}"'))
+        for text in ("password: não informado", "password: (empty)", "password: <value>",
+                     'password: "$VAR"', "'password=' is not set", "password: ***"):
+            self.assertEqual(text, shown_error(text))
+
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
         def took(text):
             best = float("inf")
@@ -139,7 +156,9 @@ class BareTokens(unittest.TestCase):
         for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
                            ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
                            ("", "a_"), ("", "ghp_-"), ("", "password="), ("https://", "a"),
-                           ("https://a:password:", "a"), ("", "authorization:"),
+                           ("https://a:password:", "a"),
+                           ("password:", " "), ("password: ", "a"), ("", "password: a "), ("", "password=\""),
+                           ("", "password: 'x "), ("password=\"", "\\"), ("", "password=\" "), ("", "authorization:"),
                            ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
                 short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
