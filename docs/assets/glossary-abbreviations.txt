@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 66e40cee76518958321b4f5badb33872451bfe70c1ec8bb4cf0eb4dd4055674f -->
+<!-- source_sha256: 9441caefe2dc3b413939fa92b9b9dd7f3c6681f73de6b1a62dbeb38fc11f981d -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -109,6 +109,8 @@
 *[integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
 *[Inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
 *[inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
+*[Key result]: what an objective expects from a spec that contributes to it: a measure (a number in a fixed unit) or a participation (the link alone), with when a spec counts written for the agent that concludes it.
+*[key result]: what an objective expects from a spec that contributes to it: a measure (a number in a fixed unit) or a participation (the link alone), with when a spec counts written for the agent that concludes it.
 *[Language declaration]: the single line on a repo's
 *[language declaration]: the single line on a repo's
 *[Layer]: a declared, disjoint slice of a test suite whose reach and wall-clock budget describe what kind of verification it provides.
@@ -130,6 +132,7 @@
 *[moment]: the point on a spec's timeline a canonical section is read at, one value per section: decision (the human, weighing whether to build), build (the executor), close (/quenching-specs conclude).
 *[Normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
 *[normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
+<!-- explicit glossary abbr fallback: Objective (OKR) -->
 *[OKF]: Open Knowledge Format, the fixed-shape /docs/ bundle (homes, index.md listings, typed concept docs) this plugin ships and validates.
 *[Ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.
 *[ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.

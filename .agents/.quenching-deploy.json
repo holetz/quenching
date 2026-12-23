@@ -506,6 +506,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/next.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/okrs.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/output.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/parallel.py": "source",
@@ -563,6 +565,8 @@
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/milestone_scope.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/okrs.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/__init__.py": "source",
 

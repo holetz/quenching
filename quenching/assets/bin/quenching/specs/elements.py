@@ -18,7 +18,9 @@ import json
 import re
 
 ELEMENTS_ROOT = "specs/artifacts"
-KINDS = {"milestone": "_milestones"}
+KINDS = {"milestone": "_milestones", "okr": "_okrs"}
+# The list fields joined item by item, on the `id` of each item, instead of taken whole.
+KEYED = ("keyResults",)
 # An id is a file name: what `ARTIFACT_NAME` admits, less the room `.json` takes.
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
 _SUFFIX = ".json"
@@ -62,6 +64,36 @@ def render(element: dict) -> str:
     return json.dumps(element, indent=2, ensure_ascii=False) + "\n"
 
 
+def _by_id(value) -> dict | None:
+    """`{id: item}` of a list of objects with distinct ids ({} for None), or None for any other
+    value, which is then treated as a plain field."""
+    if value is None:
+        return {}
+    if not isinstance(value, list):
+        return None
+    out = {item["id"]: item for item in value
+           if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    return out if len(out) == len(value) else None
+
+
+def _moves(field: str, old, new) -> list[tuple]:
+    """The `(name, from, to)` changes of one field: the field itself, or, for a keyed list, one
+    per item added or removed (`field.id`) and per item field changed (`field.id.name`)."""
+    was, now = (_by_id(old), _by_id(new)) if field in KEYED else (None, None)
+    if was is None or now is None:
+        return [(field, old, new)]
+    moves = []
+    for ident in {**was, **now}:
+        a, b = was.get(ident), now.get(ident)
+        if a is None or b is None:
+            if a != b:
+                moves.append((f"{field}.{ident}", a, b))
+            continue
+        moves += [(f"{field}.{ident}.{name}", a.get(name), b.get(name))
+                  for name in {**a, **b} if a.get(name) != b.get(name)]
+    return moves
+
+
 def revise(before: dict, changes: dict, *, at: str, actor: str | None, agent: bool,
            why: str | None = None) -> tuple[dict, dict]:
     """`(element, replaced)`: `before` with `changes` applied (None clears a field), one history
@@ -78,10 +110,11 @@ def revise(before: dict, changes: dict, *, at: str, actor: str | None, agent: bo
             out.pop(field, None)
         else:
             out[field] = value
-        if old is not None:
-            replaced[field] = old
-        history.append({"at": at, "actor": actor, "agent": agent, "field": field, "from": old,
-                        "to": value, "why": why})
+        for name, was, now in _moves(field, old, value):
+            if was is not None:
+                replaced[name] = was
+            history.append({"at": at, "actor": actor, "agent": agent, "field": name,
+                            "from": was, "to": now, "why": why})
     if history:
         out["history"] = history
     return out, replaced
@@ -115,22 +148,45 @@ def _union(*histories) -> list:
                   key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")
 
 
-def merge(base: dict | None, mine: dict, theirs: dict) -> tuple[dict, list[dict]]:
-    """`(element, conflicts)` of two writes over `base` (None when both created it), field by
-    field: the side that changed a field wins; when both did, `mine` wins and the conflict names
-    the value it replaced. `history` is the union of the rows of both."""
-    base = base or {}
+def _pick(name: str, was, held, now, conflicts: list[dict]):
+    """The value of one field two writers hold: the side that changed it wins; when both did,
+    `held` wins and the conflict names the value it replaced."""
+    if held != was and now != was and held != now:
+        conflicts.append({"field": name, "kept": held, "replaced": now})
+    return now if held == was else held
+
+
+def _join(base: dict, mine: dict, theirs: dict, prefix: str, conflicts: list[dict]) -> dict:
     out: dict = {}
-    conflicts: list[dict] = []
     for field in {**theirs, **mine}:
         if field == "history":
             continue
         was, held, now = base.get(field), mine.get(field), theirs.get(field)
-        value = now if held == was else held
-        if held != was and now != was and held != now:
-            conflicts.append({"field": field, "kept": held, "replaced": now})
+        sides = [_by_id(v) for v in (was, held, now)] if field in KEYED else [None]
+        if all(side is not None for side in sides):
+            old, ours, other = sides
+            value = []
+            for ident in {**other, **ours}:
+                a, b, c = old.get(ident), ours.get(ident), other.get(ident)
+                name = f"{prefix}{field}.{ident}"
+                item = (_join(a or {}, b, c, name + ".", conflicts)
+                        if b is not None and c is not None else _pick(name, a, b, c, conflicts))
+                if item is not None:
+                    value.append(item)
+        else:
+            value = _pick(prefix + field, was, held, now, conflicts)
         if value is not None:
             out[field] = value
+    return out
+
+
+def merge(base: dict | None, mine: dict, theirs: dict) -> tuple[dict, list[dict]]:
+    """`(element, conflicts)` of two writes over `base` (None when both created it), field by
+    field (`_pick`), and item by item inside a `KEYED` list, so two writers of different items
+    keep both. `history` is the union of the rows of both."""
+    base = base or {}
+    conflicts: list[dict] = []
+    out = _join(base, mine, theirs, "", conflicts)
     history = _union(base.get("history"), theirs.get("history"), mine.get("history"))
     if history:
         out["history"] = history
