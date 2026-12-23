@@ -12,6 +12,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.git import azure_pull, pull
+from _tools import fake_sleep
 
 
 URL = "https://dev.azure.com/org/Some%20Project/_git/repo/pullrequest/226343"
@@ -195,14 +196,14 @@ class AzureMergeTests(unittest.TestCase):
     def test_pending_policies_are_polled_before_writing(self):
         answers = iter([("pending", ["gate"], ""), ("green", [], "")])
         with mock.patch.object(azure_pull, "_checks", side_effect=lambda *args: next(answers)), \
-                mock.patch.object(azure_pull.time, "sleep") as sleep, \
+                fake_sleep(azure_pull) as sleep, \
                 contextlib.redirect_stderr(io.StringIO()):
             code, result = self.run_merge(wait=60)
         self.assertEqual(code, 0, result)
         sleep.assert_called_once_with(azure_pull.POLL_S)
 
     def test_asynchronous_completion_is_polled_until_confirmed(self):
-        with mock.patch.object(azure_pull.time, "sleep") as sleep:
+        with fake_sleep(azure_pull) as sleep:
             code, result = self.run_merge(wait=60, prs=[PR, PR,
                 {**PR, "mergeStatus": "queued"}, {**PR, "status": "completed"}])
         self.assertEqual(code, 0, result)
