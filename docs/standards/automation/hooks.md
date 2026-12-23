@@ -696,12 +696,12 @@ this standard is the repo-side projection of it. An unparseable `settings*.json`
 
 ## Git outside a flow warns
 
-The flows call git through the MCP server (`git_external`, a subprocess of the server), never through the model's shell. A `git push`, a `git branch -d` or a `git commit -a` that reaches `guard-shell` is therefore outside a flow by construction, and the hook needs no signal to tell. Each is **warned, never blocked** (warn by default; block by consent), through the same `warns` channel as the other `guard-shell` warnings (`systemMessage` plus `additionalContext`), so the text reaches the model at the moment of the action:
+The flows call git through the MCP server (`git_external`, a subprocess of the server), with a few steps that run it in the model's shell: the release publish (`QUENCHING_RELEASE=1 git push`), the lease push of `/quenching-git push` and the branch delete offered for an abandoned spec. `guard-shell` keeps no flow state, so a `git push`, a `git branch -d` or a `git commit -a` that reaches it is taken as outside a flow. Of those steps, the release push says so in its own command and is silent, the lease push takes no warning, and the abandoned-branch delete is warned. Each is **warned, never blocked** (warn by default; block by consent), through the same `warns` channel as the other `guard-shell` warnings (`systemMessage` plus `additionalContext`), so the text reaches the model at the moment of the action:
 
 | Call | Warning points to |
 | --- | --- |
-| `git push` with no force form and no `--force-with-lease` | `/quenching-git push`, or `/quenching-git pr-create` to open a PR: a push runs only when the request names it |
-| `git branch -d`, `-D`, `--delete` (grouped or abbreviated included) | `/quenching-git cleanup`, only when named; never `-D` |
+| `git push` with no force form and no `--force-with-lease`, except a dry run (`-n`, `--dry-run`), a help call (`-h`, `--help`) and one prefixed `QUENCHING_RELEASE=1` | `/quenching-git push`, or `/quenching-git pr-create` to open a PR: a push runs only when the request names it |
+| `git branch -d`, `-D`, `--delete` (grouped or abbreviated included; a `d` inside the attached value of `-u` or `-t` does not count) | `/quenching-git cleanup`, only when named; never `-D` |
 | `git commit -a`, `--all` (a short cluster holding `a` before a value letter, as `-am`) | `/quenching-git commit`: a commit takes only the index |
 
 The three texts are byte-stable (they are in the cached prefix) and identical in `guard-shell.py` and in `judgeGit` of `integrations/opencode-guard/src/judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both. A forced push stays a denial, and `cq git push` is no `git` call, so neither takes the new warning.

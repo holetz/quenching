@@ -933,6 +933,42 @@ COMMIT_VALUE_OPTIONS = ("--message", "--file", "--author", "--date", "--reuse-me
                         "--reedit-message", "--fixup", "--squash", "--template", "--cleanup")
 
 
+PUSH_VALUE_OPTIONS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
+
+
+def publishes_nothing(args: list[str]) -> bool:
+    """A `git push` that is a dry run or only asks for help. Anything not read for sure (an
+    expansion, an unknown short letter) is taken as a push that publishes."""
+    if any("$" in arg or "`" in arg for arg in args):
+        return False
+    dry = skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg in ("-h", "--help"):
+            return True
+        elif arg.startswith("--"):
+            name, equals, _ = arg.partition("=")
+            if not equals and len(name) >= 5 and "--dry-run".startswith(name):
+                dry = True
+            elif len(name) >= 6 and "--no-dry-run".startswith(name):
+                dry = False
+            elif not equals:
+                skip = any(option.startswith(name) for option in PUSH_VALUE_OPTIONS)
+        elif arg.startswith("-"):
+            for index, letter in enumerate(arg[1:], 1):
+                if letter == "n":
+                    dry = True
+                elif letter == "o":
+                    skip = index == len(arg) - 1
+                    break
+                elif letter not in "vqdfu46":
+                    return False
+    return dry
+
+
 def unleased_push(args: list[str]) -> bool:
     """A push with no force-with-lease form: the call the request must have named."""
     for arg in args:
@@ -952,8 +988,12 @@ def deletes_branch(args: list[str]) -> bool:
         if arg.startswith("--"):
             if len(arg) >= 4 and "--delete".startswith(arg):
                 return True
-        elif arg.startswith("-") and set(arg[1:]) & {"d", "D"}:
-            return True
+        elif arg.startswith("-"):
+            for letter in arg[1:]:
+                if letter in "dD":
+                    return True
+                if letter in "ut":  # the rest of the cluster is this option's value
+                    break
     return False
 
 
@@ -980,7 +1020,7 @@ def commits_all(args: list[str]) -> bool:
     return False
 
 
-def judge_git(call, found: dict) -> None:
+def judge_git(call, found: dict, release: bool = False) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
@@ -993,7 +1033,8 @@ def judge_git(call, found: dict) -> None:
                              "every ref, which `git push --mirror` is denied for: add the remote "
                              "without `--mirror` (or `--mirror=fetch`) and push with "
                              "`--force-with-lease`.")
-    if subcommand == "push" and not forces_push(args) and unleased_push(args):
+    if (subcommand == "push" and not release and not forces_push(args) and unleased_push(args)
+            and not publishes_nothing(args)):
         found["warn"].append(PUSH_WARNING)
     if subcommand == "branch" and deletes_branch(args):
         found["warn"].append(BRANCH_DELETE_WARNING)
@@ -1698,7 +1739,8 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         check()
         settled = following and in_place(raw)
         following = following and plain_push(raw)
-        words = command_words(without_redirects(raw))
+        stripped = without_redirects(raw)
+        words = command_words(stripped)
         if words[:1] == ["cd"] and len(words) > 1:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
@@ -1708,7 +1750,10 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
-            judge_git(call, found)
+            # the publish step of `/quenching-git release`: a flow's own push
+            exported = [word for word in stripped[:len(stripped) - len(words)]
+                        if word.startswith("QUENCHING_RELEASE=")]
+            judge_git(call, found, release=exported[-1:] == ["QUENCHING_RELEASE=1"])
         judge_braces(words, directory, found)
         args = gh_call(words)
         if args:
