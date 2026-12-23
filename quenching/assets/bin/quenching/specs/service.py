@@ -14,7 +14,7 @@ from __future__ import annotations
 import datetime as _dt
 
 from quenching.specs import iterations as _iterations
-from quenching.specs.iterations import _day, _text, spec_plan
+from quenching.specs.iterations import _day, _text, spec_plan, unread_milestone
 
 CLASSES = ("expedite", "fixed-date", "standard", "intangible")
 DEFAULT_CLASS = "standard"
@@ -94,7 +94,9 @@ def effective_due(info: dict, cfg: dict, day: str | None = None, scope=None) -> 
         why = scope.for_spec(info.get("id")).get(plan["milestone"]) if scope else None
         return {"due": plan["milestoneDue"], "dueVia": "milestone",
                 "dueMilestone": plan["milestone"], "dueReason": why["via"] if why else "direct"}
-    return {"due": None, "dueVia": None, "dueMilestone": None, "dueReason": None}
+    unread = any(unread_milestone(m, cfg) for m in plan["milestones"])
+    return {"due": None, "dueVia": None, "dueMilestone": None,
+            "dueReason": "milestone-unread" if unread else None}
 
 
 def days_between(start: str, end: str) -> int:
@@ -208,6 +210,8 @@ def rank_reason(service: dict, policy: dict) -> str:
                else "") \
             + (f" ({service['dueReason']})" if service.get("dueReason") not in (None, "direct")
                else "")
+    elif service.get("dueReason") == "milestone-unread":
+        when = "due unknown (a milestone could not be read)"
     if service["wsjf"] is not None:
         value = (f"WSJF {service['wsjf']} = {service['costOfDelay']}/{service['jobSize']} "
                  f"({service['jobSizeVia']})")
@@ -224,4 +228,6 @@ def rank_reason(service: dict, policy: dict) -> str:
         lead = f"intangible aged {service['ageDays']}d"
     elif lead == "fixed-date":
         lead = f"fixed-date {when}" if when else "fixed-date with no due"
+    if when and not due and service["classOfService"] != "fixed-date":
+        lead += f", {when}"
     return f"{lead}; {value}"

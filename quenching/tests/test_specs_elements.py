@@ -353,6 +353,28 @@ class Reads(store.GitStoreFixture):
         self.assertIn("clone the repository again", said["storeRead"]["message"])
         self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
 
+    def test_no_message_contradicts_the_notice_of_an_unreadable_milestone(self):
+        path = self._repo("a")
+        self._cli(path, "new", "one", "--title", "One")
+        _set(GitBackend(path), due="2027-01-01")
+        self._cli(path, "milestone", "1", "r1")
+        self._cli(path, "service", "1", "fixed-date")
+        self._cli(path, "push")
+        self._lose(path, PATH)
+        code, said = self._cli(path, "forecast", "--milestone", "r1")
+        self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
+        self.assertIn("could not be read", said["message"])
+        _, said = self._cli(path, "rank")
+        row = said["specs"][0]
+        self.assertEqual("milestone-unread", row["service"]["dueReason"])
+        self.assertIn("due unknown", row["reason"])
+        self.assertNotIn("no due", row["reason"])
+        _, said = self._cli(path, "doctor")
+        found = {f["code"]: f for f in said["findings"]}
+        self.assertIn("git fetch --refetch origin quenching",
+                      found["sp-store-read-refused"]["remedy"])
+        self.assertIn("unknown", found["sp-fixed-date-no-due"]["message"])
+
     def test_no_error_of_the_store_shows_the_home_directory(self):
         path = self._repo("a")
         _set(GitBackend(path), due="2027-01-01")

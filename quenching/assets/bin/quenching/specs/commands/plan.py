@@ -22,7 +22,7 @@ from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
-                                        spec_plan)
+                                        spec_plan, unread_milestone)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.roles import is_agent_run
@@ -39,7 +39,7 @@ def _refuse(args, out: Emitter, code: str, message: str, **extra) -> int:
 def unknown(field: str, value: str, cfg: dict) -> dict:
     """The refusal for an id `specs.milestones` does not declare."""
     known = [i["id"] for i in cfg.get(f"{field}s") or []]
-    if any(i.get("code") == "sp-store-read-refused" for i in cfg.get("planIssues") or []):
+    if field == "milestone" and unread_milestone(value, cfg):
         why = ("could not be read from the store — the read was refused (see `storeRead`), so "
                "it may exist and nothing was written")
     else:
