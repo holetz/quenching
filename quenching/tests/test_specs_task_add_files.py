@@ -76,5 +76,38 @@ class AddFiles(_Workspace):
                                     "--file=src/d.py", "--file=src/e.py"])
 
 
+class TheFrozenRefusalHandsTheCall(_Workspace):
+    spec_text = SPEC
+
+    def rewrite(self, old, new):
+        self.write_spec(SPEC)
+        tasks = self.run_section(heading="Tasks")[1]["body"]
+        return self.run_section(heading="Tasks", write=True, stdin=tasks.replace(old, new))[1]
+
+    def test_only_added_files(self):
+        obj = self.rewrite("files: src/a.py", "files: src/a.py, src/d.py")
+        self.assertEqual(obj["code"], "sp-tasks-frozen")
+        self.assertEqual(obj["calls"], [{"verb": "task", "spec": 1, "action": "add-files",
+                                         "task": "2.1", "files": ["src/d.py"],
+                                         "reason": "<why>"}])
+        self.assertIn('action="add-files"', obj["message"])
+
+    def test_added_files_on_an_inline_declaration(self):
+        obj = self.rewrite("files: docs/x.md", "files: docs/x.md, docs/y.md")
+        self.assertEqual([c["files"] for c in obj["calls"]], [["docs/y.md"]])
+
+    def test_anything_else_gets_no_call(self):
+        for label, old, new in (
+                ("removed", "files: src/a.py", "files: src/d.py"),
+                ("verify too", "files: src/a.py\n      verify: python -m unittest",
+                 "files: src/a.py, src/d.py\n      verify: true"),
+                ("checked", "files: src/b.py", "files: src/b.py, src/d.py"),
+                ("wide", "files: src/a.py", "files: src/a.py, **")):
+            with self.subTest(label):
+                obj = self.rewrite(old, new)
+                self.assertEqual(obj["code"], "sp-tasks-frozen")
+                self.assertNotIn("calls", obj)
+
+
 if __name__ == "__main__":
     unittest.main()
