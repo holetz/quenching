@@ -138,8 +138,9 @@ RULES: tuple[Rule, ...] = (
          ("test_readme_surface", "test_deploy*", "test_specs_release", "test_opensource_controls",
           "test_public_readiness")),
     Rule(("AGENTS.md",), ("test_deploy", "test_components_migrate")),
-    # Only this test opens the real file; the leak gate and the citation check run in every scope.
-    Rule(("CHANGELOG.md",), ("test_study_material",)),
+    # Only this test opens the real changelog and none opens a fragment; the leak gate and the
+    # citation check run in every scope.
+    Rule(("CHANGELOG.md", "changelog.d/"), ("test_study_material",)),
     Rule(("docs/",), ("test_surface_listings",)),
     Rule((".github/",), ("test_proof", "test_public_readiness", "test_opensource_controls")),
     Rule(("scripts/",),

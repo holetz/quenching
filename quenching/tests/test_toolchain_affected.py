@@ -88,21 +88,23 @@ class Selection(unittest.TestCase):
         self.assertTrue(got.complete)
         self.assertIn("no rule covers", got.reasons[0])
 
-    def test_a_changelog_only_diff_selects_every_test_that_reads_the_real_file(self):
+    def test_a_changelog_only_diff_selects_every_test_that_reads_the_real_files(self):
         def reads_the_real_changelog(test: pathlib.Path) -> bool:
             for node in ast.walk(ast.parse(test.read_text(encoding="utf-8"))):
                 if (isinstance(node, ast.BinOp) and isinstance(node.right, ast.Constant)
-                        and node.right.value == "CHANGELOG.md"
+                        and str(node.right.value).split("/")[0] in ("CHANGELOG.md", "changelog.d")
                         and ast.unparse(node.left) in ("ROOT", "REPO_ROOT", "REPO", "REPOSITORY")):
                     return True
             return False
 
         readers = {f"{TESTS}/{test.name}" for test in (REPO_ROOT / TESTS).glob("test_*.py")
                    if reads_the_real_changelog(test)}
-        got = self.selected("CHANGELOG.md")
-        self.assertFalse(got.complete)
         self.assertTrue(readers)
-        self.assertLessEqual(readers, set(got.tests))
+        for path in ("CHANGELOG.md", "changelog.d/1.md", "changelog.d/1-slug.md"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertLessEqual(readers, set(got.tests))
 
     def test_the_harness_config_files_the_deploy_writes_select_the_deploy_tests(self):
         for path in ("opencode.json", ".mcp.json", ".claude/settings.json"):
