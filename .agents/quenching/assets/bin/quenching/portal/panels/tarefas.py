@@ -68,7 +68,7 @@ def _wait(item: Mapping[str, Any]) -> dict:
     if item.get("note"):
         asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
         reason = f"{asked}: {item['reason']}"
-        target["note"] = str(item["note"])
+        target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = "pronta e sem aprovação"
     elif item.get("malformed"):
@@ -958,7 +958,7 @@ class Tarefas(Panel):
         rights = self._rights(ctx)
         approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
+                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx, found)]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
@@ -1073,6 +1073,10 @@ class Tarefas(Panel):
         if check is not None and (line := check(problem)):
             raise Refused(422, "sp-write-nested-heading",
                           f"o problema tem a linha `{line.strip()}`, que abriria outra seção: use `###` ou tire os `#`")
+        notice = getattr(self.loan(), "omitted_line", None)
+        if notice is not None and (line := notice(problem)):
+            raise Refused(422, "sp-write-omitted-notice",
+                          f"o problema tem a linha `{line}`, o aviso de uma leitura cortada: cole o texto inteiro")
         flags = [f"--title={title}"]
         subject = str(body.get("subject") or "").strip()
         if subject:

@@ -4,6 +4,8 @@ and one that reads git's own message and exit code.
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
+import threading
+import contextlib
 import os
 
 from quenching.common.remote import without_credentials
@@ -136,6 +138,48 @@ def _text(data: bytes | str | None) -> str:
     return data.replace("\r\n", "\n").replace("\r", "\n")
 
 
+_UNATTENDED = threading.local()
+_NETWORK = frozenset({"fetch", "push", "ls-remote"})
+
+
+@contextlib.contextmanager
+def unattended():
+    """git run by this thread inside here may ask nobody for anything: no terminal prompt, no askpass
+    window, no interactive credential manager, ssh in batch mode. A credential helper or an ssh agent
+    that answers alone keeps working. For a background thread, which has no person behind it."""
+    held = getattr(_UNATTENDED, "on", False)
+    _UNATTENDED.on = True
+    try:
+        yield
+    finally:
+        _UNATTENDED.on = held
+
+
+def unattended_env(base: list[str], argv: tuple, env: dict | None, cwd: str | None = None) -> dict | None:
+    """The environment of the git command `argv` run as `base`: `env` as it came, unless this thread is
+    `unattended` and the command reaches a remote."""
+    import subprocess
+    if not getattr(_UNATTENDED, "on", False) or _NETWORK.isdisjoint(argv):
+        return env
+    env = dict(os.environ if env is None else env)
+    ssh = env.get("GIT_SSH_COMMAND")
+    if not ssh:
+        try:
+            found = subprocess.run([*base, "config", "--get", "core.sshCommand"], capture_output=True,
+                                   timeout=git_timeout_s(), cwd=cwd, env=env)
+            ssh = _text(found.stdout).strip()
+        except (OSError, subprocess.SubprocessError):
+            ssh = ""
+    program = ssh or (f'"{env["GIT_SSH"]}"' if env.get("GIT_SSH") else "ssh")
+    batch = "-batch" if "plink" in program.lower() else "-o BatchMode=yes"
+    env.pop("SSH_ASKPASS", None)
+    # An empty GIT_ASKPASS outranks `core.askPass` and `SSH_ASKPASS`. `LC_ALL` keeps git's own words
+    # readable to whoever names the cause of a failure.
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", SSH_ASKPASS_REQUIRE="never",
+               GCM_INTERACTIVE="never", GIT_SSH_COMMAND=f"{program} {batch}", LC_ALL="C")
+    return env
+
+
 def _git_run(cwd: str, *argv: str, stdin: str | None = None,
              env: dict[str, str] | None = None, raw: bool = False) -> tuple[int, str, str]:
     """Exit code, stdout AND stderr of one git command — the two halves `_git` throws away.
@@ -161,7 +205,8 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
     seconds = git_timeout_s()
     try:
         out = subprocess.run(["git", *argv], capture_output=True, timeout=seconds, cwd=cwd,
-                             input=None if stdin is None else stdin.encode("utf-8"), env=env)
+                             input=None if stdin is None else stdin.encode("utf-8"),
+                             env=unattended_env(["git"], argv, env, cwd))
         text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
         return out.returncode, text, without_credentials(_text(out.stderr))
     except subprocess.TimeoutExpired:

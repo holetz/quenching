@@ -12,11 +12,12 @@ from quenching.common.dates import today
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
 from quenching.specs.commands.granular import refuse_mojibake
-from quenching.specs.commands.output import Emitter, display_locator
+from quenching.specs.commands.output import Emitter, display_locator, refuse_omitted
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
 from quenching.specs.config import (azure_workitemtype_retirement, default_type_key, load_config,
                                     resolve_subject, resolve_type_key)
+from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
@@ -247,6 +248,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
                                      "the text of the adopted item")
             return out.emit_err(args.json, malformed)
         card_args = {"card": args.card}
+    if code := refuse_omitted(args, out, body):
+        return code
     if backend.name == "git":
         # A capture is a local pending write; the push belongs to the sync point, not to it.
         card_args["push"] = False
@@ -273,12 +276,15 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # spec exists either way, so that is a warning beside it, never a failure. A server keeps the
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
+    hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
+                     + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
+        if spec_id is not None else {}
     out.emit(args.json,
              {"ok": True, "id": spec_id, "title": title, "verification": policy,
               "workItemType": type_key,
               "phase": "plans", "stage": "captured",
               "path": display_locator(path, root),
-              **({"cardFailures": failures} if failures else {})},
+              **({"cardFailures": failures} if failures else {}), **hint},
              f"created '{title}'  (verification: {policy}){id_note}\n"
-             f"next: {next_step}" + card_warnings(failures))
+             f"next: {next_step}" + card_warnings(failures) + hint_line(hint))
     return 0

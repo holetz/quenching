@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.23.0",
+  "x-version": "1.24.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -76,7 +76,15 @@
         "service": {"$ref": "#/$defs/service"},
         "attention": {"type": "object", "description": "the recorded human attention, {minutes, origin, by}; only where one is recorded (spec 2802)"},
         "agentMinutes": {"type": ["integer", "null"], "description": "agent minutes that break a WSJF tie, beside attention (spec 2802)"},
-        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"}
+        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"},
+        "effort": {
+          "type": "object",
+          "description": "the minutes this story adds to the `effortTotals` of `milestones <id>` and `projects <id>`, on those rows only (spec 2802): the agent's (measured once concluded, else fixed or the history's p50) and the recorded human attention; null is no basis, never zero",
+          "properties": {
+            "agent": {"type": ["integer", "null"]},
+            "human": {"type": ["integer", "null"]}
+          }
+        }
       },
       "additionalProperties": true
     },

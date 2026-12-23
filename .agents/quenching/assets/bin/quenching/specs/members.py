@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 
+from quenching.common.git import unattended
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.specs.backends.base import BackendRefusal
@@ -111,7 +112,8 @@ def renew_due(spawn=_spawn) -> float | None:
 def _renew(url: str, store: GitBackend) -> None:
     try:
         if not fetching_off():
-            store.refresh_remote()
+            with unattended():
+                store.refresh_remote()
         _FETCHED[url] = _clock()
         _sign(url, store)    # also without a fetch: another process may have moved the mirror
     except Exception as exc:  # noqa: BLE001 — a failure keeps what is held

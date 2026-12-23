@@ -178,7 +178,7 @@ _WHY = {
             "git/release.py": ["args.remote", "err.strip()"], "git/window.py": ["(err or out).strip()"],
             "specs/backends/git.py": ["err.strip() or code", "self.tracking_ref", "ref", "var",
                                       "self.pending_ref", "normalize_paths(repo)"],
-            "specs/claims.py": ["ref", "code", "pre_push", "named",
+            "specs/claims.py": ["ref", "code", "said",
                                 "said or f'git push exited {code}'"]},
     "already built by the helper, a line above": {"specs/claims.py": ["again"]},
 }

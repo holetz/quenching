@@ -6,6 +6,8 @@
 # the store. It has one person, so the replies are left unmarked: the tool alone must not show
 # them back as news.
 set -euo pipefail
+# The fixture's writes are a person's: an agent's would be answered with the hints under test.
+export QUENCHING_AGENT=0
 origin="$(dirname "$EVAL_WORKSPACE")/origin.git"
 git init -q --bare "$origin"
 git remote add origin "$origin"
@@ -42,11 +44,11 @@ review-groups-in-one-table | review-silence-writes-nothing | second-review-finds
     printf 'A request about the %s number %s.\n' "$topic" "$n" \
       | python3 "$CQ" specs section "$n" Problem --write >/dev/null
   done
-  python3 "$CQ" specs note 3 --subject question -- "Does this page ship with the portal milestone?" >/dev/null
-  python3 "$CQ" specs note 6 --subject milestone -- "Belongs to the portal milestone: it is a portal page." >/dev/null
-  python3 "$CQ" specs note 4 --subject milestone -- "Belongs to the billing milestone: invoices change." >/dev/null
-  python3 "$CQ" specs note 7 --subject dependency -- "Waits for the billing rules of item 4." >/dev/null
-  python3 "$CQ" specs note 2 --subject decision -- "Should the login fix jump the queue?" >/dev/null
+  QUENCHING_AGENT=1 python3 "$CQ" specs note 3 --subject question -- "Does this page ship with the portal milestone?" >/dev/null
+  QUENCHING_AGENT=1 python3 "$CQ" specs note 6 --subject milestone -- "Belongs to the portal milestone: it is a portal page." >/dev/null
+  QUENCHING_AGENT=1 python3 "$CQ" specs note 4 --subject milestone -- "Belongs to the billing milestone: invoices change." >/dev/null
+  QUENCHING_AGENT=1 python3 "$CQ" specs note 7 --subject dependency -- "Waits for the billing rules of item 4." >/dev/null
+  QUENCHING_AGENT=1 python3 "$CQ" specs note 2 --subject decision -- "Should the login fix jump the queue?" >/dev/null
   ;;
 esac
 if [ "${1:-}" = second-review-finds-nothing ]; then
@@ -56,7 +58,7 @@ if [ "${1:-}" = second-review-finds-nothing ]; then
   # shellcheck disable=SC2086
   python3 "$CQ" specs note-read $ids >/dev/null
   for n in $(python3 "$CQ" specs notes --open --json | python3 -c 'import json,sys; print(" ".join("{}:{}".format(n["target"]["id"], n["id"]) for n in json.load(sys.stdin)["notes"]))'); do
-    python3 "$CQ" specs note "${n%%:*}" --subject decision --reply "${n#*:}" --by human-in-context -- "Yes." >/dev/null
+    QUENCHING_AGENT=1 python3 "$CQ" specs note "${n%%:*}" --subject decision --reply "${n#*:}" --by human-in-context -- "Yes." >/dev/null
   done
 fi
 python3 "$CQ" specs push >/dev/null

@@ -408,6 +408,20 @@ class RefusedByAHook(ClaimFixture):
         for text in ("made-up-rule", "x.py", ADDRESS, TOKEN):
             self.assertNotIn(text, got["message"])
 
+    def test_a_rule_name_with_a_digit_is_named(self):
+        from quenching.common import leak
+        self.pre_push("echo 'x:1: [new-s3-key] y' >&2\nexit 1")
+        with mock.patch.dict(leak.GENERIC_PATTERNS, {"new-s3-key": None}):
+            self.assertEqual(["new-s3-key"], self.refused()["hook"]["codes"])
+
+    def test_a_hook_whose_interpreter_is_missing_is_said_not_to_have_run(self):
+        self.pre_push("exit 0")
+        with open(os.path.join(self.a, ".git", "hooks", "pre-push"), "w", encoding="utf-8") as fh:
+            fh.write("#!/no/such/interpreter\n")
+        message = self.refused()["message"]
+        self.assertIn("the pre-push hook did not run", message)
+        self.assertNotIn("exit -1", message)
+
     def test_the_command_it_names_runs_the_hook_again_and_publishes_nothing(self):
         self.pre_push("echo WHOLE-OUTPUT >&2\nexit 1")
         command = shlex.split(self.refused()["message"].split("(it publishes nothing): ")[1])
