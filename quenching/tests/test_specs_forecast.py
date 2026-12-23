@@ -244,6 +244,66 @@ class TheMonteCarlo(unittest.TestCase):
         self.assertIn("rank", block["assumption"])
 
 
+class TheComparison(unittest.TestCase):
+    """Two queues over one draw (spec 2791)."""
+
+    def setUp(self):
+        rows, _ = fc.departures(daily(8, 1) + daily(4, 3, fc.add_days(TODAY, -8), 100), {}, CFG,
+                                "commitment")
+        self.hist = fc.history(rows, TODAY, POLICY)
+
+    def compare(self, before, after, **kw):
+        flags = {"base": 0, "seed": 7, "trials": 200, **kw}
+        return fc.compare_queues(self.hist, before, after, TODAY, **flags)
+
+    def row(self, ident, position, due="2026-12-10"):
+        return {"id": ident, "position": position, "items": 1, "due": due}
+
+    def test_an_unchanged_queue_differs_by_nothing_under_any_seed(self):
+        rows = [self.row("a", 3), self.row("b", 30, None), self.row("c", 12)]
+        for seed in (None, 1, 99):
+            block = self.compare(rows, list(rows), seed=seed)
+            self.assertEqual([], block["worse"])
+            for m in block["milestones"]:
+                self.assertEqual((m["before"], 0, False, False),
+                                 (m["after"], m["moved"], m["riskChanged"], m["worse"]))
+                self.assertEqual(0, m.get("delta", 0))
+
+    def test_the_places_up_to_the_base_read_what_the_dues_read(self):
+        items = [{"id": "a", "due": "2026-12-05"}, {"id": "b"}, {"id": "c", "due": "2026-12-12"}]
+        dues = fc.due_risk(self.hist, items, TODAY, seed=7, trials=200)["specs"]
+        now = [self.row("a", 1, "2026-12-05"), self.row("c", 3, "2026-12-12")]
+        block = self.compare(now, now + [self.row("far", 40)], base=3)
+        for dated, m in zip(dues, block["milestones"]):
+            for key in ("position", "p50", "p85", "probabilityByDue", "risk"):
+                self.assertEqual(dated[key], m["before"][key], key)
+
+    def test_going_first_helps_it_and_helps_nobody_it_passed(self):
+        before = [self.row("a", 6), self.row("b", 14), self.row("c", 20)]
+        after = [self.row("c", 6), self.row("a", 12), self.row("b", 20)]
+        block = self.compare(before, after)
+        got = {m["id"]: m for m in block["milestones"]}
+        self.assertGreater(got["c"]["delta"], 0)
+        self.assertEqual((-14, False), (got["c"]["moved"], got["c"]["worse"]))
+        for ident in ("a", "b"):
+            self.assertLessEqual(got[ident]["delta"], 0)
+            self.assertGreater(got[ident]["moved"], 0)
+        self.assertEqual(["a", "b"], block["worse"])
+
+    def test_a_milestone_on_one_side_only_has_nothing_to_compare(self):
+        block = self.compare([], [self.row("new", 4)])
+        (m,) = block["milestones"]
+        self.assertEqual((None, None, 4, False),
+                         (m["before"], m["moved"], m["after"]["position"], m["worse"]))
+
+    def test_a_thin_history_carries_no_number(self):
+        thin = fc.history([], TODAY, POLICY)
+        block = fc.compare_queues(thin, [self.row("a", 1)], [], TODAY, base=0, trials=10)
+        self.assertEqual((fc.INSUFFICIENT, [], 0, 10),
+                         (block["status"], block["milestones"], block["samples"],
+                          block["minSamples"]))
+
+
 class TheSleAndTheAging(unittest.TestCase):
     def test_the_sle_is_the_cycle_percentiles_and_aging_flags_against_it(self):
         archived = [done(i, "2026-11-20", approved=fc.add_days("2026-11-20", -(i - 1)))
