@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,7 @@ from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli
 
 SPEC = """---
 title: S
@@ -284,8 +286,8 @@ class Interrupted(CommitCase):
         code, out = self.commit(*self.ARGS)
         self.assertEqual((1, "head-unclear", " "), (code, out["reason"], self.task()["state"]), out)
         self.assertIn("a hook changed the subject", out["message"])
-        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 --subject "
-                         f"'T-1 rewritten' --commit {self.head()}", out["retry"])
+        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 "
+                         f"'--subject=T-1 rewritten' --commit {self.head()}", out["retry"])
         self.assertIn(out["retry"], out["message"])
 
     def test_a_failed_git_commit_never_vouches_for_a_rewritten_subject(self):
@@ -326,6 +328,78 @@ class Interrupted(CommitCase):
                 self.assertRaises(KeyboardInterrupt):
             self.commit(*self.ARGS)
         self.assertEqual(before, (self.head(), self.index()))
+
+
+class UserConfig(CommitCase):
+    """What the verb reads back must not change with the user's git configuration."""
+
+    def sign_and_decorate(self):
+        key = os.path.join(self.tmp, "key")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "t", "-f", key],
+                       check=True, capture_output=True)
+        signers = os.path.join(self.tmp, "signers")
+        public = pathlib.Path(f"{key}.pub").read_text(encoding="utf-8")
+        pathlib.Path(signers).write_text(f"t@example.com {public}", encoding="utf-8")
+        for name, value in (("gpg.format", "ssh"), ("user.signingkey", key),
+                            ("user.email", "t@example.com"), ("commit.gpgsign", "true"),
+                            ("gpg.ssh.allowedSignersFile", signers), ("log.showSignature", "true"),
+                            ("log.showRoot", "false"), ("log.mailmap", "true"),
+                            ("format.pretty", "fuller"), ("color.ui", "always"),
+                            ("i18n.logOutputEncoding", "ISO-8859-1")):
+            git(self.repo, "config", name, value)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "no ssh-keygen to sign with")
+    def test_a_signed_commit_shown_with_its_signature_is_read_clean(self):
+        self.sign_and_decorate()
+        subject = "plan/1-x: ação"
+        self.write("a.txt")
+        code, out = self.commit("--path", "a.txt", subject=subject)
+        self.assertEqual((0, {"ok": True, "sha": self.head(), "subject": subject,
+                              "subjectMatches": True, "paths": ["a.txt"]}), (code, out))
+        self.assertIn("Good", git(self.repo, "log", "-1", "--format=%P"))   # the pollution is real
+        self.write("b.txt")
+        code, out = self.commit("--path", "b.txt", "--spec", "1", "--task", "1.1")
+        self.assertEqual((0, True, self.head()), (code, out.get("ticked"), out.get("sha")), out)
+
+    def test_the_first_commit_lists_its_paths_with_show_root_off(self):
+        git(self.repo, "config", "log.showRoot", "false")
+        git(self.repo, "checkout", "-q", "--orphan", "fresh")
+        git(self.repo, "rm", "-rq", "--cached", ".")
+        self.write("a.txt")
+        code, out = self.commit("--path", "a.txt")
+        self.assertEqual((0, ["a.txt"]), (code, out.get("paths")), out)
+
+    def test_a_staged_path_outside_the_named_ones_is_seen_with_diff_relative(self):
+        git(self.repo, "config", "diff.relative", "true")
+        self.write("out.txt")
+        git(self.repo, "add", "out.txt")
+        os.mkdir(os.path.join(self.repo, "sub"))
+        self.write("sub/a.txt")
+        here = os.getcwd()
+        os.chdir(os.path.join(self.repo, "sub"))
+        self.addCleanup(os.chdir, here)
+        code, out = self.commit("--path", "a.txt")
+        self.assertEqual(2, code, out)
+        self.assertIn("out.txt", out["message"])
+
+    def test_a_rewritten_subject_starting_with_a_dash_prints_a_call_that_parses(self):
+        self.hook("commit-msg", 'echo "-1 rewritten" > "$1"')
+        self.write("a.txt")
+        code, out = self.commit("--path", "a.txt", "--spec", "1", "--task", "1.1")
+        self.assertEqual((1, "head-unclear"), (code, out["reason"]), out)
+        parsed = cli.build_parser()[0].parse_args(shlex.split(out["retry"])[2:])
+        self.assertEqual(("-1 rewritten", self.head()), (parsed.subject, parsed.commit))
+
+    def test_a_refused_commit_never_owns_a_commit_with_its_subject(self):
+        self.hook("pre-commit", 'git update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD '
+                                f"-m '{SUBJECT}')\"; exit 1")
+        self.write("a.txt")
+        for argv in ((), ("--spec", "1", "--task", "1.1")):
+            with self.subTest(argv):
+                code, out = self.commit("--path", "a.txt", *argv)
+                self.assertEqual((1, "head-unclear", " "),
+                                 (code, out.get("reason"), self.task()["state"]), out)
+                self.assertNotIn("sha", out)
 
 
 class Tick(CommitCase):
@@ -384,7 +458,7 @@ class Tick(CommitCase):
         sha = self.head()
         self.assertEqual((1, "tick-failed", sha, SUBJECT),
                          (code, out["reason"], out["sha"], out["subject"]))
-        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
+        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 '--subject={SUBJECT}' --commit {sha}",
                          out["retry"])
         code, _ = self.commit(*self.ARGS)
         self.assertEqual((2, sha), (code, self.head()))
@@ -394,7 +468,7 @@ class Tick(CommitCase):
             code, out = self.commit(*self.ARGS)
         sha = self.head()
         self.assertEqual((1, "after-commit-failed", sha), (code, out["reason"], out["sha"]), out)
-        self.assertIn(f"specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
+        self.assertIn(f"specs task 1 --check 1.1 '--subject={SUBJECT}' --commit {sha}",
                       out["retry"])
         self.assertIn("task 1.1 not ticked", out["message"])
 

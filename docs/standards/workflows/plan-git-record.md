@@ -135,13 +135,14 @@ accepted together or alone by the same `task --check`; neither is a replacement 
 
 ### Where each form can fail
 
-Whether the call committed is read from HEAD before and after, never from how `git commit` ended,
+Whether the call committed is read from HEAD before and after, not from `git commit` returning,
 and git runs with no environment or configuration of the call's own. Unmoved: nothing was committed
 and the index goes back. A commit on the same ref, with the old HEAD as first parent (every parent,
 in a merge) and the subject asked for, amended or not, is this call's. When only the subject differs
 after a `git commit` that succeeded, a hook rewrote it: a call without a task answers `ok` with
 `subjectMatches: false`; with one, the task stays unticked and the message names the call that ticks
-it. Anything else is `head-unclear`: another commit, a reset, a checkout. An interrupt after the
+it. Anything else is `head-unclear`: another commit, a reset, a checkout, and any move of HEAD under
+a `git commit` that refused, whatever its subject. An interrupt after the
 commit answers as any other failure and exits 130. Known limit: a concurrent commit with the same
 parent and subject cannot be told apart.
 

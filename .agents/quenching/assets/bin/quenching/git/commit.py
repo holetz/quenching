@@ -8,7 +8,7 @@ derive a generic one, refuses an empty index, and reports the subject git actual
 `--path` stages exactly the named paths first, and refuses when the index already holds a staged
 path outside them. A refusal or a commit git rejects puts the index back as it was.
 
-Whether this call committed is read from HEAD before and after, never from how `git commit` ended:
+Whether this call committed is read from HEAD before and after, not from `git commit` returning:
 unmoved, nothing was committed; moved to a commit on the same ref, over the old HEAD, with the
 subject asked for, that is it; moved any other way (`head-unclear`), nothing is undone or ticked.
 When only the subject differs after a `git commit` that succeeded, a hook rewrote it: a plain call
@@ -92,7 +92,8 @@ def _covers(names: list[str], path: str) -> bool:
 
 def _stage(top: str, names: list[str], as_json: bool) -> int | None:
     """Stage exactly `names`; a refusal when the index already holds anything else."""
-    staged = _listed("diff", "--cached", "--name-only", "--no-renames", "-z")
+    # `diff.relative` would hide what is staged outside the directory the call runs in.
+    staged = _listed("diff", "--cached", "--no-relative", "--name-only", "--no-renames", "-z")
     others = [path for path in staged if not _covers(names, path)]
     if others:
         return _refused(as_json, "the index already holds staged paths that --path does not name, "
@@ -164,7 +165,9 @@ def _placed_subject(before: tuple[str, str], after: tuple[str, str],
                     merged: list[str]) -> str | None:
     """The subject of the new HEAD when it sits where this call's commit would: the same ref and
     the old HEAD as first parent (every parent, in a merge). None anywhere else."""
-    shown = _git("log", "-1", "--format=%P%x00%s", after[1])
+    # Both flags keep user configuration (`log.showSignature`, `i18n.logOutputEncoding`) out.
+    shown = _git("log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%P%x00%s",
+                 after[1])
     if after[0] != before[0] or shown.returncode != 0:
         return None
     parents, _, recorded = shown.stdout.rstrip("\n").partition("\0")
@@ -214,7 +217,7 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
     elif spec is not None:
         ident = args.task.strip()
         call = shell_line([CQ, "specs", "task", spec, "--check", ident,
-                           "--subject", args.subject.strip()])
+                           f"--subject={args.subject.strip()}"])
         payload.update(spec=spec, task=ident)
         message += (f". If your commit is there, tick task {ident} with its sha: "
                     f"{call} --commit <that sha>")
@@ -303,7 +306,7 @@ def _tick_call(payload: dict, spec: str, ident: str, renew: bool) -> str:
 
     sha, subject = payload["sha"], payload["subject"]
     payload["retry"] = retry = shell_line([CQ, "specs", "task", spec, "--check", ident,
-                                           "--subject", subject, "--commit", sha])
+                                           f"--subject={subject}", "--commit", sha])
     payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec, "action": "check",
                             "task": ident, "subject": subject, "commit": sha}
     if renew:
@@ -434,7 +437,7 @@ def cmd_commit(args) -> int:
                 refused = _stage(top, names, args.json)
                 if refused is not None:
                     return refused
-            if _git("diff", "--cached", "--quiet").returncode == 0:
+            if _git("diff", "--cached", "--no-relative", "--quiet").returncode == 0:
                 return _refused(args.json, "nothing is staged; name what to commit with --path, "
                                            "or stage it first")
             attempted = True
@@ -464,7 +467,9 @@ def cmd_commit(args) -> int:
     except KeyboardInterrupt as exc:
         interrupted = exc
         recorded = None if after is None else _placed_subject(before, after, merged)
-    ours = recorded is not None and _asked(subject, recorded)
+    # A `git commit` that refused created nothing: whatever moved HEAD is not this call's commit.
+    refused = done is not None and done.returncode > 0
+    ours = not refused and recorded is not None and _asked(subject, recorded)
     # A hook may rewrite the subject; only a `git commit` that succeeded vouches for that commit.
     changed = not ours and recorded is not None and done is not None and done.returncode == 0
     if changed and spec is None:
@@ -477,11 +482,13 @@ def cmd_commit(args) -> int:
     try:
         if interrupted is not None:
             raise interrupted
-        payload["subject"] = recorded = _git("log", "-1", "--format=%s", sha).stdout.strip()
+        payload["subject"] = recorded
         payload["subjectMatches"] = recorded == subject
         if names:
-            payload["paths"] = _listed("log", "-1", "--first-parent", "-m", "--format=",
-                                       "--name-only", "--no-renames", "-z", sha)
+            # Plumbing: no user configuration (signatures, `log.showRoot`) changes its output.
+            against = [before[1]] if before[1] else ["--root"]
+            payload["paths"] = _listed("diff-tree", "-r", "--no-commit-id", "--name-only",
+                                       "--no-renames", "-z", *against, sha)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)
