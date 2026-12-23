@@ -8,9 +8,14 @@ number, in a fixed unit) or a `participation` (the link alone). `when` says when
 `specs.okrs` is the list a store that holds no elements carries (what a migration to a tracker
 leaves in the configuration); on the git store the two are read as one, the element winning by id.
 
+What a spec gave a key result is a CONTRIBUTION, held in the spec's `okr.json` artifact as
+`{contributions: [{okr, kr, status, value?, unit?, basis?, evidence?, why, by, agent, at}],
+history: [...]}` and summed up, by count alone, in its `okr` record.
+
 Every function here is pure: the verbs read and write."""
 from __future__ import annotations
 
+import json
 import math
 
 from quenching.specs.elements import shadowed, unite, valid_id
@@ -28,6 +33,16 @@ MEASURE_ONLY = ("unit", "direction", "baseline", "combine", "how")
 NEEDED = {"measure": ("name", "when", "unit", "direction", "combine"),
           "participation": ("name", "when")}
 MAX_UNIT = 40
+ARTIFACT = "okr.json"                    # of one spec, under `specs/artifacts/<id>/`
+STATUSES = ("planned", "linked", "pending", "valued")
+BASES = ("measured", "estimated")
+NUMBER_FIELDS = ("value", "unit", "basis", "evidence")   # what only a `valued` one has
+TEXT_FIELDS = {"unit": MAX_UNIT, "evidence": 500, "why": 200}
+MAX_PER_SPEC = 3
+# Far past any count of minutes or money, and small enough that no sum of values overflows.
+MAX_VALUE = 10**15
+# A result that has a contribution keeps these: its stored numbers are read in them.
+LOCKED = ("kind", "unit")
 
 
 def _number(value) -> bool:
@@ -37,6 +52,20 @@ def _number(value) -> bool:
         return math.isfinite(value)
     except OverflowError:                # an integer no float holds
         return False
+
+
+def _countable(value) -> bool:
+    return _number(value) and abs(value) <= MAX_VALUE
+
+
+def _backed(row: dict) -> bool:
+    evidence = row.get("evidence")
+    return isinstance(evidence, str) and bool(evidence.strip())
+
+
+def _finite(text: str):
+    number = float(text)
+    return number if math.isfinite(number) else text
 
 
 def writable(value: str) -> bool:
@@ -209,3 +238,143 @@ def issues(declared, held: list[dict], unreadable: list[str]) -> list[dict]:
                                        "agent that concludes a spec has to guess how to "
                                        "measure it"})
     return out
+
+
+# -- contributions --------------------------------------------------------------- #
+def contributions(text: str | None) -> dict | None:
+    """The `okr.json` of one spec as `{contributions, history}`, empty with no artifact, or None
+    when it is not that shape: it is then never written over."""
+    if text is None:
+        return {"contributions": [], "history": []}
+    try:
+        # `Infinity`, `NaN` and `1e999` are read as their text: nothing read here is ever
+        # written or answered as a number JSON does not have.
+        held = json.loads(text, parse_constant=str, parse_float=_finite)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(held, dict):
+        return None
+    out = {k: held.get(k, []) for k in ("contributions", "history")}
+    sound = all(isinstance(v, list) and all(isinstance(row, dict) for row in v)
+                for v in out.values())
+    return out if sound else None
+
+
+def is_contribution(row: dict, okr: str, kr: str) -> bool:
+    return row.get("okr") == okr and row.get("kr") == kr
+
+
+def corrected(row: dict | None, okr: str, kr: str, given: dict, result: dict) -> dict:
+    """The contribution `row` (None: a new one) with the fields `given`. A value makes it
+    `valued`; with no value and no status, a new or `planned` one is concluded as `pending` on a
+    measure and `linked` on a participation, and any other keeps its status; any status but
+    `valued` drops the number and what backed it."""
+    out = dict(row) if row else {"okr": okr, "kr": kr}
+    kept = out.get("status")
+    status = given.get("status") or ("valued" if "value" in given else None) \
+        or (kept if kept != "planned" else None) \
+        or ("pending" if result.get("kind") == "measure" else "linked")
+    if status != "valued":
+        for key in NUMBER_FIELDS:
+            out.pop(key, None)
+    out.update({k: v for k, v in given.items() if v not in (None, "")})
+    out["status"] = status
+    return out
+
+
+def contribution_problem(row: dict, result: dict) -> tuple[str, str] | None:
+    """`(code, message)` of what refuses one contribution to `result`, or None."""
+    status, measure = row.get("status"), result.get("kind") == "measure"
+    if status not in STATUSES:
+        return "sp-okr-invalid", f"`status` is one of {', '.join(STATUSES)}"
+    for key, size in TEXT_FIELDS.items():
+        value = row.get(key)
+        if value is None:
+            continue
+        problem = _text_problem(key, value)
+        if problem:
+            return "sp-okr-invalid", problem
+        if len(value.splitlines()) > 1 or len(value) > size:
+            return "sp-okr-invalid", f"`{key}` is one line of at most {size} characters"
+    if not row.get("why"):
+        return "sp-okr-invalid", "a contribution says `why` in one line"
+    if status == "linked" and measure:
+        return "sp-okr-invalid", ("a measure takes `planned`, `pending` or `valued`: with no "
+                                  "number yet it is `pending`")
+    if status in ("pending", "valued") and not measure:
+        return "sp-okr-invalid", ("a participation takes `planned` or `linked`: it has no "
+                                  "number")
+    if status != "valued":
+        extra = [k for k in NUMBER_FIELDS if row.get(k) is not None]
+        return ("sp-okr-invalid", f"`{status}` carries no {', '.join(f'`{k}`' for k in extra)}: "
+                "a number comes with `valued`") if extra else None
+    if not _countable(row.get("value")):
+        return "sp-okr-invalid", ("`value` is a number of at most 10^15 in size "
+                                  f"(±{MAX_VALUE})")
+    if not row.get("evidence"):
+        return "sp-okr-no-evidence", ("a value takes its `evidence`: the command, the report or "
+                                      "the calculation behind it")
+    if row.get("unit") != result.get("unit"):
+        return "sp-okr-unit", (f"the unit of this key result is `{result.get('unit')}`, not "
+                               f"`{row.get('unit') or 'none'}`; nothing is converted")
+    if row.get("basis") not in BASES:
+        return "sp-okr-invalid", f"`basis` is one of {', '.join(BASES)}"
+    return None
+
+
+def summary(rows: list[dict]) -> dict:
+    """The counts of the `okr` record: no value, as units do not add up."""
+    by = [(r.get("status"), r.get("basis")
+           if _backed(r) and _countable(r.get("value")) else None) for r in rows]
+    return {"linked": len(rows),
+            "measured": sum(s == "valued" and b == "measured" for s, b in by),
+            "estimated": sum(s == "valued" and b == "estimated" for s, b in by),
+            "pending": sum(s in ("planned", "pending") for s, _ in by)}
+
+
+def _combined(rows: list[dict], how) -> float | int | None:
+    if not rows:
+        return None
+    if how == "latest":
+        return max(rows, key=lambda r: str(r.get("at") or ""))["value"]
+    total = sum(r["value"] for r in rows)
+    value = total / len(rows) if how == "average" else total
+    return round(value, 6) if isinstance(value, float) else value
+
+
+def totals(result: dict, held: dict) -> dict:
+    """What the contributions of `held` (`{spec id: row}`) add up to for one key result, measured
+    and estimated always apart. A `planned` one is listed and counts nowhere. A value with no
+    evidence (`noEvidence`), past the limit or no number (`outOfRange`), or in another unit
+    (`otherUnit`) is listed and left out."""
+    ids = sorted(held, key=lambda i: (len(str(i)), str(i)))
+    valued = [i for i in ids if held[i].get("status") == "valued"]
+    bare = [i for i in valued if not _backed(held[i])]
+    wild = [i for i in valued if not _countable(held[i].get("value"))]
+    sound = [i for i in valued if i not in bare and i not in wild]
+    other = [i for i in sound if held[i].get("unit") != result.get("unit")]
+    out = {"specs": [i for i in ids if held[i].get("status") != "planned"],
+           "planned": [i for i in ids if held[i].get("status") == "planned"],
+           "pending": [i for i in ids if held[i].get("status") == "pending"]}
+    if result.get("kind") == "measure":
+        for basis in BASES:
+            rows = [held[i] for i in sound if i not in other and held[i].get("basis") == basis]
+            out[basis] = _combined(rows, result.get("combine"))
+        out.update({key: left for key, left in (("noEvidence", bare), ("outOfRange", wild),
+                                                ("otherUnit", other)) if left})
+    return out
+
+
+def locked_change(stored, patched: dict, specs: list) -> str | None:
+    """Why the edit of one key result is refused while the `specs` given contribute to it: the
+    kind or the unit would change under numbers already recorded."""
+    before = next((r for r in stored or [] if isinstance(r, dict)
+                   and r.get("id") == patched.get("id")), None)
+    moved = [k for k in LOCKED if before and before.get(k) != patched.get(k)]
+    if not moved or not specs:
+        return None
+    named = ", ".join(f"#{i}" for i in specs)
+    return (f"key result `{printable(patched.get('id'))}` keeps its "
+            f"{' and '.join(f'`{k}`' for k in moved)}: spec(s) {named} contribute to it, and "
+            "what they recorded is read in it. Create another key result, or retire those "
+            "contributions first (`cq specs okr-link <spec> <objective> <result> --remove`)")

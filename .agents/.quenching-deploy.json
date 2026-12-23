@@ -230,6 +230,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/build_policy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/builds.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
@@ -912,6 +914,8 @@
 
     ".agents/quenching/references/specs-develop/artifacts.md": "source",
 
+    ".agents/quenching/references/specs-develop/notes.md": "source",
+
     ".agents/quenching/references/specs-develop/questions.md": "source",
 
     ".agents/quenching/references/specs-develop/report-mold.md": "source",
@@ -1037,6 +1041,8 @@
     ".agents/skills/quenching-specs/references/po.md": "source",
 
     ".agents/skills/quenching-specs/references/po/playbooks.md": "source",
+
+    ".agents/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
@@ -1243,6 +1249,8 @@
     ".claude/skills/quenching-specs/references/po.md": "source",
 
     ".claude/skills/quenching-specs/references/po/playbooks.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 

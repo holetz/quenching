@@ -273,6 +273,13 @@ class TaskExecutionContractTests(unittest.TestCase):
         self.assertIn("5i", step2)
         self.assertIn("`--affected`", step2)
 
+    def test_execute_cites_the_notes_rule_for_replies_and_changes(self):
+        for name, section in (("step-2-tree-isolation-state.md", "§Replies bind the work"),
+                              ("step-5-implement-tasks.md", "§Writing a note")):
+            with self.subTest(name):
+                step = (COMMAND.parent / "specs-execute" / name).read_text(encoding="utf-8")
+                self.assertIn(f'specs-develop/notes.md", sections=["{section}"]', step)
+
     def test_runner_hooks_line_accepts_the_worktree_skip(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 

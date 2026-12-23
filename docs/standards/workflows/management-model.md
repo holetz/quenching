@@ -55,7 +55,8 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
-`noteList` and the `notes` of `specStatus`; `1.19.0` with the history's range in `effort.agent`).
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the `objectives` of
+`specStatus`; `1.20.0` with the history's range in `effort.agent`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -432,6 +433,48 @@ write no client, person or confidential goal in them.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
+### The contribution of a spec
+
+A **contribution** is what one spec gave one key result. Values are recorded by the agent that
+concludes the spec and count at once; a person corrects or retires one at any time.
+
+| `status` | Result kind | What it holds |
+| --- | --- | --- |
+| `planned` | both | `why`: foreseen at develop, so the baseline is measured before the change; counts nowhere |
+| `linked` | `participation` | `why`: the spec takes part |
+| `pending` | `measure` | `why`: the measurement is still to come, and no number |
+| `valued` | `measure` | `value`, `unit`, `basis` (`measured`, `estimated`), `evidence`, `why` |
+
+- **Where it lives.** `{okr, kr, status, value, unit, basis, evidence, why, by, agent, at}` in the
+  spec's `okr.json` artifact, with a `history` row per change, and the counts in its `okr` record
+  (`linked`, `measured`, `estimated`, `pending`, `date`), which only `okr-link` writes. A record
+  holds no list, so the two are the pair `testCost` also uses. The name `okr.json` is reserved:
+  `artifact write` and `rm` refuse it (`sp-artifact-reserved`), so no write skips the checks
+  below. Sync between clones carries it as any artifact.
+- **The origin of a number.** A value takes its `evidence` (`sp-okr-no-evidence`), the unit of the
+  result (`sp-okr-unit`: nothing is converted) and a `basis`. Measured and estimated totals are
+  never summed together. A value is at most 10^15 in size; a stored one with no evidence, past
+  that limit or in another unit is listed (`noEvidence`, `outOfRange`, `otherUnit`) and not counted.
+- **Writing.** `cq specs okr-link <spec> <objective> <result> [--status] [--value --unit --basis
+  --evidence] [--why] [--remove]`; MCP `specs_write(verb="okr_link")`. One contribution per spec and
+  result: a second call corrects it, and one without `--status` concludes a `planned` one
+  (`valued` with `--value`, else `pending` or `linked`). At most three per spec (`sp-okr-too-many`), since more says the
+  fit is forced. The texts are one line each, pass the leak guard and take no e-mail. The role is
+  the `assign` one. The artifact and the record go in one commit sent at once, re-run over the newer
+  view on a lost push, so two clones writing for one spec keep both rows.
+- **Archived specs take it.** A `pending` spec receives its measurement whenever it exists.
+- **Reading.** `cq specs okrs` answers each key result with `totals`: the `specs`, `planned` and
+  `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
+  is the last one written).
+- **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
+  numbers are read in them. The check runs inside the same commit as the edit, so a contribution
+  arriving from another clone is seen.
+- **In the flows.** `status` carries `objectives` (how many) only where the store holds one, so
+  `conclude` and `develop` make no call for a project without any. `conclude` records
+  contributions before `## Outcome`, and a missing measurement never holds it; `develop` may stamp `planned` and add the
+  task that measures the baseline. A doubtful fit is a note to the PO, not a record.
+- **What `cq` does not detect:** one gain counted by two specs of an epic. `why` states each share.
+
 ## Projects
 
 A **project** gathers what one effort spans: several composites, several milestones and loose
@@ -612,8 +655,12 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Free text the store keeps carries no e-mail.** One check, `has_email`, serves `effort --why`, the
   role override's `--reason`, `milestone-set`, `okr-set`, `project-set`, `task --reason` and
   `discover --text` (the last two answer `sp-email-in-text`). A refusal writes nothing and never
-  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts only when
-  its domain ends in a label of letters, so `react@18.2.0` and `deploy@10.0.0.1` pass. A git remote
+  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts when its
+  domain ends in a label of letters, or does not start with a version and has, after the first dot, a
+  label opening in two letters (`ana@example.com-2026`), so `react@18.2.0` and `deploy@10.0.0.1` pass,
+  as do the version forms `18.x`, `1.0.0-alpha.beta` (after `alpha`, `beta` or `rc`, only `alpha`,
+  `beta`, `rc`, `dev` and numbers) and `1.0.0.tar.gz`. Invisible characters in a domain are read
+  through, and addresses glued to one another are all masked. A git remote
   is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
   bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
   Section bodies are not checked: an address can be part of their text.
