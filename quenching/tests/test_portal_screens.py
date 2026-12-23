@@ -1,0 +1,114 @@
+"""What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
+answers plain text, so a component is read as the words it would show."""
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+SCREENS = Path(__file__).resolve().parent.parent / "assets" / "portal" / "shell" / "screens"
+
+STUBS = """
+const flat = (v) => Array.isArray(v) ? v.map(flat).join("") : v === null || v === undefined || v === false ? ""
+  : typeof v === "object" ? JSON.stringify(v) : typeof v === "function" ? v.name : String(v);
+const html = (parts, ...values) => parts.reduce((out, part, i) => out + part + (i < values.length ? flat(values[i]) : ""), "");
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const dayMonth = (d) => d || "";
+"""
+#: Names the screens import that the stubs above already define.
+OWN = ("html", "plural", "dayMonth")
+
+
+def run(module: str, body: str) -> None:
+    """Evaluate `body` (assertions) after the source of `module`, in one module."""
+    source, names = [], []
+    text = (SCREENS / module).read_text("utf-8")
+    while (at := text.find("\nimport ")) >= 0:
+        end = text.index(";\n", at)
+        statement, text = text[at:end + 2], text[:at] + text[end + 1:]
+        names += statement[statement.index("{") + 1:statement.index("}")].split(",")
+    stubs = "".join(f"const {n} = () => '';\n" for n in sorted({n.strip() for n in names} - {"", *OWN}))
+    source = STUBS + stubs + text + "\nimport assert from 'node:assert/strict';\n" + body
+    done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise AssertionError(done.stderr[-2000:])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Releases(unittest.TestCase):
+    """A release leaves the story and feature counts, never a screen that shows a block or a load (spec 2814)."""
+
+    def test_the_load_view_still_counts_what_a_release_puts_on_a_person(self):
+        run("portfolio/gantt.js", """
+const release = {id: "9", level: "release", start: "2026-01-05", end: "2026-01-09", state: "build", person: "Ana",
+                 features: [], epics: ["1"], team: "T"};
+const [team] = loadRows({items: {9: release}}, "epicos", {});
+assert.equal(team.people[0].own.length, 1);
+""")
+
+    def test_a_feature_row_of_the_gantt_does_not_count_its_release_as_a_story(self):
+        run("portfolio/gantt.js", """
+const item = (id, extra) => ({id, state: "done", features: ["1"], epics: [], ...extra});
+const items = {1: {id: "1", level: "feature", state: "design", features: [], epics: ["7"]},
+               2: item("2", {level: "story"}), 3: item("3", {level: "release", state: "blocked"})};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
+assert.equal(group.rows[0].item.state, "blocked");
+""")
+
+    def test_the_blocked_chip_of_the_board_keeps_a_blocked_release(self):
+        run("tarefas.js", """
+const [, say, test] = COUNTS.find(([id]) => id === "blocked");
+assert.equal(test({level: "release", blocked: true}), true);
+assert.equal(say(2), "2 specs bloqueadas");
+""")
+
+    def test_an_epic_with_an_open_release_is_not_hidden_as_concluded(self):
+        run("portfolio.js", """
+const row = {segments: {done: 2, build: 0, design: 0, blocked: 0}};
+assert.equal(isDone({...row, open_releases: 0}), true);
+assert.equal(isDone({...row, open_releases: 1}), false);
+""")
+
+    def test_a_feature_of_the_epic_screen_labels_its_release_and_counts_it_apart(self):
+        run("tarefas/epic.js", """
+const stories = [{label: "S1", level: "story", done: true, lane: "done"},
+                 {label: "S2", level: "release", done: false, lane: "blocked"}];
+assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
+assert.match(Member({m: stories[1]}), /LevelTag level="release"/);
+""")
+
+    def test_a_team_with_only_a_release_stays_in_the_epic_screen(self):
+        run("tarefas/epic.js", """
+const shown = Teams({teams: [{name: "T", total: 0, done: 0, releases: 1, people: ["Ana"], busy: []}]});
+assert.match(shown, /0 stories · 0 concluídas · 1 release/);
+assert.doesNotMatch(shown, /NaN/);
+""")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Abandoned(unittest.TestCase):
+    """An abandoned spec is named as such and leaves the totals of the screens (spec 2840)."""
+
+    def test_the_gantt_counts_neither_its_done_nor_its_total(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: []});
+const items = {1: {id: "1", level: "feature", state: "design", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "dropped")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
+assert.equal(group.rows[0].item.state, "done");
+const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
+assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
+assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
+""")
+
+    def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
+        run("tarefas/epic.js", """
+const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];
+assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
+assert.match(Member({m: stories[1]}), /Abandonada/);
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

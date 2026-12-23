@@ -4,7 +4,7 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-18
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
@@ -168,7 +168,8 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   Everything that describes the code tree stays in `.agents/quenching.json`.
 - **Reads never check out.** A process fetches the branch into its remote-tracking ref at most
   once, and not at all while the per-repository fetch stamp under
-  `${XDG_CACHE_HOME:-~/.cache}/quenching/git/` is fresh. It then reads with `git ls-tree` and one
+  `${XDG_CACHE_HOME:-~/.cache}/quenching/git/` is fresh. With no local ref of the store the stamp is
+  not trusted and the read fetches: a clone made again at the same path holds no policy. It then reads with `git ls-tree` and one
   `git cat-file --batch`. A read is therefore as fresh as the last fetch. A reader that must not
   touch the target's `.git` fetches into a bare mirror of its own and cannot write.
 - **Writes accumulate locally.** A write builds ONE pending commit with a throwaway

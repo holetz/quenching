@@ -14,7 +14,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import absorb, render, revise, valid_id
+from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
 from quenching.specs.okrs import (STATES, apply_result, described, objective_problems, printable,
                                   result_problems, results_of, with_elements, writable)
 from quenching.specs.parse.fields import scalar_break
@@ -154,8 +154,15 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
 
     def write(current: dict | None, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.
+        # The list in effect stands in only for a key the store does not declare: a value that
+        # is no list is left as it is, never written over.
         listed = specs.get("okrs")
-        listed = listed if isinstance(listed, list) else cfg["okrs"]
+        listed = cfg["okrs"] if listed is None else listed
+        said.pop("declared", None)         # this runs again after a lost push
+        problem = declared_problem("okrs", listed)
+        if problem:
+            said["declared"] = problem
+        listed = listed if isinstance(listed, list) else []
         # Every entry of the id leaves in this commit: the element wins, and what an entry holds
         # that it does not is recorded in its history and said in `discarded`.
         dropped = [e for e in listed if _is_entry(e, ident)]
@@ -214,4 +221,5 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
                  "\n".join([_line(item)]
                            + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
                            + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
-                              for k, v in said.get("discarded", {}).items()]))
+                              for k, v in said.get("discarded", {}).items()]
+                           + ([f"  {said['declared']}"] if "declared" in said else [])))
