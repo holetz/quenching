@@ -145,9 +145,13 @@ class McpPushRoot(unittest.TestCase):
         self.assertEqual('git_external(verb="push", branch="feat")', self.remedy(self.repo))
 
 
-# A command word followed only by what a command line holds, up to an interpolated value.
-_SUGGESTED = re.compile(r"(?<![\w./-])(?:cq|git|gh|az) (?:(?:[a-z][\w-]*|--?[A-Za-z][\w-]*|--|<[^<>]*>|\x00)"
-                        r"(?:[ =/]|$)[\"']?)*[\"']?\x00")
+# A command word followed by what a command line holds, up to an interpolated value: words, options,
+# `<placeholders>` and quoted text. Between backticks anything may stand between them.
+_SUGGESTED = re.compile(r"(?<![\w./-])(?:cq|git|gh|az) (?:(?:[a-z][\w-]*|--?[A-Za-z][\w-]*|--|<[^<>]*>|\x00"
+                        r"|\"[^\"`\n]*\"|'[^'`\n]*')(?:[ =/]|$)[\"']?)*"
+                        r"(?:\"[^\"`\n\x00]*|'[^'`\n\x00]*|[\"'])?\x00")
+_TICKED = r"(?<=`)(?:[^`\n \x00]*/)?(?:cq|git|gh|az) [^`\n\x00]*\x00"
+_COMMAND = re.compile(r"(?:\S*/)?(?:cq|git|gh|az)(?: |$)")
 _HELPERS = ("shell_line", "mcp_call")        # and `shlex.quote`, `shlex.join`
 _INTEGER = "a spec number"
 _OWN = "a name from cq's own tables"
@@ -156,6 +160,18 @@ _SAID = "says what happened: nothing to paste"
 # that reuses a name, is judged again. An UPPER_CASE constant needs no entry.
 _WHY = {
     _INTEGER: {
+        'portal/panels/tarefas.py': [      # checked by `spec_ref`, or read from the store
+         'cq specs status --epic {epic_id} --effort --json',
+         'cq specs effort {spec_id} --json',
+         "cq specs status {status['id']} --json",
+         "cq specs show {status['id']} --json",
+         'cq specs record {spec_id} approved --set=by=human',
+        ],
+        'specs/commands/delegate.py': [
+         '.agents/quenching/bin/cq specs show {spec_id} --full',
+         '.agents/quenching/bin/cq specs task --spec {spec_id} --check <task-id> --subject '
+         '"<subject>" --commit <sha>',
+        ],
         'specs/commands/create.py': [
          'cq specs validate {target}',
         ],
@@ -358,6 +374,9 @@ def composed(node) -> list | None:
 
 def suggested_values(tree) -> list[tuple[str, str]]:
     """(the command as written, the value) for each value a command interpolates without a helper."""
+    commands = {target.id: node.value.value for node in getattr(tree, "body", [])
+                if isinstance(node, ast.Assign) and _is_text(node.value) and _COMMAND.match(node.value.value)
+                for target in node.targets if isinstance(target, ast.Name)}
     found, pending = [], [tree]
     while pending:
         node = pending.pop()
@@ -365,11 +384,13 @@ def suggested_values(tree) -> list[tuple[str, str]]:
         if parts is None:
             pending += ast.iter_child_nodes(node)
             continue
+        parts = [commands.get(p.id, p) if isinstance(p, ast.Name) else p for p in parts]
         values = [p for p in parts if not isinstance(p, str)]
         pending += values
         text = "".join(p if isinstance(p, str) else "\0" for p in parts)
         seen = set()
-        for match in _SUGGESTED.finditer(text):
+        matches = [*re.finditer(_TICKED, text), *_SUGGESTED.finditer(text)]
+        for match in sorted(matches, key=lambda match: match.start()):
             said = match[0] + text[match.end():match.end() + 60].split("`")[0]
             if not text[:match.start()].endswith("`") and re.search(r"\b(?:failed|timed out)\b", said):
                 continue        # unquoted and says what ran: it suggests nothing
@@ -387,6 +408,10 @@ def suggested_values(tree) -> list[tuple[str, str]]:
 
 
 class NoCommandIsBuiltByHand(unittest.TestCase):
+    """What the scan does not read: a command assembled with `+=`; an argv list held in a variable
+    and joined later; a command word from a variable or from a constant of another module; and,
+    outside backticks, a command with unquoted punctuation before its first value."""
+
     def values(self, code: str) -> list[str]:
         return sorted(value for _, value in suggested_values(ast.parse(code)))
 
@@ -406,13 +431,22 @@ class NoCommandIsBuiltByHand(unittest.TestCase):
             'f"`cq specs task {sid}`"; f"`cq specs section {sid}`"'))]
         self.assertEqual(["cq specs section {sid}", "cq specs task {sid}"], sorted(said))
 
+    def test_a_reworded_command_is_still_read(self):
+        code = ("""f'`git commit -m "settle: {a}"`'; f'git commit -m "settle: {b}" {c}'\n"""
+                'f"`git push origin HEAD:{d}`"; f"`git log v1.2 {e}`"')
+        self.assertEqual(["a", "b", "c", "d", "e"], self.values(code))
+
+    def test_a_command_word_from_a_constant_is_read(self):
+        self.assertEqual(["a"], self.values('CQ = "cq specs"\nf"{CQ} due {a}"'))
+
     def test_the_source(self):
         root = pathlib.Path(pull.__file__).parents[1]
         found = {}
         for path in sorted(root.rglob("*.py")):
             for line, value in suggested_values(ast.parse(path.read_text(encoding="utf-8"))):
                 found.setdefault((path.relative_to(root).as_posix(), line), set()).add(value)
-        self.assertEqual({}, {key: found[key] for key in found.keys() - _EXCEPTIONS})
+        self.assertEqual({}, {key: found[key] for key in found.keys() - _EXCEPTIONS},
+                         "Quote each value with `shell_line`, or add the line to `_WHY` with a reason.")
         self.assertEqual(set(), _EXCEPTIONS - found.keys(), "an exception nothing needs")
 
 
