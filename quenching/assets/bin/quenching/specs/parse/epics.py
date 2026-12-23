@@ -287,11 +287,11 @@ def derive_epic(info: dict, members: dict[str, dict | None],
 derive_composition = derive_epic
 
 
-def _groups(info: dict, items: list[dict]) -> list[dict]:
+def _groups(info: dict, items: list[dict], under: list[dict] = ()) -> list[dict]:
     titles = group_titles(info)
     out = []
     for n in sorted({i["group"] for i in items}):
-        its = [i for i in items if i["group"] == n and not given_up(i)]
+        its = [i for i in (*items, *under) if i["group"] == n and not given_up(i)]
         out.append({"group": n, "title": titles[n - 1] if 0 < n <= len(titles) else None,
                     "done": sum(1 for i in its if i["status"] == "done"),
                     "blocked": sum(1 for i in its if i["status"] == "blocked"),
@@ -386,14 +386,15 @@ def render_item(label: str, title: str, spec_id: str, after: list[str]) -> str:
     return line + (f" — after: {','.join(after)}" if after else "")
 
 
-def open_items(info: dict, members: dict[str, dict | None],
-               pr_state: dict[str, str] | None = None,
-               unreadable: set[str] | None = None) -> list[dict]:
-    """Items that keep a composite from being archived as `done`. With `pr_state` (the
-    caller's PR lookup) a member whose PR is not merged, or could not be read, stays open.
-    A member archived with `outcome: abandoned` was given up explicitly, so its item does not
-    keep the composite open (it still never unblocks its dependents, which stay `waiting`)."""
-    return [i for i in derive_epic(info, members, pr_state, unreadable)["items"]
+def still_open(derived: dict) -> list[dict]:
+    """THE definition of a complete epic: it is one when this is empty, and every reader asks here.
+
+    Open is each item not done, plus each story `under` an abandoned feature (`completeness.derive`)
+    that is not done. With `pr_state` (the caller's PR lookup) a member whose PR is not merged, or
+    could not be read, stays open. A member archived with `outcome: abandoned` was given up
+    explicitly, so it does not keep the composite open (it still never unblocks its dependents,
+    which stay `waiting`)."""
+    return [i for i in (*derived["items"], *derived.get("under", ()))
             if i["status"] != "done" and not _closes_past(i)]
 
 

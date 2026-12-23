@@ -194,9 +194,9 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
     """`build_set` over everything a declared epic reaches, members of other repositories named
     as waiting."""
     index = ScopeIndex(read_infos(backend), cfg)
-    below = _descend(index, epic_id)
-    scope = {k: {"via": "epic", "because": epic_id} for k in below if k in index.infos}
-    remote = [str(i["spec"]) for k in (epic_id, *below) if k in index.infos
+    below, passed = index.composition(epic_id)
+    scope = {k: {"via": "epic", "because": epic_id} for k in below}
+    remote = [str(i["spec"]) for k in (epic_id, *below, *passed) if k in index.infos
               for i in parse_items(index.infos[k]) if i["spec"] and is_remote(str(i["spec"]))]
     if remote:
         members, unreadable = read_members(backend, list(dict.fromkeys(remote)), root)
@@ -204,8 +204,20 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
         remote = [r for r in dict.fromkeys(remote)
                   if r in unreadable or member_state(members.get(r), states.get(r),
                                                      looked_up=True) != "done"]
+    # What an abandoned feature lists and the store does not hold is still open.
+    missing = list(dict.fromkeys(m for h in passed for m in index.members[h]
+                                 if m not in index.infos and not index.moved(h, m)))
     within = {epic_id, *scope}
-    return build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote)
+    built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote)
+    return _with_missing(built, missing, "epic")
+
+
+def _with_missing(built: dict, missing: list[str], via: str) -> dict:
+    """A spec the scope cites and the store does not hold is work nothing here can run."""
+    built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
+                          "via": via, "because": ""} for m in missing]
+    built["remaining"] += len(missing)
+    return built
 
 
 def milestone_set(backend, milestone: str, cfg: dict, root: str,
@@ -214,12 +226,8 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
     built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope))
-    # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
-    built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
-                          "via": "dependency", "because": ""} for m in missing]
-    built["remaining"] += len(missing)
-    return built, bool(scope or missing)
+    return _with_missing(built, missing, "dependency"), bool(scope or missing)
 
 
 def payload(built: dict, limit: int | None, offset: int | None) -> dict:

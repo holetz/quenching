@@ -25,7 +25,7 @@ from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.epics import (composition_edges, derive_epic, given_up, group_titles, is_remote,
+from quenching.specs.parse.epics import (composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
                                          is_declared_epic, presentation_level, pr_number,
                                          render_item, split_ref)
@@ -255,7 +255,8 @@ def load_epic(backend, epic_id, args, out: Emitter, root: str | None = None):
                                    id=epic_id)
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
     members, unreadable = read_members(backend, ids, root)
-    return info, derive_epic(info, members, pr_states(members, root), unreadable), None
+    from quenching.specs.completeness import derive   # it imports this module
+    return info, derive(backend, info, members, unreadable, root, pr_states(members, root)), None
 
 
 def _find_group(titles: list[str], wanted: str) -> int | None:
@@ -590,8 +591,8 @@ def composition_view(info: dict, derived: dict) -> dict:
     """The derived block a composite's status carries: level, progress, waves, members, the
     held items with their reasons, and the critical path. Pure projection of `derived`. A
     malformed line of the composite counts in the total and is named in `malformedTasks`."""
-    items = derived["items"]
-    counted = [i for i in items if not given_up(i)]
+    items, under = derived["items"], derived.get("under", [])
+    counted = [i for i in (*items, *under) if not given_up(i)]
     done = sum(1 for i in counted if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
                                        if t["blocked"]] + malformed_lines(i["member"])
@@ -610,6 +611,7 @@ def composition_view(info: dict, derived: dict) -> dict:
                          "ready": len(derived["ready"])},
             "groups": derived["groups"], "items": [_row(i) for i in items],
             "blocked": blocked, "criticalPath": derived["criticalPath"],
+            **({"under": [_row(i) for i in under]} if under else {}),
             "cycle": derived["cycle"], **malformed_field(info)}
 
 
@@ -684,7 +686,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     taken = {i["label"] for i in ready}
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
                  "reason": LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"]}
-                for i in d["items"] if i["status"] != "done" and i["label"] not in taken]
+                for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}
     for row in left_out:
         if gone := [label for label in row["waitingOn"] if label in dropped]:
@@ -696,7 +698,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
              "needsDevelop": i["status"] == "not-ready",
              "priority": i["member"]["frontmatter"].get("priority") or None} for i in shown]
     unread = malformed_lines(info)
-    left = sum(1 for i in d["items"] if i["status"] != "done") + len(unread)
+    left = len(still_open(d)) + len(unread)
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
            "count": len(rows), "readyTotal": len(ready), **page,
            "remaining": left, "finished": not left and bool(d["items"]),

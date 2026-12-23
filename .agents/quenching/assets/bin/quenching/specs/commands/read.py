@@ -21,6 +21,7 @@ from quenching.specs.iterations import spec_plan
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
+from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
@@ -470,8 +471,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # approved and executed, and its consumers read those fields here.
         ids = [i["spec"] for i in parse_items(info) if i["spec"]]
         members_state, unreadable = read_members(backend, ids, root)
-        comp = composition_view(info, derive_composition(
-            info, members_state, pr_states(members_state, root), unreadable))
+        comp = composition_view(info, derive(backend, info, members_state, unreadable, root,
+                                            pr_states(members_state, root)))
     checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
     gates = gate_report(info, dest) if dest else None

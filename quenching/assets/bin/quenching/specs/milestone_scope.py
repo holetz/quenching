@@ -176,6 +176,20 @@ class ScopeIndex:
         """The scope of one composite, walked like a project's that links it alone."""
         return self._walk(f"epic:{_sid(epic)}", [_sid(epic)])
 
+    def composition(self, epic) -> tuple[list[str], list[str]]:
+        """`(specs, passed)` under `epic` by composition alone: the live specs of `of_epic`, and
+        the abandoned features it goes through to reach some of them."""
+        root = _sid(epic)
+        specs = [k for k, why in self.of_epic(root).items() if k != root and why["via"] != "dependency"]
+        passed: list[str] = []
+        queue = [root, *specs]
+        for holder in queue:
+            for member in self.members.get(holder, []):
+                if self.passes(member) and member not in passed and not self.moved(holder, member):
+                    passed.append(member)
+                    queue.append(member)
+        return specs, passed
+
     def foreign(self, keys) -> list[str]:
         """The members of another repository the composites among `keys` list: no scope walks
         into them, so whoever answers a scope says them."""
