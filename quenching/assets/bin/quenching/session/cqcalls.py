@@ -5,7 +5,7 @@ call, and a call to a `quenching` MCP tool — `mcp__quenching__<tool>` in Claud
 `quenching_<tool>` in OpenCode, `tools.quenching.<tool>(` inside a Code Mode `execute` — is an MCP
 call. A shell call is reduced to the verb path the catalog coverage scan uses
 (`quenching.mcp.coverage.verb_path`), so `cq git worktree acquire` is one verb and a bare `cq specs`
-in prose is none. A published `<pillar>_<class>` tool is counted under the logical name its `verb`
+in prose is none. A heredoc body is data, not commands, unless a shell reads it. A published `<pillar>_<class>` tool is counted under the logical name its `verb`
 argument names (`git_read` with `verb="state"` is `git_state`), so the tally keeps one entry per verb.
 
 "Connected" is the one fact a transcript proves: the session made at least one MCP call to the
@@ -15,6 +15,8 @@ only a connected session reports `fellToShell` — the verbs that have a tool an
 from __future__ import annotations
 
 import re
+from functools import lru_cache
+from pathlib import Path
 
 # `cq` as a word, optionally behind a path (`.agents/quenching/bin/cq`) and the global `--root`,
 # followed by the lowercase words a verb path is made of.
@@ -28,6 +30,12 @@ CODE_MODE_ALIAS = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*to
 # The `verb` of a Code Mode call, read from the object literal that opens its arguments.
 CODE_MODE_VERB = re.compile(r"\s*\(\s*\{[^{}]*?\bverb[\"']?\s*:\s*[\"'](\w+)[\"']")
 CLASSES = ("read", "write", "external")
+# The `<<WORD` of a shell that reads its script from stdin: no `-c` and no script operand.
+FED_SHELL = re.compile(
+    r"((?:^|[;&|(\n])[ \t]*(?:(?:sudo|env|exec|time|nohup|then|do|else|\w+=[^\s;&|]*)[ \t]+)*"
+    r"(?:[^\s;&|<>]*/)?(?:ba|z|da)?sh"
+    r"(?:[ \t]+-[abd-np-zA-Z]*o[ \t]+\w+|[ \t]+-[abd-zA-Z]+)*[ \t]*)"
+    r"<<(?!<)-?[ \t]*\\?['\"]?[^\s;&|<>()'\"]+['\"]?")
 
 
 def logical(tool: str, verb: object) -> str:
@@ -44,12 +52,40 @@ def shell_verbs(command: str | None) -> list[tuple[str, ...]]:
     if not isinstance(command, str):
         return []
     out = []
-    for match in SHELL_CQ.finditer(command):
+    for match in SHELL_CQ.finditer(_executed(command)):
         words = match.group(1).split()
         path = _verb_path(words)
         if path:
             out.append(path)
     return out
+
+
+@lru_cache(maxsize=None)
+def _heredoc_reader():
+    """`strip_noise` of the `guard-shell` hook, the repository's one reader of shell text, loaded by
+    path because the hook imports nothing of `cq`; None where the hook is not installed."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[3] / "hooks" / "guard-shell.py"  # `assets/`, deployed too
+    try:
+        spec = importlib.util.spec_from_file_location("quenching_guard_shell", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.strip_noise
+    except Exception:
+        return None
+
+
+def _executed(command: str) -> str:
+    """The command without the heredoc bodies no shell runs; as written when it cannot be read."""
+    reader = _heredoc_reader() if "<<" in command else None
+    if reader is None:
+        return command
+    try:
+        # Without its operator, a shell's heredoc is not one to the reader and its lines stay.
+        return reader(FED_SHELL.sub(r"\1", command))
+    except Exception:
+        return command
 
 
 def _verb_path(words: list[str]) -> tuple[str, ...] | None:
