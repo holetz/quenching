@@ -20,7 +20,8 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.common.config import find_repo_root
 from quenching.portal.panel import PortalContext
 from quenching.portal.panels.portfolio import Portfolio
-from quenching.specs import backends, store_loan
+from quenching.specs import backends, members, store_loan
+from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands import next as next_mod
 from quenching.specs.commands import promote as promote_mod
@@ -35,6 +36,11 @@ def epic_doc(level: str, listed: str) -> str:
     rest = ("Proposal", "Out of Scope", "Impact", "Validation", "Design", "Alternatives Considered",
             "Open Decisions", "Risks", "Outcome")
     return doc("the epic", level, listed) + "".join(f"\n## {h}\n\n- none — a fixture.\n" for h in rest)
+
+
+def refs(*ids: object) -> str:
+    return "\n".join(f"- [ ] S{n} Item {i} — spec: {i if '#' in str(i) else f'#{i}'}"
+                     for n, i in enumerate(ids, 1))
 
 
 def items(*ids: int) -> str:
@@ -145,6 +151,118 @@ class Declared(Epic):
         self.assertEqual({"done": 1, "design": 0, "build": 1, "blocked": 0},
                          {k: row["segments"][k] for k in ("done", "design", "build", "blocked")})
         self.assertNotEqual("Concluir o épico", row["next"]["text"])
+
+
+class Below(Epic):
+    """Whatever is live, missing or unreadable below the epic, at any depth, keeps it open, and
+    every reader says so. Each test builds its own epic 1; `acme/other` is another repository."""
+
+    REMOTE = "acme/other"
+
+    def setUp(self):
+        super().setUp()
+        self.backend.__init__()
+        self.other = MemoryBackend()
+        self.other.index_signature = lambda: ()             # the portal signs what it reads
+        for name, value in (("origin_url", "https://example.invalid/acme/here.git"),
+                            ("_foreign", self.other)):
+            patcher = mock.patch.object(members, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def epic(self, *listed: object) -> None:
+        self.backend.create_spec("plans", epic_doc("level: epic", refs(*listed)))
+
+    def add(self, *listed: object, phase: str = "plans", extra: str = APPROVED,
+            title: str = "member") -> None:
+        self.backend.create_spec(phase, doc(title, extra, refs(*listed)))
+
+    def gone(self, *listed: object, extra: str = "", title: str = "given up") -> None:
+        self.add(*listed, phase="archive", extra=f"{GONE}\n{extra}", title=title)
+
+    def done(self, *listed: object) -> None:
+        self.add(*listed, phase="archive", extra="outcome: done")
+
+    def assert_open(self, named: str) -> None:
+        status = self.status()
+        self.assertLess(status["progress"]["done"], status["progress"]["total"])
+        promote = self.promote()
+        self.assertEqual("sp-open-tasks", promote.get("code"), promote)
+        ran = self.next(epic="1")
+        self.assertFalse(ran["finished"])
+        said = " ".join(t["text"] for t in promote["openTasks"])
+        self.assertTrue(f"spec {named}" in said or f"Item {named}" in said, said)
+        self.assertGreaterEqual(ran["remaining"], 1)
+        self.assertIn(named, [r["spec"] for r in ran["leftOut"]] + ran["order"])
+        one = self.next(spec="1")
+        self.assertNotIn("every member is", one["message"])
+        self.assertNotEqual("promote", one["action"])
+        self.assertNotEqual("Concluir o épico", self.portfolio()["rows"][0]["next"]["text"])
+
+    def assert_complete(self) -> None:
+        status = self.status()
+        self.assertEqual(status["progress"]["done"], status["progress"]["total"])
+        self.assertTrue(self.promote()["ok"])
+        ran = self.next(epic="1")
+        self.assertEqual((0, True), (ran["remaining"], ran["finished"]))
+        self.assertIn("every member is", self.next(spec="1")["message"])
+
+    def test_e_a_missing_story_below_a_live_feature_under_an_abandoned_one(self):
+        self.epic(2)
+        self.gone(3)
+        self.add(99)
+        self.assert_open("99")
+
+    def test_f_another_repository_s_story_below_a_live_feature_under_an_abandoned_one(self):
+        self.epic(2)
+        self.gone(3)
+        self.add(f"{self.REMOTE}#1", 4)
+        self.done()
+        self.other.create_spec("plans", doc("far story"))
+        self.assert_open(f"{self.REMOTE}#1")
+
+    def test_g_an_abandoned_feature_that_lists_only_another_repository(self):
+        self.epic(2, 3)
+        self.gone(f"{self.REMOTE}#1")
+        self.done()
+        self.other.create_spec("plans", doc("far story"))
+        self.assert_open(f"{self.REMOTE}#1")
+
+    def test_h_a_missing_direct_member(self):
+        self.epic(2, 99)
+        self.done()
+        self.assert_open("99")
+
+    def test_i_a_live_story_under_an_abandoned_sub_epic(self):
+        self.epic(2)
+        self.gone(3, extra="level: epic")
+        self.add()
+        self.assert_open("3")
+
+    def test_j_an_abandoned_release_owns_no_story(self):
+        self.epic(2, 4)
+        self.gone(3, title="Release 2026-12-01")
+        self.add()
+        self.done()
+        self.assert_complete()
+
+    def test_k_an_abandoned_feature_of_another_repository_is_unknown(self):
+        self.epic(f"{self.REMOTE}#1", 2)
+        self.done()
+        self.other.create_spec("archive", doc("far feature", GONE, refs(2)))
+        self.assert_open(f"{self.REMOTE}#1")
+
+    def test_a_live_feature_under_an_abandoned_one_is_open_itself(self):
+        self.epic(2)
+        self.gone(3)
+        self.add(4)
+        self.done()
+        self.assert_open("3")
+
+    def test_a_missing_story_below_a_delivered_feature(self):
+        self.epic(2)
+        self.done(99)
+        self.assert_open("99")
 
 
 class Undeclared(Epic):

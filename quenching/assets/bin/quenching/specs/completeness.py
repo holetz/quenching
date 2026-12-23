@@ -1,74 +1,146 @@
-"""What a composite still asks for (spec 2860): its items, and what an abandoned feature below it
-still lists. `parse.epics.still_open` reads the result; which story still counts is
-`ScopeIndex`'s rule (spec 2844)."""
+"""What a composite still asks for (spec 2860): the one answer every reader of completeness takes.
+
+`derive` adds `under` to `derive_epic`: the rows below the direct items that the composite must
+answer for, and `parse.epics.still_open` reads both. Whatever is live, missing or unreadable at any
+depth is open, unless an open item above it already says so. Below an archived `done` composite only
+what is missing or unreadable counts: its delivery stands. An abandoned feature or epic is walked
+through, by the rule of spec 2844 (`ScopeIndex.moved`); an abandoned release owns nothing; an
+abandoned composite of another repository cannot be judged, so it is open."""
 from __future__ import annotations
 
 from quenching.specs.commands import epic as epic_commands
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
-from quenching.specs.parse.epics import _groups, derive_epic, parse_items
+from quenching.specs.parse.epics import (_groups, closed_past, derive_epic, parse_items,
+                                         presentation_level)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.schema import is_abandoned
 
+# The abandoned composites whose stories are still asked for. A release does not own what it lists.
+OWNERS = ("feature", "epic")
+
 
 def derive(backend, info: dict, members: dict, unreadable, root: str | None, states: dict) -> dict:
-    """`derive_epic` over `states` (the caller's PR lookup of `members`), with `under`: an item row per story an abandoned feature still lists."""
+    """`derive_epic` over `states` (the caller's PR lookup of `members`), with `under`."""
     derived = derive_epic(info, members, states, unreadable)
-    under = _under(backend, info, members, root) if _abandons(backend, members, root) else []
-    if under:
+    if under := _Walk(backend, info, members, unreadable, root, states).rows(derived["items"]):
         derived["under"] = under
         derived["groups"] = _groups(info, derived["items"], under)
     return derived
 
 
-def _abandons(backend, members: dict, root: str | None) -> bool:
-    """Whether an abandoned composite sits anywhere below: only then is the whole store read."""
-    seen, level = set(members), members
-    while level:
-        below = []
-        for info in level.values():
-            if info is None or not (items := parse_items(info)):
-                continue
-            if is_abandoned(info.get("phase"), info["frontmatter"].get("outcome")):
-                return True
-            below += [str(i["spec"]) for i in items if i["spec"] and not is_remote(str(i["spec"]))]
-        wanted = [k for k in dict.fromkeys(below) if k not in seen]
-        seen.update(wanted)
-        level = read_members(backend, wanted, root)[0] if wanted else {}
-    return False
+def _abandoned(member: dict) -> bool:
+    return is_abandoned(member.get("phase"), member["frontmatter"].get("outcome"))
 
 
-def _under(backend, info: dict, members: dict, root: str | None) -> list[dict]:
-    """The stories reached only through an abandoned feature, each with the wave of the item of
-    `info` it hangs under and the label path to it."""
-    eid = str(info["id"])
-    index = ScopeIndex({**read_infos(backend), eid: info}, load_config(root))
-    specs, passed = index.composition(eid)
-    direct = {str(i["spec"]) for i in parse_items(info)}
-    wanted = {k for k in specs if index.is_story(k)} - direct
-    listed = [str(i["spec"]) for h in passed for i in parse_items(index.infos[h]) if i["spec"]]
-    wanted |= {k for k in listed if not is_remote(k) and k not in index.infos
-               and not any(index.moved(h, k) for h in passed)}
-    far, unreadable = read_members(backend, [k for k in listed if is_remote(k)], root)
-    known = {**index.infos, **far}
-    states = epic_commands.pr_states({k: known[k] for k in {*wanted, *far} if known.get(k)}, root)
-    rows: list[dict] = []
-    seen: set[str] = set()
+class _Walk:
+    def __init__(self, backend, info: dict, members: dict, unreadable, root: str | None,
+                 states: dict):
+        self.eid = str(info["id"])
+        self.direct = {str(i["spec"]) for i in parse_items(info) if i["spec"]}
+        self.known, self.unreadable = dict(members), set(unreadable or ())
+        self.states, self.root = dict(states), root
+        self.looked = set(members)
+        self._read(backend, root)
+        # The whole store is read only for the question `moved` asks: who else lists a story.
+        self.index = None
+        if any(self._composite(k) and not is_remote(k) and _abandoned(m)
+               for k, m in self.known.items()):
+            self.index = ScopeIndex({**read_infos(backend), self.eid: info}, load_config(root))
+        self.found: dict[str, dict] = {}
+        self.walked: set[tuple[str, bool]] = set()
 
-    def walk(holder: str, path: str, group: int, abandoned: bool) -> None:
-        derived = derive_epic(index.infos[holder], known, states, unreadable)
-        for item in derived["items"]:
+    def _read(self, backend, root: str | None) -> None:
+        """Every member below, level by level. What another repository's spec lists is relative to
+        that repository, so it is not followed."""
+        level = list(self.known)
+        while level:
+            below = [str(i["spec"]) for k in level if not is_remote(k) and self._composite(k)
+                     for i in parse_items(self.known[k]) if i["spec"]]
+            level = [k for k in dict.fromkeys(below) if k not in self.known and k != self.eid]
+            if level:
+                got, unreadable = read_members(backend, level, root)
+                self.known.update({k: got.get(k) for k in level})
+                self.unreadable |= unreadable
+
+    def _look_up(self, holder: dict) -> None:
+        """The PR states of `holder`'s members. Asked only where delivery is judged, below an
+        abandoned composite: elsewhere the lookup would decide nothing."""
+        wanted = {str(i["spec"]) for i in parse_items(holder) if i["spec"]} - self.looked
+        self.looked |= wanted
+        if found := {k: self.known[k] for k in wanted if self.known.get(k)}:
+            self.states.update(epic_commands.pr_states(found, self.root))
+
+    def _composite(self, key: str) -> bool:
+        member = self.known.get(key)
+        return member is not None and bool(parse_items(member))
+
+    def rows(self, direct: list[dict]) -> list[dict]:
+        for item in direct:
             key = str(item["spec"])
-            label = f"{path}.{item['label']}" if path else item["label"]
-            wave = group if path else item["group"]
-            if key in seen or (not is_remote(key) and index.moved(holder, key)):
+            # An open direct item is already named: nothing below it can make the answer worse.
+            if item["spec"] is None or item["status"] != "done" and not closed_past(item):
                 continue
-            seen.add(key)
-            if abandoned and (key in wanted or key in far):
-                rows.append({**item, "label": label, "group": wave})
-            elif key in index.members:
-                walk(key, label, wave, abandoned or key in passed)
+            if closed_past(item):
+                self._given_up(item, key, item["label"], item["group"])
+            elif not is_remote(key) and self._composite(key):
+                self._walk(key, item["label"], item["group"], False)
+        return list(self.found.values())
 
-    walk(eid, "", 0, False)
-    return rows
+    def _given_up(self, item: dict, key: str, label: str, wave: int) -> None:
+        """An abandoned member: what it listed is still asked for, unless it was a release."""
+        if not self._composite(key) or presentation_level(self.known[key]) not in OWNERS:
+            return
+        if is_remote(key):
+            self._add(item, key, label, wave, status="unreadable",
+                      why=f"spec {key} is an abandoned composite of another repository: what it "
+                          f"lists cannot be judged from here")
+        else:
+            self._walk(key, label, wave, True)
+
+    def _add(self, item: dict, key: str, label: str, wave: int, **extra) -> None:
+        row = {**item, "label": label, "group": wave, **extra}
+        row.setdefault("why", f"spec {key} is {row['status']}")
+        self.found.setdefault(key if item["spec"] else label, row)
+
+    def _named(self) -> int:
+        """How many open rows are named so far."""
+        return sum(r["status"] != "done" for r in self.found.values())
+
+    def _walk(self, holder: str, path: str, wave: int, asked: bool) -> bool:
+        """The members of `holder`; `asked` below an abandoned composite, where live work counts.
+        True when something open is named below."""
+        if (holder, asked) in self.walked:
+            return False
+        self.walked.add((holder, asked))
+        info, open_below = self.known[holder], False
+        gone = _abandoned(info)
+        if asked:
+            self._look_up(info)
+        for item in derive_epic(info, self.known, self.states, self.unreadable)["items"]:
+            key, label = str(item["spec"]), f"{path}.{item['label']}"
+            if key in self.direct or key == self.eid:
+                continue
+            if gone and self.index.moved(holder, key, OWNERS):
+                continue
+            member = self.known.get(key) if item["spec"] else None
+            if member is None:
+                self._add(item, key, label, wave)
+                open_below = True
+            elif closed_past(item):
+                before = self._named()
+                self._given_up(item, key, label, wave)
+                open_below = open_below or self._named() > before
+            elif item["status"] == "done":
+                if not is_remote(key) and self._composite(key):
+                    open_below = self._walk(key, label, wave, asked) or open_below
+                elif asked:
+                    self._add(item, key, label, wave)
+            else:
+                deeper = (not is_remote(key) and self._composite(key)
+                          and self._walk(key, label, wave, asked))
+                if asked and not deeper:
+                    self._add(item, key, label, wave)
+                open_below = open_below or asked or bool(deeper)
+        return open_below

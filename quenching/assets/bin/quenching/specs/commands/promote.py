@@ -87,8 +87,12 @@ def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
     if ids:
         members, unreadable = read_members(backend, ids, root)
         derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
-        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"],
-                   "spec": i["spec"]} for i in still_open(derived)]
+        # A row from below the items says which spec it is: its label is a path nobody wrote.
+        below = [i["label"] for i in derived.get("under", ())]
+        still += [{"id": i["label"], "state": i["status"], "spec": i["spec"],
+                   "text": f"{i['label']} {i['title']}"
+                           + (f" (spec {i['spec']})" if i["label"] in below else "")}
+                  for i in still_open(derived)]
         ids += [u["spec"] for u in derived.get("under", ())]
     return still, len(info["tasks"]) + len(ids)
 

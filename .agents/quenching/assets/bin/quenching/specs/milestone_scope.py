@@ -34,11 +34,16 @@ class ScopeIndex:
         self.members: dict[str, list[str]] = {}
         self.edges: dict[str, list[str]] = {}
         citing: dict[str, list[str]] = {}
+        # What each composite lists, members of other repositories included.
+        self.listed: dict[str, list[str]] = {}
         for key in sorted(infos, key=_order):
             info = infos[key]
             fm = info.get("frontmatter") or {}
             self.edges.setdefault(key, []).extend(_sid(d) for d in deps_of(fm))
-            items = [i for i in parse_items(info) if i["spec"] and not is_remote(_sid(i["spec"]))]
+            items = [i for i in parse_items(info) if i["spec"]]
+            if items:
+                self.listed[key] = [_sid(i["spec"]) for i in items]
+            items = [i for i in items if not is_remote(_sid(i["spec"]))]
             if items:
                 self.members[key] = [_sid(i["spec"]) for i in items]
                 labels = {i["label"]: _sid(i["spec"]) for i in items}
@@ -60,18 +65,19 @@ class ScopeIndex:
         info = self.infos[key]
         return info.get("phase") == "archive" and not is_done(info.get("frontmatter") or {})
 
-    def passes(self, key: str) -> bool:
-        """An abandoned feature: outside the scope itself, with the stories it lists inside."""
+    def passes(self, key: str, levels: tuple = ("feature",)) -> bool:
+        """An abandoned feature: outside the scope itself, with the stories it lists inside.
+        Completion asks of an abandoned epic too (`levels`)."""
         info = self.infos.get(key)
-        return (info is not None and key in self.members
+        return (info is not None and key in self.listed
                 and is_abandoned(info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))
-                and presentation_level(info) == "feature")
+                and presentation_level(info) in levels)
 
-    def moved(self, holder: str, key: str) -> bool:
+    def moved(self, holder: str, key: str, levels: tuple = ("feature",)) -> bool:
         """`holder` is an abandoned feature and a live composite that organises work lists `key`:
         it follows that one."""
-        return self.passes(holder) and any(
-            key in members and self._home(c) for c, members in self.members.items())
+        return self.passes(holder, levels) and any(
+            key in listed and self._home(c) for c, listed in self.listed.items())
 
     def _home(self, key: str) -> bool:
         info = self.infos.get(key) or {}

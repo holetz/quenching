@@ -14,11 +14,13 @@ from quenching.specs import iterations
 from quenching.specs.iterations import unread_milestone
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.commands.output import Emitter
+from quenching.specs.completeness import derive
 from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import member_state, parse_items, presentation_level
+from quenching.specs.parse.epics import (member_state, parse_items, presentation_level,
+                                         still_open)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.schema import is_abandoned
@@ -196,27 +198,43 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
     index = ScopeIndex(read_infos(backend), cfg)
     below, passed = index.composition(epic_id)
     scope = {k: {"via": "epic", "because": epic_id} for k in below}
-    remote = [str(i["spec"]) for k in (epic_id, *below, *passed) if k in index.infos
+    remote = [str(i["spec"]) for k in (epic_id, *below) if k in index.infos
               for i in parse_items(index.infos[k]) if i["spec"] and is_remote(str(i["spec"]))]
     if remote:
         members, unreadable = read_members(backend, list(dict.fromkeys(remote)), root)
         states = pr_states(members, root)
         remote = [r for r in dict.fromkeys(remote)
-                  if r in unreadable or member_state(members.get(r), states.get(r),
-                                                     looked_up=True) != "done"]
-    # What an abandoned feature lists and the store does not hold is still open.
-    missing = list(dict.fromkeys(m for h in passed for m in index.members[h]
-                                 if m not in index.infos and not index.moved(h, m)))
+                  if r in unreadable or not _settled(members.get(r), states.get(r))]
     within = {epic_id, *scope}
     built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote)
-    return _with_missing(built, missing, "epic")
+    return _with_open(built, backend, index, epic_id, root)
 
 
-def _with_missing(built: dict, missing: list[str], via: str) -> dict:
-    """A spec the scope cites and the store does not hold is work nothing here can run."""
-    built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
-                          "via": via, "because": ""} for m in missing]
-    built["remaining"] += len(missing)
+def _settled(member: dict | None, pr_state: str | None) -> bool:
+    """Delivered, or given up by someone's word."""
+    got = member_state(member, pr_state, looked_up=True)
+    return got == "done" or got == "dropped" and (
+        str(member["frontmatter"].get("outcome", "")).strip() == "abandoned")
+
+
+def _with_open(built: dict, backend, index: ScopeIndex, epic_id: str, root: str) -> dict:
+    """What the epic is still open over (`still_open`) and the run set does not count: it is
+    left out, with why. A composite whose stories are counted is already said by them."""
+    info = index.infos[epic_id]
+    keys = [str(i["spec"]) for i in parse_items(info) if i["spec"]]
+    members, unreadable = read_members(backend, keys, root)
+    derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+    counted = {*built["order"], *(r["spec"] for r in built["leftOut"])}
+    for row in still_open(derived):
+        key = str(row["spec"] or row["label"])
+        if key in counted or counted.intersection(_descend(index, key)):
+            continue
+        counted.add(key)
+        built["leftOut"].append(
+            {"spec": key, "title": row["title"], "waitingOn": [], "via": "epic",
+             "reason": "waiting" if is_remote(key) or row["status"] == "unmerged" else "blocked",
+             "because": "", "why": row.get("why") or f"spec {key} is {row['status']}"})
+        built["remaining"] += 1
     return built
 
 
@@ -226,8 +244,12 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
     built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope))
+    # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
-    return _with_missing(built, missing, "dependency"), bool(scope or missing)
+    built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],
+                          "via": "dependency", "because": ""} for m in missing]
+    built["remaining"] += len(missing)
+    return built, bool(scope or missing)
 
 
 def payload(built: dict, limit: int | None, offset: int | None) -> dict:

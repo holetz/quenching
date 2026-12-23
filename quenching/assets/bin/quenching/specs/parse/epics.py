@@ -395,10 +395,10 @@ def still_open(derived: dict) -> list[dict]:
     explicitly, so it does not keep the composite open (it still never unblocks its dependents,
     which stay `waiting`)."""
     return [i for i in (*derived["items"], *derived.get("under", ()))
-            if i["status"] != "done" and not _closes_past(i)]
+            if i["status"] != "done" and not closed_past(i)]
 
 
-def _closes_past(item: dict) -> bool:
+def closed_past(item: dict) -> bool:
     """Only an explicit `abandoned` lets the composite close past a member."""
     return (item["status"] == "dropped" and given_up(item)
             and str(item["member"]["frontmatter"].get("outcome", "")).strip() == "abandoned")
