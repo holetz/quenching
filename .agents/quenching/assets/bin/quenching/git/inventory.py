@@ -10,8 +10,11 @@ none of them names, and a commit of one parent on the integration's own line, go
 dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
-with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
-`git cherry` finds an equivalent patch.
+with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
+an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
+the commit does not descend from puts it in doubt (`_patch_matches`). A spec whose pending commits
+are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
+commit no spec owns goes to `unownedDoubtful` instead of `unowned`. None is dropped.
 
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
@@ -26,6 +29,7 @@ payload. Nothing is fetched: the caller fetches `<remote>` first.
 Exit 0 ok · 2 refusal (a flow that cannot resolve, a remote ref missing)."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
@@ -142,10 +146,72 @@ def copied_from(repo: str, body: str) -> set[str]:
     return own
 
 
+def _ways(who: str, doubted: list[str], pending: list[str]) -> str:
+    """The remedy of a doubt, as commands to follow to the letter: only the shas in doubt are
+    declared promoted, while promoting on purpose takes every pending one."""
+    lines = " ".join(f'-m "(cherry picked from commit {sha})"' for sha in doubted)
+    return ("an equal patch on the primary proves nothing. Already promoted → on a branch cut from "
+            f'the primary run `git commit --allow-empty -m "declare {who} already promoted" {lines}` '
+            "and open its PR. To promote it on purpose, on a branch cut from the primary run "
+            f"`git cherry-pick -x --allow-empty --keep-redundant-commits {' '.join(pending)}` and open "
+            "its PR; this may restore what the primary deleted. `cq git inventory --doubts` lists "
+            "every sha in doubt")
+
+
 def _patches(repo: str, *revs: str) -> list[list[str]]:
     """`[patch id, sha]` of each commit of `revs`."""
     diffs = _read(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
     return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
+
+
+def _diffs(repo: str, *revs: str) -> list[tuple[str, str]]:
+    """`(key, sha)` of each commit of `revs` that changes something: a hash of its diff's own bytes,
+    whitespace and line endings included, without blob names and line numbers. `patch-id --verbatim`
+    says the same only from git 2.39 on."""
+    code, out, err = _git_run(repo, "log", "-p", "--no-merges", "--no-ext-diff", "--no-textconv",
+                              "--no-renames", "--no-color", "--no-show-signature", "--binary",
+                              "--submodule=short", "--format=%x1e%H", *revs, "--", raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
+    commits: list[tuple[str, list[str]]] = []
+    for line in out.split("\n"):   # never `splitlines`: a `\r` or `\x1e` of the content is content
+        if line.startswith("\x1e"):
+            commits.append((line[1:], []))
+        elif commits and not line.startswith("index "):
+            commits[-1][1].append("@@" if line.startswith("@@ ") else line)
+    return [(hashlib.sha256(body.encode("utf-8", "surrogateescape")).hexdigest(), sha)
+            for sha, body in ((sha, "\n".join(lines).strip("\n")) for sha, lines in commits) if body]
+
+
+def _patch_matches(repo: str, release: str, pending: set[str], within: set[str]) -> dict[str, list[str]]:
+    """`{sha: primary shas}` of each of `pending` whose patch, byte for byte, a primary commit it does
+    not descend from has: what a commit was built on cannot be a copy of it. A primary commit whose
+    trailer names another commit of `within`, the integration's range, already says whose copy it
+    is. A match is a doubt, never a proof."""
+    if not pending:
+        return {}
+    mine = _diffs(repo, "--no-walk", *sorted(pending))
+    wanted = {patch for patch, _ in mine}
+    code, base, err = _git_run(repo, "merge-base", "--octopus", *sorted(pending))
+    if code not in (0, 1):
+        raise _refusal("git-inventory-git-failed", f"git merge-base failed: {err.strip() or f'exit {code}'}")
+    found: dict[str, list[str]] = {}
+    for patch, sha in _diffs(repo, release, *([f"^{base.strip()}"] if base.strip() else [])):
+        if patch in wanted:
+            found.setdefault(patch, []).append(sha)
+    matches: dict[str, list[str]] = {}
+    for patch, sha in mine:
+        for copy in found.get(patch, []):
+            named = set(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", copy, "--")))
+            if sha not in named and named & within:
+                continue
+            code, _out, err = _git_run(repo, "merge-base", "--is-ancestor", copy, sha)
+            if code not in (0, 1):
+                raise _refusal("git-inventory-git-failed",
+                               f"git merge-base failed: {err.strip() or f'exit {code}'}")
+            if code == 1:
+                matches.setdefault(sha, []).append(copy)
+    return matches
 
 
 def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[dict]]:
@@ -226,7 +292,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     payload = {"promotion": promotion, "flow": flow["flow"], "remote": remote,
                "integrationBranch": flow["base"] if flow["flow"] == "integration" else None,
                "releaseBranch": flow["releaseBranch"], "range": None,
-               "specs": [], "unowned": [], "reverted": []}
+               "specs": [], "doubtful": [], "unowned": [], "unownedDoubtful": [], "reverted": []}
     if flow["flow"] != "integration":
         return payload
     release, integration = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
@@ -237,8 +303,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration)
-    promoted = standing | {line[2:].strip() for line in _read(repo, "cherry", release, integration)
-                           .splitlines() if line.startswith("- ")}
+    promoted = set(standing)
+    if promotion != "selective":
+        promoted |= {line[2:].strip() for line in _read(repo, "cherry", release, integration)
+                     .splitlines() if line.startswith("- ")}
     out = _read(repo, "log", "--first-parent", "--reverse", "--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b",
                f"{release}..{integration}")
     entries: list[dict] = []
@@ -255,6 +323,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                         "inner": inner, "spec": spec, "how": how})
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
+    doubts = {}
+    if promotion == "selective":
+        doubts = _patch_matches(repo, release, {c["sha"] for e in entries for c in e["commits"]}
+                                - promoted, set(owner))
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}
@@ -287,10 +359,18 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             for bearer in bearers:
                 carries.setdefault(bearer, []).append(c)
             if not bearers and c["sha"] not in promoted:
-                payload["unowned"].append({
-                    "sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
-                    "reason": "unidentified" if unknown else "single-parent",
-                    "remedy": _UNKNOWN_REMEDY if unknown else _SQUASH_REMEDY})
+                row = {"sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
+                       "reason": "unidentified" if unknown else "single-parent",
+                       "remedy": _UNKNOWN_REMEDY if unknown else _SQUASH_REMEDY}
+                payload["unowned"].append(row)
+    if promotion == "selective" and payload["unowned"]:
+        # no verb promotes these, so any equal patch is a doubt, whatever its trailer names
+        maybe = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
+        payload["unownedDoubtful"] = [
+            {**u, "primary": maybe[u["sha"]],
+             "remedy": f"{_ways('commit ' + u['sha'][:9], [u['sha']], [u['sha']])}; else {u['remedy']}"}
+            for u in payload["unowned"] if u["sha"] in maybe]
+        payload["unowned"] = [u for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
     for spec, row in specs.items():
         there = standing if spec in why else promoted
@@ -309,7 +389,12 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             row["remedy"] = _REVERTED_REMEDY
             payload["reverted"].append(row)
         else:
-            listed.append(row)
+            row["doubts"] = [{"sha": c["sha"], "primary": doubts[c["sha"]]}
+                             for c in pending if c["sha"] in doubts]
+            if row["doubts"]:
+                row["remedy"] = _ways(f"spec {spec}", [d["sha"] for d in row["doubts"]],
+                                      [c["sha"] for c in pending])
+            (payload["doubtful"] if len(row["doubts"]) == len(pending) else listed).append(row)
     for row, mine in waiting:
         last = {p: c["at"] for c in mine for p in c["paths"]}
         for other, theirs in waiting:
@@ -330,17 +415,46 @@ def reverted_text(row: dict) -> str:
             + " ".join(c["sha"] for c in row["commits"]))
 
 
+def doubt_text(row: dict) -> str:
+    """What is in doubt in a row and the two ways out."""
+    matched = "; ".join(f"{d['sha'][:9]} has the same patch as "
+                        + ", ".join(p[:9] for p in d["primary"]) + " on the primary" for d in row["doubts"])
+    return (f"spec {row['spec']} in doubt, {len(row['doubts'])} of {len(row['commits'])} pending "
+            f"commits: {matched}: {row['remedy']}")
+
+
+def doubted_shas(payload: dict) -> str:
+    """What `--doubts` prints: one trailer line per commit in doubt, with whose it is."""
+    lines = []
+    for row in payload["specs"] + payload["doubtful"]:
+        subjects = {c["sha"]: c["subject"] for c in row["commits"]}
+        lines += [f"(cherry picked from commit {d['sha']})  spec {row['spec']}: {subjects[d['sha']]}"
+                  for d in row["doubts"]]
+    lines += [f"(cherry picked from commit {u['sha']})  unowned: {u['subject']}"
+              for u in payload["unownedDoubtful"]]
+    return "\n".join(lines) or "no commit in doubt"
+
+
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
     for row in payload["specs"]:
         deps = ", ".join(d["spec"] for d in row["probableDependencies"]) or "-"
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
-                     f"commits {len(row['commits'])}  depends-on? {deps}")
+                     f"commits {len(row['commits'])}  depends-on? {deps}"
+                     + (f"  partial: {len(row['promotedCommits'])} already on the primary"
+                        if row["promotedCommits"] else ""))
+        if row["doubts"]:
+            lines.append(f"doubt: {doubt_text(row)}")
+    for row in payload["doubtful"]:
+        lines.append(f"doubtful: {doubt_text(row)}")
     for row in payload["reverted"]:
         lines.append(f"reverted: {reverted_text(row)}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
-    if not payload["specs"] and not payload["unowned"] and not payload["reverted"]:
+    for row in payload["unownedDoubtful"]:
+        lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: same patch as "
+                     f"{', '.join(p[:9] for p in row['primary'])} on the primary: {row['remedy']}")
+    if not any(payload[k] for k in ("specs", "doubtful", "unowned", "unownedDoubtful", "reverted")):
         lines.append("nothing on the integration branch is missing from the primary")
     return "\n".join(lines)
 
@@ -360,5 +474,6 @@ def cmd_inventory(args) -> int:
         payload = build_inventory(repo, cfg, flow, remote)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         return emit_err(args.json, exc.err)
-    emit(args.json, {"ok": True, **payload}, _human(payload))
+    emit(args.json, {"ok": True, **payload},
+         doubted_shas(payload) if getattr(args, "doubts", False) else _human(payload))
     return OK
