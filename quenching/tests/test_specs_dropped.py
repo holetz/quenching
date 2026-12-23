@@ -261,6 +261,7 @@ class CheckWithoutFiles(Workspace):
 
     def test_declared_or_operational_files_carry_no_warning(self):
         ident = self.write("### 1. A\n\n- [ ] 1.1 Code\n      files: a.py\n      verify: true\n"
+                           "      commit: abc1234\n"
                            "- [ ] 1.2 Ops\n      files: (operational)\n      verify: true\n")
         for task in ("1.1", "1.2"):
             code, payload = self.check(ident, task)
