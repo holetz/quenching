@@ -5,7 +5,9 @@ epics to the stories, and follows `dependsOn` and the composites' `after:` trans
 node reached carries why it is there: `via` (`direct`, `feature`, `epic` or `dependency`, in
 that precedence) and `because` (the id of the feature, epic or spec that asks for it, empty when
 direct). A project is walked from its epics and
-loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered. Only stories are
+loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered; a walk that reaches an abandoned
+feature through a composite still goes into its stories, while a link on that feature itself brings
+nothing. Only stories are
 counted; a feature or an epic is a reason. Pure derivation over the documents the caller read,
 with a `visited` set, so a cycle never stops a read."""
 from __future__ import annotations
@@ -13,9 +15,9 @@ from __future__ import annotations
 from quenching.specs.iterations import declared_milestones
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import member_state, parse_items, presentation_level
+from quenching.specs.parse.epics import member_state, organises_work, parse_items, presentation_level
 from quenching.specs.parse.refs import is_remote
-from quenching.specs.schema import is_done
+from quenching.specs.schema import is_abandoned, is_done
 
 _RANK = {"direct": 0, "feature": 1, "epic": 2, "dependency": 3}
 
@@ -58,6 +60,25 @@ class ScopeIndex:
         info = self.infos[key]
         return info.get("phase") == "archive" and not is_done(info.get("frontmatter") or {})
 
+    def passes(self, key: str) -> bool:
+        """An abandoned feature: outside the scope itself, with the stories it lists inside."""
+        info = self.infos.get(key)
+        return (info is not None and key in self.members
+                and is_abandoned(info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))
+                and presentation_level(info) == "feature")
+
+    def moved(self, holder: str, key: str) -> bool:
+        """`holder` is an abandoned feature and a live composite that organises work lists `key`:
+        it follows that one."""
+        return self.passes(holder) and any(
+            key in members and self._home(c) for c, members in self.members.items())
+
+    def _home(self, key: str) -> bool:
+        info = self.infos.get(key) or {}
+        fm = info.get("frontmatter") or {}
+        return (bool(info) and not is_abandoned(info.get("phase"), fm.get("outcome"))
+                and organises_work(fm.get("title")))
+
     def _walk(self, milestone: str, seeds: list[str]) -> dict[str, dict]:
         scope: dict[str, dict] = {}
 
@@ -74,10 +95,16 @@ class ScopeIndex:
             return True
 
         def descend(root: str, via: str, because: str) -> None:
-            queue = [root]
+            queue, passed = [root], set()
             while queue:
-                for member in self.members.get(queue.pop(0), []):
+                holder = queue.pop(0)
+                for member in self.members.get(holder, []):
+                    if self.moved(holder, member):
+                        continue
                     if put(member, via, because):
+                        queue.append(member)
+                    elif self.passes(member) and member not in passed:
+                        passed.add(member)
                         queue.append(member)
 
         seeds = [s for s in seeds if put(s, "direct", "")]
