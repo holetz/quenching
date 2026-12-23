@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.24.0",
+  "x-version": "1.25.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -100,7 +100,7 @@
     },
     "effort": {
       "type": "object",
-      "description": "Two fields never summed. `origin` is human, agent or history; null is no basis. The attention parts are minutes, each the ceiling of a closed band (spec 2800).",
+      "description": "Two fields never summed. `origin` is human, agent, history (the agent's estimate) or default (the attention's automatic ceiling, by task count, only on the `effort` read, spec 2887); null is no basis. The attention parts are minutes, each the ceiling of a closed band (spec 2800).",
       "required": ["agent", "human"],
       "properties": {
         "agent": {
