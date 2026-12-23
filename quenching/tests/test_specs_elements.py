@@ -368,7 +368,10 @@ class Reads(store.GitStoreFixture):
         self._lose(path, PATH)
         code, said = self._cli(path, "forecast", "--milestone", "r1")
         self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
-        self.assertIn("could not be read", said["message"])
+        self.assertIn("none of the milestones read", said["message"])
+        _, said = self._cli(path, "forecast", "--milestone", "never-existed")
+        self.assertIn("whether it exists is unknown", said["message"])
+        self.assertNotIn("may exist", said["message"])
         _, said = self._cli(path, "rank")
         row = said["specs"][0]
         self.assertEqual("milestone-unread", row["service"]["dueReason"])

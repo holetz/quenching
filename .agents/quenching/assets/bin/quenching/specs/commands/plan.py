@@ -41,9 +41,12 @@ def unknown(field: str, value: str, cfg: dict) -> dict:
     known = [i["id"] for i in cfg.get(f"{field}s") or []]
     if field == "milestone" and unread_milestone(value, cfg):
         refused = any(i.get("code") == "sp-store-read-refused" for i in cfg["planIssues"])
-        cause = ("the read was refused (see `storeRead`)" if refused
-                 else "its element is no JSON object (see `cq specs doctor`)")
-        why = f"could not be read from the store — {cause}, so it may exist and nothing was written"
+        if refused:
+            why = ("is none of the milestones read, and a read was refused (see `storeRead`), so "
+                   "whether it exists is unknown; nothing was written")
+        else:
+            why = ("could not be read from the store — its element is no JSON object (see "
+                   "`cq specs doctor`), so it may exist and nothing was written")
     else:
         why = f"is no {field} of the store — declare it in `specs.{field}s`"
     return {"ok": False, "code": f"sp-unknown-{field}", "given": value, "known": known,
