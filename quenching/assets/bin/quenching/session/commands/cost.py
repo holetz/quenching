@@ -206,7 +206,8 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
                                            "cacheRead": 0, "cacheWrite": 0, "output": 0})
         for k in ("requests", "input", "cacheRead", "cacheWrite", "output"):
             m[k] += g[k]
-    agents = agent_peaks(transcripts)
+    from quenching.session.commands.context import effective_budgets  # context imports this module
+    agents = agent_peaks(transcripts, effective_budgets(Path.cwd()))
     return {"groups": rows, "byModel": sorted(models.values(), key=lambda m: m["model"]),
             "agents": agents, **over_budget(agents),
             "anomalies": anomalies}
@@ -223,23 +224,23 @@ def price_rows(out: dict) -> None:
                       "basis": "list price estimate; cache writes at the 5-minute rate"}
 
 
-def agent_peaks(transcripts: list) -> list:
+def agent_peaks(transcripts: list, budgets: dict) -> list:
     """Each agent's recorded context peak against its role budget, whole transcript.
 
     `exceeded` is None where no role budget exists or neither verdict is proven: unmeasured, never
     within. Without full `usage.iterations` coverage a message's own `usage` still bounds its windows
     from above (it can sum several iterations), so it proves within and never over; `peakSource`
     names a verdict reached that way, and is absent where the iterations measured the peak."""
-    from quenching.session.commands.context import BUDGETS, ROLES, measure_context  # context imports this module
+    from quenching.session.commands.context import ROLES, measure_context  # context imports this module
     rows = []
     for tr in transcripts:
         try:
-            m = measure_context(tr)
+            m = measure_context(tr, budgets)
         except (OSError, UnicodeError):
             agent_type = _agent_type(tr)
-            role = ROLES.get(agent_type, "unknown")
+            role = ROLES.get(bare_agent(agent_type), "unknown")
             m = {"agentType": agent_type, "role": role, "peakContext": None,
-                 "budget": BUDGETS.get(role), "exceeded": None}
+                 "budget": budgets.get(role), "exceeded": None}
         row = {"agentId": _agent_id(tr), "agentType": m["agentType"], "role": m["role"],
                "peakContext": m["peakContext"], "budget": m["budget"], "exceeded": m["exceeded"]}
         if row["exceeded"] is None and row["budget"] is not None:

@@ -127,6 +127,37 @@ class CostTests(unittest.TestCase):
         self.assertEqual(set(data) & {"overBudgetReason", "overBudgetUnmeasured"}, set())
         self.assertNotIn("peakSource", agents["w1"])
 
+    def test_an_unreadable_budgeted_agent_under_its_deployed_name_stays_unmeasured(self):
+        sub = pathlib.Path(self.tmp.name) / "unreadable" / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-w1.jsonl").write_bytes(json.dumps(rec("m1", "opus", 1)).encode() + b"\n\xff\n")
+        (sub / "agent-w1.meta.json").write_text('{"agentType":"quenching-spec-runner"}')
+        data = json.loads(run("--json", str(sub))[1])
+        self.assertEqual((data["agents"][0]["role"], data["agents"][0]["budget"]), ("worker", 200000))
+        self.assertIsNone(data["overBudget"])
+        self.assertIn("1 budgeted agent(s)", data["overBudgetReason"])
+
+    def test_the_declared_budgets_judge_the_peaks(self):
+        root = pathlib.Path(self.tmp.name) / "repo"
+        (root / ".agents").mkdir(parents=True)
+        (root / ".agents" / "quenching.json").write_text('{"shared":{"contextBudgets":{"worker":50000}}}')
+        previous = os.getcwd()
+        os.chdir(root)
+        self.addCleanup(os.chdir, previous)
+        data, agents = self.budgeted(w1=[(100005, 100005)])
+        self.assertEqual((agents["w1"]["budget"], data["overBudget"]), (50000, ["w1"]))
+
+    def test_usage_without_its_cache_keys_bounds_nothing(self):
+        sub = pathlib.Path(self.tmp.name) / "keys" / "subagents"
+        sub.mkdir(parents=True)
+        line = rec("m1", "opus", 1, inp=10)
+        del line["message"]["usage"]["cache_read_input_tokens"]
+        write(sub / "agent-w1.jsonl", [line])
+        (sub / "agent-w1.meta.json").write_text('{"agentType":"quenching-spec-runner"}')
+        data = json.loads(run("--json", str(sub))[1])
+        self.assertIsNone(data["agents"][0]["exceeded"])
+        self.assertIsNone(data["overBudget"])
+
     def test_no_agent_with_a_role_budget_is_null_with_the_reason(self):
         data = json.loads(run("--json", str(self.sub))[1])
         self.assertIsNone(data["overBudget"])
