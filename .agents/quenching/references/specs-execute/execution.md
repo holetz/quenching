@@ -200,7 +200,7 @@ travel inside the local commit, and a failed write leaves the commit available f
 changes the declared proof layers or cost contract, runs the proof README check first (the
 generated block lists those, not the test modules), `.agents/quenching/bin/cq --root <worktree> proof readme --check`,
 and if stale runs `.agents/quenching/bin/cq --root <worktree> proof readme --write`
-and commits `quenching/README.md` here when `files:` names it; else it is declared first, in an appended task with its own commit (*Declare before you commit*, below).**
+and commits `quenching/README.md` here when `files:` names it; else it is declared first (*Declare before you commit*, below).**
 
 Run it as **one chained call** in the worktree, gate included:
 
@@ -243,7 +243,7 @@ The subject lands on the task line as `subject: <line>` with `commit: <sha>`; th
 With no git in the repo, tick the box without `--subject` and say so
 once in the report.
 
-**Declare before you commit: every path you change is declared in some task's `files:`**; the verifier fails any path outside the union, except the deploy's mirrors and manifest when a path under `quenching/` changed. Before the commit, run `git status --porcelain`; a path no task declares is declared by an appended task first.
+**Declare before you commit: every path you change is declared in some task's `files:`**; the verifier fails any path outside the union, except the deploy's mirrors and manifest when a path under `quenching/` changed. Run `git status --porcelain` first; declare a missing path by `task` `action="add-files"`, or an appended task.
 
 **A task with no `files:`** (absent, `files: []` or `(operational)`) produces no diff, so there is no commit to anchor to. Its chain ends at the spec tick:
 

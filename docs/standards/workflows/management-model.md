@@ -559,7 +559,11 @@ read mark per person.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
   (`agent: false`), or an agent replies with `by: human-in-context`; being read does not close it,
   nor does an agent's reply without that declaration, over the CLI and the MCP alike. A reply goes
-  to the target of its note. An answer (a person's reply, or an agent's with `by`) is never
+  to the target of its note and inherits it, even after that milestone or project is gone; a new
+  note on a missing target is refused. Removing a milestone reports how many open questions it
+  holds (`openQuestions`) and does not refuse. A pending write that newly cites a milestone removed
+  before the push is refused there (`sp-milestone-gone`): nothing is sent or dropped until the
+  citation is taken off or the milestone exists again. An answer (a person's reply, or an agent's with `by`) is never
   itself open, whatever its subject; an agent's undeclared reply with `question` or `decision`
   may ask something back and stays open.
 - **The answer given in the chat.** A person who works through agents answers there, and the agent

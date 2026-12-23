@@ -19,7 +19,7 @@ from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
 from quenching.session.opencode_transcript import malformed_rows, opencode_timeline
 from quenching.session.transcript import claude_timeline, started_in
-from quenching.session.worktrees import same_repository
+from quenching.session.worktrees import removed_slot, same_repository
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
@@ -94,9 +94,10 @@ def _ran_in(where: str | None, root: Path, known: dict) -> bool:
     """A removed directory is judged by its nearest ancestor still on disk."""
     if where not in known:
         here = Path(where) if where else None
+        slot = here is not None and removed_slot(here, root)
         while here is not None and not here.exists() and here != here.parent:
             here = here.parent
-        known[where] = here is not None and same_repository(here, root)
+        known[where] = slot or (here is not None and same_repository(here, root))
     return known[where]
 
 
