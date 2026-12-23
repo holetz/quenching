@@ -393,6 +393,11 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
 
+    sp = add_json(sub.add_parser("milestone-order", help="order the store's milestones among "
+                                                          "themselves, the first one first"))
+    sp.add_argument("ids", help="comma-separated milestone ids; the ones left out stay unordered")
+    sp.add_argument("--why", help="why this order, kept in the history of each one that moves")
+
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
     for verb, key, value_help in (
@@ -904,6 +909,7 @@ DISPATCH: dict = _LazyDispatch({
     "areas": "quenching.specs.commands.scope:cmd_areas",
     "milestones": "quenching.specs.commands.plan:cmd_milestones",
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
+    "milestone-order": "quenching.specs.commands.plan:cmd_milestone_order",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",

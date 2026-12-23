@@ -4,7 +4,8 @@
 (comma-separated), `--add`/`--remove` edit it, `--clear` empties it; the older `milestone:` key is
 read and dropped from the spec on any write. `milestones` lists the declared milestones with their
 state on today's UTC day or, given an id, its whole scope (`milestone_scope`) and what is still
-missing. `milestone-set` creates, edits, delivers and removes a milestone's element in the store."""
+missing. `milestone-set` creates, edits, delivers and removes a milestone's element in the store,
+and `milestone-order` writes which milestone comes before which."""
 from __future__ import annotations
 
 import json
@@ -13,7 +14,7 @@ import re
 from quenching.specs import activity
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import SpecBackend
+from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
@@ -338,24 +339,13 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
             if remove:
                 return None, without
-            listed_as = []
-            for one in dropped:
-                clean = {k: v for k, v in one.items() if v not in (None, "", [])}
-                clean["id"] = ident
-                if "doneWhen" in clean:
-                    clean["doneWhen"] = done_when(clean["doneWhen"])
-                listed_as.append(clean)
-            before = current
-            if before is None and listed_as:
-                before = listed_as[0]          # the one the list's reader reads
-            item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at,
-                                    actor=author, agent=agent, why=why)
             said.pop("discarded", None)        # this runs again after a lost push
+            before, item, replaced, listed_as = _element_edit(
+                current, dropped, ident, edited, at=at, actor=author, agent=agent, why=why)
             if current is None and entry is not None and item == before:
                 said.update(created=False, replaced=replaced)
                 return None, None          # nothing changes: the entries stay where they are
-            item, discarded = absorb(item, listed_as if current is not None else listed_as[1:],
-                                     at=at, actor=author, agent=agent)
+            item, discarded = absorb(item, listed_as, at=at, actor=author, agent=agent)
             if discarded:
                 said["discarded"] = discarded
                 replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
@@ -390,6 +380,108 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                        + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
                        + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
                           for k, v in said.get("discarded", {}).items()]))
+    return 0
+
+
+def _element_edit(current: dict | None, entries: list[dict], ident: str, edited, *, at: str,
+                  actor: str | None, agent: bool, why: str | None):
+    """`(before, item, replaced, leftover)` for a write of `ident` as an element, over its element
+    or, with none, over its first `specs.milestones` entry; `leftover` are the entries the write
+    still has to absorb."""
+    listed_as = []
+    for one in entries:
+        clean = {k: v for k, v in one.items() if v not in (None, "", [])}
+        clean["id"] = ident
+        if "doneWhen" in clean:
+            clean["doneWhen"] = done_when(clean["doneWhen"])
+        listed_as.append(clean)
+    before = current
+    if before is None and listed_as:
+        before, listed_as = listed_as[0], listed_as[1:]      # the one the list's reader reads
+    item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at, actor=actor,
+                            agent=agent, why=why)
+    return before, item, replaced, listed_as
+
+
+def cmd_milestone_order(args, root: str, out: Emitter) -> int:
+    """Order the milestones among themselves: the ids given come first, in that order, and every
+    other one is left unordered. The whole list is one commit of the store; `--why` goes to the
+    history of each milestone whose place changes."""
+    args.field = "milestone"
+    cfg = load_config(root)
+    wanted = _ids([args.ids])
+    why = (getattr(args, "why", None) or "").strip() or None
+    if scalar_break(args.ids) or not wanted:
+        return _refuse(args, out, "sp-bad-scalar", "`milestone-order` takes milestone ids on one "
+                                                   "line, the first one first")
+    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+        return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    if type(backend).update_elements is SpecBackend.update_elements:
+        return _refuse(args, out, "sp-milestone-unsupported",
+                       f"milestones are ordered only on the git store, which holds them as "
+                       f"elements; `{backend.name}` cannot write one, and every read stays as "
+                       "it is")
+    if any(i.get("code") == "sp-store-read-refused" for i in cfg["planIssues"]):
+        return _refuse(args, out, "sp-store-read-refused", "the store could not be read, so the "
+                       "list of milestones is not whole and nothing was written")
+    unread = [i["id"] for i in cfg["planIssues"] if i.get("code") == "sp-element-unreadable"]
+    if unread:
+        return _refuse(args, out, "sp-element-unreadable",
+                       f"the element of milestone `{'`, `'.join(unread)}` could not be read, so "
+                       "the order would be written around it: fix or remove it first",
+                       ids=unread)
+    known = {m["id"] for m in cfg["milestones"]}
+    for ident in wanted:
+        if ident not in known:
+            refusal = unknown("milestone", ident, cfg)
+            out.emit(args.json, refusal, f"error: {refusal['message']}")
+            return 2
+        if not valid_id(ident):
+            return _refuse(args, out, "sp-milestone-id-format",
+                           f"`{ident}` is an id of the old format, which no element can take, so "
+                           "it cannot be ordered: create the milestone under a new id")
+    at = activity.stamp(activity.now_utc())
+    author, agent = backend.author(), is_agent_run()
+    said: dict = {}
+
+    def write(current: dict, specs: dict):
+        # Runs again over a newer view after a lost push: everything is read from it.
+        said.clear()
+        held = specs.get("milestones")
+        listed = held if isinstance(held, list) else cfg["declaredMilestones"]
+        items, kept = {}, list(listed)
+        for place, ident in enumerate(wanted, 1):
+            entries = [e for e in listed if _is_entry(e, ident)]
+            if current.get(ident) is None and not entries:
+                raise BackendRefusal({**unknown("milestone", ident, cfg), "exit": 2})
+            _, item, _, leftover = _element_edit(
+                current.get(ident), entries, ident, lambda before: {"order": place}, at=at,
+                actor=author, agent=agent, why=why)
+            items[ident], discarded = absorb(item, leftover, at=at, actor=author, agent=agent)
+            if discarded:
+                said.setdefault("discarded", {})[ident] = discarded
+            kept = [e for e in kept if not _is_entry(e, ident)]
+        for ident, element in current.items():
+            if ident not in items and element.get("order") is not None:
+                items[ident] = revise(element, {"order": None}, at=at, actor=author, agent=agent,
+                                      why=why)[0]
+                said.setdefault("cleared", []).append(ident)
+        kept = [{k: v for k, v in e.items() if k != "order"} if isinstance(e, dict) else e
+                for e in kept]
+        return items, ({**specs, "milestones": kept} if kept != listed else None)
+
+    backend.update_elements("milestone", write, "milestone order")
+    held = {m["id"]: m for m in load_config(root)["milestones"]}
+    order = [{"id": i, "order": held[i].get("order"), "motive": held[i].get("motive")}
+             for i in wanted]
+    out.emit(args.json, {"ok": True, "order": order, "cleared": sorted(said.get("cleared", [])),
+                         **({"discarded": said["discarded"]} if said.get("discarded") else {})},
+             "\n".join(["milestones in order:"]
+                       + [f"  {r['order']}. {r['id']}"
+                          + (f" — {r['motive']}" if r["motive"] else "") for r in order]))
     return 0
 
 

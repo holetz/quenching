@@ -31,6 +31,7 @@ AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
 RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approved": "approve"}
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
+                  "milestone-order": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign", "type": "capture"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
@@ -43,7 +44,7 @@ OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
 COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal child-new", "portal epic-new"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
-                         "milestone-set",
+                         "milestone-set", "milestone-order",
                          "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
@@ -116,6 +117,8 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None)
         return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
+    if cmd == "milestone-order":      # its list is no `value`: it always writes
+        return SETTER_ACTIONS[cmd]
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None

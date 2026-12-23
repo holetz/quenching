@@ -78,6 +78,15 @@ class TheRead(unittest.TestCase):
         self.assertEqual((["sp-milestone-bad-date"], None), (codes(issues), milestones[0]["due"]))
 
 
+class TheOrder(unittest.TestCase):
+    def test_a_positive_integer_is_the_order_and_anything_else_is_reported(self):
+        items, issues = iterations_mod.read_milestones(
+            {"milestones": [{"id": "a", "order": 2}, {"id": "b", "order": "1"},
+                            {"id": "c", "order": True}, {"id": "d"}]}, [])
+        self.assertEqual([2, None, None, None], [m.get("order") for m in items])
+        self.assertEqual(["sp-milestone-bad-order"] * 2, [i["code"] for i in issues])
+
+
 class TheUnion(unittest.TestCase):
     def test_an_element_wins_over_the_entry_and_both_places_are_reported(self):
         values, issues = with_elements({"milestones": [R1, R0]},

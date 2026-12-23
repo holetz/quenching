@@ -109,6 +109,7 @@ class TheSummaries(unittest.TestCase):
         self.assertEqual("propose-then-confirm", tools["confirm"])
         self.assertIn("context", tools["read"])
         self.assertIn("record", tools["write"])
+        self.assertIn("milestone_order", tools["write"])
         self.assertFalse(set(tools["read"]) & set(tools["write"]))
 
 
