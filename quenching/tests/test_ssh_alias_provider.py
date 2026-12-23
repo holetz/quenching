@@ -119,16 +119,6 @@ class AliasCase(unittest.TestCase):
         (folder / "quenching.json").write_text(json.dumps(config), encoding="utf-8")
         self.log.write_text("", encoding="utf-8")
 
-    def known_store(self):
-        """A local copy of the store branch: the fake remotes answer no fetch, and a clone that
-        never read the store refuses the write before the destination is judged."""
-        def git(*argv):
-            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test",
-                                   *argv], cwd=self.repo, check=True, env=self.env, text=True,
-                                  input="", capture_output=True).stdout.strip()
-        commit = git("commit-tree", git("mktree"), "-m", "store")
-        git("update-ref", "refs/remotes/origin/quenching", commit)
-
     def calls(self):
         text = self.log.read_text(encoding="utf-8") if self.log.exists() else ""
         return [json.loads(line) for line in text.splitlines()]
@@ -250,7 +240,6 @@ class WriteDestination(AliasCase):
         subprocess.run(["git", "init", "-q", "--bare", str(self.bare)], check=True, env=self.env)
         self.git("config", "user.name", "t")
         self.git("config", "user.email", "t@example.test")
-        self.known_store()
 
     def new(self, **env):
         return self.cq("specs", "new", "Uma spec", **env)
@@ -387,10 +376,6 @@ class MachineDefault(AliasCase):
     resolved = WriteDestination.resolved
     CONFLICTS = ((OTHER, "outro"), (OTHER, "Proj X"), ("https://dev.azure.com/org", "outro"),
                  (OTHER, ""), ("", "outro"), ("https://OUTRA-ORG.visualstudio.com/", ""))
-
-    def setUp(self):
-        super().setUp()
-        self.known_store()
 
     def boards(self):
         return [c for c in self.calls() if c[0] == "az" and c[1:3] != ["devops", "configure"]]

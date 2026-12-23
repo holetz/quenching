@@ -410,6 +410,7 @@ class GitBackend(SpecBackend):
                            "— run `cq specs push` to send them")
         return (out.decode().strip() or None) if code == 0 else None
 
+    never_reached = False                # a repository started here whose remote never answered
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
@@ -425,11 +426,43 @@ class GitBackend(SpecBackend):
             print(f"warning: {self.pending_unread}", file=sys.stderr)
             return None
 
+    def _started_here(self) -> bool:
+        """Whether this repository was started here and holds nothing that came from a remote.
+        A clone or a CI checkout is not, and neither is anything this cannot tell: it takes an
+        unborn HEAD with no refs, or a HEAD whose history begins with `commit (initial)`."""
+        code, out, _ = self._git("rev-parse", "--git-common-dir")
+        common = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
+        if code != 0 or not os.path.isdir(common):
+            return False
+        code, out, _ = self._git("for-each-ref", "--format=%(refname)")
+        refs = out.decode("utf-8", "replace").split()
+        if code != 0 or any(ref.startswith("refs/remotes/") for ref in refs):
+            return False
+        worktrees = os.path.join(common, "worktrees")
+        linked = os.listdir(worktrees) if os.path.isdir(worktrees) else []
+        fetched = [os.path.join(common, "shallow"), os.path.join(common, "FETCH_HEAD"),
+                   *(os.path.join(worktrees, name, "FETCH_HEAD") for name in linked)]
+        if any(os.path.exists(path) for path in fetched):
+            return False
+        # A clone of an empty repository tracks a branch of it; a bare or mirror clone is bare.
+        code, out, _ = self._git("config", "--local", "--get-regexp",
+                                 r"^(branch\..*\.remote|remote\..*\.mirror|core\.bare)$")
+        if code not in (0, 1) or any(line != "core.bare false"
+                                     for line in out.decode("utf-8", "replace").splitlines()):
+            return False
+        try:
+            with open(os.path.join(common, "logs", "HEAD"), encoding="utf-8",
+                      errors="replace") as handle:
+                first = handle.readline()
+        except OSError:
+            return not any(ref.startswith(("refs/heads/", "refs/tags/")) for ref in refs)
+        return first.partition("\t")[2].startswith("commit (initial)")
+
     def held_config(self) -> dict:
         """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
         pushed), from the local refs. Refuses when git does not answer, or when there is no local
-        ref and the remote was not read either, so {} means no store yet or one declaring
-        nothing."""
+        ref, the remote was not read either and something may have come from it. A repository
+        started here goes on and `read_notice` says the policy was not read."""
         for ref in (self.tracking_ref, self.pending_ref):
             code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
             if code == 0:
@@ -438,7 +471,12 @@ class GitBackend(SpecBackend):
                 raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
                                f"{err.strip() or code}")
         else:
-            if self.read_refusal:       # no local copy and no answer from the remote: unknown
+            ref = None
+        # No pushed tip and no answer from the remote: what it declares is unknown.
+        self.never_reached = bool(self.read_refusal and ref != self.tracking_ref
+                                  and self._started_here())
+        if ref is None:
+            if self.read_refusal and not self.never_reached:
                 raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
                                f"'{self.branch}', so whether the repository has a store, and what "
                                f"it allows, is unknown; restore access to remote '{self.remote}' "
@@ -517,10 +555,13 @@ class GitBackend(SpecBackend):
                     "message": "a ref of the store could not be read, so specs may be missing "
                                "from this answer or out of date: "
                                + normalize_paths(unread, self.repo_root)}
+        said = ("the role policy could not be read and remote "
+                f"'{self.remote}' was never reached from this repository, so nothing was checked "
+                "against it: " if self.never_reached else
+                "the store read was refused, so what the store branch holds "
+                "(configuration, milestones) may be missing or out of date: ")
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
-                "message": "the store read was refused, so what the store branch holds "
-                           "(configuration, milestones) may be missing or out of date: "
-                           + normalize_paths(str(err.get("message")), self.repo_root)}
+                "message": said + normalize_paths(str(err.get("message")), self.repo_root)}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S

@@ -217,6 +217,95 @@ class NeverRead(GitStoreFixture):
             self.assertIn(said, payload["message"])
         self.assertEqual("", _sh(path, "for-each-ref", "refs/quenching").strip())
 
+    def unreachable(self, path):
+        _sh(path, "config", "remote.origin.url", os.path.join(self.tmp, "not-created.git"))
+
+    def started(self, name, commit):
+        path = os.path.join(self.tmp, name)
+        _sh(self.tmp, "init", "--quiet", "-b", "main", path)
+        _sh(path, "remote", "add", "origin", os.path.join(self.tmp, "not-created.git"))
+        if commit:
+            _sh(path, "commit", "--quiet", "--allow-empty", "-m", "start")
+        os.makedirs(os.path.join(path, ".agents"))
+        with open(os.path.join(path, ".agents", "quenching.json"), "w") as fh:
+            json.dump({"backend": "git"}, fh)
+        return path
+
+    def test_a_repository_started_here_goes_on_and_says_the_policy_was_not_read(self):
+        for name, commit in (("unborn", False), ("committed", True)):
+            with self.subTest(name):
+                path = self.started(name, commit)
+                for spec in ("first", "second"):
+                    code, payload = self.capture(path, spec)
+                    self.assertEqual(0, code, payload)
+                    for said in ("policy could not be read", "never reached"):
+                        self.assertIn(said, payload["storeRead"]["message"])
+                    self.assertNotIn("QUENCHING_SPECS_NO_FETCH", json.dumps(payload))
+
+    def test_whatever_may_have_come_from_the_remote_refuses(self):
+        seed = self.checkout("seed")
+        _sh(seed, "commit", "--quiet", "--allow-empty", "-m", "seed")
+        _sh(seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+        sha = _sh(seed, "rev-parse", "HEAD").strip()
+        empty = os.path.join(self.tmp, "empty.git")
+        _sh(self.tmp, "init", "--quiet", "--bare", empty)
+
+        def clone(*argv, source=self.remote):
+            def make(path):
+                _sh(self.tmp, "clone", "--quiet", *argv, source, path)
+            return make
+
+        def ci(*fetch, detach=True):
+            def make(path):
+                _sh(self.tmp, "init", "--quiet", "-b", "main", path)
+                _sh(path, "remote", "add", "origin", self.remote)
+                _sh(path, "fetch", "--quiet", *fetch)
+                if detach:
+                    _sh(path, "checkout", "--quiet", "--detach", sha)
+            return make
+
+        def renamed(path):
+            clone()(path)
+            _sh(path, "remote", "rename", "origin", "upstream")
+            _sh(path, "remote", "add", "origin", self.remote)
+
+        def packed(path):
+            clone("--single-branch", "--branch", "main")(path)
+            _sh(path, "pack-refs", "--all")
+
+        def bare_worktree(path):
+            clone("--bare")(path + ".git")
+            _sh(path + ".git", "worktree", "add", "--quiet", path, "main")
+
+        shapes = {
+            "single-branch": clone("--single-branch", "--branch", "main"),
+            "shallow": clone("--depth", "1", "--no-local"),
+            "empty-repository": clone(source=empty),
+            "other-remote-name": clone("-o", "upstream"),
+            "renamed": renamed,
+            "packed": packed,
+            "mirror": clone("--mirror"),
+            "bare-worktree": bare_worktree,
+            "ci-pull-ref": ci("origin", f"{sha}:refs/remotes/pull/1/merge"),
+            "ci-detached": ci("origin", sha),
+            "ci-no-fetch-head": ci("--no-write-fetch-head", "origin", sha),
+            "ci-into-a-branch": ci("--no-write-fetch-head", "origin", f"{sha}:refs/heads/ci",
+                                   detach=False),
+        }
+        for name, make in shapes.items():
+            with self.subTest(name):
+                path = os.path.join(self.tmp, name)
+                make(path)
+                if name == "other-remote-name":
+                    _sh(path, "remote", "add", "origin", self.remote)
+                os.makedirs(os.path.join(path, ".agents"), exist_ok=True)
+                with open(os.path.join(path, ".agents", "quenching.json"), "w") as fh:
+                    json.dump({"backend": "git"}, fh)
+                self.unreachable(path)
+                code, payload = self.capture(path, "x")
+                self.assertEqual((2, "sp-role-policy-unread"), (code, payload.get("code")), payload)
+                self.assertNotIn("QUENCHING_SPECS_NO_FETCH", json.dumps(payload))
+
     def test_a_new_repository_and_offline_work_with_a_local_ref_go_on(self):
         path = self.checkout("a")
         code, payload = self.capture(path, "first")          # the remote answers: no store yet

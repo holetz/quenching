@@ -323,7 +323,11 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **Unread is not undeclared.** A guarded write tells three cases apart: no store yet (the remote
   answered without the branch) and a store declaring no policy go on; a store that could not be
   read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
-  whose fetch was refused. With a local ref, offline work is judged by it.
+  whose fetch was refused. With a local ref, offline work is judged by it. A repository started here
+  that holds nothing from any remote (none created yet, or unreachable) goes on, and `storeRead`
+  says the policy was not read and the remote never reached; anything in doubt refuses.
+  The policy is judged on the writer's machine only: a write left pending without reading it is not
+  checked again when it is sent.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
