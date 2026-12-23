@@ -32,7 +32,7 @@ from quenching.common.git import _git_run, path_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.workref import branch_spec
 from quenching.git.base import branch_flow
-from quenching.git.inventory import InventoryRefusal, build_inventory
+from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
@@ -259,7 +259,14 @@ def _open(args, repo: str) -> int:
     if flow["flow"] != "integration":
         return _refuse(args, "git-window-trunk", "a release window needs "
                        "shared.git.integrationBranch: the trunk flow has no merge to hold")
-    listed = {row["spec"]: row for row in build_inventory(repo, cfg, flow, REMOTE)["specs"]}
+    inventory = build_inventory(repo, cfg, flow, REMOTE)
+    listed = {row["spec"]: row for row in inventory["specs"]}
+    held = [row for row in inventory["doubtful"] if row["spec"] in ids]
+    if held:
+        doubted = [row["spec"] for row in held]
+        return _refuse(args, "git-window-doubtful-spec", "an equal patch on the primary is a doubt, "
+                       f"not a proof; a person decides: {', '.join(doubted)}", specs=doubted,
+                       remedy="; ".join(doubt_text(row) for row in held))
     missing = [i for i in ids if i not in listed]
     if missing:
         return _refuse(args, "git-window-not-in-inventory", "not waiting on the integration "

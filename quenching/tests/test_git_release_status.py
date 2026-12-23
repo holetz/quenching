@@ -311,6 +311,23 @@ class NotOver(ReleaseOfTwo):
         self.member(11, released="{date: 2026-12-22, version: 1.1.0}")
         self.assertIsNone(self.status("11")["next"])
 
+    def test_a_copy_known_only_by_its_patch_never_ends_the_promotion(self):
+        self.flow.hotfix({"other.txt": "x\n"})
+        self.flow.copy(self.commits[11], trailer=False)
+        self.flow.copy(self.commits[12])
+        for n in (11, 12):
+            self.member(n, released="{date: 2026-12-22}")
+        self.assertEqual(("promote", ["11"], ["11"]),
+                         self.promoted(self.status("90"), "waiting", "doubtful"))
+
+    def test_without_a_spec_a_doubt_keeps_the_promotion_open_over_equal_trees(self):
+        self.flow.hotfix({"other.txt": "x\n"})
+        for n in (11, 12, 13):
+            self.flow.copy(self.commits[n], trailer=False)
+        self.flow.back_merge()
+        seen = self.signal(self.status(), "promote")
+        self.assertEqual((True, ["11", "12", "13"]), (seen["ahead"], seen["doubtful"]))
+
     def test_an_empty_commit_with_the_trailer_settles_a_copy_that_came_out_empty(self):
         self.flow.hotfix({"src/11.txt": "1\n", "other.txt": "x\n"})
         self.flow.copy(self.commits[12])
