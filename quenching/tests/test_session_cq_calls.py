@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import pathlib
+import os
 import tempfile
 import unittest
 from unittest import mock
@@ -96,6 +97,43 @@ class Heredoc(unittest.TestCase):
     def test_a_shell_that_runs_something_else_only_reads_the_body(self):
         for opener in ("bash run.sh <<EOF", "sh -c 'cat' <<EOF", "python3 - <<EOF", "ssh h bash <<EOF"):
             self.check(f"{opener}\ncq git push\nEOF")
+
+    def test_a_shell_behind_options_redirections_or_timeout_runs_the_body(self):
+        for opener in ("bash --norc <<EOF", "bash --noprofile --norc <<'EOF'", "bash 2>&1 <<EOF",
+                       "bash >/tmp/log 2>/dev/null <<EOF", "timeout 60 bash <<EOF",
+                       "timeout -k 5 1m bash -e <<EOF", "timeout --signal=KILL 30s sh <<EOF"):
+            self.check(f"{opener}\ncq git state\nEOF", self.STATE)
+        self.check("timeout 60 cat <<EOF\ncq git push\nEOF")
+
+    def test_a_substitution_in_an_unquoted_body_runs(self):
+        for body in ("now: $(cq git state)", "now: `cq git state`", "a $(echo $(cq git state)) b"):
+            self.check(f"cat <<EOF\n{body}\nEOF", self.STATE)
+            for opener in ("<<'EOF'", '<<"EOF"', "<<\\EOF"):
+                self.check(f"cat {opener}\n{body}\nEOF")
+        self.check("cat <<EOF\n\\$(cq git state) \\`cq git state\\`\nEOF")
+        self.check("cat <<'A'\ncat <<EOF\n$(cq git push)\nEOF\nA")
+        self.check("bash <<EOF\n$(cq git state)\nEOF", self.STATE)
+
+    def test_a_hook_that_exits_on_load_leaves_the_command_as_written(self):
+        import importlib.util
+        real = importlib.util.spec_from_file_location
+        with tempfile.TemporaryDirectory() as tmp:
+            hook = os.path.join(tmp, "broken.py")
+            with open(hook, "w", encoding="utf-8") as fh:
+                fh.write("import sys\nsys.exit(3)\n")
+            cqcalls._heredoc_reader.cache_clear()
+            self.addCleanup(cqcalls._heredoc_reader.cache_clear)
+            with mock.patch("importlib.util.spec_from_file_location",
+                            lambda name, path: real(name, hook)):
+                self.check("cat <<EOF\ncq git state\nEOF", self.STATE)
+
+    def test_a_reader_that_returns_nothing_or_exits_leaves_the_command_as_written(self):
+        def exits(command):
+            raise SystemExit(3)
+        for reader in (lambda command: None, exits):
+            module = mock.Mock(strip_noise=reader)
+            with mock.patch.object(cqcalls, "_heredoc_reader", return_value=module):
+                self.check("cat <<EOF\ncq git state\nEOF", self.STATE)
 
     def test_without_the_reader_the_command_is_read_as_written(self):
         with mock.patch.object(cqcalls, "_heredoc_reader", return_value=None):
