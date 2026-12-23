@@ -92,8 +92,7 @@ existing-index, hook and no-rewrite rules remain unchanged.
 
 ### One call commits and ticks
 
-`cq git commit --path <p> --spec <id> --task <t>` does, in this order: stage, commit, tick, and with
-`--renew` (CLI only) renew the spec's reservation. `--path` stages exactly the named paths, and the
+`cq git commit --path <p> --spec <id> --task <t>` does, in this order: stage, commit, tick. `--path` stages exactly the named paths, and the
 call refuses when the index already holds a staged path outside them. Whatever the tick would refuse
 (a spec that does not own the branch, an unknown or already checked task, a member spec's item, a
 piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
@@ -104,13 +103,10 @@ is staged.
 | a refusal before the commit | 2 | HEAD, the index and the task as they were |
 | git or a hook rejects the commit | 1 | HEAD and the task as they were; the index put back byte for byte |
 | a hook replaced the subject (`subject-replaced`) | 1 | the commit; the task unticked, reported as a finding; `retry` ticks once it is settled |
-| the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks (and renews, under `--renew`) |
-| the reservation is another machine's (`not-holder`) | 1 | the commit and the tick |
-| anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` finishes what is missing |
+| the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks |
+| anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` ticks it |
 
-A commit that exists is never made again: the way out of every row after it is in the payload. No
-reservation to renew is not a failure, and a git error while renewing is reported in `claim` with
-exit 0.
+A commit that exists is never made again: the way out of every row after it is in the payload.
 
 ### Legacy commit anchors remain readable
 

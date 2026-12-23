@@ -9,12 +9,10 @@ derive a generic one, refuses an empty index, and reports the subject git actual
 path outside them. A refusal or a commit git rejects puts the index back as it was.
 
 `--spec` with `--task` ticks the task with the recorded subject and sha once the commit exists;
-whatever the tick would refuse is refused before anything is staged. `--renew` (CLI only) then
-renews the spec's reservation.
+whatever the tick would refuse is refused before anything is staged.
 
-Exit 0 committed · 1 git refused the commit (HEAD unchanged), or it landed and the tick, the
-subject or the reservation did not follow, or anything else raised (`sha` in the payload: never
-commit again) ·
+Exit 0 committed · 1 git refused the commit (HEAD unchanged), or it landed and the tick or the
+subject did not follow, or anything else raised (`sha` in the payload: never commit again) ·
 2 refusal: a present `index.lock` (`git-index-lock`), blank or missing option value, nothing
 staged, a path or task refused, or an unreadable `--body-file` · 130 interrupted (after a commit,
 with the same answer).
@@ -259,15 +257,8 @@ def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
     return {"ok": True, "warnings": quiet.seen.get("warnings", [])}
 
 
-def _renew_call(spec: str) -> str:
-    from quenching.common.workspace import CQ
-
-    return shell_line([CQ, "specs", "claim", "renew", spec])
-
-
-def _tick_call(payload: dict, spec: str, ident: str, renew: bool) -> str:
-    """The call that ticks an existing commit, under the target's own launcher; never commits.
-    `renew` adds the reservation the run had still to renew."""
+def _tick_call(payload: dict, spec: str, ident: str) -> str:
+    """The call that ticks an existing commit, under the target's own launcher; never commits."""
     from quenching.common.workspace import CQ
 
     sha, subject = payload["sha"], payload["subject"]
@@ -275,8 +266,6 @@ def _tick_call(payload: dict, spec: str, ident: str, renew: bool) -> str:
                                            "--subject", subject, "--commit", sha])
     payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec, "action": "check",
                             "task": ident, "subject": subject, "commit": sha}
-    if renew:
-        payload["retry"] = retry = f"{retry} && {_renew_call(spec)}"
     return retry
 
 
@@ -286,41 +275,18 @@ def _broke_after_commit(args, spec: str | None, payload: dict, exc: Exception) -
     if spec is not None:
         ident = args.task.strip()
         payload.update(spec=spec, task=ident)
-        renew = args.renew and "claim" not in payload
-        if not payload.get("ticked"):
-            retry = _tick_call(payload, spec, ident, renew)
-            said += f", task {ident} not ticked; finish with: {retry}"
-        elif renew:
-            payload["retry"] = retry = _renew_call(spec)
-            said += f", task {ident} ticked, reservation not renewed; finish with: {retry}"
-        else:
+        if payload.get("ticked"):
             said += f", task {ident} ticked"
+        else:
+            said += f", task {ident} not ticked; finish with: {_tick_call(payload, spec, ident)}"
     message = f"{said}. Then this failed: {type(exc).__name__}: {exc}. Do not commit again."
     payload.update(ok=False, reason="after-commit-failed", message=message)
     emit(args.json, payload, f"error: {message}")
     return INTERRUPTED if isinstance(exc, KeyboardInterrupt) else FINDINGS
 
 
-def _renew(spec: str) -> dict:
-    """`cq specs claim renew`. No reservation to renew is not a failure."""
-    from quenching.git.pull import _Quiet
-    from quenching.specs.commands.claim import cmd_claim
-
-    quiet = _Quiet()
-    ns = SimpleNamespace(claim_action="renew", claim_id=spec, remote="origin", session=None,
-                         label=None, json=True)
-    code = cmd_claim(ns, find_repo_root(os.getcwd()), quiet)
-    reason = quiet.seen.get("reason")
-    if code == 0 or reason == "absent":
-        return {"ok": True, "renewed": code == 0}
-    holder = (quiet.seen.get("heldBy") or {}).get("holder")
-    # Exit 2 (git could not answer) is reported and the build goes on, as execute does.
-    return {"ok": code != 1, "renewed": False, "reason": reason, "heldBy": holder,
-            "message": quiet.seen.get("message") or f"held by {holder or 'nobody'}"}
-
-
 def _after_commit(args, spec: str, payload: dict, human: str) -> int:
-    """The tick and the renewal of a commit that exists; `payload` already carries its sha."""
+    """The tick of a commit that exists; `payload` already carries its sha."""
     sha, subject, ident = payload["sha"], payload["subject"], args.task.strip()
     payload.update(spec=spec, task=ident)
 
@@ -330,28 +296,18 @@ def _after_commit(args, spec: str, payload: dict, human: str) -> int:
         return FINDINGS
 
     if args.subject.strip() not in subject:
-        retry = _tick_call(payload, spec, ident, args.renew)
+        retry = _tick_call(payload, spec, ident)
         return stop("subject-replaced", f"committed {sha[:7]}, but a hook replaced the subject: "
                                         f"task {ident} is not ticked. Report it; once settled, "
                                         f"tick with: {retry}")
     tick = _tick(spec, ident, subject, sha)
     if not tick["ok"]:
-        retry = _tick_call(payload, spec, ident, args.renew)
+        retry = _tick_call(payload, spec, ident)
         return stop("tick-failed", f"committed {sha[:7]}, task {ident} not ticked: "
                                    f"{tick['message']}. Do not commit again; run: {retry}")
     payload.update(ticked=True, warnings=tick["warnings"])
     human += f"\ntask {ident} of {spec} checked" + "".join(
         f"\nwarning: {w['message']} — {w['remedy']}" for w in tick["warnings"])
-    if args.renew:
-        payload["claim"] = claim = _renew(spec)
-        if not claim["ok"]:
-            return stop(claim["reason"], f"committed {sha[:7]} and ticked {ident}, but the "
-                                         f"reservation is not this machine's: {claim['message']}. "
-                                         "Do not commit again; taking it is the human's call")
-        if "message" in claim:
-            claim["retry"] = _renew_call(spec)
-            human += (f"\nwarning: the reservation was not renewed: {claim['message']} — "
-                      f"{claim['retry']}")
     emit(args.json, payload, human)
     return OK
 
@@ -368,8 +324,6 @@ def cmd_commit(args) -> int:
         return _refused(args.json, "--spec and --task may not be blank")
     if (spec is None) != (task is None):
         return _refused(args.json, "--spec and --task go together")
-    if args.renew and spec is None:
-        return _refused(args.json, "--renew goes with --spec and --task")
     message = subject
     if args.body_file:
         try:

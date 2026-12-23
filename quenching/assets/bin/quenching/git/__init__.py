@@ -219,8 +219,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--spec", metavar="ID",
                     help="the spec whose --task is ticked once the commit exists")
     sp.add_argument("--task", metavar="TASK", help="the task to tick; goes with --spec")
-    sp.add_argument("--renew", action="store_true",
-                    help="after the tick, renew the spec's reservation on the origin")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
