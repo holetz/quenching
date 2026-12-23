@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_tarefas as tarefas_tests
 from test_specs_git_backend import _sh
 from test_specs_notes import PEOPLE, Store
 from quenching.portal import panel as pm
@@ -211,6 +212,17 @@ class Deciding(Portal):
         self.assertEqual(["1 nota não lida"], [i["title"] for i in shell["inbox"] if i["panel"] == "revisao"])
         self.assertEqual(4, len(shell["inbox"]))
         self.assertEqual(4, len(self.get("notes")["notes"]))
+
+
+class WithoutNotes(tarefas_tests.StoreCase):
+    """A store that keeps no notes: the card of a spec, milestone or project asks and gets nothing, not a refusal."""
+
+    def test_the_notes_read_answers_empty(self):
+        portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
+        for query in ("spec=1", "milestone=m1", "project=p1"):
+            status, _, raw = portal.handle("GET", f"/api/panels/revisao/notes?{query}", HEADERS)
+            data = json.loads(raw)
+            self.assertEqual((200, []), (status, data.get("notes")), data)
 
 
 class Placing(Portal):

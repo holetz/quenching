@@ -24,6 +24,8 @@ SUBJECTS = {"milestone": "Marco", "dependency": "Dependência", "effort": "Esfor
 KINDS = {"spec": "Spec", "milestone": "Marco", "project": "Projeto"}
 PERIODS = ("7d", "30d", "90d")
 MAX_PLACE = 50
+#: The refusals of `notes` that mean this store keeps none.
+NO_NOTES = ("sp-note-unsupported", "sp-note-no-store")
 #: The refusals of `place` that name a spec that changed under the selection.
 RACE_CODES = ("sp-place-closed", "sp-not-found", "sp-unknown-id", "sp-git-stale-write")
 
@@ -161,7 +163,14 @@ class Revisao(Panel):
         for kind in ("milestone", "project"):
             if query.get(kind):
                 flags.append(f"--{kind}={marcos.element_id(query[kind])}")
-        answer = self._verb(ctx, "notes", *flags)
+        try:
+            answer = self._verb(ctx, "notes", *flags)
+        except Refused as error:
+            if error.code not in NO_NOTES:
+                raise
+            # a store that keeps no notes: the card of a spec, milestone or project has nothing to show
+            return {"notes": [], "writable": False, "agent": False,
+                    "reader": {"known": False, "single": False, "name": None}}
         every = self._verb(ctx, "notes") if flags else answer
         names = self._names(ctx)
         texts = {n["id"]: n["text"] for n in every["notes"]}

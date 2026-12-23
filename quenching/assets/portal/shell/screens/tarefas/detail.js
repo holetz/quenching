@@ -42,7 +42,7 @@ export function Confirm({ text, action, onConfirm, onClose }) {
 }
 
 // `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar descoberta.
-export function NoteForm({ spec, wait, label, prefix = "", action = "Registrar descoberta", onDone }) {
+export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
   const note = wait && wait.note;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,7 @@ export function NoteForm({ spec, wait, label, prefix = "", action = "Registrar d
   return html`<form class="form" onSubmit=${save} data-test="note-form">
     <label>${label || (note ? "Resposta" : `Descoberta da #${spec}`)}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
       data-test="note-text" maxlength=${note ? 600 : undefined} required></textarea></label>
-    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action}</button></div></form>`;
+    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? "Responder" : "Registrar descoberta")}</button></div></form>`;
 }
 
 const approveText = (spec, title) => `Aprovar a #${spec} "${title}"? O store registra a sua aprovação.`;
@@ -319,7 +319,7 @@ export function DecideView({ tick }) {
           <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.id} onClick=${() => setNoting(noting === item.id ? "" : item.id)}>${item.note ? "Nota" : "Descoberta"}</button>
           ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
             onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
-        ${noting === item.id ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} action=${item.note ? "Responder" : undefined} onDone=${done} /></div>` : null}
+        ${noting === item.id ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} /></div>` : null}
       </li>`)}</ul><//>
       ${asking ? html`<${Confirm} text=${approveText(asking.spec, asking.title)} action="Aprovar" onClose=${() => setAsking(null)} onConfirm=${approve} />` : null}`}<//><//>`;
 }
