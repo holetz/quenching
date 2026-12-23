@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from quenching.common.paths import claude_dashed, claude_legacy_name
+from quenching.common.remote import without_credentials
 
 
 def _load_patterns():
@@ -199,6 +200,11 @@ def normalize_paths(text: str, root: str | None = None) -> str:
         text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
         text = re.sub(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>", text)
     return text
+
+
+def shown_error(text: str) -> str:
+    """A tool's own words as a message may carry them: no credential and no whole home path."""
+    return normalize_paths(without_credentials(text))
 
 
 def guard_text(text: str, root: str | None = None,
