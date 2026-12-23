@@ -76,6 +76,8 @@ def measure_context(path: Path, budgets: dict | None = None) -> dict:
         exposure.append(inp)
         iterations = usage.get("iterations")
         if not isinstance(iterations, list):
+            if not all(key in usage for key in TOKEN_KEYS):  # a partial sum bounds nothing
+                anomalies.append({"line": line, "code": "se-partial-input-usage"})
             continue
         windows = []
         invalid = False
