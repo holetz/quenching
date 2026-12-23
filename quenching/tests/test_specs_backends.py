@@ -1496,23 +1496,24 @@ class GithubResolutionCache(unittest.TestCase):
                                        return_value=time.time() + gh_mod.GH_CACHE_TTL_S + 1):
                     self.assertEqual(gh_mod.github_cache_read(remote), {})
 
-    def test_ten_cached_status_resolutions_stay_below_half_a_second(self):
+    def test_ten_cached_status_resolutions_ask_gh_nothing_and_spawn_nothing(self):
         with tempfile.TemporaryDirectory() as raw:
             # A status resolves inside a repository, whose top is found once per process; a bare
-            # folder would pay one `git rev-parse` per call (~50 ms on Windows) and measure that.
+            # folder would spawn one `git rev-parse` per call and count that.
             subprocess.run(["git", "init", "-q", raw], check=True)
             remote = "git@github.com:owner/repo.git"
             response = (0, json.dumps({"nameWithOwner": "owner/repo",
                                        "issues": {"totalCount": 38}}), "")
             with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": raw}), \
                     mock.patch.object(gh_mod, "_git", return_value=remote), \
-                    mock.patch.object(gh_mod, "_gh_run", return_value=response):
+                    mock.patch.object(gh_mod, "_gh_run", return_value=response) as gh_run:
                 gh_mod.resolve_github_repo(raw)
-                started = time.perf_counter()
-                results = [gh_mod.resolve_github_repo(raw) for _ in range(10)]
-                elapsed = time.perf_counter() - started
+                gh_run.reset_mock()
+                # `Popen` is what every `subprocess` call goes through; counted, not timed.
+                with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as spawned:
+                    results = [gh_mod.resolve_github_repo(raw) for _ in range(10)]
         self.assertEqual(results, [("owner/repo", 38, {})] * 10)
-        self.assertLess(elapsed, 0.5, f"cached resolution took {elapsed:.3f}s")
+        self.assertEqual((gh_run.call_count, spawned.call_count), (0, 0))
 
 
 if __name__ == "__main__":

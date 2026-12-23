@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin"))
 
 from quenching.session import spec_sessions  # noqa: E402
+from quenching.specs.commands import agent_time  # noqa: E402
 
 
 def repository(path: pathlib.Path) -> str:
@@ -181,6 +182,21 @@ class ConductorTests(unittest.TestCase):
         got = self.specs()
         self.assertEqual((got["merges"], got["records"], got["own"]), ("", "", "1"))
 
+    def test_reading_a_record_of_another_spec_is_not_recording_it(self):
+        self.session("reads")
+        self.claim("reads", "1")
+        self.call("reads", "shell", command="cq specs record 2 branch --json && cq specs record 2 pr")
+        for sid, command in (("set", "cq specs record 2 run --set state=done"),
+                             ("by", "cq specs record 2 approved --by human"),
+                             ("loose", "cq specs record 2 run state=done"),
+                             ("wrapped", "cq specs record 2 run \\\n  --field state=done")):
+            self.session(sid)
+            self.claim(sid, "1")
+            self.call(sid, "shell", command=command)
+        got = self.specs()
+        self.assertEqual((got["reads"], got["set"], got["by"], got["loose"], got["wrapped"]),
+                         ("1", "", "", "", ""))
+
     def test_a_call_aimed_at_another_repository_is_no_evidence(self):
         aimed = {
             "root": ("quenching_specs_external",
@@ -198,6 +214,17 @@ class ConductorTests(unittest.TestCase):
         self.call("home", "shell", command=f"cd {self.repo} && cq specs claim acquire 1")
         got = self.specs()
         self.assertEqual(got, {sid: "" for sid in aimed} | {"home": "1"})
+
+    def test_a_call_from_a_removed_slot_of_this_repository_is_still_evidence(self):
+        slot = f"{self.repo}-slot-3"
+        for sid, root in (("slot", slot), ("folder", f"{slot}/quenching"), ("gone", f"{self.repo}-gone"),
+                          ("theirs", f"{self.other}-slot-3")):
+            self.session(sid)
+            self.claim(sid, "1", root=root)
+        got = self.specs()
+        self.assertEqual((got["slot"], got["folder"], got["gone"], got["theirs"]), ("1", "1", "", ""))
+        self.assertTrue(agent_time._ran_in(slot, pathlib.Path(self.repo), {}))
+        self.assertFalse(agent_time._ran_in(f"{self.repo}-gone", pathlib.Path(self.repo), {}))
 
 
 class ClaudeTests(unittest.TestCase):

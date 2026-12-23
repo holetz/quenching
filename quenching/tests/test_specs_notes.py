@@ -180,6 +180,19 @@ class Writing(Store):
         self.assertEqual(before, GitBackend(self.a)._pending())
         self.assertEqual([], self.texts(self.a))
 
+    def test_a_note_off_role_under_warn_says_so_like_the_other_writes(self):
+        self.configure(self.a, PEOPLE)
+        with open(os.path.join(self.a, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git", "specs": {"people": PEOPLE, "rolePolicy":
+                      {"mode": "warn", "actions": {"capture": ["po"]}}}}, handle)
+        code, got = self.run_cli(self.a, "note", "1", "--subject", "risk", "--json", "--",
+                                 "watch it", actor="bruno")
+        self.assertEqual(0, code, got)
+        self.assertEqual(("capture", "watch it"), (got["roles"]["action"], got["note"]["text"]))
+        code, said = self.run_cli(self.a, "note", "1", "--subject", "risk", "--", "again",
+                                  actor="bruno")
+        self.assertIn("capture", said)
+
     def test_the_text_is_short(self):
         code, got = self.run_cli(self.a, "note", "1", "--subject", "risk", "--json", "--",
                                  "x" * (model.MAX_TEXT + 1))

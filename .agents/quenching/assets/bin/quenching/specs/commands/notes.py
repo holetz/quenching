@@ -133,10 +133,8 @@ def cmd_note(args, root: str, out: Emitter) -> int:
                  "replyTo": reply, **({"by": args.by} if args.by else {})}]
 
     note = backend.append_log("notes", at, rows)[0]
-    if args.json:
-        print(json.dumps(out.announced({"ok": True, "note": note}), indent=2, ensure_ascii=False))
-        return 0
-    print(f"noted on {target['kind']} {target['id']}: {model.line_of(note)}")
+    out.emit(args.json, out.announced({"ok": True, "note": note}),
+             f"noted on {target['kind']} {target['id']}: {model.line_of(note)}")
     return 0
 
 
