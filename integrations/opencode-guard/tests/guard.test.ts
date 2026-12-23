@@ -45,7 +45,7 @@ describe("a negação via permissão", () => {
 
   it("nega o que pediria confirmação, nomeando o fluxo e a chamada", () => {
     const root = repo("deny-consent")
-    for (const [command, call] of [["git push origin x", "cq git push"], ["sh -c 'git branch -D x'", "cq git prune"]]) {
+    for (const [command, call] of [["git push origin x", "/quenching-git push"], ["sh -c 'git branch -D x'", "/quenching-git cleanup"]]) {
       const event = evaluation("bash", { metadata: { command, cwd: root } })
       guard(environment(), root).evaluate(event)
       expect(event.effect, command).toBe("deny")

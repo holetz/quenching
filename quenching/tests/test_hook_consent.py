@@ -42,7 +42,7 @@ class Consent(unittest.TestCase):
                  "headless": {"entrypoint": "sdk-cli"}, "sdk host": {"entrypoint": "sdk-ts"},
                  "no entrypoint": {"entrypoint": None}}
         for name, extra in cases.items():
-            for command, call in (("git push", "cq git push"), ("git branch -d x", "cq git prune")):
+            for command, call in (("git push", "/quenching-git push"), ("git branch -d x", "/quenching-git cleanup")):
                 with self.subTest(name=name, command=command):
                     out = answer(command, **extra)
                     self.assertDecision("deny", out)
