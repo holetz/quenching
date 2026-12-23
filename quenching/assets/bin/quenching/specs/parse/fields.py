@@ -39,7 +39,15 @@ _GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_
                          r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
 # An address is looked for from each `@` outwards: no character is read by two of them, so the time
 # grows with the text and no faster, where one regex over the whole address read it quadratically.
+# The domain has to end in a label of letters: `react@18.2.0` and `deploy@10.0.0.1` name no person.
 _RUN = re.compile(r"[^\s@<>]*")
+_DOMAIN = re.compile(r"[\w\u0300-\u036f.-]*")
+
+
+def _ends_in_letters(domain: str) -> bool:
+    head, _, last = domain.rpartition(".")
+    return bool(head) and (last.startswith("xn--")
+                           or all(c.isalpha() or "\u0300" <= c <= "\u036f" for c in last or "0"))
 
 
 def _addresses(part: str):
@@ -48,8 +56,8 @@ def _addresses(part: str):
     at = part.find("@")
     while at >= 0:
         start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
-        domain = _RUN.match(part, at + 1).group()
-        if start < at and "." in domain[1:]:
+        domain = _DOMAIN.match(part, at + 1).group().rstrip("._-")
+        if start < at and _ends_in_letters(domain):
             end = at + 1 + len(domain)
             yield start, end
         at = part.find("@", at + 1)

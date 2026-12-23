@@ -84,6 +84,25 @@ class TheLinearTime(unittest.TestCase):
                 self.assertLess(time.monotonic() - started, 10)
 
 
+class TheDomain(unittest.TestCase):
+    def test_a_version_or_a_number_is_no_address(self):
+        for text in ("react@18.2.0", "@types/node@18.0.1", "actions/checkout@v4.1.1",
+                     "deploy@10.0.0.1", "pkg@1.0.0-beta", "bump react@18.2.0."):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
+                self.assertEqual(text, redact_email(text))
+                self.assertIsNone(roles.check_override(
+                    "po", text, "plan", {"actions": {"plan": ["po"]}}))
+
+    def test_a_domain_ending_in_letters_is_one(self):
+        for text in ("ssh ana@example.com", "u:p@db.example.com", "_ana@example.com_",
+                     "\u201cana@example.com\u201d", "ana@example.com\u2014hoje",
+                     "ana@b_c.example.com", "ana@exemplo.com.br.", "ana@example.xn--p1ai",
+                     "react@18.2.0 ana@example.com"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+
+
 class TheVerbs(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

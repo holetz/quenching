@@ -563,8 +563,11 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Free text the store keeps carries no e-mail.** One check, `has_email`, serves `effort --why`, the
   role override's `--reason`, `milestone-set`, `okr-set`, `project-set`, `task --reason` and
   `discover --text` (the last two answer `sp-email-in-text`). A refusal writes nothing and never
-  repeats the address, and an older stored reason shows it as `<e-mail>`. A git remote written
-  `git@host:path` is no e-mail. Section bodies are not checked: an address can be part of their text.
+  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts only when
+  its domain ends in a label of letters, so `react@18.2.0` and `deploy@10.0.0.1` pass. A git remote
+  is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
+  bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
+  Section bodies are not checked: an address can be part of their text.
 - **The pin.** An agent run does not replace or withdraw a person's value: `sp-effort-pinned` shows
   who fixed it and why. Every MCP tool call is an agent run. When the person says the value in the
   conversation, the agent records it with `--by human-in-context`, as for `approved`.
