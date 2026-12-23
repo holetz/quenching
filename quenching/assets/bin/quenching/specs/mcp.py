@@ -149,17 +149,27 @@ def _list(args: dict) -> list[str]:
 
 
 MAX_BRIEF = 20
+FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 
 
 def _status(args: dict) -> list[str]:
+    fields = args.get("fields")
+    if fields is None:
+        picked = []
+    elif isinstance(fields, list) and fields and all(
+            isinstance(f, str) and FIELD.fullmatch(f) for f in fields):
+        picked = ["--fields", ",".join(fields)]
+    else:
+        raise ToolArgs("`fields` must be a list of dotted paths of the payload, such as "
+                       "`tasks.checked`")
     specs = args.get("specs")
     if specs is None:
-        return ["status", "--spec", _id(args, "spec", True)] + _contract(args)
+        return ["status", "--spec", _id(args, "spec", True)] + picked + _contract(args)
     if args.get("spec") is not None or args.get("contract") is not None:
         raise ToolArgs("give `specs` alone, or `spec` (with `contract`) — not both")
     if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_BRIEF:
         raise ToolArgs(f"`specs` must be a list of 1 to {MAX_BRIEF} spec ids")
-    return ["status", "--specs", ",".join(_id({"specs": s}, "specs", True) for s in specs)]
+    return ["status", "--specs", ",".join(_id({"specs": s}, "specs", True) for s in specs)] + picked
 
 
 def _show(args: dict) -> list[str]:
@@ -289,9 +299,11 @@ TOOLS: dict[str, tuple] = {
     "specs_status": (
         "One spec's derived stage, section states, task progress, records and ready gate. "
         "Carries no section body. `specs` (a list, at most 20) instead returns one brief row "
-        "per spec from one read: stage, stamped record names, ready, task counts.",
+        "per spec from one read: stage, stamped record names, ready, task counts. `fields` "
+        "(dotted paths, e.g. `tasks.checked`) returns `id` and only those.",
         _schema({"spec": SPEC, "specs": {"type": "array", "items": SPEC, "minItems": 1,
                                          "maxItems": 20},
+                 "fields": {"type": "array", "items": {"type": "string"}},
                  **CONTRACT}), _status, None),
     "specs_show": (
         "One spec's map, or only the named tasks (`tasks`: ids) with their files, pattern and "

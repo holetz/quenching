@@ -116,7 +116,7 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None
-            for k in ("name", "due", "owner", "done_when", "delivered"))
+            for k in ("name", "due", "owner", "done_when", "delivered", "motive", "text", "why"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd in SETTER_ACTIONS:
         writes = getattr(args, "value", None) is not None or getattr(args, "clear", False) \
