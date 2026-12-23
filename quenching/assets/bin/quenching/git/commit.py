@@ -108,7 +108,7 @@ def _stage(top: str, names: list[str], as_json: bool) -> int | None:
         return None
     done = _git("-C", top, "--literal-pathspecs", "add", "-A", "--", *add)
     if done.returncode != 0:
-        return _refused(as_json, f"git add failed: {done.stderr.strip()}", "git-commit-path")
+        return _refused(as_json, f"git add failed: {without_credentials(done.stderr).strip()}", "git-commit-path")
     return None
 
 

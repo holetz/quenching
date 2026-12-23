@@ -21,6 +21,7 @@ from datetime import date
 from pathlib import Path
 
 from quenching.common.output import finding
+from quenching.common.remote import without_credentials
 
 BASE = "main"
 NAME = "ensaio"
@@ -114,7 +115,7 @@ class Cycle:
         result = subprocess.run(["git", *args], cwd=cwd or self.repo, env=self.env,
                                 capture_output=True, text=True, encoding="utf-8", check=False)
         if result.returncode:
-            raise RuntimeError(f"git {' '.join(args)}: {result.stderr.strip()[:300]}")
+            raise RuntimeError(f"git {' '.join(args)}: {without_credentials(result.stderr).strip()[:300]}")
         return result.stdout
 
     def run(self, flow: str, verb: str, *args: str, cwd: Path | None = None, stdin: str | None = None,

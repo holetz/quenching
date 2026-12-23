@@ -16,7 +16,8 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common.leak import normalize_paths, shown_error
-from quenching.git import preflight, pull
+from quenching.components import bench_cycle
+from quenching.git import commit, preflight, promotion, pull
 from quenching.specs.backends import azure, github
 
 
@@ -140,6 +141,33 @@ class BareTokens(unittest.TestCase):
             got = github.resolve_github_repo(".")[2]
         self.assertEqual(("sp-gh-repo-unresolved", "~/work/origin.git"), (got["code"], got["remote"]))
         self.assertNotIn(home, got["message"])
+
+
+class OtherQuotedOutput(unittest.TestCase):
+    TOKEN = "ghp_" + "a1B2" * 9
+
+    def failed(self):
+        return subprocess.CompletedProcess([], 1, "", f"hook said {self.TOKEN}")
+
+    def test_the_promotion_refusal_quotes_no_token(self):
+        with mock.patch.object(promotion, "_run", return_value=self.failed()), \
+                self.assertRaises(Exception) as stop:
+            promotion._commit(".", [], "abc", "1")
+        said = repr(vars(stop.exception))
+        self.assertIn("hook said ***", said)
+        self.assertNotIn(self.TOKEN, said)
+
+    def test_a_failed_git_add_quotes_no_token(self):
+        with mock.patch.object(commit, "_git", return_value=self.failed()), \
+                mock.patch.object(commit, "_listed", side_effect=[[], ["x"]]), \
+                mock.patch.object(commit, "_refused", side_effect=lambda _, message, code: message):
+            self.assertEqual("git add failed: hook said ***", commit._stage(".", ["x"], True))
+
+    def test_the_bench_fixture_quotes_no_token(self):
+        cycle = mock.Mock(repo=".", env=None)
+        with mock.patch("subprocess.run", return_value=self.failed()), \
+                self.assertRaisesRegex(RuntimeError, r"hook said \*\*\*"):
+            bench_cycle.Cycle.git(cycle, "status")
 
 
 if __name__ == "__main__":
