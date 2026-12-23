@@ -53,6 +53,9 @@ DEFAULT_REMOTE = "origin"
 SPECS_DIR = "specs"
 PHASE_DIRS = {"plans": "specs", "archive": "specs/archive"}
 ARTIFACTS_DIR = "specs/artifacts"
+# The append-only logs (`quenching.specs.notes`): notes per day and clone, read marks per clone.
+# Every point of the sync unites them by line id, so no side's line is ever dropped.
+LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
 COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
 LOCATOR_PREFIX = "quenching:"
@@ -129,6 +132,19 @@ def blocked_write_refusal(ids: list[int], conflicts: list[dict]) -> BackendRefus
         "this change",
         ids=ids, blockedBy=blocking, conflicts=conflicts,
         remedy="resolve the conflicting specs with `cq specs push --drop <id>`, then reapply")
+
+
+def _is_log(path: str) -> bool:
+    return path.startswith(tuple(d + "/" for d in LOG_DIRS.values()))
+
+
+def _line_id(line: str) -> str | None:
+    """The `id` of a log line, or None for a line that carries none: such a line is kept as is."""
+    try:
+        row = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return row["id"] if isinstance(row, dict) and isinstance(row.get("id"), str) else None
 
 
 def _spec_id(path: str) -> int | None:
@@ -815,8 +831,13 @@ class GitBackend(SpecBackend):
         # A standalone artifact belongs to no spec and cannot conflict; it still has to reach
         # the view, or a write of one is invisible until the next sync and then lost.
         for path in sorted(touched):
-            if path.startswith(ARTIFACTS_DIR + "/") and _path_owner(path) is None:
+            if path.startswith(ARTIFACTS_DIR + "/") and _path_owner(path) is None \
+                    and not _is_log(path):
                 changes[path] = _Blob(local[path]) if path in local else None
+        for path in sorted(p for p in touched if _is_log(p) and p in local):
+            merged = self._merged_log(local[path], remote.get(path))
+            if merged is not None:
+                changes[path] = merged
         # The activity feed is append-only and partitioned per writer: the local file wins as is
         # while the remote left it alone, and is merged by event id when it did not.
         for path in sorted(p for p in touched if activity.is_event_path(p) and p in local):
@@ -853,10 +874,22 @@ class GitBackend(SpecBackend):
         return {"view": view, "changes": changes, "conflicts": conflicts, "remote": remote_ids,
                 "elements": element_conflicts}
 
-    def _texts(self, blobs: list[str]) -> dict[str, str]:
+    def _log_texts(self, blobs: list[str]) -> dict[str, str]:
+        """`blob -> text` of log files. A hand edit may leave bytes that are not UTF-8: they
+        come as surrogates and are written back as they were. Never cached with the documents,
+        which decode strictly."""
+        return self._texts(blobs, "surrogateescape", {})
+
+    def _put_log(self, text: str, sample: str | None) -> "_Blob":
+        self._algo(sample)
+        return _Blob(self._put("blob", text.encode("utf-8", "surrogateescape")))
+
+    def _texts(self, blobs: list[str], errors: str = "strict",
+               cache: dict | None = None) -> dict[str, str]:
         """`blob -> text` through one `cat-file --batch` for whatever is not cached yet.
         Blobs are immutable, so the cache never needs invalidating."""
-        missing = list(dict.fromkeys(b for b in blobs if b not in self._blob_text))
+        cache = self._blob_text if cache is None else cache
+        missing = list(dict.fromkeys(b for b in blobs if b not in cache))
         if missing:
             out = self._git_ok("reading the store blobs", "cat-file", "--batch",
                                stdin="".join(f"{blob}\n" for blob in missing).encode())
@@ -868,9 +901,9 @@ class GitBackend(SpecBackend):
                     raise self._lost("sp-git-object-missing", f"object {blob} of branch "
                                      f"'{self.branch}' is not in this clone")
                 size = int(header[2])
-                self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
+                cache[blob] = out[newline + 1:newline + 1 + size].decode("utf-8", errors)
                 pos = newline + 1 + size + 1
-        return {blob: self._blob_text[blob] for blob in blobs}
+        return {blob: cache[blob] for blob in blobs}
 
     @staticmethod
     def _path(phase: str, spec_id: int) -> str:
@@ -1238,6 +1271,37 @@ class GitBackend(SpecBackend):
         self._store(lambda view: ({path: None}, None), f"artifact {owner} {name}", sync=False)
         return LOCATOR_PREFIX + path
 
+    # -- the append-only logs ---------------------------------------------------- #
+    def read_log(self, kind: str) -> list[str]:
+        """The text of every file of one log (`LOG_DIRS`), pending writes included."""
+        snapshot = self._view()
+        prefix = LOG_DIRS[kind] + "/"
+        blobs = [snapshot.blobs[p] for p in sorted(snapshot) if p.startswith(prefix)]
+        texts = self._log_texts(blobs) if blobs else {}
+        return [texts[blob] for blob in blobs]
+
+    def append_log(self, kind: str, at: str, rows) -> list[dict]:
+        """Append to this clone's file of a log, as one local pending write. `rows(writer)`
+        returns the rows; it runs again when the compare-and-swap is lost. Returns them."""
+        day = f"{at[:10]}." if kind == "notes" else ""
+        path = f"{LOG_DIRS[kind]}/{day}{self._writer()}.jsonl"
+        written: list[dict] = []
+
+        def apply(snapshot):
+            written[:] = rows(self._writer())
+            if not written:
+                return {}, None
+            blob = snapshot.blobs.get(path)
+            held = self._log_texts([blob])[blob] if blob else ""
+            held = held if not held or held.endswith("\n") else held + "\n"
+            # Only the new lines are judged and normalized: what the file held stays as it is.
+            new = guard_store_write(activity.render_lines(written), self.repo_root, None,
+                                    BackendRefusal)
+            return {path: self._put_log(held + new, blob)}, None
+
+        self._store(apply, f"{kind} append", sync=False)
+        return written
+
     # -- elements -------------------------------------------------------------- #
     def list_elements(self, kind: str) -> tuple[list[dict], list[str]]:
         """`(elements, unreadable ids)` of one kind, by id, read in one batch."""
@@ -1580,6 +1644,25 @@ class GitBackend(SpecBackend):
         blob = self._put("blob", merged.encode("utf-8"))
         self._blob_text[blob] = merged
         return _Blob(blob)
+
+    def _merged_log(self, mine: str, theirs: str | None) -> "_Blob | None":
+        """An append-only log both sides hold: the remote file plus the local lines it lacks, by
+        line id. No line leaves a log, so no base is needed. None when the remote's own file
+        already holds them all."""
+        if theirs is None:
+            return _Blob(mine)
+        if theirs == mine:
+            return None
+        texts = self._log_texts([mine, theirs])
+        # `\n` alone ends a line: a text may carry U+2028, which `splitlines` breaks at.
+        held = texts[theirs].split("\n")
+        ids = {_line_id(line) for line in held} - {None}
+        lines = set(held)
+        extra = [line for line in texts[mine].split("\n")
+                 if line and line not in lines and _line_id(line) not in ids]
+        if not extra:
+            return None
+        return self._put_log(activity._joined(texts[theirs], extra), mine)
 
     def _merged_config(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
         """The `quenching.json` a replay carries: the local blob while the remote did not touch
@@ -2014,6 +2097,13 @@ class GitBackend(SpecBackend):
             if local.get(path) != sent_tree.get(path) and \
                     (base.get(path) != local.get(path) or path in sent_changed):
                 changes[path] = _Blob(local[path]) if path in local else None
+                if _is_log(path):
+                    merged = self._merged_log(local[path], pushed_tree.get(path)) \
+                        if path in local else None
+                    if merged is None:
+                        del changes[path]
+                    else:
+                        changes[path] = merged
                 if elements.is_element_path(path):
                     read = sent_tree if path in sent_changed else base
                     merged, _ = self._merged_element(path, read.get(path), local.get(path),

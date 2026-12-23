@@ -17,7 +17,8 @@ from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_b
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
 from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
-                                         SUBJECT_RE, verify_pipe_masked)
+                                         SUBJECT_RE, verify_pipe_masked,
+                                         PIPE_FORM)
 
 
 def _email_refusal(args, out: Emitter, what: str) -> int:
@@ -254,7 +255,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
         return _refuse(args, out, "sp-verify-pipe-masked",
                        f"task '{ident}' declares `verify: {t['verify']}` — {masked}",
                        f"error: task '{ident}' verify: is behind a pipe — {masked}; run it with "
-                       "no pipe or under `set -o pipefail`", task=ident)
+                       f"no pipe or under `set -o pipefail` with {PIPE_FORM}", task=ident)
 
     replaced_by = (getattr(args, "replaced_by", None) or "").strip()
     if replaced_by:
