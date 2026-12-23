@@ -38,8 +38,9 @@ change and never switches a branch, and a `diverged` or `merge-refused` result i
 **Then give the worktree back.** A spec built in a **slot** (`../<repo>-slot-<n>`) needs nothing
 more: `reconcile` already released it in the row it archived (`slot.released`) — detached at the
 remote base, unlocked, its `.venv` kept warm for the next spec. A `slot.released: false` row keeps
-the slot held and carries its reason (a dirty tree, ignored files no `shared.regenerablePaths`
-entry covers): report it and leave the slot standing. A spec **already archived** before this
+the slot held and gives its reason in `slot.message` (a dirty tree, ignored files no
+`shared.regenerablePaths` entry covers, a slot another spec holds): report that message and leave
+the slot standing. A spec **already archived** before this
 reconcile ran has no archive row; its slot comes back in the payload's `slots` instead:
 `slots.released` when `git_read(verb="stale")`'s evidence holds (HEAD in `origin/<base>`, clean, nobody inside),
 `slots.kept` with the blockers otherwise (a kept slot is never listed under `released`) — so no manual `git_write(verb="worktree_release")` is needed.

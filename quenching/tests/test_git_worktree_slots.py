@@ -7,12 +7,16 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
 import shutil
+import socket
+import sqlite3
 import subprocess
 import tempfile
+import time
 import pathlib
 import sys
 import unittest
@@ -27,6 +31,10 @@ CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq
 def _git(cwd, *args):
     return subprocess.run(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", *args],
                           check=True, capture_output=True, text=True).stdout
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _args(**kw):
@@ -276,10 +284,182 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(out["code"], "git-worktree-release-not-a-slot")
 
 
+class ReleaseOfAnotherSessionsSlot(SlotRepo):
+    """The holder is session `s1`; the caller is `s2`, or nobody."""
+
+    CLAUDE = "0d9b6c1e-0000-4000-8000-000000000001"
+
+    def setUp(self):
+        super().setUp()
+        self.claude = os.path.join(self.base, "claude")
+        self.db = os.path.join(self.base, "opencode.db")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.claude,
+                                           "QUENCHING_OPENCODE_DB": self.db})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+
+    def take(self, session="s1", spec_branch="plan/1-a"):
+        code, got = self.run_verb("acquire", branch=spec_branch, session=session)
+        self.assertEqual(code, 0, got)
+        return got
+
+    def give_back(self, got, **kw):
+        kw.setdefault("session", "s2")
+        return self.run_verb("release", path=got["path"], **kw)
+
+    def assert_kept(self, got, code, out, refusal="git-worktree-release-held"):
+        self.assertEqual((2, refusal), (code, out.get("code")), out)
+        self.assertEqual(got["lock"], slots.survey(self.main)["slots"][0]["locked"])
+        self.assertEqual("plan/1-a", _git(got["path"], "branch", "--show-current").strip())
+
+    def relock(self, got, spec, session, date="2020-01-01T00:00:00Z", host=None):
+        reason = f"quenching: {spec} · {session} · {host or socket.gethostname()} · {date}"
+        _git(self.main, "worktree", "unlock", got["path"])
+        _git(self.main, "worktree", "lock", "--reason", reason, got["path"])
+
+    def test_a_live_holder_keeps_its_slot_and_is_named(self):
+        got = self.take()
+        for session in ("s2", None):
+            code, out = self.give_back(got, session=session)
+            self.assert_kept(got, code, out)
+            self.assertEqual("s1", out["holder"]["session"])
+            self.assertIn("session s1", out["message"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_the_holder_the_spec_the_branch_or_force_release_it(self):
+        for kw in ({"session": "s1"}, {"spec": "7"}, {"branch": "plan/1-a"}, {"force": True}):
+            with self.subTest(kw):
+                got = self.take()
+                self.relock(got, "7", "s1", date=_now())
+                code, out = self.give_back(got, **kw)
+                self.assertEqual((0, True), (code, out["released"]), out)
+
+    def test_another_specs_slot_is_refused_even_to_its_own_session(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        code, out = self.give_back(got, session="s1", spec="8", branch="plan/1-a")
+        self.assert_kept(got, code, out, "git-worktree-release-holder-changed")
+        self.assertEqual("7", out["holder"]["spec"])
+
+    def test_a_slot_with_no_recorded_session_or_holder_is_released(self):
+        got = self.take(session=None)
+        self.assertEqual(0, self.give_back(got, session=None)[0])
+        got = self.take()
+        _git(self.main, "worktree", "unlock", got["path"])
+        _git(self.main, "worktree", "lock", "--reason", "someone's own note", got["path"])
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_an_unknown_session_with_an_old_lock_is_dead(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_live_holder_is_handed_no_command_and_a_dead_or_unrecorded_one_is(self):
+        got = self.take()
+        for spec, session, date, ready in (("7", "s1", _now(), False),
+                                           ("7", "s1", "2020-01-01T00:00:00Z", True),
+                                           ("7", "-", _now(), True)):
+            with self.subTest(session=session, date=date):
+                self.relock(got, spec, session, date=date)
+                row = slots._holders(slots.survey(self.main))[0]
+                self.assertEqual((spec, session, ready),
+                                 (row["spec"], row["session"], "release" in row), row)
+                self.assertNotIn("--spec", row.get("release", ""))
+                self.assertNotIn("--force", row.get("release", ""))
+
+    def test_no_refusal_hands_out_the_way_past_it(self):
+        got = self.take()
+        for kw in ({}, {"spec": "8"}):
+            message = self.give_back(got, **kw)[1]["message"]
+            self.assertNotIn("--spec", message)
+            self.assertNotIn("--force", message)
+
+    def test_a_uuid_claude_code_does_not_list_is_judged_by_the_locks_age(self):
+        os.makedirs(os.path.join(self.claude, "sessions"))
+        got = self.take(session=self.CLAUDE)
+        self.assert_kept(got, *self.give_back(got))
+        self.relock(got, "7", self.CLAUDE)
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_holder_judged_dead_by_silence_keeps_its_branch_and_is_told_apart(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD~1:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        code, out = self.give_back(got)
+        self.assertEqual((0, False), (code, out["branchDeleted"]), out)
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 1}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_a_silent_holders_branch_is_kept_even_with_no_commit(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        out = self.give_back(got)[1]
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 0}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_claude_code_answers_by_its_session_registry(self):
+        sessions = os.path.join(self.claude, "sessions")
+        os.makedirs(sessions)
+        got = self.take(session=self.CLAUDE)
+        entry = os.path.join(sessions, "1.json")
+        with open(entry, "w") as fh:
+            json.dump({"pid": os.getpid(), "sessionId": self.CLAUDE}, fh)
+        self.relock(got, "7", self.CLAUDE)
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        self.assert_kept(got, *self.give_back(got))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        with open(entry, "w") as fh:
+            json.dump({"pid": gone.pid, "sessionId": self.CLAUDE}, fh)
+        self.relock(got, "7", self.CLAUDE, date=_now())
+        code, out = self.give_back(got)
+        self.assertEqual((0, True), (code, out["branchDeleted"]), out)
+
+    def test_opencode_answers_by_the_sessions_last_write(self):
+        got = self.take(session="ses_a")
+        now = int(time.time() * 1000)
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE session_v2 (id TEXT, time_updated INTEGER)")
+        db.execute("INSERT INTO session_v2 VALUES ('ses_a', ?)", (now,))
+        db.commit()
+        self.relock(got, "7", "ses_a")
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        self.assert_kept(got, *self.give_back(got))
+        db.execute("UPDATE session_v2 SET time_updated = ?", (now - 2 * 3600 * 1000,))
+        db.commit()
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_slot_taken_between_the_check_and_the_release_stays_with_its_new_holder(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a", session="s2")
+        fetch = slots._fetch_base
+        taken = {}
+
+        def takeover(*args):
+            # Another session takes the slot after the first look and before the mutex.
+            slots._fetch_base = fetch
+            self.assertEqual(0, self.run_verb("release", path=first["path"], force=True)[0])
+            taken.update(self.run_verb("acquire", branch="plan/2-b", session="s1")[1])
+            return fetch(*args)
+
+        with mock.patch.object(slots, "_fetch_base", takeover):
+            code, out = self.give_back(first)
+        self.assertEqual((2, "git-worktree-release-holder-changed"), (code, out["code"]), out)
+        self.assertEqual(taken["lock"], slots.survey(self.main)["slots"][0]["locked"])
+        self.assertEqual("plan/2-b", _git(taken["path"], "branch", "--show-current").strip())
+
+
 class TheCeiling(SlotRepo):
     def test_concurrent_takers_get_distinct_slots_and_the_extra_one_is_refused(self):
         procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
-                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json"],
+                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json",
+                                   "--session", f"s{n}"],
                                   cwd=self.main, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
                  for n in range(1, 5)]
@@ -293,7 +473,9 @@ class TheCeiling(SlotRepo):
         self.assertEqual(len(lost), 1)
         self.assertEqual(lost[0]["code"], "git-worktree-slots-full")
         self.assertEqual(len(lost[0]["holders"]), 3)
-        self.assertTrue(all("release" in h for h in lost[0]["holders"]))
+        # The takers have just run: their sessions are live, so no command is handed out.
+        self.assertEqual([], [h for h in lost[0]["holders"] if "release" in h])
+        self.assertTrue(all(h["spec"] and h["session"] for h in lost[0]["holders"]))
 
     def test_a_stale_view_of_a_free_slot_never_takes_it_from_its_new_holder(self):
         _code, first = self.run_verb("acquire", branch="plan/1-a")

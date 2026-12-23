@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -289,6 +290,56 @@ class Reads(store.GitStoreFixture):
         os.rename(self.remote + ".gone", self.remote)
         store.refresh_remote()
         self.assertEqual((False, False), said())
+
+    def test_no_error_of_the_store_shows_the_home_directory(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        os.rename(self.remote, self.remote + ".gone")
+        home = {"HOME": self.tmp, "USERPROFILE": self.tmp}
+        for verb in (["validate"], ["activity"], ["schedule"], ["artifact", "list"], ["list"]):
+            for flags in ([], ["--json"]):
+                git_mod._STORES.clear()
+                cold = tempfile.mkdtemp(dir=self.tmp)       # a fresh cache: the verb fetches
+                with mock.patch.dict(os.environ, {**home, "XDG_CACHE_HOME": cold}), \
+                        contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    cli.main(["--root", path, *verb, *flags])
+                said = out.getvalue() + err.getvalue()
+                self.assertNotIn(self.tmp, said, (verb, flags))
+                # a verb that fetched already may answer from the local ref, with no error
+                if "could not" in said or verb in (["validate"], ["list"]):
+                    self.assertIn("~", said, (verb, flags))
+
+    def test_an_element_missing_from_the_clone_leaves_the_others_and_is_not_written(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        _set(GitBackend(path), ident="r2", due="2027-02-02")
+        blob = store._sh(path, "rev-parse", f"refs/remotes/origin/quenching:{PATH}").strip()
+        os.remove(os.path.join(path, ".git", "objects", blob[:2], blob[2:]))
+        git_mod._STORES.clear()
+
+        def ask(*argv):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["--root", path, *argv, "--json"])
+            return code, json.loads(out.getvalue())
+        code, said = ask("milestones")
+        self.assertEqual((0, ["r2"]), (code, [m["id"] for m in said["milestones"]]))
+        self.assertEqual("sp-git-object-missing", said["storeRead"]["refusal"])
+        for part in ("`r1`", "git fetch --refetch origin quenching"):
+            self.assertIn(part, said["storeRead"]["message"])
+        tip = self.remote_tip()
+        for argv in (["milestones", "r1"], ["milestone-set", "r1", "--due", "2027-03-03"],
+                     ["milestone-set", "r1", "--remove"]):
+            code, said = ask(*argv)
+            self.assertEqual(2, code, argv)
+            self.assertNotIn("declare it", said["message"], argv)
+        self.assertEqual(tip, self.remote_tip())
+        code, said = ask("milestone-set", "r2", "--due", "2027-04-04")
+        self.assertEqual((0, "2027-04-04"), (code, said["milestone"]["due"]))
+        self.assertEqual(blob, store._sh(self.remote, "rev-parse", f"quenching:{PATH}").strip())
+        with self.assertRaises(BackendRefusal):       # whole-set readers (`migrate`) stay strict
+            GitBackend(path).list_elements("milestone")
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

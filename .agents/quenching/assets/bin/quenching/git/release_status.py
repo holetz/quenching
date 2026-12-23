@@ -32,7 +32,8 @@ from __future__ import annotations
 
 import os
 
-from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
+from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_config,
+                                     resolve_promotion)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git import window
@@ -264,6 +265,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     if config is None:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
     cfg = load_config(repo, detect_provider_info=False)
+    check_flow_branches(cfg)   # the answer every release verb gives, before the flow-shape check
     malformed = window._malformed_flow(cfg)
     if malformed:
         raise StatusRefusal("git-release-config-invalid", f"{cfg['path']}: {malformed}",

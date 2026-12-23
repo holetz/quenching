@@ -35,6 +35,7 @@ from quenching.common.tools import spawn_argv
 from quenching.git import build_policy
 from quenching.git.base import resolve_base
 from quenching.git.push import remote_probe
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import STORE_BRANCH
 from quenching.specs.config import load_config
 
@@ -108,6 +109,8 @@ def _claims(cwd: str, remote: str) -> dict:
         sha = store.make(claims.new_lease(probe, "preflight:probe", None, 1, claims.now()))
         if not store.swap(probe, sha, None):
             return _check("claims", "unknown", "the probe ref already existed; nothing proven")
+    except BackendRefusal as exc:
+        return _check("claims", "skipped", exc.err["message"])
     except claims.ClaimError as e:
         reason = _push_reason(1, str(e))
         return _check("claims", "unknown" if reason == "unreachable" else "fail",

@@ -19,6 +19,7 @@ import subprocess
 
 from quenching.common.config import GitFlowRefusal
 from quenching.common.remote import without_credentials
+from quenching.specs.backends.base import stamp_refusal
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -29,7 +30,7 @@ from quenching.specs.parse.records import (record_of, terminal, unreadable_evide
 from quenching.specs.parse.sections import section_state
 
 
-def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
+def _release_slot(root: str, branch: dict, remote: str, spec: str) -> dict | None:
     """Give back the slot holding the archived spec's work branch, through `release` itself, so
     a dirty slot stays held and is reported. None when no slot holds it (a legacy worktree is
     conclude's `retire`)."""
@@ -43,7 +44,7 @@ def _release_slot(root: str, branch: dict, remote: str) -> dict | None:
     if not held:
         return None
     return _release_path(root, held[0]["path"], branch.get("base"), remote,
-                         branch=branch.get("work"))
+                         branch=branch.get("work"), spec=spec)
 
 
 def _release_path(root: str, path: str, base: str | None, remote: str,
@@ -59,14 +60,21 @@ def _release_path(root: str, path: str, base: str | None, remote: str,
         os.chdir(root)
         with contextlib.redirect_stdout(buf):
             slots.release(ns)
+    except GitFlowRefusal as exc:  # no base to release at: said on the row, never raised
+        return {"path": path, "released": False, "message": exc.err["message"]}
     finally:
         os.chdir(cwd)
     try:
         got = json.loads(buf.getvalue())
     except ValueError:
         got = {"released": False, "message": buf.getvalue().strip()}
-    return {"path": path, "released": bool(got.get("released")),
-            "message": got.get("message", "")}
+    released = bool(got.get("released"))
+    row = {"path": path, "released": released, "message": got.get("message", "")}
+    if not released:
+        row["message"] = row["message"] or "release answered without a reason"
+        if got.get("code"):
+            row["code"] = got["code"]
+    return row
 
 
 def _release_archived_holders(backend, root: str, remote: str, write: bool) -> dict:
@@ -169,6 +177,8 @@ def _why(*parts: str) -> str:
 
 
 def cmd_reconcile(args, root: str, out: Emitter) -> int:
+    if args.write and (locked := stamp_refusal("the archived specs", "--write")):
+        return out.emit_err(args.json, locked)
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -229,7 +239,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 code, result = 2, refusal.err
             if code == 0:
                 row["action"] = "archived"
-                row["slot"] = _release_slot(root, fm["branch"], remote)
+                row["slot"] = _release_slot(root, fm["branch"], remote, str(info["id"]))
             else:
                 # The provider went silent in between; `unmerged` says it beside the open tasks.
                 if result.get("code") == "sp-not-merged" or result.get("unmerged"):
@@ -255,6 +265,9 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")
+        if slot := row.get("slot"):
+            human += (f"\n    slot released: {slot['path']}" if slot["released"] else
+                      f"\n    slot not released: {slot['message']}")
     for lease in leases["released"]:
         human += f"\n  {lease['action']:<13} claim {lease['spec']}" + \
             (f"  ({lease['why']})" if lease["why"] else "")

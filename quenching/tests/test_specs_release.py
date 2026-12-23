@@ -285,11 +285,11 @@ class CmdReleaseCommit(Lockstep):
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload.get("code"), "sp-release-dirty", payload)
 
-    def _declared_flow_payload(self) -> dict:
+    def _declared_flow_payload(self, release: object = "main") -> dict:
         os.makedirs(os.path.join(self.tmp, ".agents"), exist_ok=True)
         write_text(os.path.join(self.tmp, ".agents", "quenching.json"), json.dumps(
             {"backend": "git", "shared": {"git": {"integrationBranch": "develop",
-                                                   "releaseBranch": "main"}}}))
+                                                   "releaseBranch": release}}}))
         from quenching.specs.commands.output import Emitter
         from quenching.specs.commands.release import cmd_release
         cwd = os.getcwd()
@@ -305,6 +305,10 @@ class CmdReleaseCommit(Lockstep):
         payload = self._declared_flow_payload()
         self.assertEqual((payload.get("code"), payload.get("primaryBranch")),
                          ("sp-release-wrong-branch", "main"), payload)
+
+    def test_a_release_branch_of_the_wrong_type_is_refused(self):
+        payload = self._declared_flow_payload(["main"])
+        self.assertEqual(payload.get("code"), "git-config-value-invalid", payload)
 
     def test_the_declared_primary_passes_the_branch_check(self):
         payload = self._declared_flow_payload()   # the config file itself dirties the tree
