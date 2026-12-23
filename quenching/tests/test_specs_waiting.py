@@ -95,5 +95,36 @@ class TheVerb(okrs.VerbFixture):
         self.assertFalse(failed, grouped)
 
 
+class TheDirectory(okrs.VerbFixture):
+    """The verb against a store that declares people."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self._repo("d", {"people": PEOPLE})
+
+    def new(self, *argv):
+        with mock.patch("sys.stdin", io.StringIO("")):
+            return str(self.cli(*argv)[1]["id"])
+
+    def test_owner_then_every_assignee_and_the_role_that_approves(self):
+        owned, shared = self.new("new", "dono"), self.new("new", "juntos")
+        for argv in (["owner", owned, "bia"], ["assignees", owned, "caio"],
+                     ["assignees", shared, "bia,caio"],
+                     ["note", owned, "qual?", "--subject", "question"],
+                     ["note", shared, "qual?", "--subject", "question"]):
+            code, said = self.cli(*argv)
+            self.assertEqual(0, code, (argv, said))
+        code, got = self.cli("waiting")
+        self.assertEqual(0, code, got)
+        held = {g["person"]: sorted(str(i["spec"]) for i in g["items"]) for g in got["groups"]}
+        self.assertEqual({"bia": sorted([owned, shared]), "caio": [shared]}, held)
+        code, got = self.cli("waiting", "--person", "caio")
+        self.assertEqual((0, ["caio"], 1), (code, [g["person"] for g in got["groups"]],
+                                            got["groups"][0]["specs"]))
+        ready = {"1": spec({"owner": "bia"}, stage="ready")}
+        self.assertEqual(["ana"], [g["person"] for g in waiting.groups(
+            waiting.entries(ready, [], cfg()), cfg())])
+
+
 if __name__ == "__main__":
     unittest.main()

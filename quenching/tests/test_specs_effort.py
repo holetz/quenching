@@ -219,6 +219,17 @@ class TheTotals(unittest.TestCase):
                                               got["human"]["minutes"], got["human"]["noBasis"]))
         self.assertIn("agent no basis (2 of 2 specs)", effort.totals_text(got))
 
+    def test_a_band_the_real_history_underestimates_warns_the_total(self):
+        rows = [a_row(n, 10 + n % 3) for n in range(150)] + [
+            a_row(150 + n, 100 * 1.08 ** n, "low", "8+") for n in range(60)]
+        history = effort.estimator(rows)
+        specs = [{**a_spec(1), "tasks": [{"kind": "task"}] * 9}]
+        self.assertTrue(any(w.startswith(effort.UNDERESTIMATES)
+                            for w in history(specs[0])["warnings"]))
+        got = self.total(specs, history)["agent"]
+        self.assertTrue(got["warnings"], got)
+        self.assertIn(effort.UNDERESTIMATES, got["warnings"][-1])
+
     def test_the_sum_is_of_p50_with_the_widest_range_its_method_and_warning(self):
         def history(info):
             short = [f"{effort.UNDERESTIMATES} 1-3 tasks: x"] if info["id"] == 1 else []
