@@ -78,7 +78,7 @@ reads it off the schema that validates the call and nothing is written by hand; 
 descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
 `as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
 `gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
-32,000 characters and below a third of the one-tool-per-verb list.
+37,000 characters and below a third of the one-tool-per-verb list.
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
