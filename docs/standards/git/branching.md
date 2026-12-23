@@ -98,8 +98,8 @@ commit reached the primary is checked by hand. A back-merge brings the copies, w
 longer lists.
 
 **A doubt.** Under `selective` an equal patch alone proves nothing. A pending commit is in doubt when a
-primary commit that it does not descend from has the same patch, compared byte for byte, whitespace
-included; a primary commit whose trailer names another commit of the range is that one's copy and puts
+primary commit that it does not descend from has the same diff, compared byte for byte, whitespace
+and line endings included, on any git the `cq` supports; a primary commit whose trailer names another commit of the range is that one's copy and puts
 no other in doubt. What a commit was built on cannot be its copy, so a spec written over a back-merged
 removal is listed as missing.
 
@@ -110,12 +110,17 @@ removal is listed as missing.
 - `promotion-branch` refuses a chosen spec in `doubtful`, and one with some commits in doubt when
   applying such a commit would change the primary (`git-promotion-doubtful-spec`, before anything is
   cut). When it changes nothing, the run goes on, the copy comes out empty and `doubts` reports it.
-- The two ways out, both a person's: **already promoted** is declared by a commit on the primary,
-  through a PR, empty is enough, with one trailer line per sha; **promote it on purpose** is
-  `git cherry-pick -x --allow-empty --keep-redundant-commits` on a branch cut from the primary, then
-  its PR, and it may restore what the primary deleted.
-- `release status` keeps the promote stage open and `window open` accepts the spec as waiting.
-- The limit: a copy without the trailer whose patch differs from the original (a resolved conflict,
+- The two ways out, both a person's, printed in the `remedy` as commands: **already promoted** is
+  declared by a commit on the primary, through a PR, empty is enough, with one trailer line per sha
+  **in doubt**, never a pending one that is not; **promote it on purpose** is `git cherry-pick -x
+  --allow-empty --keep-redundant-commits` of every pending sha on a branch cut from the primary, then
+  its PR, and it may restore what the primary deleted. `cq git inventory --doubts` lists the commits in
+  doubt, one trailer line each.
+- Below git 2.40 there is no `merge-tree --merge-base`: a doubt goes on only when the primary already
+  holds every path as that commit left it, else it is refused with that reason.
+- `release status` keeps the promote stage open; `window open` refuses a spec in `doubtful`
+  (`git-window-doubtful-spec`).
+- The limits: a trailer naming the wrong commit is trusted; a copy without the trailer whose patch differs from the original (a resolved conflict,
   commits squashed into one, a changed context) is listed as plainly missing, and promoting it can
   bring back what the primary removed since: read the promotion PR's diff.
 

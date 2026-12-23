@@ -154,7 +154,8 @@ def _ways(who: str, doubted: list[str], pending: list[str]) -> str:
             f'the primary run `git commit --allow-empty -m "declare {who} already promoted" {lines}` '
             "and open its PR. To promote it on purpose, on a branch cut from the primary run "
             f"`git cherry-pick -x --allow-empty --keep-redundant-commits {' '.join(pending)}` and open "
-            "its PR; this may restore what the primary deleted")
+            "its PR; this may restore what the primary deleted. `cq git inventory --doubts` lists "
+            "every sha in doubt")
 
 
 def _patches(repo: str, *revs: str) -> list[list[str]]:
@@ -422,6 +423,18 @@ def doubt_text(row: dict) -> str:
             f"commits: {matched}: {row['remedy']}")
 
 
+def doubted_shas(payload: dict) -> str:
+    """What `--doubts` prints: one trailer line per commit in doubt, with whose it is."""
+    lines = []
+    for row in payload["specs"] + payload["doubtful"]:
+        subjects = {c["sha"]: c["subject"] for c in row["commits"]}
+        lines += [f"(cherry picked from commit {d['sha']})  spec {row['spec']}: {subjects[d['sha']]}"
+                  for d in row["doubts"]]
+    lines += [f"(cherry picked from commit {u['sha']})  unowned: {u['subject']}"
+              for u in payload["unownedDoubtful"]]
+    return "\n".join(lines) or "no commit in doubt"
+
+
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
     for row in payload["specs"]:
@@ -461,5 +474,6 @@ def cmd_inventory(args) -> int:
         payload = build_inventory(repo, cfg, flow, remote)
     except (GitFlowRefusal, InventoryRefusal) as exc:
         return emit_err(args.json, exc.err)
-    emit(args.json, {"ok": True, **payload}, _human(payload))
+    emit(args.json, {"ok": True, **payload},
+         doubted_shas(payload) if getattr(args, "doubts", False) else _human(payload))
     return OK

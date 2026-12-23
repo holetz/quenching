@@ -372,6 +372,14 @@ class Inventory(unittest.TestCase):
                 out = flow.inventory()
                 self.assertEqual((ids(out), doubtful(out)), ([spec], []))
 
+    def test_doubts_lists_one_trailer_line_per_commit_in_doubt(self):
+        a = self.hotfix_copy(undone=False)
+        self.flow.declare(SELECTIVE)
+        proc = subprocess.run([sys.executable, CQ, "git", "inventory", "--doubts"], cwd=self.flow.repo,
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(proc.stdout.strip(),
+                         f"(cherry picked from commit {a['commit']})  spec 101: plan/101-a: 1.1 work")
+
     def test_merge_mode_does_not_read_the_back_merged_copy(self):
         self.hotfix_copy(undone=True)
         self.flow.back_merge()
