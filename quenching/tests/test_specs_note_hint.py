@@ -36,6 +36,16 @@ class Setups(unittest.TestCase):
                 self.assertIn("\nexport QUENCHING_AGENT=0\n", path.read_text())
 
 
+class StoppedRun(unittest.TestCase):
+    def test_execute_records_the_block_before_answering_from_its_index(self):
+        """A run that stops early has read the index and may never reach step 5."""
+        index = (pathlib.Path(__file__).resolve().parent.parent
+                 / "skills/quenching-specs/references/execute.md").read_text(encoding="utf-8")
+        head = " ".join(index.split("### 1.")[0].split())
+        self.assertIn('specs_write(verb="discover", spec=<id>, text="blocked: <why>")', head)
+        self.assertIn("before the claim", head)
+
+
 class Hints(notes_suite.Store):
     def setUp(self):
         super().setUp()
@@ -138,14 +148,20 @@ class Hints(notes_suite.Store):
         self.session("s2")
         self.assertIn("noteHint", self.verb("discover", "1", "second"))
 
-    def test_without_a_session_id_only_a_note_silences_it(self):
+    def test_without_a_session_id_a_hint_holds_half_an_hour(self):
         self.session(None)
         self.linked()
-        for text in ("first", "second"):
-            self.assertIn("noteHint", self.verb("discover", "1", text))
-        self.assertFalse(os.path.exists(os.path.join(self.a, ".git", MEMORY)))
+        got = [self.verb("discover", "1", f"finding {n}") for n in range(5)]
+        self.assertEqual([True, False, False, False, False], ["noteHint" in g for g in got])
+        later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=31)
+        with mock.patch("quenching.specs.notehint.now_utc", return_value=later):
+            self.assertIn("noteHint", self.verb("discover", "1", "later"))
+
+    def test_without_a_session_id_a_note_silences_it(self):
+        self.session(None)
+        self.linked()
         self.note(self.a, "1", "at risk", "milestone", agent=True)
-        self.assertNotIn("noteHint", self.verb("discover", "1", "third"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
 
     def test_a_promoted_item_carries_none(self):
         self.linked()
@@ -169,6 +185,17 @@ class Hints(notes_suite.Store):
                                  "<fact, effect, suggestion>", agent=True)
         self.assertEqual((2, "sp-note-invalid"), (code, got["code"]), got)
         self.assertEqual([], self.texts(self.a))
+
+    def test_a_text_that_is_only_a_placeholder_is_no_note(self):
+        for text in ("<text>", "<fact, effect, suggestion>.", '"<fact, effect, suggestion>"',
+                     "`<text>`", "<FACT, EFFECT, SUGGESTION>", "<fact,effect,suggestion>",
+                     "'<text>'."):
+            with self.subTest(text):
+                code, got = self.run_cli(self.a, "note", "1", "--subject", "risk", "--json",
+                                         "--", text, agent=True)
+                self.assertEqual((2, "sp-note-invalid"), (code, got["code"]), got)
+        for text in ("Replace <x> with the id.", "<a> and <b> disagree"):
+            self.note(self.a, "1", text, agent=True)
 
     def test_a_base_red_carries_none_and_spends_none(self):
         self.linked()

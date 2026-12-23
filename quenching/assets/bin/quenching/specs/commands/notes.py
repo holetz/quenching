@@ -105,8 +105,8 @@ def cmd_note(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, _refusal("sp-note-invalid", f"the text takes 1 to "
                             f"{model.MAX_TEXT} characters; the detail lives in the spec",
                             length=len(text)))
-    if text == model.PLACEHOLDER:
-        return out.emit_err(args.json, _refusal("sp-note-invalid", "the text is still the hint's "
+    if model.only_placeholder(text):
+        return out.emit_err(args.json, _refusal("sp-note-invalid", "the text is only a "
                             "placeholder: write the fact, the effect and a suggestion"))
     refs = [_clean(root, r) for r in _ids(args.refs or [])]
     if any(len(r) > model.MAX_REF or r.split() != [r] for r in refs):

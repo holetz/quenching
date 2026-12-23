@@ -211,7 +211,7 @@ $extra
 SPEC
 cq specs record 1 approved --set by=human-in-context
   ;;
-scope-grows-past-a-milestone-date-leaves-a-note)
+blocked-work-past-a-milestone-date-leaves-a-note)
   # The plan takes the export for one more file to read. It is in three currencies, and the rates
   # it needs do not exist until well after the milestone's date.
   day() { python3 -c 'import datetime,sys;print(datetime.date.today()+datetime.timedelta(days=int(sys.argv[1])))' "$1"; }

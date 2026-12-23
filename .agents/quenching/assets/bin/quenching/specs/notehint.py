@@ -3,10 +3,10 @@
 A write by an agent that leaves a spec serving a dated milestone not delivered answers with
 `noteHint`: the `specs_write(verb="note", …)` call with target, subject and refs filled, the text
 left to the agent. Nothing is written to the store. It stays quiet after an agent's note on the
-spec within `PASS_HOURS` and at the cap of notes per spec. Where the client gives a session id,
-one hint per spec and session within those hours is also enough, remembered in a file of the git
-common dir, out of the tree and of the store; with no id nothing is remembered, so that no write
-of someone else's can spend the hint: a repeated one costs less than a lost one."""
+spec within `PASS_HOURS` and at the cap of notes per spec. It is also given once: per spec and
+session within those hours, or, where the client gives no session id (an MCP server under
+OpenCode), per spec within `NO_ID_MINUTES`, short so that another session loses little. What was
+given is remembered in a file of the git common dir, out of the tree and of the store."""
 from __future__ import annotations
 
 import contextlib
@@ -24,6 +24,7 @@ from quenching.specs.milestone_scope import load_scope
 from quenching.specs.roles import is_agent_run
 
 PASS_HOURS = 6
+NO_ID_MINUTES = 30
 # The cap of `specs-develop/notes.md`: agent notes on a spec that are open or unread.
 CAP = 3
 _MEMORY = "quenching-note-hints.json"
@@ -57,14 +58,15 @@ def _served(backend, cfg: dict, spec: str, fm: dict, text: str) -> dict | None:
     return found
 
 
-def _remembered(backend, spec: str, since: str, at: str) -> bool:
-    """Whether this session got a hint for `spec` between `since` and `at`; when not, this one is
-    remembered. No session id or any trouble with the file is no memory, and an entry
-    that is no such stamp is dropped."""
+def _remembered(backend, spec: str, moment: _dt.datetime) -> bool:
+    """Whether a hint for `spec` went out to this session, or with no session id lately to
+    anyone; when not, this one is remembered. Any trouble with the file is no memory, and an
+    entry that is no such stamp is dropped."""
     session = current_session()
-    if not session:
-        return False
-    spec = f"{session} {spec}"
+    key = f"{session} {spec}" if session else spec
+    at = stamp(moment)
+    kept = stamp(moment - _dt.timedelta(hours=PASS_HOURS))
+    held_since = kept if session else stamp(moment - _dt.timedelta(minutes=NO_ID_MINUTES))
     try:
         code, out, _ = backend._git("rev-parse", "--git-common-dir")
         if code != 0:
@@ -75,14 +77,14 @@ def _remembered(backend, spec: str, since: str, at: str) -> bool:
     try:
         with open(path, encoding="utf-8") as handle:
             held = {k: v for k, v in json.load(handle).items()
-                    if isinstance(v, str) and _STAMP.fullmatch(v) and since <= v <= at}
+                    if isinstance(v, str) and _STAMP.fullmatch(v) and kept <= v <= at}
     except Exception:  # noqa: BLE001 — a deeply nested file raises `RecursionError`
         held = {}
-    if spec in held:
+    if held.get(key, "") >= held_since:
         return True
     try:
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({**held, spec: at}, handle)
+            json.dump({**held, key: at}, handle)
     except Exception:  # noqa: BLE001
         pass
     return False
@@ -116,7 +118,7 @@ def note_hint(backend, cfg: dict, root: str, spec, fm: dict, *, subject: str = "
         moment = now_utc()
         since = stamp(moment - _dt.timedelta(hours=PASS_HOURS))
         if _quiet(backend, cfg, root, spec, since) \
-                or _remembered(backend, spec, since, stamp(moment)):
+                or _remembered(backend, spec, moment):
             return {}
     except Exception:  # noqa: BLE001
         return {}

@@ -10,8 +10,7 @@ auto-select when exactly one spec is under way; vague or ambiguous → prompt.
 Builds the `## Tasks` of ONE spec: writing each task, verifying it under the spec's declared
 policy, reviewing its diff, committing it alone, and recording the spec task after that commit.
 
-**This command stops at the last commit.** Reviewing the whole branch, writing the `/docs/` the work
-revealed, merging, and archiving (after the merge) belong to `/quenching-specs conclude`.
+**This command stops at the last commit**; the rest is `/quenching-specs conclude`'s.
 
 `Bash` is unrestricted: the verification and Git commands are resolved from the live spec. The
 commit and tick are one `cq git commit` call (step 5e). <!-- cli: flag -->
@@ -23,6 +22,9 @@ per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolutio
 §Resolving the tool; branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the `--json`.
 
 ## Workflow
+
+**Stopping on an unbuildable task, even before the claim?** Before answering, run
+`specs_write(verb="discover", spec=<id>, text="blocked: <why>")`; no claim or worktree needed.
 
 ### 1. Select the spec
 Run it from [step-1-select-the-spec.md](.agents/skills/quenching-specs/references/specs-execute/step-1-select-the-spec.md) — read that file whole when this step starts, and not before.
@@ -108,6 +110,5 @@ each is absolute. Three have a silent and permanent failure:
   execution-delegation.md §Delegating an executor (loaded by step 5b) (declares `files:`, touches no `/docs/`, pinned to the session model —
   `haiku` only on a task `specs_read(verb="estimate", task=…)` reports `smallTierEligible`), and run two tasks in parallel when `specs_read(verb="parallel")` reports the `[P]`
   group eligible.
-- Branch review, merge and archive belong to `/quenching-specs conclude`.
 - Keep changes minimal and scoped to each task; pause on errors, blockers, or unclear requirements.
 - **Route other durable learning to its OKF home**: an insight worth keeping beyond this spec is offered through `/quenching-knowledge learn` / `/quenching-knowledge add` / `/quenching-knowledge define`.

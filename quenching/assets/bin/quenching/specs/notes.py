@@ -16,6 +16,7 @@ store holds one."""
 from __future__ import annotations
 
 import json
+import re
 
 SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
 ASKS = ("question", "decision")
@@ -30,6 +31,11 @@ SPOKEN_BY = "human-in-context"
 MAX_LINE = 100_000
 # The one reader of a store with no person in `specs.people`.
 STORE_READER = "store"
+
+
+def only_placeholder(text: str) -> bool:
+    """A text that is nothing but a `<…>`, quoted or with a final period: a template's blank."""
+    return re.fullmatch(r"<[^<>]*>", text.strip(" \t\r\n\"'`“”‘’«».")) is not None
 
 
 def _note(row: dict) -> dict | None:
