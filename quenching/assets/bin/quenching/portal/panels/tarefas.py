@@ -45,6 +45,8 @@ WEEK_LIMIT = 2
 DONE_DAYS = 7
 MAX_DONE = 10
 MAX_TODAY = 7
+#: More archivings than a week holds: the count needs every one of them.
+MAX_EVENTS = 100_000
 #: The events of the store the home screen names; any other kind of write stays in `cq specs activity`.
 _EVENTS = {"create": ("Spec capturada", "unknown"), "archive": ("Spec concluída", "ok"),
            "approved": ("Spec aprovada", "ok"), "branch": ("Construção iniciada", "running"),
@@ -70,6 +72,11 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
 
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "spec"
+
+
+def _delivered(row: Mapping[str, Any]) -> bool:
+    """Archived as `done` (or with no `outcome`) right now: an abandoned spec is no delivery."""
+    return row.get("phase") == "archive" and row.get("outcome") in (None, "done")
 
 
 def _bullets(body: str) -> list[str]:
@@ -201,7 +208,6 @@ class Tarefas(Panel):
     def __init__(self, loan=None) -> None:
         """Use `loan` (tests), or borrow `portal.store` on first use."""
         self._loan = loan
-        self._closed: dict[tuple[str, str], dict] = {}   # an archived spec no longer changes
 
     # ── plumbing ─────────────────────────────────────────────────────────────────────────
     def loan(self):
@@ -314,38 +320,32 @@ class Tarefas(Panel):
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
         ]
-        closed = self._archived_since(ctx, DONE_DAYS)
+        closed = self._delivered_since(ctx, DONE_DAYS)
         if closed is not None:
-            found.append(Metric("Concluídas", str(closed["count"]), "", f"nos últimos {DONE_DAYS} dias",
+            found.append(Metric("Concluídas", str(len(closed)), "", f"nos últimos {DONE_DAYS} dias",
                                 f"{CQ} activity"))
         return tuple(found)
 
-    def _archived_since(self, ctx: PortalContext, days: int) -> dict[str, Any] | None:
-        """`{count, events}` of the specs archived in the last `days`, newest first; None on a store that keeps no
-        activity feed."""
+    def _everything(self, ctx: PortalContext) -> dict[str, dict]:
+        """`{id: row}` of every spec, open and archived, as the store holds it now: a release by stages reopens an
+        archived one, so no reading of the archive outlives its request."""
+        return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+
+    def _delivered_since(self, ctx: PortalContext, days: int) -> list[tuple[dict, str]] | None:
+        """`(row, at)` of the specs delivered now whose latest archiving falls in the last `days`, newest first, each
+        once; the home count and the Concluída cards are both this list. None on a store that keeps no activity feed."""
         since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
         try:
-            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_DONE))
+            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
         except Refused:
             return None
-        return {"count": int(feed.get("count") or 0) + int(feed.get("omitted") or 0),
-                "events": list(reversed(feed.get("events") or ()))}
-
-    def _title(self, ctx: PortalContext, spec_id: str, rows: Mapping[str, dict]) -> str:
-        return str(rows[spec_id]["title"] if spec_id in rows else self._archived(ctx, spec_id).get("title") or "")
-
-    def _archived(self, ctx: PortalContext, spec_id: str) -> dict:
-        """The `status` of a closed spec, read once: the archive does not change."""
-        key = (ctx.root, spec_id)
-        if key not in self._closed:
-            try:
-                status = self._verb(ctx, "status", spec_id)
-            except Refused:
-                return {}
-            if status.get("phase") != "archive":
-                return status
-            self._closed[key] = {**status, "workItemType": self._verb(ctx, "type", spec_id).get("workItemType")}
-        return self._closed[key]
+        rows = self._everything(ctx)
+        found: dict[str, tuple[dict, str]] = {}
+        for event in reversed(feed.get("events") or ()):
+            spec_id = str(event.get("spec") or "")
+            if spec_id in rows and _delivered(rows[spec_id]):
+                found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
+        return list(found.values())
 
     def today(self, ctx: PortalContext) -> list[Event]:
         """What the store recorded today, one line per spec and kind, newest first."""
@@ -353,19 +353,24 @@ class Tarefas(Panel):
             feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
         except Refused:
             return []
-        rows = {r["id"]: r for r in self._open(ctx)}
+        rows = self._everything(ctx)
         found, seen = [], set()
         for event in reversed(feed.get("events") or ()):
-            kinds = [event.get("kind"), *(event.get("fields") or ())]
-            kind = next((k for k in kinds if k in _EVENTS), None)
             spec_id = str(event.get("spec") or "")
+            row = rows.get(spec_id) or {}
+            kinds = [event.get("kind"), *(event.get("fields") or ())]
+            if row.get("phase") != "archive":   # reopened since: it is not concluded now
+                kinds = [k for k in kinds if k != "archive"]
+            kind = next((k for k in kinds if k in _EVENTS), None)
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
             title, state = _EVENTS[kind]
+            if kind == "archive" and not _delivered(row):
+                title, state = "Spec abandonada", "unknown"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
-                               f"#{spec_id} {self._title(ctx, spec_id, rows)}{actor}", f"#/tarefas/spec:{spec_id}",
+                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
                                state))
             if len(found) == MAX_TODAY:
                 break
@@ -434,13 +439,12 @@ class Tarefas(Panel):
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(epic or tag or kind or wanted or team or person or text)
-        closed = None if filtered else self._archived_since(ctx, DONE_DAYS)
-        done = [self._done_card(ctx, e, epics, composites, labels) for e in (closed or {}).get("events") or ()]
+        closed = None if filtered else self._delivered_since(ctx, DONE_DAYS)
+        done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         for card in done:
-            if card:
-                self._name(card, titles, team_of, people, milestones)
+            self._name(card, titles, team_of, people, milestones)
         if closed is not None:
-            lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": closed["count"],
+            lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": len(closed),
                           "days": DONE_DAYS})
         subjects, default_subject = self._subjects(ctx, config)
         # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
@@ -449,7 +453,7 @@ class Tarefas(Panel):
         offered = (set(labels) - {"epic"}) | used
         return {
             "subjects": subjects, "default_subject": default_subject,
-            "columns": columns, "lanes": lanes, "done": [d for d in done if d],
+            "columns": columns, "lanes": lanes, "done": done,
             "teams": teams, "people": offered_people, "team_names": team_of, "person_names": people,
             "milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "total": len([s for s in everything if not s["is_epic"]]),
@@ -493,22 +497,15 @@ class Tarefas(Panel):
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }
 
-    def _done_card(self, ctx: PortalContext, event: Mapping[str, Any], epics: Mapping[str, dict],
-                   composites: Mapping[str, list[dict]] | None,
-                   labels: Mapping[str, str]) -> dict | None:
-        """The card of a closed spec, or None when it was abandoned or cannot be read."""
-        spec_id = str(event.get("spec") or "")
-        status = self._archived(ctx, spec_id)
-        outcome = (status.get("records") or {}).get("outcome")
-        if status.get("phase") != "archive" or outcome not in (None, "done"):
-            return None
-        kind = status.get("workItemType")
-        return {"id": spec_id, "title": str(status.get("title") or ""), "lane": "done",
+    def _done_card(self, row: Mapping[str, Any], at: str, epics: Mapping[str, dict],
+                   composites: Mapping[str, list[dict]] | None, labels: Mapping[str, str]) -> dict[str, Any]:
+        spec_id, kind = str(row["id"]), row.get("workItemType")
+        return {"id": spec_id, "title": str(row.get("title") or ""), "lane": "done",
                 "type": marcos.type_label(labels, kind), "type_id": kind,
-                **_place(spec_id, status.get("level"), composites),
-                "epic": epics.get(spec_id), "tasks": progress(status.get("tasks")), "tags": _tags(status),
-                "team": status.get("team") or None, "assignee": person_of(status),
-                "age_days": age_days(event.get("at"))}
+                **_place(spec_id, row.get("level"), composites),
+                "epic": epics.get(spec_id), "tasks": progress(row.get("tasks")), "tags": _tags(row),
+                "team": row.get("team") or None, "assignee": person_of(row),
+                "age_days": age_days(at)}
 
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
