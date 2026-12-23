@@ -290,3 +290,32 @@ class PastedNotice(unittest.TestCase):
             self.assertIn('specs_read(verb="section"', out["message"])
             self.assertIn("indent", out["message"])
             self.assertTrue(write("a cut leaves `(omitted: 1234 chars, see `rest`)` behind\n")["ok"])
+
+
+class LoneCarriageReturn(unittest.TestCase):
+    """A `\\r` inside a line is not a line break: read as one, the text after it starts a line,
+    and a `diff --git` there was cut as a file of its own, losing what followed."""
+
+    def test_a_diff_above_the_limit_keeps_every_line_of_a_file_with_a_lone_cr(self):
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args):
+                return subprocess.run(["git", "-C", root, *args], check=True,
+                                      capture_output=True).stdout
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "t")
+            git("config", "user.email", "t@example.com")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            lines = [f"+kept-{n}\rdiff --git a/ghost-{n} b/ghost-{n}" for n in range(3)]
+            for name, body in (("a.txt", "a\n" * 9000),
+                               ("r.txt", "".join(line[1:] + "\n" for line in lines) + "tail\r\n")):
+                with open(os.path.join(root, name), "wb") as handle:
+                    handle.write(body.encode())
+            git("add", "-A")
+            git("commit", "-q", "-m", "two")
+            out = catalog.call("git_history_diff", {"revs": ["HEAD~1", "HEAD"], "root": root},
+                               root)[0]
+            self.assertTrue(out["truncated"], out)
+            got = out["output"] + "".join(run_call(c)["output"] for c in out["rest"])
+        for line in lines:
+            self.assertIn(line, got)
+        self.assertIn("\n+tail\n", got)          # a CRLF ending still reads as one line break
