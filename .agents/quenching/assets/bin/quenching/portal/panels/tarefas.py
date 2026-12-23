@@ -22,7 +22,7 @@ from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                             abandoned, delivered, partial as unfinished)
+                                             abandoned, delivered, moved, partial as unfinished)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -716,6 +716,9 @@ class Tarefas(Panel):
                                  marcos.team_names(config))
         archived = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
+        composites = self._composites(ctx) or {}
+        gone = {i for i, r in archived.items() if abandoned(r)}
+
         def story(member: dict) -> dict:
             spec = member["spec"]
             row = rows.get(spec) or archived.get(spec) or {}
@@ -748,6 +751,8 @@ class Tarefas(Panel):
                 if item.get("spec") is None:
                     continue
                 child = str(item["spec"])
+                if moved(child, spec, composites, gone):
+                    continue
                 row = rows.get(child) or {}
                 done = item.get("status") == "done"
                 inside.append(story({

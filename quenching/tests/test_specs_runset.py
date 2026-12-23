@@ -178,6 +178,47 @@ class AbandonedHolder(Runs):
         self.assertEqual(("waiting", ["8"]), self.held(milestone="far"))
 
 
+class MovedStory(Runs):
+    """Story 9 moved to the live feature 11 of epic 12 (cites `far`); the abandoned 10, which
+    depends on 8, still lists it."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("blocker", APPROVED))
+        b.create_spec("plans", doc("story", APPROVED))
+        b.create_spec("archive", doc("given up", "outcome: abandoned\ndependsOn: [8]", "- [ ] S1 A — spec: #9"))
+        b.create_spec("plans", doc("new home", "", "- [ ] S1 A — spec: #9"))
+        b.create_spec("plans", doc("epic", "level: epic\nmilestone: far", "- [ ] S1 F — spec: #11"))
+
+    def test_the_abandoned_dependency_does_not_hold_it(self):
+        for flags in ({"milestone": "far"}, {"epic": "12"}):
+            self.assertIn("9", [r["spec"] for r in self.next(**flags)["ready"]], flags)
+
+    def test_it_holds_no_more_with_the_abandoned_feature_in_the_epic(self):
+        self.write(12, "spec: #11", "spec: #11\n- [ ] S2 G — spec: #10")
+        for flags in ({"milestone": "far"}, {"epic": "12"}):
+            self.assertIn("9", [r["spec"] for r in self.next(**flags)["ready"]], flags)
+
+
+class AbandonedDependency(Runs):
+    """An abandoned dependency holds under a live feature and under an abandoned one alike."""
+
+    def test_both_wait_on_it_in_both_runs(self):
+        b = self.backend
+        b.create_spec("archive", doc("blocker", "outcome: abandoned"))
+        b.create_spec("plans", doc("story", APPROVED))
+        b.create_spec("plans", doc("holder", "dependsOn: [8]", "- [ ] S1 A — spec: #9"))
+        b.create_spec("plans", doc("epic", "level: epic\nmilestone: far", "- [ ] S1 F — spec: #10"))
+        for abandoned in (False, True):
+            if abandoned:
+                self.backend.move_spec(self.backend.read_spec(10)[0], "archive")
+                self.write(10, "date:", "outcome: abandoned\ndate:")
+            for flags in ({"milestone": "far"}, {"epic": "11"}):
+                (left,) = [r for r in self.next(**flags)["leftOut"] if r["spec"] == "9"]
+                self.assertEqual(("waiting", ["8"]), (left["reason"], left["waitingOn"]), (abandoned, flags))
+
+
 class DependencyOutsideTheEpic(Runs):
     """An epic over one story that depends on a delivered feature the epic does not hold."""
 

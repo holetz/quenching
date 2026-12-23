@@ -392,6 +392,19 @@ class Abandoned(MarcosCase):
         self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["lane"], "dropped")
         self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["trail"][-1]["title"], "Abandonada")
 
+    def test_a_story_moved_to_a_live_feature_leaves_the_abandoned_one(self):
+        home = self.add(spec("Novo lar", tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        self.close(self.feature, "abandoned")
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
+        self.assertNotIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+        data = self.panel.portfolio(self.ctx, {})
+        (row,) = data["rows"]
+        self.assertEqual(sum(row["segments"].values()), 1)
+        self.assertIn(home, {s["id"] for s in data["loose"]})
+        (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+        self.assertEqual(feature["stories"], [])
+
     def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
         self.close(self.base, "abandoned")
         (dep,) = self.tasks.spec(self.ctx, {"id": self.story})["depends_on"]

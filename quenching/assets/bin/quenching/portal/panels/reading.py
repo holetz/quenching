@@ -48,6 +48,11 @@ def abandoned(row: Mapping[str, Any]) -> bool:
     return is_abandoned(row.get("phase"), row.get("outcome"))
 
 
+def moved(spec: str, holder: str, composites: Mapping[str, list[dict]], gone: set[str]) -> bool:
+    """`holder` is abandoned (in `gone`) and a live composite lists `spec`: it follows that one."""
+    return holder in gone and any(str(c["epic"]) not in gone for c in composites.get(spec) or ())
+
+
 def marked(records: object) -> set[str]:
     """The names of the records a row carries, whichever shape the listing uses (`{name: value}` or
     `["spec:<name>"]`)."""

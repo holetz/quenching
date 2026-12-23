@@ -67,6 +67,13 @@ class ScopeIndex:
                 and is_abandoned(info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))
                 and presentation_level(info) == "feature")
 
+    def moved(self, holder: str, key: str) -> bool:
+        """`holder` is an abandoned feature and a live composite lists `key`: it follows that one."""
+        return self.passes(holder) and any(
+            key in members and c in self.infos and not is_abandoned(
+                self.infos[c].get("phase"), (self.infos[c].get("frontmatter") or {}).get("outcome"))
+            for c, members in self.members.items())
+
     def _walk(self, milestone: str, seeds: list[str]) -> dict[str, dict]:
         scope: dict[str, dict] = {}
 
@@ -85,7 +92,10 @@ class ScopeIndex:
         def descend(root: str, via: str, because: str) -> None:
             queue, passed = [root], set()
             while queue:
-                for member in self.members.get(queue.pop(0), []):
+                holder = queue.pop(0)
+                for member in self.members.get(holder, []):
+                    if self.moved(holder, member):
+                        continue
                     if put(member, via, because):
                         queue.append(member)
                     elif self.passes(member) and member not in passed:

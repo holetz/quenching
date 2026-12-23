@@ -78,7 +78,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     def deps(key: str) -> list[str]:
         found: list[str] = []
         for holder in (key, *sorted(above.get(key, ()))):
-            found += index.edges.get(holder, [])
+            if holder == key or not index.moved(holder, key):
+                found += index.edges.get(holder, [])
         return [d for d in dict.fromkeys(found) if d != key and d not in above.get(key, ())]
 
     def units(dep: str) -> list[str] | None:
