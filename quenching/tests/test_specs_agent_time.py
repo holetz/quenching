@@ -45,12 +45,13 @@ class AgentTimeTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.store([(0, 10), (5, 15)])
 
-    def store(self, spans):
+    def store(self, spans, first=0):
+        self.db.unlink(missing_ok=True)     # one call is one machine's whole store
         db = sqlite3.connect(self.db)
         db.executescript("""
             CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT, project_id TEXT, title TEXT);
             CREATE TABLE session_message (session_id TEXT, type TEXT, seq INT, data TEXT);""")
-        for n, (start, end) in enumerate(spans):
+        for n, (start, end) in enumerate(spans, first):
             db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, 'p', ?)",
                        (f"s{n}", str(self.repo), f"Build spec {self.ids[0]}"))
             db.execute("INSERT INTO session_message VALUES (?, 'assistant', 1, ?)", (f"s{n}", json.dumps(
@@ -85,6 +86,46 @@ class AgentTimeTests(unittest.TestCase):
             _, got = self.run_verb("--all", "--write", *extra)
             self.assertEqual((got["written"], got["kept"]), (0, [self.ids[0]]), got)
         self.assertEqual(before, self.backend.docs)
+
+    def test_a_second_machine_adds_its_sessions_and_a_second_run_counts_nothing_twice(self):
+        self.run_verb(self.ids[0], "--write")
+        self.store([(100, 102)], first=2)
+        for _ in range(2):
+            self.run_verb(self.ids[0], "--write")
+            rec = self.stored(self.ids[0])
+            self.assertEqual((rec["total"], rec["elapsed"], rec["sessions"]), ("22.0", "17.0", "3"))
+        self.assertNotIn("s0", rec["bySession"])
+        self.assertNotIn(str(self.repo), rec["bySession"])
+
+    def test_a_session_measured_again_replaces_its_own_entry(self):
+        self.run_verb(self.ids[0], "--write")
+        self.store([(0, 12)])
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((rec["total"], rec["sessions"]), ("22.0", "2"))
+
+    def test_a_record_without_detail_is_rewritten_only_from_as_many_sessions(self):
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        self.backend.write_spec(info, info["text"].replace(
+            "outcome: done", "outcome: done\nagentTime: {total: 90.0, sessions: 3}"))
+        for extra, where in (((), "kept"), (("--replace",), "partial")):
+            _, got = self.run_verb(self.ids[0], "--write", *extra)
+            self.assertEqual((got["written"], got[where]), (0, [self.ids[0]]), got)
+        self.store([(0, 1), (2, 3), (4, 5)])
+        _, got = self.run_verb(self.ids[0], "--write", "--replace")
+        self.assertEqual((got["written"], self.stored(self.ids[0])["total"]), (1, "3.0"), got)
+
+    def test_an_opencode_call_leaves_the_permission_wait_declared(self):
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["permissionWait"], "none")
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_message SET data = json_set(data, '$.content', json(?)) "
+                   "WHERE session_id = 's0'", (json.dumps([{"type": "tool", "name": "shell", "time": {
+                       "created": 1, "completed": MINUTE}}]),))
+        db.commit()
+        db.close()
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["permissionWait"], "not-discounted")
 
     def test_without_write_nothing_is_stamped(self):
         _, got = self.run_verb(self.ids[0])

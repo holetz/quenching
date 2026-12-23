@@ -247,14 +247,33 @@ The exception was found when every in-place spec ranked first in `cq specs next`
 minutes), `elapsed` (the minutes of the clock they cover), `sessions`, `runtime`, `scope: build` and
 `date`. `cq specs agent-time` writes it, from the Claude Code and OpenCode sessions on the machine
 that runs it; `conclude` measures its spec, and `--all --write` fills the archived ones in one local
-write. A stored measure changes only with `--replace`. It is not `buildCost`, which holds tokens and
+write. It is not `buildCost`, which holds tokens and
 whose build-only scope is still never inferred from a prompt.
+
+**A measure is added to, never swapped.** `bySession` holds one entry per session,
+`<key>:<seconds>:<elapsed seconds>:<runtime initial><1 when a wait was not discounted>`, separated by
+spaces. The key is a digest of the harness and the session's random id: the store is public, so it
+carries no host, user, path or session id. A new measure replaces the entries of the sessions this
+machine holds and keeps every other one, so a second machine adds its own, the same machine counts
+nothing twice, and a transcript the client has deleted keeps its time. `total` and `sessions` sum
+the entries. `elapsed` sums each entry's share of the clock: exact for the sessions of one machine,
+and an upper bound when two machines worked at the same minutes.
+
+A record written without `bySession` does not say which sessions it counted, so it is kept.
+`--replace` rewrites it from this machine's sessions only when there are at least as many as it
+counted; otherwise it is listed under `partial`. `conclude` does not pass `--replace`.
 
 **Active time** is the union of the agent's messages and tool calls. A wait for a person (a question,
 a plan approval) and a wait for a subagent, which is counted in the child session, are cut out; a
 test or a gate running counts. The pause between a finished answer and the next prompt is in neither,
 and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
-interrupted it.
+interrupted it: the call is cut from the message around it too.
+
+**A wait for an approval is not discounted, and the record says so.** Neither store records when a
+person answered an approval request. `permissionWait` is `not-discounted` when a session may hold
+one — on Claude Code, a call a person decided or one with no recorded decision; on OpenCode, which
+records no decision, any call of work — and `none` when every call was decided with no person. A
+record with no `permissionWait` says nothing either way.
 
 **A session's spec** comes from three signals, always within one repository:
 

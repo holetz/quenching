@@ -536,7 +536,8 @@ def _add_inspection(sub) -> None:
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true", help="every concluded spec")
     sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
-    sp.add_argument("--replace", action="store_true", help="let --write replace a stored measure")
+    sp.add_argument("--replace", action="store_true", help="rewrite a stored measure that has no per-session detail, when this "
+                                                  "machine holds at least as many sessions")
     sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
 
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
