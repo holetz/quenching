@@ -150,6 +150,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "okrs"),
     # Projects, the store element that links epics, milestones and specs (spec 2788).
     **_rows("specs", "write", "project-set"),
+    # Several specs to milestones and projects in one commit (spec 2794).
+    **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
     # Notes between the agents and the managers, with each person's read marks (spec 2792).
     **_rows("specs", "write", "note", "note-read"),

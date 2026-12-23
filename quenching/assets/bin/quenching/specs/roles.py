@@ -34,7 +34,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone-order": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign", "effort": "assign", "type": "capture",
-                  "okr-set": "prioritize", "project-set": "plan",
+                  "okr-set": "prioritize", "project-set": "plan", "place": "plan",
                   "okr-link": "assign"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
@@ -52,7 +52,7 @@ COVERS = {"capture": ["new", "note", "type", "portal capture", "portal note", "p
                          "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "portal milestone-link", "portal epic-link"],
+          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link"],
           "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution"]}
 MAX_REASON = 200
@@ -118,7 +118,7 @@ def action_of(cmd: str | None, args) -> str | None:
     """The action one `cq specs` invocation takes, or None when it reads or is not guarded."""
     if cmd in ("new", "note"):
         return "capture"
-    if cmd in ("milestone-order", "okr-link"):   # no `value`: they always write
+    if cmd in ("milestone-order", "place", "okr-link"):   # no `value`: they always write
         return SETTER_ACTIONS[cmd]
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None)
