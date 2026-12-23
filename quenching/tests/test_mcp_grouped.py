@@ -162,6 +162,19 @@ class TheCall(unittest.TestCase):
         verbs = published["inputSchema"]["properties"]["verb"]["enum"]
         self.assertFalse({"read", "get", "section_read"} & set(verbs))
 
+    def test_a_read_alias_follows_the_one_text_as_a_list_rule(self):
+        from quenching.specs import mcp as specs_mcp
+        with mock.patch.object(specs_mcp, "run_core", return_value=(0, {"ok": True}, "")) as core:
+            _, failed = self.surface.call_tool(
+                "specs_read", {"verb": "read", "spec": 1, "name": "Open Decisions"}, "/x", None)
+            self.assertFalse(failed)
+            self.assertEqual(["section", "1", "Open Decisions"], core.call_args.args[0])
+            core.reset_mock()
+            payload, failed = self.surface.call_tool(
+                "specs_read", {"verb": "read", "spec": 1, "tasks": "1.1 1.2"}, "/x", None)
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+        core.assert_not_called()
+
     def test_a_write_group_reads_no_alias(self):
         for group in ("specs_write", "specs_external", "git_read"):
             payload, failed = self.surface.call_tool(
