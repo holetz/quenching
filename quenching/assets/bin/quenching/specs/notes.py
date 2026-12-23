@@ -40,7 +40,7 @@ def _objects(texts: list[str], keys: tuple) -> list[dict]:
 
 def parse_notes(texts: list[str]) -> list[dict]:
     return [n for n in _objects(texts, ("id", "at", "subject", "text"))
-            if isinstance(n.get("target"), dict)]
+            if isinstance(n.get("target"), dict) and {"kind", "id"} <= set(n["target"])]
 
 
 def read_marks(texts: list[str], reader: str | None) -> set[str]:
