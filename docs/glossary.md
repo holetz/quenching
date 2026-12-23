@@ -330,6 +330,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   (`cq knowledge validate`, `cq specs doctor`, `cq components doctor`) whose exit code decides
   whether an align inventories anything at all, making a no-op align cost a couple of tool calls;
   the same programs run again as the closing verification.
+- [**Project**](standards/workflows/management-model.md) — a store element that links epics,
+  features, milestones and loose specs, with an owner and a state; its scope is computed from the
+  links, and it is no level of a spec.
 - [**Projection / storage**](standards/architecture/spec-backend.md) — the pair that decides whether
   a backend may map a canonical field onto a native construct.
 - [**Promote**](standards/workflows/plan-lifecycle.md) — the gated `git mv` that moves a spec from
