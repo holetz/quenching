@@ -72,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
                                            "paths, probable dependencies, unowned commits")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
                     help="default: origin")
+    sp.add_argument("--doubts", action="store_true",
+                    help="list only the commits in doubt, one trailer line each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "

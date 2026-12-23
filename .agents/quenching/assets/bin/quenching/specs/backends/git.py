@@ -35,7 +35,7 @@ from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
+from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal, normalize_paths
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
@@ -353,11 +353,13 @@ class GitBackend(SpecBackend):
             if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
                 self._touch_cache()
+                self.read_refusal = None
                 return None
             raise _refusal("sp-git-fetch-failed",
                            f"could not fetch branch '{self.branch}' from '{self.remote}': "
                            f"{err.strip() or code}", remote=self.remote)
         self._touch_cache()
+        self.read_refusal = None
         return self._local_tip() if resolve else None
 
     def _local_tip(self) -> str | None:
@@ -475,19 +477,31 @@ class GitBackend(SpecBackend):
     # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
     # read ever waits on the network.
     fetch_on_read = True
+    read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
 
-    def index_signature(self) -> tuple[str | None, str | None]:
-        """`(tip, pending)` as the refs stand, read without the network: it changes exactly when
-        a read would see a different set of specs."""
+    def index_signature(self) -> tuple:
+        """`(tip, pending, refusal code)` as they stand, read without the network: it changes
+        exactly when a read would answer differently."""
         self._tip_memo = None
-        return self._heads()
+        return (*self._heads(), (self.read_refusal or {}).get("code"))
 
     def refresh_remote(self) -> None:
-        """One fetch of the store branch, for a background caller; a refusal is swallowed."""
+        """One fetch of the store branch, for a background caller; a refusal is kept for
+        `read_notice`."""
         try:
             self._fetch(resolve=False)
-        except BackendRefusal:
-            pass
+        except BackendRefusal as refused:
+            self.read_refusal = refused.err
+
+    def read_notice(self) -> dict | None:
+        """What to tell a reader while the last store read stands refused; None otherwise."""
+        err = self.read_refusal
+        if not err:
+            return None
+        return {"code": "sp-store-read-refused", "refusal": err.get("code"),
+                "message": "the store read was refused, so what the store branch holds "
+                           "(configuration, milestones) may be missing or out of date: "
+                           + normalize_paths(str(err.get("message")), self.repo_root)}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
@@ -2017,22 +2031,33 @@ def held_config(root: str) -> tuple[dict, dict | None]:
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
-    """`(elements, unreadable ids)` for the config loader; empty when unreadable."""
+    """`(elements, unreadable ids)` for the config loader; empty when unreadable, and a refused
+    read is kept for `refused_read`."""
     backend, err = open_git_backend(root)
     if err or backend is None:
         return [], []
     try:
         return backend.list_elements(kind)                 # type: ignore[union-attr]
-    except BackendRefusal:
+    except BackendRefusal as refused:
+        backend.read_refusal = refused.err                 # type: ignore[union-attr]
         return [], []
 
 
 def branch_config(root: str) -> dict:
-    """The branch's specs-axis configuration for the config loader; {} when unreadable."""
+    """The branch's specs-axis configuration for the config loader; {} when unreadable, and a
+    refused read is kept for `refused_read`."""
     backend, err = open_git_backend(root)
     if err or backend is None:
         return {}
     try:
         return backend.read_config()                       # type: ignore[union-attr]
-    except BackendRefusal:
+    except BackendRefusal as refused:
+        backend.read_refusal = refused.err                 # type: ignore[union-attr]
         return {}
+
+
+def refused_read(root: str) -> dict | None:
+    """The `read_notice` of the repository's store, when this process opened one and a read of it
+    stands refused until a later fetch answers; None otherwise."""
+    backend = _STORES.get((os.path.abspath(find_repo_root(root)), ""))
+    return backend.read_notice() if backend else None
