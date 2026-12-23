@@ -270,6 +270,13 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     if why and not given:
         return _refuse(args, out, "sp-scope-conflict",
                        "--why explains a change: give the field that changes")
+    expected = getattr(args, "expect_due", None)
+
+    def expect(found: dict | None) -> None:
+        """Refuses when the milestone no longer holds the date the writer saw (`--expect-due`)."""
+        held_due = str((found or {}).get("due") or "")
+        if expected is not None and held_due != expected.strip():
+            raise _changed(f"the date of `{ident}` is `{held_due or 'none'}`, not `{expected or 'none'}`")
     if not given and not remove:
         if held is None:
             refusal = unknown("milestone", ident, cfg)
@@ -361,6 +368,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             entry = dropped[0] if dropped else None
             without = None if entry is None else \
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
+            expect(current if current is not None else entry)
             if remove:
                 if current is None and entry is None:
                     raise _gone(ident, cfg)
@@ -394,6 +402,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                 if not _is_entry(entry, ident):
                     entries.append(entry)
                 elif not remove:
+                    expect(entry)
                     new = edited(entry)
                     said["replaced"] = {k: entry[k] for k, v in new.items()
                                         if entry.get(k) not in (None, v)}
@@ -500,6 +509,7 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     at = activity.stamp(activity.now_utc())
     author, agent = backend.author(), is_agent_run()
     said: dict = {}
+    expected = getattr(args, "expect_order", None)
 
     def write(current: dict, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.
@@ -514,6 +524,8 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
             said["declared"] = problem
         writable = isinstance(listed, list)
         listed = listed if writable else []
+        if expected is not None and _places(current, listed) != sorted(_ids([expected])):
+            raise _changed("the order of the milestones is not the one expected")
         items, kept = {}, list(listed)
         for place, ident in enumerate(wanted, 1):
             entries = [e for e in listed if _is_entry(e, ident)]
@@ -550,6 +562,21 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
                           + (f" — {r['motive']}" if r["motive"] else "") for r in order]
                        + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
+
+
+def _places(elements: dict, listed: list) -> list[str]:
+    """`id:order` of every ordered milestone, the element winning over its list entry."""
+    held: dict = {}
+    for entry in listed:
+        if isinstance(entry, dict):
+            held.setdefault(str(entry.get("id", "")).strip(), entry)
+    held.update({ident: element for ident, element in elements.items() if element is not None})
+    return sorted(f"{ident}:{one['order']}" for ident, one in held.items() if one.get("order"))
+
+
+def _changed(what: str) -> BackendRefusal:
+    return BackendRefusal({"ok": False, "code": "sp-milestone-changed", "exit": 2,
+                           "message": f"{what}: someone wrote it first, and nothing was written"})
 
 
 def _is_entry(entry, ident: str) -> bool:

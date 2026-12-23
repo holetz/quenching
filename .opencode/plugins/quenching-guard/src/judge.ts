@@ -300,7 +300,99 @@ function leaves(rel: string): boolean {
   return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
-function judgeGit(env: Env, call: GitCall, found: Found): void {
+const PUSH_WARNING = "`git push` runs only when the request names it: use `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+const BRANCH_DELETE_WARNING = "deleting a branch is `/quenching-git cleanup`, run only when the request names it; never `-D`."
+const COMMIT_ALL_WARNING = "a commit takes only what is in the index: use `/quenching-git commit`, not `-a`/`--all`."
+const COMMIT_VALUE_OPTIONS = ["--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template", "--cleanup"]
+
+const PUSH_VALUE_OPTIONS = ["--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules"]
+
+/** Um `git push` que é ensaio ou só pede ajuda. O que não se lê com certeza (uma expansão, uma letra curta desconhecida) conta como push que publica. */
+export function publishesNothing(args: string[]): boolean {
+  if (args.some((arg) => arg.includes("$") || arg.includes("`"))) return false
+  let dry = false
+  let skip = false
+  for (const arg of args) {
+    if (skip) {
+      skip = false
+    } else if (arg === "--") {
+      break
+    } else if (arg === "-h" || arg === "--help") {
+      return true
+    } else if (arg.startsWith("--")) {
+      const name = arg.split("=")[0]
+      const equals = arg.includes("=")
+      if (!equals && name.length >= 5 && "--dry-run".startsWith(name)) dry = true
+      else if (name.length >= 6 && "--no-dry-run".startsWith(name)) dry = false
+      else if (!equals) skip = PUSH_VALUE_OPTIONS.some((option) => option.startsWith(name))
+    } else if (arg.startsWith("-")) {
+      for (let index = 1; index < arg.length; index += 1) {
+        const letter = arg[index]
+        if (letter === "n") {
+          dry = true
+        } else if (letter === "o") {
+          skip = index === arg.length - 1
+          break
+        } else if (!"vqdfu46".includes(letter)) {
+          return false
+        }
+      }
+    }
+  }
+  return dry
+}
+
+/** Um push sem forma force-with-lease: a chamada que o pedido precisava ter nomeado. */
+export function unleasedPush(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    const name = arg.split("=")[0]
+    if (name.length >= 9 && "--force-with-lease".startsWith(name)) return false
+  }
+  return true
+}
+
+/** `git branch -d`, `-D`, `--delete` (também agrupado, como `-fd`, ou abreviado). */
+export function deletesBranch(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    if (arg.startsWith("--")) {
+      if (arg.length >= 4 && "--delete".startsWith(arg)) return true
+    } else if (arg.startsWith("-")) {
+      // depois de `u` ou `t` o resto do grupo é o valor da opção
+      if (/^[^ut]*[dD]/.test(arg.slice(1))) return true
+    }
+  }
+  return false
+}
+
+/** `git commit -a`, `--all`, ou um grupo curto com `a` antes de uma letra que leva valor. */
+export function commitsAll(args: string[]): boolean {
+  let skip = false
+  for (const arg of args) {
+    if (skip) {
+      skip = false
+    } else if (arg === "--") {
+      break
+    } else if (arg.startsWith("--")) {
+      const name = arg.split("=")[0]
+      if (name.length >= 4 && "--all".startsWith(name)) return true
+      skip = COMMIT_VALUE_OPTIONS.includes(arg)
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      for (let index = 1; index < arg.length; index += 1) {
+        const letter = arg[index]
+        if (letter === "a") return true
+        if ("mFCctSu".includes(letter)) {
+          skip = "mFCct".includes(letter) && index === arg.length - 1
+          break
+        }
+      }
+    }
+  }
+  return false
+}
+
+function judgeGit(env: Env, call: GitCall, found: Found, release = false): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
@@ -309,6 +401,9 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   if (mirrorsRemote(subcommand, args)) {
     found.deny.push("a push-mirrored remote makes every `git push` to it force-update every ref, which `git push --mirror` is denied for: add the remote without `--mirror` (or `--mirror=fetch`) and push with `--force-with-lease`.")
   }
+  if (subcommand === "push" && !release && !forcesPush(args) && unleasedPush(args) && !publishesNothing(args)) found.warn.push(PUSH_WARNING)
+  if (subcommand === "branch" && deletesBranch(args)) found.warn.push(BRANCH_DELETE_WARNING)
+  if (subcommand === "commit" && commitsAll(args)) found.warn.push(COMMIT_ALL_WARNING)
   const name = newBranch(subcommand, args)
   if (name && !name.includes("$")) {
     const pattern = gitSettings(env, directory).branchPattern
@@ -792,7 +887,8 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   let where = directory
   for (const raw of segments(tokens)) {
     check()
-    const words = commandWords(withoutRedirects(raw))
+    const stripped = withoutRedirects(raw)
+    const words = commandWords(stripped)
     if (words[0] === "cd" && words.length > 1) {
       const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
       // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
@@ -801,7 +897,9 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     }
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
-    if (call) judgeGit(env, call, found)
+    // o passo de publicação do `/quenching-git release`: o push é do próprio fluxo
+    const exported = stripped.slice(0, stripped.length - words.length).filter((word) => word.startsWith("QUENCHING_RELEASE="))
+    if (call) judgeGit(env, call, found, exported.at(-1) === "QUENCHING_RELEASE=1")
     const args = ghCall(words)
     if (args && args.length) judgeGh(env, args, where, found)
     const az = azCall(words)
