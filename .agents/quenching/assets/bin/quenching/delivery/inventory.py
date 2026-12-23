@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import replace
 from pathlib import Path
 
+from quenching.common.azure_yaml import UNKNOWN, classify, is_dynamic, line_templates, local_ref
 from quenching.delivery.model import DeliveryInventory, Job, Workflow
 from quenching.delivery.probe import probe_delivery, workflow_artifacts
 
@@ -15,7 +15,9 @@ _TOP_LEVEL = re.compile(r"^[\"']?([A-Za-z_][A-Za-z0-9_.-]*)[\"']?:(?:\s*(.*?))?\
 _RUSTUP_SETUP = re.compile(r"(?:^|&&|\|\||;|\n)\s*rustup\s+(?:toolchain\s+install|default|show\s+active-toolchain)\b")
 _MAPPING = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_.-]*):(?:\s*(.*?))?\s*$")
 _LIST = re.compile(r"^\s*-\s*([^\s#]+)")
-_AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment):\s*([^\s#]+)")
+_AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment|phase):\s*([^\s#]+)")
+_AZURE_NAME = re.compile(r"""(?:^\s*-\s+|[{,]\s*)["']?(?:stage|job|deployment|phase)["']?\s*:[ \t]*"""
+                         r"""((?:\$\{\{.*?\}\}|[^\n,}])*)""", re.M)
 _AZURE_STAGE = re.compile(r"^\s*-\s*stage:\s*([^\s#]+)")
 _AZURE_RUNTIME_TASKS = {
     "UsePythonVersion": "python",
@@ -76,7 +78,7 @@ def _job_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
 
 
 def _azure_job_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
-    block = _block(lines, "jobs")
+    block = _block(lines, "jobs") or _block(lines, "phases")
     starts = [(index, _strip_comment(match.group(1)).strip(" '\""))
               for index, line in enumerate(block[1:], 1)
               if (match := _AZURE_JOB.match(line))]
@@ -124,11 +126,16 @@ def _azure_stage_job_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
 
 
 def _azure_templates(lines: list[str]) -> list[str]:
-    """The `template:` entries that stand for stages or jobs of this pipeline: the ones listed under
-    `stages:`, `jobs:` or `extends:`, through any `${{ if }}:` between them."""
+    """The `template:` entries that stand for stages or jobs of this file: the ones listed under
+    `stages:`, `jobs:`, `phases:` or `extends:`, through any `${{ if }}:` between them."""
     found: list[str] = []
     for index, line in enumerate(lines):
-        match = re.match(r"^(\s*)(-\s+)?template:\s*(\S+)", line)
+        if not (values := line_templates(line)):
+            continue
+        if re.match(r"^\s*(?:-\s+)?(?:stages|jobs|phases|extends)\s*:\s*[\[{]", line):
+            found += values
+            continue
+        match = re.match(r"^(\s*)(-\s+)?(?:\{|[\"']?template\b)", line)
         if not match:
             continue
         width, item = len(match.group(1)), bool(match.group(2))
@@ -140,10 +147,45 @@ def _azure_templates(lines: list[str]) -> list[str]:
             if parent.group(3).startswith("${{"):
                 width, item = len(parent.group(1)), bool(parent.group(2))
                 continue
-            if parent.group(3) in ("stages", "jobs", "extends"):
-                found.append(match.group(3).strip("'\""))
+            if parent.group(3) in ("stages", "jobs", "phases", "extends"):
+                found += values
             break
     return found
+
+
+def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[str], set[str], list[str]]:
+    """What the stage and job templates of a pipeline bring, read transitively: the entries of the
+    pipeline that bring jobs or could not be read, the stage and job names they declare, and the
+    templates that could not be read (another repository's, an expression, a file that is not there,
+    or one whose names are not plain text)."""
+    entries: list[str] = []
+    names: set[str] = set()
+    unread: list[str] = []
+    seen: set[str] = set()
+
+    def visit(path: str, value: str) -> bool:
+        """Whether the template brings jobs, or may."""
+        ref = None if is_dynamic(value) else local_ref(path, value)
+        text = _read(root / ref)[0] if ref else None
+        if text is None:
+            unread.append(value)
+            return True
+        if ref in seen:
+            return True
+        seen.add(ref)
+        body = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        declared = [_strip_comment(name).strip(" '\"") for name in _AZURE_NAME.findall("\n".join(body))]
+        names.update(name for name in declared if name and "${{" not in name)
+        nested = [visit(ref, inner) for inner in _azure_templates(body)]
+        if any("${{" in name for name in declared) or not declared and classify(text) == UNKNOWN and not nested:
+            unread.append(value)
+            return True
+        return bool(declared) or any(nested) or bool(_block(body, "steps"))
+
+    for value in dict.fromkeys(_azure_templates(lines)):
+        if visit(relative, value):
+            entries.append(value)
+    return entries, names, sorted(set(unread))
 
 
 def _azure_runtime_values(lines: list[str]) -> list[str]:
@@ -442,12 +484,8 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
     assert text is not None
     lines = text.splitlines()
     job_blocks = _provider_job_blocks(lines, kind)
-    details = tuple(_job(block, name, kind) for name, block in job_blocks)
-    templates = _azure_templates(lines) if kind == "azure-pipelines" else []
-    if templates:   # their jobs are not read: name the template, and judge only the needs it cannot hold
-        own = {name for name, _ in job_blocks}
-        details = tuple(replace(job, needs=tuple(need for need in job.needs if need in own))
-                        for job in details)
+    templates, included, unread = (_azure_included(root, relative, lines)
+                                   if kind == "azure-pipelines" else ([], set(), []))
     jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
     return Workflow(
         relative,
@@ -457,9 +495,11 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         triggers=_triggers(lines, kind),
         jobs=jobs,
         stages=_list_values(lines, "stages"),
-        job_details=details,
+        job_details=tuple(_job(block, name, kind) for name, block in job_blocks),
         permissions=_values_after(lines, "permissions"),
         permission_grants=_permission_grants(lines),
+        included=tuple(sorted(included)),
+        unread_templates=tuple(unread),
     )
 
 

@@ -358,12 +358,56 @@ class DeliveryResults(unittest.TestCase):
                          [(w["path"], w["jobs"]) for w in payload["inventory"]["workflows"]])
         self.assertEqual(([], 0), (payload["findings"], code))
 
+    def _azure(self, body, **templates):
+        files = {"ci/p.yml": "trigger: [main]\n" + body}
+        files |= {f"ci/{name}.yml": text for name, text in templates.items()}
+        payload, _code = self._run(files)
+        workflow = next(w for w in payload["inventory"]["workflows"] if w["path"] == "ci/p.yml")
+        return workflow, [(f["code"], f["severity"], f["message"]) for f in payload["findings"]]
+
+    SHIP = "- stage: ship\n  dependsOn: {need}\n  jobs:\n  - deployment: ship\n    steps: []\n"
+
+    def test_a_depends_on_is_judged_with_the_names_the_templates_declare(self):
+        body = "stages:\n- template: a.yml\n" + self.SHIP
+        nested = {"a": "stages:\n- {template: b.yml}\n", "b": "stages:\n- stage: build  # note\n"}
+        workflow, findings = self._azure(body.format(need="build"), **nested)
+        self.assertEqual((["build"], []), (workflow["jobDetails"][0]["needs"], findings))
+        workflow, findings = self._azure(body.format(need="typo"), **nested)
+        self.assertNotIn("unreadTemplates", workflow)
+        self.assertEqual([("delivery-stage-unreachable", "error",
+                           "job `ship` cannot reach its declared predecessor(s): typo")], findings)
+
+    def test_a_template_that_cannot_be_read_relaxes_the_depends_on_and_is_named(self):
+        dynamic = {"a": "stages:\n- stage: ${{ parameters.name }}\n"}
+        for ref, templates in (("a.yml@tools", {}), ("${{ parameters.path }}", {}), ("gone.yml", {}),
+                               ("a.yml", dynamic)):
+            with self.subTest(ref=ref):
+                workflow, findings = self._azure(
+                    f"stages:\n- template: {ref}\n" + self.SHIP.format(need="typo"), **templates)
+                self.assertEqual([ref], workflow["unreadTemplates"])
+                self.assertEqual([("delivery-stage-unreachable", "warning")], [f[:2] for f in findings])
+                self.assertIn(ref, findings[0][2])
+
+    def test_a_steps_template_never_excuses_a_depends_on(self):
+        workflow, findings = self._azure(
+            "jobs:\n- job: a\n  dependsOn: typo\n  steps:\n  - template: gone.yml@tools\n")
+        self.assertEqual([("delivery-stage-unreachable", "error")], [f[:2] for f in findings])
+
     def test_an_azure_pipeline_made_only_of_templates_has_a_path_to_its_jobs(self):
-        for body in ("extends:\n  template: base.yml\n", "jobs:\n- template: base.yml@shared\n"):
+        base = {"base": "stages:\n- stage: a\n"}
+        for body in ("extends:\n  template: base.yml\n", "extends: {template: base.yml}\n",
+                     "stages: [{template: base.yml}]\n"):
             with self.subTest(body=body):
-                payload, _code = self._run({"ci/pipeline.yml": "trigger: [main]\n" + body})
-                self.assertEqual(["ci/pipeline.yml"], payload["applicability"]["artifacts"])
-                self.assertEqual([], payload["findings"])
+                workflow, findings = self._azure(body, **base)
+                self.assertEqual((["template:base.yml"], []), (workflow["jobs"], findings))
+        _workflow, findings = self._azure("jobs:\n- template: base.yml@shared\n")
+        self.assertEqual([("delivery-trigger-unreachable", "warning")], [f[:2] for f in findings])
+        _workflow, findings = self._azure("jobs:\n- template: base.yml\n", base="parameters: []\n")
+        self.assertEqual([("delivery-trigger-unreachable", "error")], [f[:2] for f in findings])
+
+    def test_an_azure_pipeline_of_phases_exposes_its_jobs(self):
+        workflow, findings = self._azure("phases:\n- phase: a\n- phase: b\n  dependsOn: a\n")
+        self.assertEqual((["a", "b"], []), (workflow["jobs"], findings))
 
     def test_azure_named_jobs_prove_dependency_chain(self):
         payload, code = self._run({

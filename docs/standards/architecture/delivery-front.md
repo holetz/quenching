@@ -65,6 +65,10 @@ only recognizer, and its readers lean to opposite sides:
   dependency folders, since a file taken for CI by mistake would hide a missing one. A template is
   read as part of the pipeline that includes it, never as a workflow of its own.
 
+A `dependsOn` is judged with the stage and job names those templates declare. When one cannot be read
+(another repository's, a path with an expression, a missing file), the finding drops to a warning that
+names it, and the workflow lists it in `unreadTemplates`.
+
 ## Admission test
 
 The front is admitted only when its pipeline tree has statically verifiable drift and repairable
