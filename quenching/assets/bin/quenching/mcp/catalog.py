@@ -613,7 +613,7 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
     try:
         if not isinstance(args, dict):
             raise ToolArgs("`arguments` must be an object")
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, row.cls != "read" and row.pillar in ("git", "specs"))
         cmd, as_json = argv(row, {k: v for k, v in args.items() if k != "root"}, root)
     except ToolArgs as exc:
         return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
