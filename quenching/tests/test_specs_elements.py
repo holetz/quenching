@@ -339,10 +339,16 @@ class Reads(store.GitStoreFixture):
                 self.assertNotIn("storeRead", said, sha)
                 self.assertEqual(["r1"], [m["id"] for m in said["milestones"]])
 
-    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+    def _said_by_an_old_git(self, sync: bool) -> tuple[str, str]:
         path = self._repo("a")
-        _set(GitBackend(path), due="2027-01-01")
-        self._lose(path, PATH)
+        _set(GitBackend(path), due="2027-01-01", sync=sync)
+        if sync:
+            self._lose(path, PATH)
+        else:
+            sha = store._sh(path, "rev-parse", f"{GitBackend(path).pending_ref}:{PATH}").strip()
+            os.remove(os.path.join(path, ".git", "objects", sha[:2], sha[2:]))
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
         real = GitBackend._git
 
         def old(backend, *argv, **kw):
@@ -350,13 +356,35 @@ class Reads(store.GitStoreFixture):
                 return 0, b"git version 2.30.2\n", ""
             return real(backend, *argv, **kw)
         with mock.patch.object(GitBackend, "_git", old):
-            _, said = self._cli(path, "milestones")
-        message = said["storeRead"]["message"]
+            return GitBackend(path)._recovery(), GitBackend(path).pending_ref
+
+    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+        message, _ = self._said_by_an_old_git(sync=True)
         self.assertIn("clone the repository again", message)
+        self.assertNotIn("git fetch --refetch origin", message)
+        self.assertNotIn("cq specs push", message)          # nothing is held: nothing to send
+
+    def test_a_git_without_refetch_keeps_the_clone_that_holds_a_write(self):
+        message, ref = self._said_by_an_old_git(sync=False)
         self.assertLess(message.index("`cq specs push`"), message.index("clone the repository"))
-        self.assertIn(f"keep this clone: the unsent write is held in `{GitBackend(path).pending_ref}`",
-                      message)
-        self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
+        for why in ("rejected", "offline", "tree is missing"):
+            self.assertIn(why, message)
+        self.assertIn(f"keep this clone: the unsent write is held in `{ref}`", message)
+
+    def test_a_refused_push_shows_no_token_the_remote_said(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01", sync=False)
+        token = "ghp_" + "a1B2" * 9
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"#!/bin/sh\necho 'used {token}' >&2\n"
+                     f"echo 'Authorization: Bearer {token}' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        code, said = self._cli(path, "push")
+        self.assertEqual((2, "sp-git-push-failed"), (code, said["code"]))
+        self.assertIn("used ***", said["message"])
+        self.assertIn("Authorization: Bearer ***", said["message"])
+        self.assertNotIn(token, json.dumps(said))
 
     def test_no_message_contradicts_the_notice_of_an_unreadable_milestone(self):
         path = self._repo("a")
