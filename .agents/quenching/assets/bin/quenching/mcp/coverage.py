@@ -196,6 +196,7 @@ OMITTED = {
                                               "CLI's",
     ("git", "worktree", "release", "remote"): "a slot is given back at `origin`'s base; another "
                                               "remote is the CLI's",
+    ("git", "builds", "delete"): "removes files outside the repository from a read tool",
     ("git", "preflight", "probe-claims"): "writes a ref to the remote from a read tool",
     ("security", "leak", "pre-push"): "reads the commits from stdin, which a call does not have",
     ("specs", "agent-time", "opencode-db"): "reads whatever database file the caller names",
