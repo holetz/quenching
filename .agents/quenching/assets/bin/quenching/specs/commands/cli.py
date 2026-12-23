@@ -155,6 +155,8 @@ def _add_read(sub) -> None:
     sp.add_argument("--epic", help="force the composition view for a spec ID")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
+    sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
+                                     "tasks.checked): one line of JSON with `id` and only those")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present; never fetch "
                          "(git store only — other backends refuse)")
