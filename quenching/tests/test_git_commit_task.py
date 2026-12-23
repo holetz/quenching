@@ -220,16 +220,26 @@ class Tick(CommitCase):
         sha = self.head()
         self.assertEqual((1, "tick-failed", sha, SUBJECT),
                          (code, out["reason"], out["sha"], out["subject"]))
-        self.assertEqual(f"cq specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
+        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
                          out["retry"])
         code, _ = self.commit(*self.ARGS)
         self.assertEqual((2, sha), (code, self.head()))
+
+    def test_whatever_raises_after_the_commit_still_answers_with_the_sha(self):
+        with mock.patch("quenching.git.commit._tick", side_effect=OSError("disk gone")):
+            code, out = self.commit(*self.ARGS)
+        sha = self.head()
+        self.assertEqual((1, "after-commit-failed", sha), (code, out["reason"], out["sha"]), out)
+        self.assertIn(f"specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
+                      out["retry"])
+        self.assertIn("task 1.1 not ticked", out["message"])
 
     def test_a_subject_a_hook_replaced_is_not_ticked(self):
         self.hook("commit-msg", 'echo replaced > "$1"')
         code, out = self.commit(*self.ARGS)
         self.assertEqual((1, "subject-replaced", self.head()), (code, out["reason"], out["sha"]))
         self.assertEqual(" ", self.task()["state"])
+        self.assertIn(f"--commit {self.head()}", out["retry"])
 
     def test_a_prefix_a_hook_adds_is_ticked_as_recorded(self):
         self.hook("commit-msg", 'sed -i.bak "1s/^/T-1 /" "$1"')

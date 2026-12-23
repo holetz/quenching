@@ -102,8 +102,9 @@ is staged.
 | --- | --- | --- |
 | a refusal before the commit | 2 | HEAD, the index and the task as they were |
 | git or a hook rejects the commit | 1 | HEAD and the task as they were; the index put back byte for byte |
-| a hook replaced the subject (`subject-replaced`) | 1 | the commit; the task unticked, reported as a finding |
+| a hook replaced the subject (`subject-replaced`) | 1 | the commit; the task unticked, reported as a finding; `retry` ticks once it is settled |
 | the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks |
+| anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` ticks it |
 
 A commit that exists is never made again: the way out of every row after it is in the payload.
 

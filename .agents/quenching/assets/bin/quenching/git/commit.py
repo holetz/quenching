@@ -12,7 +12,7 @@ path outside them. A refusal or a commit git rejects puts the index back as it w
 whatever the tick would refuse is refused before anything is staged.
 
 Exit 0 committed · 1 git refused the commit (HEAD unchanged), or it landed and the tick or the
-subject did not follow (`sha` in the payload: never commit again) ·
+subject did not follow, or anything else raised (`sha` in the payload: never commit again) ·
 2 refusal: a present `index.lock` (`git-index-lock`), blank or missing option value, nothing
 staged, a path or task refused, or an unreadable `--body-file`.
 
@@ -191,6 +191,34 @@ def _tick(spec: str, ident: str, subject: str, sha: str) -> dict:
     return {"ok": True, "warnings": quiet.seen.get("warnings", [])}
 
 
+def _tick_call(payload: dict, spec: str, ident: str) -> str:
+    """The call that ticks an existing commit, under the target's own launcher; never commits."""
+    from quenching.common.workspace import CQ
+
+    sha, subject = payload["sha"], payload["subject"]
+    payload["retry"] = retry = shell_line([CQ, "specs", "task", spec, "--check", ident,
+                                           "--subject", subject, "--commit", sha])
+    payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec, "action": "check",
+                            "task": ident, "subject": subject, "commit": sha}
+    return retry
+
+
+def _broke_after_commit(args, spec: str | None, payload: dict, exc: Exception) -> int:
+    """Anything that raised once the commit existed: the sha, what was done and what was not."""
+    said = f"committed {payload['sha'][:7]}"
+    if spec is not None:
+        ident = args.task.strip()
+        payload.update(spec=spec, task=ident)
+        if payload.get("ticked"):
+            said += f", task {ident} ticked"
+        else:
+            said += f", task {ident} not ticked; finish with: {_tick_call(payload, spec, ident)}"
+    message = f"{said}. Then this failed: {type(exc).__name__}: {exc}. Do not commit again."
+    payload.update(ok=False, reason="after-commit-failed", message=message)
+    emit(args.json, payload, f"error: {message}")
+    return FINDINGS
+
+
 def _after_commit(args, spec: str, payload: dict, human: str) -> int:
     """The tick of a commit that exists; `payload` already carries its sha."""
     sha, subject, ident = payload["sha"], payload["subject"], args.task.strip()
@@ -202,16 +230,13 @@ def _after_commit(args, spec: str, payload: dict, human: str) -> int:
         return FINDINGS
 
     if args.subject.strip() not in subject:
-        return stop("subject-replaced", "a hook replaced the subject: the commit stands, the task "
-                                        "stays unticked; report it and write nothing")
+        retry = _tick_call(payload, spec, ident)
+        return stop("subject-replaced", f"committed {sha[:7]}, but a hook replaced the subject: "
+                                        f"task {ident} is not ticked. Report it; once settled, "
+                                        f"tick with: {retry}")
     tick = _tick(spec, ident, subject, sha)
     if not tick["ok"]:
-        retry = shell_line(["cq", "specs", "task", spec, "--check", ident,
-                            "--subject", subject, "--commit", sha])
-        payload["retry"] = retry
-        payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec,
-                                "action": "check", "task": ident, "subject": subject,
-                                "commit": sha}
+        retry = _tick_call(payload, spec, ident)
         return stop("tick-failed", f"committed {sha[:7]}, task {ident} not ticked: "
                                    f"{tick['message']}. Do not commit again; run: {retry}")
     payload.update(ticked=True, warnings=tick["warnings"])
@@ -274,15 +299,18 @@ def cmd_commit(args) -> int:
     finally:
         if snapshot and not committed:
             _restore_index(snapshot)
-    sha = _git("rev-parse", "HEAD").stdout.strip()
-    recorded = _git("log", "-1", "--format=%s").stdout.strip()
-    payload = {"ok": True, "sha": sha, "subject": recorded,
-               "subjectMatches": recorded == subject}
-    if names:
-        payload["paths"] = _listed("log", "-1", "--first-parent", "-m", "--format=",
-                                   "--name-only", "--no-renames", "-z")
-    human = f"committed {sha[:7]} — {recorded}"
-    if spec is not None:
-        return _after_commit(args, spec, payload, human)
-    emit(args.json, payload, human)
-    return OK
+    payload = {"ok": True, "sha": "HEAD", "subject": subject}
+    try:
+        payload["sha"] = sha = _git("rev-parse", "HEAD").stdout.strip()
+        payload["subject"] = recorded = _git("log", "-1", "--format=%s").stdout.strip()
+        payload["subjectMatches"] = recorded == subject
+        if names:
+            payload["paths"] = _listed("log", "-1", "--first-parent", "-m", "--format=",
+                                       "--name-only", "--no-renames", "-z")
+        human = f"committed {sha[:7]} — {recorded}"
+        if spec is not None:
+            return _after_commit(args, spec, payload, human)
+        emit(args.json, payload, human)
+        return OK
+    except Exception as exc:  # noqa: BLE001 — the commit exists: the answer must carry it
+        return _broke_after_commit(args, spec, payload, exc)
