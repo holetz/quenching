@@ -6515,6 +6515,390 @@
     "decision": "deny",
     "contains": "no base"
    }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch main, a PR naming main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch main, a retarget naming main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch main, a PR naming refs/heads/main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base refs/heads/main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch main, a retarget naming refs/heads/main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base refs/heads/main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/main, a PR naming main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/main, a retarget naming main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/main, a PR naming refs/heads/main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base refs/heads/main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/main, a retarget naming refs/heads/main is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/main",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base refs/heads/main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `main`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch prod, a PR naming prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch prod, a retarget naming prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch prod, a PR naming refs/heads/prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base refs/heads/prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch prod, a retarget naming refs/heads/prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base refs/heads/prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/prod, a PR naming prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/prod, a retarget naming prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/prod, a PR naming refs/heads/prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base refs/heads/prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
+  },
+  {
+   "name": "shell: unreadable flow, releaseBranch refs/heads/prod, a retarget naming refs/heads/prod is denied",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "refs/heads/prod",
+    "promotion": "selektive"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr edit 3 --base refs/heads/prod"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "into `prod`"
+   },
+   "files": {
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
+   }
   }
  ]
 }

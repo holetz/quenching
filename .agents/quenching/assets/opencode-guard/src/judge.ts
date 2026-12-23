@@ -459,7 +459,8 @@ function judgeUnreadable(env: Env, bases: Array<string | null>, directory: strin
   const integration = text(settings.integrationBranch)
   if (integration !== null) primaries.delete(integration)
   const release = text(settings.releaseBranch)
-  primaries.add(release?.trim() ? release : "main")
+  if (!release?.trim()) primaries.add("main")
+  if (release) primaries.add(release.replace(/^refs\/heads\//, ""))
   const named = bases.filter((base): base is string => !!base).map((base) => base.replace(/^refs\/heads\//, ""))
   const hit = named.find((base) => primaries.has(base))
   if (hit === undefined && !implicit) return true

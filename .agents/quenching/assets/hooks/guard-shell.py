@@ -1135,7 +1135,10 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     integration, release = settings.get("integrationBranch"), settings.get("releaseBranch")
     if isinstance(integration, str):
         primaries.discard(integration)
-    primaries.add(release if isinstance(release, str) and release.strip() else "main")
+    if not (isinstance(release, str) and release.strip()):
+        primaries.add("main")
+    if isinstance(release, str) and release:
+        primaries.add(release.removeprefix("refs/heads/"))
     named = [base.removeprefix("refs/heads/") for base in bases if base]
     hit = next((base for base in named if base in primaries), None)
     if hit is None and not implicit:
