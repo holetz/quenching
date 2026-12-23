@@ -25,7 +25,7 @@ from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
+from quenching.specs.parse.epics import (composition_edges, derive_epic, given_up, group_titles, is_remote,
                                          local_key, member_key, next_label, parse_items,
                                          is_declared_epic, presentation_level, pr_number,
                                          render_item, split_ref)
@@ -591,12 +591,13 @@ def composition_view(info: dict, derived: dict) -> dict:
     held items with their reasons, and the critical path. Pure projection of `derived`. A
     malformed line of the composite counts in the total and is named in `malformedTasks`."""
     items = derived["items"]
-    done = sum(1 for i in items if i["status"] == "done")
+    counted = [i for i in items if not given_up(i)]
+    done = sum(1 for i in counted if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
                                        if t["blocked"]] + malformed_lines(i["member"])
                 if i["member"] else []}
-               for i in items if i["status"] in HELD]
-    for b, i in zip(blocked, [i for i in items if i["status"] in HELD]):
+               for i in counted if i["status"] in HELD]
+    for b, i in zip(blocked, [i for i in counted if i["status"] in HELD]):
         if i["status"] == "unreadable":
             b["reasons"] = [f"the store of {split_ref(i['spec'])[0]} could not be read"]
         elif i["status"] == "unmerged":
@@ -605,7 +606,7 @@ def composition_view(info: dict, derived: dict) -> dict:
             b["reasons"] = [unreadable_reason(i["member"], "branch", "merge", "pr")
                             or f"PR #{pr_number(i['member'])} state could not be read"]
     return {"level": presentation_level(info),
-            "progress": {"done": done, "total": len(items) + len(info.get("malformed") or []), "blocked": len(blocked),
+            "progress": {"done": done, "total": len(counted) + len(info.get("malformed") or []), "blocked": len(blocked),
                          "ready": len(derived["ready"])},
             "groups": derived["groups"], "items": [_row(i) for i in items],
             "blocked": blocked, "criticalPath": derived["criticalPath"],

@@ -16,7 +16,7 @@ from typing import Any, Mapping
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (abandoned, lane, marked, membership, partial, person_of, progress, spec_ref,
+from quenching.portal.panels.reading import (abandoned, lane, marked, membership, moved, partial, person_of, progress, spec_ref,
                                               wave_title)
 
 STORE = "portal.store"
@@ -334,10 +334,12 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
         members = {m["spec"] for r in rows for m in r["members"]}
+        everything = self._everything(ctx)
         # The epics' own members, and the stories of the features among them.
         inside = members | {spec for spec, listed in composites.items()
-                            if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
-        stories_of = self._stories_of(composites)
+                            if any(c["level"] == "feature" and str(c["epic"]) in members
+                                   and not moved(spec, str(c["epic"]), composites, everything) for c in listed)}
+        stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         for row in rows:
             listed = [m["spec"] for m in row["members"] if m["spec"]]
@@ -525,12 +527,12 @@ class Portfolio(Panel):
             raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
 
     @staticmethod
-    def _stories_of(composites: Mapping[str, list[dict]]) -> dict[str, list[str]]:
-        """`{feature id: its story ids}`."""
+    def _stories_of(composites: Mapping[str, list[dict]], rows: Mapping[str, dict]) -> dict[str, list[str]]:
+        """`{feature id: its story ids}`; a story that moved out of an abandoned feature is not its own."""
         found: dict[str, list[str]] = {}
         for spec, listed in composites.items():
             for c in listed:
-                if c["level"] == "feature":
+                if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows):
                     found.setdefault(str(c["epic"]), []).append(spec)
         return found
 
@@ -546,11 +548,12 @@ class Portfolio(Panel):
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict], set[str]]:
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
-        stories_of = self._stories_of(schedule.get("composites") or {})
         spans, slips = self._spans(nodes), self._slips(nodes)
         specs = self._open_specs(ctx)
         releases = self._releases(schedule.get("composites") or {})
-        gone = {i for i, r in self._everything(ctx).items() if abandoned(r)}
+        everything = self._everything(ctx)
+        gone = {i for i, r in everything.items() if abandoned(r)}
+        stories_of = self._stories_of(schedule.get("composites") or {}, everything)
         return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of, releases, gone)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
@@ -617,7 +620,11 @@ class Portfolio(Panel):
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
-            nodes_all = [n for n in nodes_all if str(n["id"]) in within]
+            # An abandoned feature is in no scope, and gantt.js needs it to place the stories it lists in their epic.
+            composites = schedule.get("composites") or {}
+            kept = within | {str(c["epic"]) for i in within for c in composites.get(i) or ()
+                             if c["level"] == "feature" and str(c["epic"]) in gone}
+            nodes_all = [n for n in nodes_all if str(n["id"]) in kept]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
         shown = {str(n["id"]) for n in nodes}
         bars, undated = [], []
@@ -701,7 +708,8 @@ class Portfolio(Panel):
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
                 "person_team": home.get(str(who)),
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
-                "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
+                "features": [str(c["epic"]) for c in listed
+                             if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
             }
