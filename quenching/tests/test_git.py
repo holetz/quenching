@@ -2689,10 +2689,6 @@ class CommitVerb(RepoCase):
         self.assertEqual(self._head(), before)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _cq(cwd: str, *argv: str, stdin: str | None = None,
         env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=cwd, input=stdin,
@@ -4527,3 +4523,7 @@ class RootOption(RepoCase):
         proc = subprocess.run([sys.executable, CQ, "git", "commit", "--root", self.repo,
                                "--subject", "x"], capture_output=True, text=True)
         self.assertNotEqual(proc.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

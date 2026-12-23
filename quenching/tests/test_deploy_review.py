@@ -123,3 +123,7 @@ class Projection(unittest.TestCase):
             built = deploy_tree.build_tree(PLUGIN_ROOT, target, ["quenching-specs"], ["claude"],
                                            projections=["github"])
             self.assertEqual(translate.REVIEW_SEED, built["seeds"]["REVIEW.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()

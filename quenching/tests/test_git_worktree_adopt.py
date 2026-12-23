@@ -214,3 +214,7 @@ class OutsidePool(AdoptRepo):
                 path = str(self.base / name)
                 self.assertEqual(slot, is_slot_path(primary, path))
                 self.assertEqual(outside, is_outside_pool(primary, path))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1128,10 +1128,6 @@ class GenericSurface(unittest.TestCase):
             self.assertEqual({f["command"] for f in report["findings"]} - {"/front-verb"}, set())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DanglingTargetProse(unittest.TestCase):
     """Spec 2278: a target's `AGENTS.md` and `docs/**/*.md` cite routes too; the retired and the
     nonexistent quenching routes are warned there, and nothing else in that prose is judged."""
@@ -1167,3 +1163,7 @@ class DanglingTargetProse(unittest.TestCase):
                          [f"/{Q}-design-genre-new"])
         self.assertIn("use `/quenching-components genre-new`",
                       by_path["AGENTS.md"]["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

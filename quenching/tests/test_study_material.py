@@ -49,3 +49,7 @@ class StudyMaterial(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS — deterministic check/write/check flow completed", result.stdout)
         self.assertNotIn("retained failed target", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

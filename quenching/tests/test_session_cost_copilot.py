@@ -253,3 +253,7 @@ class CostCopilotScopes(CostCopilot):
         self.assertEqual({("spec-runner", "other"), ("spec-scout", "other"),
                           ("spec-orchestrator", "other")}, set(self.rows(data)))
         self.assertEqual({RUN2, RUN3, SCOUT, OTHER_ORCH}, {a["agentId"] for a in data["agents"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -319,3 +319,7 @@ class LoneCarriageReturn(unittest.TestCase):
         for line in lines:
             self.assertIn(line, got)
         self.assertIn("\n+tail\n", got)          # a CRLF ending still reads as one line break
+
+
+if __name__ == "__main__":
+    unittest.main()

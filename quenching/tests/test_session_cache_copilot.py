@@ -211,3 +211,7 @@ class CacheCopilotAnalysis(CacheCopilot):
                     "cacheRead", "cacheWrite", "output", "hitRate", "firstRequestMedian",
                     "peakMedian", "readAfterGap5m", "missedAfterGap5to60", "ttl"):
             self.assertIn(key, row)
+
+
+if __name__ == "__main__":
+    unittest.main()
