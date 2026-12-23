@@ -601,6 +601,100 @@ class DeclaredShapes(VerbFixture):
                                     if r["field"] == "history"], said)
 
 
+class Link(VerbFixture):
+    DOC = "---\ntitle: t\ndate: 2026-01-01\n---\n"
+    VALUE = ("--value", "30", "--unit", "min/mês", "--basis", "measured", "--evidence",
+             "relatório semanal")
+
+    def setUp(self):
+        super().setUp()
+        self.cli("okr-set", "o1", "--name", "n", "--kr", json.dumps(MEASURE))
+        self.cli("okr-set", "o1", "--kr", json.dumps(SHARE))
+        self.spec = self.new_spec()
+
+    def new_spec(self, phase="plans"):
+        path = GitBackend(self.path).create_spec(phase, self.DOC)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return path.rsplit("/", 1)[1].split(".")[0]
+
+    def link(self, *argv, spec=None, kr="tempo"):
+        return self.cli("okr-link", spec or self.spec, "o1", kr, *argv)
+
+    def result(self, ident="tempo"):
+        _, read = self.cli("okrs", "o1", "--contract", "management/v1")
+        self.assertEqual([], contract.validate(read, "okrDetail"), read)
+        return _result(read["okr"], ident)["totals"]
+
+    def test_a_measured_value_is_recorded_with_its_unit_basis_and_evidence(self):
+        code, said = self.link(*self.VALUE, "--why", "tira a conferência manual")
+        self.assertEqual((0, "valued"), (code, said["contribution"]["status"]), said)
+        self.assertEqual("1", said["record"]["measured"])
+        self.assertEqual((30, None, [int(self.spec)]),
+                         tuple(self.result()[k] for k in ("measured", "estimated", "specs")))
+        info = GitBackend(self.path).read_spec(self.spec)[0]
+        self.assertEqual("1", str(info["frontmatter"]["okr"]["linked"]))
+
+    def test_a_value_with_no_evidence_or_another_unit_changes_nothing(self):
+        tip = self.remote_tip()
+        for flags, expected in ((self.VALUE[:-2], "sp-okr-no-evidence"),
+                                ((*self.VALUE, "--unit", "h/mês"), "sp-okr-unit")):
+            code, said = self.link(*flags, "--why", "w")
+            self.assertEqual((2, expected), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+
+    def test_a_later_measurement_enters_an_archived_spec_and_moves_the_total(self):
+        spec = self.new_spec("archive")
+        code, said = self.link("--why", "w", spec=spec)
+        self.assertEqual((0, "pending"), (code, said["contribution"]["status"]), said)
+        self.assertEqual((None, [int(spec)]),
+                         (self.result()["measured"], self.result()["pending"]))
+        failed, said = self.mcp("specs_write", "okr_link", spec=spec, okr="o1", kr="tempo",
+                                value="12.5", unit="min/mês", basis="estimated",
+                                evidence="cálculo: 5 x 2,5")
+        self.assertFalse(failed, said)
+        self.assertEqual(12.5, self.result()["estimated"])
+        _, said = self.link("--remove", "--why", "engano", spec=spec)
+        self.assertEqual((True, []), (said["removed"], said["contributions"]), said)
+        self.assertEqual([], self.result()["specs"])
+        history = okrs.contributions(GitBackend(self.path).read_artifact(spec, "okr.json"))
+        self.assertEqual(3, len(history["history"]))
+
+    def test_saying_the_same_twice_writes_nothing_and_a_fourth_result_is_refused(self):
+        self.link("--why", "w", kr="adesao")
+        tip = self.remote_tip()
+        self.assertEqual(0, self.link("--why", "w", kr="adesao")[0])
+        self.assertEqual(tip, self.remote_tip())
+        for ident in ("b", "c", "d"):
+            self.cli("okr-set", "o1", "--kr", json.dumps({**SHARE, "id": ident}))
+        self.link("--why", "w", kr="b")
+        self.link("--why", "w", kr="c")
+        code, said = self.link("--why", "w", kr="d")
+        self.assertEqual((2, "sp-okr-too-many"), (code, said["code"]), said)
+
+    def test_a_result_with_contributions_keeps_its_kind_and_unit(self):
+        self.link("--why", "w")
+        tip = self.remote_tip()
+        for patch in ({"unit": "h/mês"},
+                      {"kind": "participation", "unit": None, "direction": None, "how": None,
+                       "combine": None, "baseline": None}):
+            code, said = self.cli("okr-set", "o1", "--kr", json.dumps({"id": "tempo", **patch}))
+            self.assertEqual((2, "sp-okr-locked", [int(self.spec)]),
+                             (code, said["code"], said["specs"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual(0, self.cli("okr-set", "o1", "--kr",
+                                     json.dumps({"id": "tempo", "target": 50}))[0])
+        self.link("--remove")
+        self.assertEqual(0, self.cli("okr-set", "o1", "--kr",
+                                     json.dumps({"id": "tempo", "unit": "h/mês"}))[0])
+
+    def test_a_secret_in_the_evidence_is_refused(self):
+        token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        code, said = self.link(*self.VALUE[:-1], f"curl -H {token}", "--why", "w")
+        self.assertEqual(2, code, said)
+        self.assertNotIn(token, json.dumps(said))
+
+
 class Roles(unittest.TestCase):
     PEOPLE = [{"id": "ana", "roles": ["dev"]}]
 
@@ -614,6 +708,10 @@ class Roles(unittest.TestCase):
                                    {"actor": self.PEOPLE[0]}, agent=False)
             self.assertEqual("refuse", verdict["decision"], flag)
         self.assertIsNone(roles.action_of("okr-set", parser.parse_args(["okr-set", "o1"])))
+
+    def test_a_contribution_is_the_work_of_who_delivers(self):
+        args = build_parser()[0].parse_args(["okr-link", "7", "o1", "tempo", "--remove"])
+        self.assertEqual("assign", roles.action_of("okr-link", args))
 
 
 if __name__ == "__main__":
