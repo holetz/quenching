@@ -6,16 +6,22 @@ spec: its build claim (`claim_acquire`), its worktree (`worktree_acquire`/`workt
 leave the session unmeasured, its time never split. Without any, three signals are read: its title
 (`Build spec <id>`), its first request (`Spec: <id>`, else `plan/<id>`) and, on Claude Code, the
 branches it ran on; signals that disagree leave the session with no spec. A child session with
-neither takes its parent's. A verifier is not a builder: it and its children have no spec. Only ids
-leave this module, never a title, a prompt or a call."""
+neither takes its parent's.
+
+Not a builder, so no spec: a verifier and its children; and a session that merged or recorded for a
+spec other than its own, or launched a session (at any depth) that works one. A call aimed at
+another repository (`root=`, `cd`, `--root`) is about that repository's ids and counts for nothing.
+Only ids leave this module, never a title, a prompt or a call."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from pathlib import Path
 
 from quenching.common.workref import branch_spec
+from quenching.session.transcript import started_in
 
 TITLE_RE = re.compile(r"^\s*Build spec #?(\d+)\b")
 DECLARED_RE = re.compile(r"\bSpec:\s*#?(\d+)\b")
@@ -24,29 +30,160 @@ BRANCHED_RE = re.compile(r"\bplan/(\d+)\b")
 SPEC_SCAN = 60
 _BRANCH_FIELD = re.compile(r'"gitBranch"\s*:\s*"([^"]+)"')
 _SHARED_PROJECTS = (None, "", "global")     # OpenCode's bucket for directories outside git
-# The calls that are evidence: (tool, verb) -> the argument that names the spec.
+# The calls that work one spec, its evidence: (tool, verb) -> the argument that names the spec.
 _EVIDENCE = {("specs_external", "claim_acquire"): "claim_id", ("git_write", "worktree_acquire"): "spec",
              ("git_write", "worktree_add"): "spec", ("specs_write", "task"): "spec"}
-_TOOLS = "|".join(sorted({tool for tool, _ in _EVIDENCE}))
+# The calls that merge or record a spec: harmless for the session's own, a conductor's for another.
+_ACTS = {("specs_write", "record"): "spec", ("specs_write", "promote"): "spec",
+         ("git_external", "pr_merge"): "spec", ("git_external", "pr_record"): "spec"}
+_TOOLS = "|".join(sorted({tool for tool, _ in (*_EVIDENCE, *_ACTS)}))
 # One such call inside a Code Mode script, whatever name the script gave the namespace.
-_SCRIPT_CALL = re.compile(rf"\b({_TOOLS})(?![\w])[\"'\]]*\s*\(\s*\{{([^{{}}]*)\}}")
+_SCRIPT_CALL = re.compile(rf"\b(?:{_TOOLS})(?![\w])[\"'\]]*\s*\(\s*\{{")
+# A string literal, or a bracket outside one.
+_LEXEME = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[{}\[\]()]""", re.DOTALL)
+_PLAIN = re.compile(r"""^.[\w#./~ -]{0,200}.$""")
 _VERB_ARG = re.compile(r"\bverb[\"']?\s*:\s*[\"'](\w+)[\"']")
-_ID_ARG = {name: re.compile(rf"\b{name}[\"']?\s*:\s*[\"']?#?(\d+)\b")
-           for name in set(_EVIDENCE.values())}
-# The same three on the CLI, for a session with no server. Only a command in command position: the
+# The same calls on the CLI, for a session with no server. Only a command in command position: the
 # same words inside a quoted string or a search are not a call.
-_CQ = r"(?:^|&&|;)[ \t]*(?:python3?[ \t]+)?(?:[^\s\"';|&]*/)?cq(?:\.cmd)?[ \t]+(?:--root[ \t]+\S+[ \t]+)?"
-_SHELL = tuple(re.compile(_CQ + tail, re.MULTILINE) for tail in (
-    r"specs[ \t]+claim[ \t]+acquire[ \t]+(\d+)\b",
-    r"git[ \t]+worktree[ \t]+(?:acquire|add)\b[^\n;&|]*?--spec[ \t=]+(\d+)\b",
-    r"specs[ \t]+task[ \t]+(?:--spec[ \t=]+)?(\d+)\b"))
+_CQ = (r"(?:^|&&|;)[ \t]*(?:python3?[ \t]+)?(?:[^\s\"';|&]*/)?cq(?:\.cmd)?[ \t]+"
+       r"(?:--root[ \t=]+(?P<root>\S+)[ \t]+)?")
+_SHELL = tuple((acts, re.compile(_CQ + tail, re.MULTILINE)) for acts, tail in (
+    (False, r"specs[ \t]+claim[ \t]+acquire[ \t]+(?P<id>\d+)\b"),
+    (False, r"git[ \t]+worktree[ \t]+(?:acquire|add)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b"),
+    (False, r"specs[ \t]+task[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    (True, r"specs[ \t]+(?:record|promote)[ \t]+(?:--spec[ \t=]+)?(?P<id>\d+)\b"),
+    (True, r"git[ \t]+pr[ \t]+(?:merge|record)\b[^\n;&|]*?--spec[ \t=]+(?P<id>\d+)\b")))
+_CD = re.compile(r"(?:^|&&|;)[ \t]*cd[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)", re.MULTILINE)
+_SHELL_VAR = re.compile(r"(?:^|;|&&)[ \t]*(?:export[ \t]+)?(\w+)=(\"[^\"\n$]*\"|'[^'\n]*'|[^\s;&|$\"']+)",
+                        re.MULTILINE)
 _SHELL_TOOLS = ("bash", "shell", "powershell")
 VERIFIER = "spec-verifier"
-# A call aimed at a temporary directory works a fixture's specs, whose ids are not this store's.
-_FIXTURE = re.compile(r"(?:\bcd[ \t]+|--root[ =]|-C[ \t]+|\broot[\"']?[ \t]*[:=][ \t]*)[\"']?(?:/tmp/|\$\(mktemp)")
-# Spares parsing every other call's line: the substrings are cheap, the pattern narrows them.
-_WORDS = ("claim", "worktree", "task")
-_MAYBE_EVIDENCE = re.compile(r"claim.{0,3}acquire|worktree.{0,3}(?:acquire|add)|specs task|task\\?[\"']")
+# Spares decoding every other call: what the text of a call that counts always holds. Plain
+# substrings, far cheaper than a pattern over a whole line; `task`, `record` and `promote` are verbs,
+# so they are looked for against the quote that closes them, escaped or not.
+_MARKS = ("claim_acquire", "claim acquire", "worktree_acquire", "worktree_add", "worktree acquire",
+          "worktree add", "specs task", "specs record", "specs promote", "pr_merge", "pr_record",
+          "pr merge", "pr record",
+          *(verb + quote for verb in ("task", "record", "promote") for quote in ('"', "'", '\\"')))
+
+
+def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
+    """Whether a call aimed at `target` is about the repository of `here`. No target is the
+    session's own directory; one that cannot be read (a variable with no value) is doubt. A
+    directory no longer on disk is judged by its nearest ancestor that is."""
+    from quenching.session.worktrees import same_repository
+
+    if target is None or here is None:
+        return True
+    if "$" in target:
+        return False
+    if (target, here) not in known:
+        where = Path(os.path.expanduser(target))
+        where = where if where.is_absolute() else Path(here) / where
+        while not where.exists() and where != where.parent:
+            where = where.parent
+        known[target, here] = same_repository(where, here)
+    return known[target, here]
+
+
+def _shell_calls(command: str) -> list:
+    """`(acts, id, target directory or None)` of the `cq` commands of one shell command."""
+    if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
+        return []
+    values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
+
+    def read(text):
+        return re.sub(r"\$\{?(\w+)\}?", lambda m: values.get(m[1], m[0]), text.strip("\"'"))
+
+    found = []
+    for acts, pattern in _SHELL:
+        for match in pattern.finditer(command):
+            moved = [m[1] for m in _CD.finditer(command, 0, match.end())]
+            target = match["root"] or (moved[-1] if moved else None)
+            found.append((acts, match["id"], None if target is None else read(target)))
+    return found
+
+
+def _arguments(code: str, start: int) -> str:
+    """The top level of the object opened just before `start`: nested values are dropped and long
+    text emptied, so only the call's own keys are read."""
+    depth, kept, last = 1, [], start
+    for lexeme in _LEXEME.finditer(code, start):
+        token = lexeme[0]
+        if depth == 1:
+            kept.append(code[last:lexeme.start()])
+        last = lexeme.end()
+        if token in "{[(":
+            depth += 1
+        elif token in "}])":
+            depth -= 1
+            if not depth:
+                break
+        elif depth == 1:
+            kept.append(token if _PLAIN.match(token) else '""')
+    return "".join(kept)
+
+
+def _script_value(body: str, code: str, name: str) -> str | None:
+    """The text of argument `name`: a literal, or a constant the script assigns once."""
+    if found := re.search(rf"\b{name}[\"']?\s*:\s*(?:([\"'`])(.*?)\1|(\d+)|([A-Za-z_]\w*))", body):
+        if found[2] is not None or found[3]:
+            return found[3] or found[2]
+        variable = found[4]
+    elif re.search(rf"(?:^|,)\s*{name}\s*(?:,|$)", body.strip()):
+        variable = name
+    else:
+        return None
+    given = set(re.findall(rf"\b{variable}\s*=\s*(?:[\"'`]([^\"'`\n]*)[\"'`]|(\d+)\b)", code))
+    return "".join(given.pop()) if len(given) == 1 else f"${variable}"
+
+
+def call_specs(name, args, here: str | None = None, known: dict | None = None) -> tuple[set, set]:
+    """`(specs the call works, specs it merges or records)`: a direct `<pillar>_<class>` call, a Code
+    Mode script or a `cq` command, aimed at the repository of `here`."""
+    worked: set = set()
+    acted: set = set()
+    if not isinstance(args, dict):
+        return worked, acted
+    known = {} if known is None else known
+
+    def take(acts, value, target):
+        value = str(value or "").lstrip("#")
+        if value.isdigit() and _aimed_here(target, here, known):
+            (acted if acts else worked).add(value)
+
+    bare = (name or "").rpartition("__")[2].removeprefix("quenching_").lower()
+    call = (bare, args.get("verb"))
+    if bare in _SHELL_TOOLS:
+        if isinstance(command := args.get("command"), str):
+            for found in _shell_calls(command):
+                take(*found)
+    elif key := _EVIDENCE.get(call) or _ACTS.get(call):
+        take(call in _ACTS, args.get(key), str(args["root"]) if args.get("root") else None)
+    elif isinstance(code := args.get("code"), str):
+        for start in _SCRIPT_CALL.finditer(code):
+            tool = re.match(r"\w+", start[0])[0]
+            body = _arguments(code, start.end())
+            if not (verb := _VERB_ARG.search(body)):
+                continue
+            call = (tool, verb[1])
+            if key := _EVIDENCE.get(call) or _ACTS.get(call):
+                take(call in _ACTS, _script_value(body, code, key), _script_value(body, code, "root"))
+    return worked, acted
+
+
+def is_verifier(agent) -> bool:
+    return isinstance(agent, str) and agent.rsplit(":", 1)[-1].removeprefix("quenching-") == VERIFIER
+
+
+def decide(evidence: set, *signals: set) -> str | None:
+    """The evidence, when there is any, else what the signals name."""
+    return attribute(set(evidence)) if evidence else attribute(*signals)
+
+
+def builder(own: str | None, others: set) -> str | None:
+    """`own`, unless the session also merged, recorded or launched work for another spec."""
+    return "" if own and others - {own} else own
 
 
 def title_ids(title) -> set:
@@ -61,38 +198,11 @@ def request_ids(text) -> set:
     return set(DECLARED_RE.findall(text)) or set(BRANCHED_RE.findall(text))
 
 
-def call_ids(name, args) -> set:
-    """The specs one tool call is evidence of: a direct `<pillar>_<class>` call, a Code Mode script
-    or a `cq` command."""
-    if not isinstance(args, dict) or str(args.get("root") or "").startswith("/tmp/") or any(
-            isinstance(text, str) and _FIXTURE.search(text) for text in (args.get("command"), args.get("code"))):
-        return set()
-    bare = (name or "").rpartition("__")[2].removeprefix("quenching_").lower()
-    if bare in _SHELL_TOOLS:
-        command = args.get("command")
-        if not isinstance(command, str) or "<<" in command:     # a heredoc's lines are not commands
-            return set()
-        return {found for pattern in _SHELL for found in pattern.findall(command)}
-    if key := _EVIDENCE.get((bare, args.get("verb"))):
-        value = str(args.get(key) or "").lstrip("#")
-        return {value} if value.isdigit() else set()
-    found: set = set()
-    if isinstance(code := args.get("code"), str):
-        for tool, body in _SCRIPT_CALL.findall(code):
-            verb = _VERB_ARG.search(body)
-            key = verb and _EVIDENCE.get((tool, verb[1]))
-            if key and (value := _ID_ARG[key].search(body)):
-                found.add(value[1])
-    return found
-
-
-def is_verifier(agent) -> bool:
-    return isinstance(agent, str) and agent.rsplit(":", 1)[-1].removeprefix("quenching-") == VERIFIER
-
-
-def decide(evidence: set, *signals: set) -> str | None:
-    """The evidence, when there is any, else what the signals name."""
-    return attribute(set(evidence)) if evidence else attribute(*signals)
+def asked_for(title, request) -> str | None:
+    """The spec a launched session was asked to work: its title or its `Spec:` line. A branch it
+    ran on or a `plan/<id>` it was told about (to leave alone, say) is not one."""
+    declared = set(DECLARED_RE.findall(request)) if isinstance(request, str) else set()
+    return attribute(title_ids(title), declared)
 
 
 def attribute(*signals: set) -> str | None:
@@ -119,55 +229,83 @@ def _columns(db: sqlite3.Connection, table: str) -> set:
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}  # noqa: S608 — fixed names
 
 
-def _opencode_evidence(db: sqlite3.Connection, tables: set) -> dict:
-    """session id -> the specs its calls are evidence of; a call that errored is none."""
+def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict) -> tuple[dict, dict]:
+    """`(session -> specs its calls work, session -> specs they merge or record)`; a call that
+    errored counts for nothing. A row that is not JSON is passed over."""
     queries = []
-    maybe = "({0} LIKE '%claim%' OR {0} LIKE '%worktree%' OR {0} LIKE '%task%')"    # spares decoding
     pick = ("json_extract({0}, '$.name'), json_extract({0}, '$.state.input'), "
             "json_extract({0}, '$.state.status')")
     if "session_part" in tables:
-        queries.append(f"SELECT session_id, {pick.format('data')} FROM session_part "
-                       f"WHERE {maybe.format('data')} AND json_extract(data, '$.type') = 'tool'")
+        data = "iif(json_valid(data), data, '{}')"
+        queries.append(f"SELECT session_id, {pick.format(data)} FROM session_part "
+                       "WHERE instr(data, '\"tool\"') "
+                       f"AND json_extract({data}, '$.type') = 'tool'")
     if "session_message" in tables:
+        data = "iif(json_valid(m.data), m.data, '{}')"
         queries.append(
             f"SELECT m.session_id, {pick.format('block.value')} FROM session_message AS m, "
-            "json_each(CASE WHEN json_type(m.data, '$.content') = 'array' THEN "
-            "json_extract(m.data, '$.content') ELSE '[]' END) AS block "
-            f"WHERE m.type = 'assistant' AND {maybe.format('m.data')} AND json_extract(block.value, '$.type') = 'tool'")
-    found: dict = {}
+            f"json_each(CASE WHEN json_type({data}, '$.content') = 'array' THEN "
+            f"json_extract({data}, '$.content') ELSE '[]' END) AS block "
+            "WHERE m.type = 'assistant' AND instr(m.data, '\"tool\"') "
+            "AND json_extract(block.value, '$.type') = 'tool'")
+    worked: dict = {}
+    acted: dict = {}
+    known: dict = {}
     for query in queries:
         for sid, name, raw, status in db.execute(query):    # noqa: S608 — fixed text
-            if status == "error" or not raw:
+            if (status == "error" or not raw or sid not in homes
+                    or not any(mark in raw for mark in _MARKS)):        # spares decoding
                 continue
             try:
                 args = json.loads(raw)
             except (ValueError, TypeError):
                 continue
-            if ids := call_ids(name, args):
-                found.setdefault(sid, set()).update(ids)
-    return found
+            ran, recorded = call_specs(name, args, homes[sid], known)
+            if ran:
+                worked.setdefault(sid, set()).update(ran)
+            if recorded:
+                acted.setdefault(sid, set()).update(recorded)
+    return worked, acted
 
 
-def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict) -> dict:
-    """session id -> spec id of an OpenCode store; `parents` is session id -> parent id."""
+def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Path | None = None) -> dict:
+    """session id -> spec id of an OpenCode store; `parents` is session id -> parent id. A call is
+    judged against `root`'s repository, else against the session's own directory."""
     titles: dict = {}
+    homes: dict = dict.fromkeys(parents, os.fspath(root) if root else None)
     verifiers: set = set()
     for table in ("session", "session_v2"):
-        if table in tables and "title" in _columns(db, table):
+        if table not in tables:
+            continue
+        columns = _columns(db, table)
+        if "title" in columns:
             titles.update(db.execute(f"SELECT id, title FROM {table}"))  # noqa: S608 — fixed names
-        if table in tables and "agent" in _columns(db, table):
+        if "agent" in columns:
             verifiers.update(sid for sid, agent in db.execute(f"SELECT id, agent FROM {table}")  # noqa: S608
                              if is_verifier(agent))
+        if not root and "directory" in columns:
+            homes.update((sid, where) for sid, where in
+                         db.execute(f"SELECT id, directory FROM {table}") if sid in homes)  # noqa: S608
     prompts: dict = {}
     if "session_message" in tables:
-        query = ("SELECT session_id, json_extract(data, '$.text') FROM session_message "
-                 "WHERE type = 'user' ORDER BY session_id, seq")
+        query = ("SELECT session_id, iif(json_valid(data), json_extract(data, '$.text'), NULL) "
+                 "FROM session_message WHERE type = 'user' ORDER BY session_id, seq")
         for sid, text in db.execute(query):
             prompts.setdefault(sid, text)
-    evidence = _opencode_evidence(db, tables)
-    own = {sid: "" if sid in verifiers else
-           decide(evidence.get(sid, set()), title_ids(titles.get(sid)), request_ids(prompts.get(sid)))
-           for sid in parents}
+    worked, acted = _opencode_calls(db, tables, homes)
+    named = {sid: decide(worked.get(sid, set()), title_ids(titles.get(sid)), request_ids(prompts.get(sid)))
+             for sid in parents}
+    others: dict = {sid: set(found) for sid, found in acted.items()}
+    for sid in parents:
+        # What a session was launched to work counts against every session above it.
+        asked = asked_for(titles.get(sid), prompts.get(sid))
+        launched = worked.get(sid) or ({asked} if asked else set())
+        seen, cur = {sid}, parents[sid]
+        while cur in parents and cur not in seen:
+            others.setdefault(cur, set()).update(launched)
+            seen.add(cur)
+            cur = parents[cur]
+    own = {sid: "" if sid in verifiers else builder(named[sid], others.get(sid, set())) for sid in parents}
     return inherit(own, parents)
 
 
@@ -206,7 +344,7 @@ def opencode_repository(db: sqlite3.Connection, tables: set, cwd: Path) -> set:
     return kept
 
 
-def _claude_calls(line: str, calls: dict, failed: set) -> None:
+def _claude_calls(line: str, calls: dict, failed: set, here: str | None, known: dict) -> None:
     try:
         content = json.loads(line)["message"]["content"]
     except (ValueError, KeyError, TypeError):
@@ -214,17 +352,37 @@ def _claude_calls(line: str, calls: dict, failed: set) -> None:
     for block in content if isinstance(content, list) else []:
         if not isinstance(block, dict):
             continue
-        if block.get("type") == "tool_use" and (ids := call_ids(block.get("name"), block.get("input"))):
-            calls[block.get("id")] = ids
+        if block.get("type") == "tool_use":
+            found = call_specs(block.get("name"), block.get("input"), here, known)
+            if any(found):
+                calls[block.get("id")] = found
         elif block.get("type") == "tool_result" and block.get("is_error"):
             failed.add(block.get("tool_use_id"))
 
 
-def _claude_signal(path: Path) -> str | None:
-    title = request = None
+# One run asks about a transcript several times: itself, its parent and the cost rows.
+_READ: dict = {}
+
+
+def _claude_signal(path: Path, root: str | None) -> tuple:
+    """`(spec named or None, specs worked, specs merged or recorded, spec it was asked for)` of one
+    transcript. The last is `asked_for`."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None, set(), set(), None
+    key = (os.fspath(path), stat.st_mtime_ns, stat.st_size, root)
+    if key not in _READ:
+        _READ[key] = _read_signal(path, root)
+    return _READ[key]
+
+
+def _read_signal(path: Path, root: str | None) -> tuple:
+    title = request = here = None
     branches: set = set()
-    calls: dict = {}            # tool_use id -> the specs it is evidence of
+    calls: dict = {}            # tool_use id -> (specs worked, specs merged or recorded)
     failed: set = set()
+    known: dict = {}
     try:
         with path.open(encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh):
@@ -233,8 +391,9 @@ def _claude_signal(path: Path) -> str | None:
                     spec = branch_spec(name)
                     branches.update([spec] if spec else BRANCHED_RE.findall(name))
                 if (calls and '"is_error"' in line) or (
-                        '"tool_use"' in line and any(w in line for w in _WORDS) and _MAYBE_EVIDENCE.search(line)):
-                    _claude_calls(line, calls, failed)
+                        '"tool_use"' in line and any(mark in line for mark in _MARKS)):
+                    here = here or root or started_in(path)
+                    _claude_calls(line, calls, failed, here, known)
                 wanted = '"custom-title"' in line or (request is None and n < SPEC_SCAN)
                 if not wanted:
                     continue
@@ -254,14 +413,23 @@ def _claude_signal(path: Path) -> str | None:
                                            if isinstance(b, dict) and b.get("type") == "text")
                     request = content if isinstance(content, str) and content.strip() else None
     except OSError:
-        return None
-    evidence = set().union(*(ids for use, ids in calls.items() if use not in failed))
-    return decide(evidence, title_ids(title), request_ids(request), branches)
+        return None, set(), set(), None
+    kept = [found for use, found in calls.items() if use not in failed]
+    worked = set().union(*(ran for ran, _ in kept))
+    named = decide(worked, title_ids(title), request_ids(request), branches)
+    asked = asked_for(title, request)
+    return named, worked, set().union(*(recorded for _, recorded in kept)), asked
 
 
-def claude_spec(path: Path) -> str:
+def claude_spec(path: Path, root: Path | None = None) -> str:
     """The spec a Claude Code transcript worked on, a subagent's falling back to its session's."""
-    found = _claude_signal(path)
-    if found is None and path.parent.name == "subagents":
-        return claude_spec(path.parent.parent.with_suffix(".jsonl"))
-    return found or ""
+    where = os.fspath(root) if root else None
+    named, _, others, _ = _claude_signal(path, where)
+    others = set(others)
+    if path.parent.name != "subagents":
+        for child in sorted((path.parent / path.stem / "subagents").glob("*.jsonl")):
+            _, child_worked, _, asked = _claude_signal(child, where)
+            others |= child_worked or ({asked} if asked else set())
+    if named is None and path.parent.name == "subagents":
+        return claude_spec(path.parent.parent.with_suffix(".jsonl"), root)
+    return builder(named, others) or ""

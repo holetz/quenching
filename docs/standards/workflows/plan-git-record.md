@@ -292,6 +292,11 @@ or grows one, so a second machine adds its own and measuring twice counts nothin
 lowers or drops one: a session that reads shorter or empty here is kept and reported, and a session
 this machine no longer holds stays as it is.
 
+A plain write moves a number only when a builder's time came in, a new session or a longer one.
+Each `elapsed` share is then computed over every session the record keeps and this machine reads
+whole, the ones no longer attributed to the spec included, so `elapsed` does not pass the clock
+those sessions cover.
+
 A record written without `bySession` does not say which sessions it counted, so it is kept.
 `--replace` rewrites it only when this machine's sessions, counted as they were then, give its exact
 `total`, `elapsed`, `sessions` and `runtime`. Any other is kept and listed with both sides;
@@ -315,8 +320,9 @@ record with no `permissionWait` does not say either way: read its absence as unk
 **A session's spec** is what the session did before what it was told, always within one repository.
 The evidence is a call that works one spec: its build claim, its worktree (`worktree_acquire` or
 `worktree_add` with `spec`) or one of its tasks, by the MCP tool, a Code Mode script or `cq`. A call
-that errored, or one aimed at a temporary directory, is none. One spec in the evidence is the
-session's; **two or more leave the session with no spec**, and its time is never split. Without
+that errored is none, and neither is one aimed at another repository (`root=`, `cd`, `--root`, or a
+variable with no value in the command): its ids are that repository's. One spec in the evidence is
+the session's; **two or more leave the session with no spec**, and its time is never split. Without
 evidence, three signals are read:
 
 1. its title, `Build spec <id>`;
@@ -324,11 +330,19 @@ evidence, three signals are read:
 3. on Claude Code, the branches it ran on.
 
 Signals that disagree leave the session with no spec, and a child session with neither takes its
-parent's. A verifier is not the builder: its session and its children have no spec. A session
-another spec's record already counts is left there and reported under `elsewhere`, so none is
-counted twice; a record written before this rule keeps the sessions it holds. A removed OpenCode
-worktree is recognised by its project id; a removed Claude Code worktree only inside a checkout
-still on disk. Only ids and instants leave a session store.
+parent's.
+
+**A builder works one spec and conducts none.** A verifier and its children have no spec. Neither
+has a session that merged or recorded (`specs_write` `record` or `promote`, `pr_merge`, `pr_record`)
+for a spec other than its own, or launched a session, at any depth, whose evidence, title or
+`Spec:` line names another. A launched session's branches and `plan/<id>` mentions do not count:
+they say where it ran or what to leave alone.
+
+A session another spec's record already counts is left there and reported under `elsewhere`, so
+none is counted twice; a record written before this rule keeps the sessions it holds. A removed
+OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
+checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
+Only ids and instants leave a session store.
 
 **No session, no record.** A spec with no session here, or whose store cannot be read, gets no
 `agentTime` and the reason, never a zero.
