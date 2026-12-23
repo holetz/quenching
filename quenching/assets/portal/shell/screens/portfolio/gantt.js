@@ -71,27 +71,30 @@ function groupsOf(data, mode, filters) {
   const featureRow = (id) => {
     const f = items[id], own = features.get(id) || [];
     const range = span([...own, f]);
-    const done = own.filter((s) => s.state === "done").length;
+    const work = own.filter((s) => s.level !== "release");
+    const done = work.filter((s) => s.state === "done").length;
     const state = own.length ? stateOf(own) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
-      tasks: own.length ? { done, total: own.length } : f.tasks }, sub: ["Feature", STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
+      tasks: work.length ? { done, total: work.length } : f.tasks }, sub: ["Feature", STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
-  const storyRow = (i) => ({ item: i, sub: ["Story", i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
+  const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? "Release" : "Story", i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
   const rowsOf = (members) => members.filter((i) => i && i.level !== "epic" && keep(i))
     .filter((i) => i.level === "feature" || !i.features.some((f) => members.some((m) => m && m.id === f)))
     .sort((a, b) => (b.level === "feature") - (a.level === "feature"))
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
     const range = span(rows.map((r) => r.item));
-    const done = rows.filter((r) => r.item.state === "done").length;
-    return range && { ...range, share: rows.length ? done / rows.length : 0 };
+    const work = rows.filter((r) => r.item.level !== "release");
+    const done = work.filter((r) => r.item.state === "done").length;
+    return range && { ...range, share: work.length ? done / work.length : 0 };
   };
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
       const members = Object.values(items).filter((i) => i.epics.includes(e.id));
       const rows = rowsOf(members);
       const features = rows.filter((r) => r.item.level === "feature").length;
-      const counts = [features ? plural(features, "feature", "features") : "", rows.length - features ? plural(rows.length - features, "story", "stories") : ""].filter(Boolean).join(" + ");
+      const releases = rows.filter((r) => r.item.level === "release").length, stories = rows.length - features - releases;
+      const counts = [features ? plural(features, "feature", "features") : "", stories ? plural(stories, "story", "stories") : "", releases ? plural(releases, "release", "releases") : ""].filter(Boolean).join(" + ");
       const bar = groupBar(rows);
       const own = items[e.id], teams = [...new Set(rows.map((r) => r.item.team).filter(Boolean))].filter((x) => x !== (own && own.team));
       const lead = own && own.team ? own.team + (teams.length ? ` + ${teams.length}` : "") : "";

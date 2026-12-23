@@ -17,6 +17,7 @@ from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
+from quenching.specs.schema import canonical_headings
 
 CONFIG = {"specs": {"milestones": [
     {"id": "primeiro", "name": "Primeira data", "due": "2099-01-10", "doneWhen": ["Uma coisa", "[x] Outra"]},
@@ -125,7 +126,7 @@ class Seals(MarcosCase):
         data = self.panel.portfolio(self.ctx, {})
         (row,) = data["rows"]
         self.assertEqual((row["next_milestone"]["id"], row["next_milestone"]["more"]), ("primeiro", 1))
-        self.assertEqual(row["size"], {"features": 1, "stories": 2})
+        self.assertEqual(row["size"], {"features": 1, "stories": 2, "releases": 0})
         # The waves the row opens count what the row counts: the feature stands for its stories.
         self.assertEqual(sum(w["total"] for w in row["waves"]), sum(row["segments"].values()))
         self.assertEqual(sum(row["segments"].values()), 2)
@@ -257,6 +258,68 @@ class Writes(MarcosCase):
                 action.run(ctx, {})
             self.assertEqual(caught.exception.status, 403)
 
+
+class Releases(MarcosCase):
+    """A release is a composition of its own level (spec 2814): no screen counts it as a story or a feature."""
+
+    def numbers(self):
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        epic = self.tasks.epic(self.ctx, {"id": self.epic})
+        return (row["size"]["features"], row["size"]["stories"], row["segments"],
+                [w["total"] for w in row["waves"]], [f["spec"] for f in epic["features"]],
+                [s["spec"] for s in epic["loose_stories"]], epic["teams"],
+                self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"])
+
+    def test_a_release_changes_no_story_or_feature_count_and_keeps_its_own_label(self):
+        before = self.numbers()
+        shipped = self.add(spec("Entregue"))
+        release = self.add(spec("Release 2026-12-01 #1", "milestones: [primeiro]\n",
+                                f"\n## Tasks\n\n- [ ] S1 Entregue — spec: #{shipped}\n"))
+        alone = self.add(spec("Release 2026-12-02 #2", tasks=f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n"))
+        self.cli("link", "add", self.epic, release)
+        after = self.numbers()
+        # The story the release ships joins the milestone's scope; the release itself does not.
+        self.assertEqual(after[:-1], before[:-1])
+        self.assertEqual(after[-1]["total"], before[-1]["total"] + 1)
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual(row["size"]["releases"], 1)
+        self.assertEqual([s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["releases"]], [release])
+        loose = {s["id"]: s["level"] for s in self.panel.portfolio(self.ctx, {})["loose"]}
+        self.assertEqual(loose[alone], "release")
+
+    def test_a_release_listed_by_a_feature_counts_nowhere_and_keeps_its_label(self):
+        before = self.numbers()
+        release = self.add(spec("Release 2026-12-01 #1", tasks=f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n"))
+        self.cli("link", "add", self.feature, release)
+        self.assertEqual(self.numbers()[:-1], before[:-1])
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual((row["size"]["releases"], row["open_releases"]), (1, 1))
+        (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+        self.assertEqual({s["spec"]: s["level"] for s in feature["stories"]},
+                         {self.story: "story", release: "release"})
+        self.assertEqual(feature["progress"], {"done": 0, "total": 1})
+
+    def test_a_blocked_release_puts_its_epic_at_risk_direct_or_under_a_feature(self):
+        for parent in (self.epic, self.feature):
+            with self.subTest(parent=parent):
+                self.setUp()
+                parent = self.epic if parent == self.epic else self.feature
+                release = self.add(spec("Release 2026-12-01 #1", tasks=(
+                    f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n- [!] 2. subir — blocked: x\n")))
+                self.cli("link", "add", parent, release)
+                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                self.assertEqual(row["health"], "risk")
+
+    def test_a_ready_release_and_its_person_stay_in_the_command_and_the_teams(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "t", "name": "Time", "members": []}]}}, handle)
+        body = "".join(f"## {h}\n\n{f'- [ ] S1 Base — spec: #{self.base}' if h == 'Tasks' else h}\n\n"
+                       for h in canonical_headings())
+        release = self.add(f"---\ntitle: Release 2026-12-01 #1\ndate: 2026-01-01\nteam: t\n---\n\n{body}")
+        self.cli("link", "add", self.epic, release)
+        data = self.tasks.epic(self.ctx, {"id": self.epic})
+        self.assertIn(release, data["command"].split())
+        self.assertEqual([(t["name"], t["total"], t["releases"]) for t in data["teams"]], [("Time", 0, 1)])
 
 if __name__ == "__main__":
     unittest.main()

@@ -91,10 +91,14 @@ def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
 
 def _units(members: list[dict]) -> dict[str, tuple[str, bool]]:
     """What the progress of `members` counts, `{key: (state, stuck)}`: each story once, a member that lists stories
-    (`stories`, a feature) standing for them."""
+    (`stories`, a feature) standing for them. A release is neither a story nor a feature and counts for nothing."""
     found: dict[str, tuple[str, bool]] = {}
     for m in members:
-        found.update(m.get("stories") or {m["spec"] or m["label"]: (m["state"], m["state"] != "done" and _blocked(m))})
+        if m.get("release"):
+            continue
+        below = m.get("stories")
+        found.update({m["spec"] or m["label"]: (m["state"], m["state"] != "done" and _blocked(m))}
+                     if below is None else below)
     return found
 
 
@@ -216,7 +220,7 @@ class Portfolio(Panel):
 
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int,
-             stories_of: Mapping[str, list[str]]) -> dict[str, Any]:
+             stories_of: Mapping[str, list[str]], releases: set[str]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
@@ -227,12 +231,17 @@ class Portfolio(Panel):
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "undated", "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        members = [{**m, "state": _state(m, specs)} for m in epic["members"]]
+        members = [{**m, "state": _state(m, specs), "release": m["spec"] in releases} for m in epic["members"]]
         for m in members:
             under = stories_of.get(m["spec"] or "", ())
             states = {s: "done" if s not in specs else _state(
                 {"status": None, "stage": specs[s].get("stage"), "spec": s}, specs) for s in under}
-            m["stories"] = {s: (state, state == "blocked") for s, state in states.items()}
+            m["stories"] = ({s: (state, state == "blocked") for s, state in states.items() if s not in releases}
+                            if under else None)
+            m["carried"] = {s: state for s, state in states.items() if s in releases}
+        # The releases the epic holds, its own and those of its features: no count takes them, health does.
+        carried = {s: state for m in members for s, state in m["carried"].items()}
+        carried.update({m["spec"]: m["state"] for m in members if m["release"]})
         dated = [spans[m["spec"]] for m in members if m["spec"] and m["spec"] in spans]
         dates = {"start": min(s["start"] for s in dated), "end": max(s["end"] for s in dated)} if dated else None
         segments = _count([state for state, _ in _units(members).values()])
@@ -240,9 +249,10 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] != "done")
         due = _day(summary.get("due"))
-        health = ("late" if late else "risk" if segments["blocked"] else
+        health = ("late" if late else "risk" if segments["blocked"] or "blocked" in carried.values() else
                   "on-time" if due or targets else "undated")
-        return {**base, "segments": segments, "health": health, "due": due or (targets[0] if targets else None),
+        return {**base, "segments": segments, "health": health,
+                "open_releases": sum(1 for state in carried.values() if state != "done"), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
@@ -303,12 +313,14 @@ class Portfolio(Panel):
         inside = members | {spec for spec, listed in composites.items()
                             if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
         stories_of = self._stories_of(composites)
+        releases = self._releases(composites)
         for row in rows:
             own = [m["spec"] for m in row["members"] if m["spec"]]
             below = [s for f in own for s in stories_of.get(f, ())]
-            kinds = [specs[s].get("workItemType") for s in {*own, *below} if s in specs]
+            kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
+            stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
             row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
-                           "stories": len({*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")})}
+                           "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
             row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
@@ -329,7 +341,8 @@ class Portfolio(Panel):
                 else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
-                "stories": len(below) if s.get("level") == "feature" else None,
+                "stories": len(set(below) - releases) if s.get("level") == "feature" else None,
+                "releases": len(releases.intersection(below)),
             })
         people, teams = marcos.people_names(config), marcos.team_names(config)
         for item in (*rows, *loose):
@@ -468,13 +481,20 @@ class Portfolio(Panel):
                     found.setdefault(str(c["epic"]), []).append(spec)
         return found
 
+    @staticmethod
+    def _releases(composites: Mapping[str, list[dict]]) -> set[str]:
+        """The ids of the releases that list a member, open or archived."""
+        return {str(c["epic"]) for listed in composites.values() for c in listed if c["level"] == "release"}
+
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict]]:
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
         stories_of = self._stories_of(schedule.get("composites") or {})
         spans, slips = self._spans(nodes), self._slips(nodes)
         specs = self._open_specs(ctx)
-        return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of) for n, e in enumerate(self._epics_of(specs), 1)]
+        releases = self._releases(schedule.get("composites") or {})
+        return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of, releases)
+                       for n, e in enumerate(self._epics_of(specs), 1)]
 
     def _flow(self, ctx: PortalContext) -> dict:
         """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive."""
