@@ -1,0 +1,98 @@
+"""The Projeto screen's data and the project filter of the listing screens (spec 2790). Every count is checked for
+parity with `cq specs projects <id>` and `cq specs milestones <id>`."""
+import json
+import os
+import time
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_marcos as fixture
+from quenching.portal import panel as pm
+from quenching.specs import store_loan
+
+
+class ProjectCase(fixture.MarcosCase):
+    """The milestone fixture, with a project over the epic and a second one over the loose spec alone."""
+
+    def setUp(self):
+        super().setUp()
+        projects = [{"id": "programa", "name": "Programa novo", "goal": "Entregar", "epics": [self.epic]},
+                    {"id": "solto", "name": "Só a avulsa", "specs": [self.loose]}]
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**fixture.CONFIG["specs"], "projects": projects}}, handle)
+
+    def read(self, ident="programa"):
+        return self.panel.projeto(self.ctx, {"id": ident})["selected"]
+
+
+class Screen(ProjectCase):
+    def test_the_counts_are_the_ones_the_verbs_answer(self):
+        data = self.read()
+        self.assertEqual(data["totals"], self.cli("projects", "programa")["totals"])
+        self.assertEqual([m["id"] for m in data["milestones"]], ["primeiro", "segundo"])
+        for milestone in data["milestones"]:
+            with self.subTest(milestone=milestone["id"]):
+                verb = self.cli("milestones", milestone["id"])
+                self.assertEqual(milestone["totals"], verb["totals"])
+                self.assertEqual(sorted(s["id"] for s in milestone["specs"]),
+                                 sorted(str(m["id"]) for m in verb["missing"] if str(m["id"]) != self.feature))
+                self.assertEqual(milestone["outside"], 0)
+
+    def test_a_store_with_no_date_lists_the_specs_of_each_milestone_and_draws_no_bar(self):
+        data = self.read()
+        listed = [s for m in data["milestones"] for s in m["specs"]] + data["loose"]
+        self.assertTrue(listed)
+        self.assertEqual({(s["start"], s["end"]) for s in listed}, {(None, None)})
+        self.assertEqual({c["id"]: c["level"] for c in data["composites"]},
+                         {self.epic: "epic", self.feature: "feature"})
+
+    def test_a_dated_spec_carries_its_span_and_a_spec_of_no_milestone_stands_apart(self):
+        self.cli("start", self.both, "2099-01-01")
+        self.cli("end", self.both, "2099-01-05")
+        row = next(s for m in self.read()["milestones"] for s in m["specs"] if s["id"] == self.both)
+        self.assertEqual((row["start"], row["end"]), ("2099-01-01", "2099-01-05"))
+        alone = self.read("solto")
+        self.assertEqual(([m["id"] for m in alone["milestones"]], [s["id"] for s in alone["loose"]]),
+                         ([], [self.loose]))
+
+    def test_the_first_active_project_opens_and_a_store_with_none_says_so(self):
+        self.assertEqual(self.panel.projeto(self.ctx, {})["selected"]["id"], "programa")
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(fixture.CONFIG, handle)
+        data = self.panel.projeto(self.ctx, {})
+        self.assertEqual((data["projects"], data["selected"]), ([], None))
+
+    def test_an_unknown_project_or_a_flag_for_an_id_is_a_404(self):
+        for ident in ("nada", "--add"):
+            with self.subTest(ident=ident), self.assertRaises(pm.Refused) as caught:
+                self.read(ident)
+            self.assertEqual(caught.exception.status, 404)
+
+    def test_the_read_stays_within_its_time(self):
+        for n in range(30):
+            self.add(fixture.spec(f"Mais {n}", "milestones: [primeiro]\n"))
+        started = time.monotonic()
+        self.read()
+        self.assertLess(time.monotonic() - started, 10.0)
+
+
+class Filter(ProjectCase):
+    def test_every_listing_narrows_to_the_specs_of_the_project(self):
+        scope = {str(s["id"]) for s in self.cli("projects", "solto")["specs"]}
+        portfolio = self.panel.portfolio(self.ctx, {"project": "solto"})
+        self.assertEqual((portfolio["rows"], {s["id"] for s in portfolio["loose"]}), ([], scope))
+        board = self.tasks.board(self.ctx, {"project": "solto"})
+        self.assertEqual({c["id"] for col in board["columns"] for c in col["cards"]}, scope)
+        gantt = self.panel.gantt(self.ctx, {"project": "solto"})
+        self.assertEqual((set(gantt["items"]), gantt["milestones"], gantt["epics"]), (scope, [], []))
+        whole = self.panel.portfolio(self.ctx, {"project": "programa"})
+        self.assertEqual(([r["id"] for r in whole["rows"]], [s["id"] for s in whole["loose"]]), ([self.epic], [self.base]))
+        for data in (portfolio, board, gantt):
+            self.assertEqual([p["id"] for p in data["projects"]], ["programa", "solto"])
+
+    def test_projects_are_a_read_whose_answer_may_be_kept(self):
+        self.assertIn("projects", store_loan._READS)
+
+
+if __name__ == "__main__":
+    unittest.main()

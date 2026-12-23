@@ -132,6 +132,18 @@ class Contract(StoreCase):
         self.assertIsNone(self.panel.available(self.ctx))
 
 
+class Fila(StoreCase):
+    def test_each_card_says_why_it_stands_where_it_does(self):
+        data = self.panel.board(self.ctx, {})
+        cards = [c for col in data["columns"] for c in col["cards"]]
+        self.assertTrue(cards)
+        for card in cards:
+            self.assertIn("Sem marco", card["reason"])
+        self.assertEqual(tarefas._why({"tier": 2, "service": {"wsjf": None, "direction": {
+            "milestone": "m", "position": 2, "motive": "contrato", "via": "dependency", "because": "7"}}},
+            {"m": "Entrega"}), "Marco Entrega (2º na fila): contrato · é preciso para a #7 · sem custo de atraso")
+
+
 class Reads(StoreCase):
     def _snapshot_with(self, spec_id, expires):
         lease = {"spec": spec_id, "holder": "m1:-", "label": "maria", "stage": "execute", "expires": expires}
