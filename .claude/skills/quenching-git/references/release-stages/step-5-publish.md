@@ -31,7 +31,7 @@ git_write(verb="release_tag", release_version="<X.Y.Z>")
 git_external(verb="release_push", release_version="<X.Y.Z>", remote="<remote>")   # branch and tag, atomic
 git_external(verb="release_publish", release_version="<X.Y.Z>", remote="<remote>")   # draft=true on request
 ```
-`release_push` refuses (exit 2) off the primary, a dirty tree, a missing entry or tag, a tag off HEAD, versions out of lockstep or a remote it would not fast-forward; `pushed: []` means the remote already has both. `release_tag` refuses (exit 2) a checkout off the primary, a tree dirty beyond `CHANGELOG.md`, an
+`release_push` asks a person and, unconfirmed, names the command they run; it refuses (exit 2) all but a clean, tagged, lockstep, fast-forward primary; `pushed: []` means nothing was missing. `release_tag` refuses (exit 2) a checkout off the primary, a tree dirty beyond `CHANGELOG.md`, an
 absent entry or an existing tag, and writes nothing; its `partial: true` names a release commit left
 untagged — report it and stop. A refused push stops before the publish. `release_publish` exit 2
 `git-release-no-provider` → the tag is the release; say so. Exit 1 (`gh` refused) → the tag stands on

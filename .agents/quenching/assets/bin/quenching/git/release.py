@@ -10,7 +10,8 @@ reaches the provider's own release surface (spec 2630).
 * `push` sends the primary branch and that tag in one `--atomic` push (spec 2872): only from the
   clean primary, the entry present, the tag annotated and on HEAD, the version artifacts in lockstep
   and the remote a fast-forward. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
-  nothing to push.
+  nothing to push. An agent's call publishes only on a person's accept in that moment, asked by the
+  MCP server; declined, or with nobody to ask (the CLI), nothing is pushed.
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
@@ -32,6 +33,8 @@ from quenching.common.io import read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.common.remote import azure_target
 from quenching.common.workref import branch_spec, merged_spec
+from quenching.mcp.server import confirm
+from quenching.specs.roles import is_agent_run
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
@@ -255,8 +258,22 @@ def cmd_push(args) -> int:
         message = f"nothing to push: {args.remote} already has {primary} at {head[:7]} and the tag {version}"
         emit(args.json, {**base, "message": message}, message)
         return OK
+    if is_agent_run():
+        span = f"{held[branch_ref]}..{head}" if branch_ref in held else head
+        commits = int(_git(repo, "rev-list", "--count", span).strip())
+        what = (f"version {version}, tag {version}, branch {primary} at {head[:7]}, "
+                f"{commits} commit{'' if commits == 1 else 's'}, to {args.remote}")
+        if confirm(f"Publish the release? {what}.") is not True:
+            command = f"cq git release push {version}" + (
+                "" if args.remote == "origin" else f" --remote {args.remote}")
+            return _refuse(args.json, "git-release-unconfirmed",
+                           f"nothing was pushed: publishing ({what}) takes a person's confirmation, "
+                           f"and none was given. A person runs `{command}` in their own terminal.",
+                           version=version, tag=version, branch=primary, commits=commits,
+                           remote=args.remote, remedy=command)
+    # By sha: what was confirmed, whatever the branch does while the person reads.
     code, _, err = _git_run(repo, *PUBLISH, "push", "--atomic", "--porcelain", "--no-follow-tags", "--",
-                            args.remote, f"{branch_ref}:{branch_ref}", f"{tag_ref}:{tag_ref}",
+                            args.remote, f"{head}:{branch_ref}", f"{wanted[tag_ref]}:{tag_ref}",
                             env={**os.environ, "QUENCHING_RELEASE": "1"})
     if code != 0:
         return emit_err(args.json, {"code": "git-release-push-refused", "exit": FINDINGS,

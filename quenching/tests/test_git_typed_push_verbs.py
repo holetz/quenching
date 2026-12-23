@@ -9,10 +9,11 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  (temp root and git isolation)
 from quenching.git import main as git_main
-from quenching.mcp import catalog
+from quenching.mcp import catalog, server
 
 
 def git(cwd, *args):
@@ -25,6 +26,10 @@ class Repository(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
+        # A person at the terminal; a test of an agent's call says so itself.
+        env = mock.patch.dict(os.environ, {"QUENCHING_AGENT": "false"})
+        env.start()
+        self.addCleanup(env.stop)
         self.origin = pathlib.Path(tmp.name, "origin.git")
         self.repo = pathlib.Path(tmp.name, "repo")
         subprocess.run(["git", "init", "-q", "--bare", str(self.origin)], check=True)
@@ -110,7 +115,7 @@ class LeasePush(Repository):
         self.assertEqual(head, self.remote("refs/heads/main"))
 
 
-class ReleasePush(Repository):
+class ReleaseFixture(Repository):
     def setUp(self):
         super().setUp()
         self.head = self.commit("CHANGELOG.md", "# Changelog\n\n## 1.1.0\n\nNew.\n\n## 1.0.0\n\nFirst.\n",
@@ -118,6 +123,8 @@ class ReleasePush(Repository):
         git(self.repo, "tag", "-a", "1.1.0", "-m", "release: 1.1.0")
         self.before = self.remote("refs/heads/main")
 
+
+class ReleasePush(ReleaseFixture):
     def push(self, version="1.1.0"):
         return self.cq("release", "push", version)
 
@@ -196,6 +203,73 @@ class ReleasePush(Repository):
 
 
 
+class AnAgentReleases(ReleaseFixture):
+    """A release is published only on a person's word given in that moment."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["QUENCHING_AGENT"] = "true"
+
+    def mcp(self, reply):
+        """`git_external(verb="release_push")` on a session whose client answers `reply`; None is a
+        client that cannot ask."""
+        asked = []
+
+        def ask(message):
+            asked.append(message)
+            self.assertEqual(self.before, self.remote("refs/heads/main"), "asked after the push")
+            return reply
+
+        session = server.Session(ask=ask, elicitation=reply is not None)
+        answer = server.handle(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "git_release_push", "arguments": {"release_version": "1.1.0"}}},
+            str(self.repo), session, catalog.CatalogSurface())
+        return json.loads(answer["result"]["content"][0]["text"]), asked
+
+    def assertNothingPushed(self):
+        self.assertEqual(self.before, self.remote("refs/heads/main"))
+        self.assertIsNone(self.remote("refs/tags/1.1.0"))
+
+    def assertHandedToThePerson(self, got):
+        self.assertEqual("git-release-unconfirmed", got.get("code"), got)
+        self.assertIn("`cq git release push 1.1.0`", got["message"])
+        self.assertEqual(("1.1.0", "1.1.0", "main", 1),
+                         (got["version"], got["tag"], got["branch"], got["commits"]))
+        self.assertNothingPushed()
+
+    def test_an_accept_pushes_and_the_question_says_what(self):
+        got, asked = self.mcp({"action": "accept", "content": {"confirm": True}})
+        self.assertEqual(1, len(asked), got)
+        for text in ("1.1.0", "tag", "main", "1 commit"):
+            self.assertIn(text, asked[0])
+        self.assertEqual(self.head, self.remote("refs/heads/main"), got)
+        self.assertEqual(self.head, self.remote("refs/tags/1.1.0^{commit}"))
+
+    def test_a_decline_or_an_unticked_accept_pushes_nothing(self):
+        for reply in ({"action": "decline"}, {"action": "cancel"},
+                      {"action": "accept", "content": {"confirm": False}}):
+            with self.subTest(reply=reply):
+                got, asked = self.mcp(reply)
+                self.assertEqual(1, len(asked))
+                self.assertHandedToThePerson(got)
+
+    def test_a_client_that_cannot_ask(self):
+        got, asked = self.mcp(None)
+        self.assertEqual([], asked)
+        self.assertHandedToThePerson(got)
+
+    def test_the_cli_inside_an_agent(self):
+        code, got = self.cq("release", "push", "1.1.0")
+        self.assertEqual(2, code, got)
+        self.assertHandedToThePerson(got)
+
+    def test_nothing_to_push_asks_nothing(self):
+        git(self.repo, "push", "-q", "origin", "main", "1.1.0")
+        code, got = self.cq("release", "push", "1.1.0")
+        self.assertEqual((0, []), (code, got["pushed"]), got)
+
+
 class PlainPush(Repository):
     """`cq git push` takes the primary and the base only where the repository declares it."""
 
@@ -208,7 +282,8 @@ class PlainPush(Repository):
     def push(self, branch):
         if branch != "main":
             git(self.repo, "switch", "-q", "-C", branch)
-        head = self.commit(f"{branch.replace('/', '-')}.txt", "x\n")
+        path = self.repo / f"{branch.replace('/', '-')}.txt"
+        head = self.commit(path.name, "x\n" + (path.read_text() if path.exists() else ""))
         code, got = self.cq("push", "--branch", branch)
         return head, code, got
 
@@ -231,9 +306,21 @@ class PlainPush(Repository):
     def test_a_declared_integration_branch_the_remote_lacks(self):
         self.declare(integrationBranch="develop")
         self.assertRefused("main")
+        head, code, got = self.push("develop")  # its first publication
+        self.assertEqual((0, head), (code, self.remote("refs/heads/develop")), got)
         self.assertRefused("develop")
         head, code, got = self.push("plan/9-z")
         self.assertEqual((0, head), (code, self.remote("refs/heads/plan/9-z")), got)
+
+    def test_the_first_publication_of_main_to_an_empty_remote(self):
+        empty = self.origin.parent / "empty.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(empty)], check=True)
+        git(self.repo, "remote", "add", "new", str(empty))
+        code, got = self.cq("push", "--branch", "main", "--remote", "new")
+        self.assertEqual((0, git(self.repo, "rev-parse", "main")), (code, got.get("sha")), got)
+        self.commit("b.txt", "b\n")
+        code, got = self.cq("push", "--branch", "main", "--remote", "new")
+        self.assertEqual((2, "git-push-protected"), (code, got.get("code")), got)
 
     def test_a_declared_direct_push(self):
         self.declare(protectBranches=False)
