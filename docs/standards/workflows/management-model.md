@@ -497,14 +497,15 @@ read mark per person.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
   (`agent: false`), or an agent replies with `by: human-in-context`; being read does not close it,
   nor does an agent's reply without that declaration, over the CLI and the MCP alike. A reply goes
-  to the target of its note.
+  to the target of its note. An answer (a person's reply, or an agent's with `by`) is never
+  itself open, whatever its subject; an agent's undeclared reply with `question` or `decision`
+  may ask something back and stays open.
 - **The answer given in the chat.** A person who works through agents answers there, and the agent
   writes it: `note --reply ID --by human-in-context`, the same word `approved` takes. The note
   keeps both facts, `agent: true` and `by`. It is the person's literal answer from the same
   conversation, never a paraphrase of intent, a default or a silence, and never written in an
   autonomous run. The tool cannot check that: the rule binds the flow that writes. `--by` without
-  `--reply` is refused (`sp-note-invalid`). The answer
-  itself is never open, whatever its subject.
+  `--reply` is refused (`sp-note-invalid`).
 - **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID [--by human-in-context]] -- <text>` writes (role
   action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
   `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches

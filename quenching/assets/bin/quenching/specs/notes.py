@@ -5,7 +5,8 @@ A note is `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`; 
 for a reader who has no mark of it, so a note that arrives late is still new. Both are lines of
 the store's append-only logs (`GitBackend.append_log`); a note is never edited or deleted.
 
-A `question` or a `decision` stays open until a person replies to it: a mark does not close it,
+A `question` or a `decision` stays open until a person replies to it, and that reply is not itself
+open: a mark does not close it,
 and neither does an agent's reply, unless it declares `by: human-in-context`, the answer the
 person gave in the chat.
 
@@ -92,17 +93,22 @@ def read_marks(texts: list[str], reader: str | None) -> set[str]:
     return {m["note"] for m in _objects(texts, _mark)[0] if reader and m["reader"] == reader}
 
 
+def _answers(note: dict) -> bool:
+    """A reply in a person's own note, or one an agent declares as the person's answer."""
+    return bool(note.get("replyTo")) and (not note.get("agent") or note.get("by") == SPOKEN_BY)
+
+
 def answered(notes: list[dict]) -> set[str]:
-    """The ids a person replied to, in their own note or through an agent that says so."""
-    return {n["replyTo"] for n in notes
-            if n.get("replyTo") and (not n.get("agent") or n.get("by") == SPOKEN_BY)}
+    """The ids a person replied to."""
+    return {n["replyTo"] for n in notes if _answers(n)}
 
 
 def open_ids(notes: list[dict]) -> set[str]:
-    """The questions and decisions still waiting; an answer given in the chat asks nothing."""
+    """The questions and decisions still waiting. An answer (`_answers`) asks nothing; an
+    agent's undeclared reply may ask something back, so it waits like any other question."""
     held = answered(notes)
     return {n["id"] for n in notes
-            if n["subject"] in ASKS and n["id"] not in held and not n.get("by")}
+            if n["subject"] in ASKS and n["id"] not in held and not _answers(n)}
 
 
 def is_target(note: dict, kind: str, ident: str) -> bool:

@@ -388,6 +388,23 @@ class BadFiles(Store):
         self.assertEqual([note["text"]], self.texts(self.a))
 
 
+class Replies(Store):
+    def open_texts(self):
+        code, got = self.run_cli(self.a, "status", "1", "--json")
+        self.assertEqual(0, code, got)
+        return [n["text"] for n in got.get("notes", {}).get("open", [])]
+
+    def test_a_person_s_reply_answers_and_an_agent_s_question_back_stays_open(self):
+        for subject in ("question", "decision"):
+            with self.subTest(subject=subject):
+                asked = self.note(self.a, "1", f"ask {subject}", subject, agent=True)
+                self.note(self.a, "1", f"answer {subject}", subject, "--reply", asked["id"])
+                self.assertEqual([], self.open_texts())
+        asked = self.note(self.a, "1", "first", "question")
+        self.note(self.a, "1", "and which one?", "question", "--reply", asked["id"], agent=True)
+        self.assertEqual(["first", "and which one?"], self.open_texts())
+
+
 class Status(Store):
     def test_open_questions_and_answers(self):
         asked = self.note(self.a, "1", "which one?", "question", agent=True)
