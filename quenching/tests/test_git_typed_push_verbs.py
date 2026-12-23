@@ -7,11 +7,13 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  (temp root and git isolation)
+from quenching.common.leak import _commits_to_push
 from quenching.git import main as git_main
 from quenching.mcp import catalog, server
 
@@ -210,7 +212,7 @@ class AnAgentReleases(ReleaseFixture):
         super().setUp()
         os.environ["QUENCHING_AGENT"] = "true"
 
-    def mcp(self, reply):
+    def mcp(self, reply, meanwhile=None):
         """`git_external(verb="release_push")` on a session whose client answers `reply`; None is a
         client that cannot ask."""
         asked = []
@@ -218,6 +220,8 @@ class AnAgentReleases(ReleaseFixture):
         def ask(message):
             asked.append(message)
             self.assertEqual(self.before, self.remote("refs/heads/main"), "asked after the push")
+            if meanwhile:
+                meanwhile()
             return reply
 
         session = server.Session(ask=ask, elicitation=reply is not None)
@@ -268,6 +272,65 @@ class AnAgentReleases(ReleaseFixture):
         git(self.repo, "push", "-q", "origin", "main", "1.1.0")
         code, got = self.cq("release", "push", "1.1.0")
         self.assertEqual((0, []), (code, got["pushed"]), got)
+
+    ACCEPT = {"action": "accept", "content": {"confirm": True}}
+
+    def other_bare(self):
+        other = self.origin.parent / "other.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.origin), str(other)], check=True)
+        return other
+
+    def test_the_question_shows_the_push_url_and_the_release_goes_there(self):
+        other = self.other_bare()
+        git(self.repo, "remote", "set-url", "--push", "origin", str(other))
+        got, asked = self.mcp(self.ACCEPT)
+        self.assertIn(str(other), asked[0], got)
+        self.assertEqual(str(other), got["url"])
+        self.assertEqual(self.head, git(other, "rev-parse", "refs/heads/main"))
+        self.assertEqual(self.before, self.remote("refs/heads/main"))
+        self.assertEqual(self.head, git(self.repo, "rev-parse", "refs/remotes/origin/main"))
+
+    def test_a_url_changed_during_the_question_is_refused(self):
+        other = self.other_bare()
+        got, _asked = self.mcp(self.ACCEPT, lambda: git(self.repo, "remote", "set-url", "origin", str(other)))
+        self.assertEqual("git-release-remote-changed", got.get("code"), got)
+        self.assertNothingPushed()
+        self.assertEqual(self.before, git(other, "rev-parse", "refs/heads/main"))
+
+    def test_a_credential_in_the_url_is_masked(self):
+        shim = self.origin.parent / "transport"
+        shim.write_text(f"#!{sys.executable}\nimport os, sys\nverb = sys.argv[-1].split()[0]\n"
+                        f"os.execvp('git', ['git', verb[4:], {str(self.origin)!r}])\n", encoding="utf-8")
+        shim.chmod(0o755)
+        git(self.repo, "remote", "set-url", "origin", "ssh://user:s3cretpass@host.invalid/r.git")
+        with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": str(shim), "GIT_SSH_VARIANT": "ssh",
+                                          "GIT_ALLOW_PROTOCOL": "file:ssh"}):
+            got, asked = self.mcp(self.ACCEPT)
+        self.assertIn("host.invalid/r.git", asked[0], got)
+        self.assertNotIn("s3cretpass", asked[0] + json.dumps(got))
+        self.assertEqual(self.head, self.remote("refs/heads/main"))
+
+    def test_more_than_one_push_url_is_refused(self):
+        other = self.other_bare()
+        for url in (self.origin, other):
+            git(self.repo, "remote", "set-url", "--add", "--push", "origin", str(url))
+        code, got = self.cq("release", "push", "1.1.0")
+        self.assertEqual((2, "git-release-many-urls"), (code, got.get("code")), got)
+        self.assertNothingPushed()
+
+    def test_a_url_git_would_rewrite_again_is_refused(self):
+        other = self.other_bare()
+        git(self.repo, "remote", "set-url", "origin", "alias:origin.git")
+        git(self.repo, "config", f"url.{self.origin.parent}/.insteadOf", "alias:")
+        git(self.repo, "config", f"url.{other}.insteadOf", str(self.origin))
+        code, got = self.cq("release", "push", "1.1.0")
+        self.assertEqual((2, "git-release-url-rewritten"), (code, got.get("code")), got)
+        self.assertNothingPushed()
+
+    def test_the_identity_check_reads_a_url_as_its_remote(self):
+        zero = "0" * 40
+        self.assertEqual(_commits_to_push(str(self.repo), self.head, zero, "origin"),
+                         _commits_to_push(str(self.repo), self.head, zero, str(self.origin)))
 
 
 class PlainPush(Repository):
