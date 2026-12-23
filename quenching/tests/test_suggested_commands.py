@@ -3,6 +3,7 @@ stays one word (spec 2878). Each producer is walked with hostile text."""
 from __future__ import annotations
 
 import ast
+import functools
 import os
 import pathlib
 import re
@@ -311,7 +312,21 @@ _WHY = {
          'git push exited {code}',
         ],
     },
+    "a hook's own words: a fixed verb, a matched spec id, or the command it refused": {
+        'hooks/guard-shell.py': [
+         'az repos pr {args[1]} --bypass-policy',
+         'gh pr edit --base {release}',
+         'git {subcommand}',
+        ],
+        'hooks/spec-pointer.py': [
+         'cq specs status {spec}',
+        ],
+    },
     "already built by the helper, a line above": {
+        'hooks/warn-surface-version.py': [      # `word` is `shlex.quote(ref)`
+         'git merge {word}',
+         'git rebase {word}',
+        ],
         'specs/claims.py': [
          'git could not move {ref}: the pre-push hook {said} — to see its whole output, run in '
          'this worktree (it publishes nothing): {again}',
@@ -416,14 +431,21 @@ def suggested_values(tree) -> list[tuple[str, str]]:
 _CALLED = re.compile(r"(?:^|`|/bin/)cq ([a-z][\w-]*(?: [a-z][\w-]*)*)(?![\w:-])")   # `x:` is a label
 
 
+@functools.cache
+def _verbs(group: str):
+    """The verbs of one group, its parser built once; None for a group that takes none."""
+    verbs = catalog._subparsers(catalog._pillar_parser(group))
+    return None if verbs is None else frozenset(verbs.choices)
+
+
 def _exists(words: list[str]) -> bool:
     """Whether the group and the verb that open `words` are ones the launcher takes."""
     if words[0] == "doctor" or words[0] in coverage.ROUTER_VERBS:
         return True
     if words[0] not in catalog.router().PILLARS:
         return False
-    verbs = catalog._subparsers(catalog._pillar_parser(words[0]))
-    return len(words) == 1 or verbs is None or words[1] in verbs.choices
+    verbs = _verbs(words[0])
+    return len(words) == 1 or verbs is None or words[1] in verbs
 
 
 def unknown_commands(tree) -> list[str]:
@@ -445,10 +467,23 @@ def unknown_commands(tree) -> list[str]:
     return found
 
 
+@functools.cache
+def sources():
+    """(name, tree) of every file whose messages are read: the shipped package, by its path inside it,
+    and the hooks, as `hooks/<file>`."""
+    package = pathlib.Path(pull.__file__).parents[1]
+    hooks = package.parents[1] / "hooks"
+    return tuple((path.relative_to(root).as_posix(), ast.parse(path.read_text(encoding="utf-8")))
+                 for root, files in ((package, package.rglob("*.py")), (hooks.parent, hooks.glob("*.py")))
+                 for path in sorted(files))
+
+
 class NoCommandIsBuiltByHand(unittest.TestCase):
     """What the scan does not read: a command assembled with `+=`; an argv list held in a variable
-    and joined later; a command word from a variable or from a constant of another module; and,
-    outside backticks, a command with unquoted punctuation before its first value."""
+    and joined later; a command whose words a `join` over a generator puts together; a command word
+    from a variable or from a constant of another module; outside backticks, a command with unquoted
+    punctuation before its first value; and a line without backticks that goes on to say "failed" or
+    "timed out", taken for a report of what ran."""
 
     def values(self, code: str) -> list[str]:
         return sorted(value for _, value in suggested_values(ast.parse(code)))
@@ -477,12 +512,14 @@ class NoCommandIsBuiltByHand(unittest.TestCase):
     def test_a_command_word_from_a_constant_is_read(self):
         self.assertEqual(["a"], self.values('CQ = "cq specs"\nf"{CQ} due {a}"'))
 
+    def test_the_hooks_are_read(self):
+        self.assertIn("hooks/guard-shell.py", [name for name, _ in sources()])
+
     def test_the_source(self):
-        root = pathlib.Path(pull.__file__).parents[1]
         found = {}
-        for path in sorted(root.rglob("*.py")):
-            for line, value in suggested_values(ast.parse(path.read_text(encoding="utf-8"))):
-                found.setdefault((path.relative_to(root).as_posix(), line), set()).add(value)
+        for name, tree in sources():
+            for line, value in suggested_values(tree):
+                found.setdefault((name, line), set()).add(value)
         self.assertEqual({}, {key: found[key] for key in found.keys() - _EXCEPTIONS},
                          "Quote each value with `shell_line`, or add the line to `_WHY` with a reason.")
         self.assertEqual(set(), _EXCEPTIONS - found.keys(), "an exception nothing needs")
@@ -499,10 +536,7 @@ class EverySuggestedCommandExists(unittest.TestCase):
                          sorted(unknown_commands(ast.parse(code))))
 
     def test_the_source(self):
-        root = pathlib.Path(pull.__file__).parents[1]
-        found = {(path.relative_to(root).as_posix(), command)
-                 for path in sorted(root.rglob("*.py"))
-                 for command in unknown_commands(ast.parse(path.read_text(encoding="utf-8")))}
+        found = {(name, command) for name, tree in sources() for command in unknown_commands(tree)}
         self.assertEqual(set(), found, "Name a group and a verb that `cq <group> --help` lists.")
 
 
