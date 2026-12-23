@@ -6899,6 +6899,51 @@
    "files": {
     ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/develop\n"
    }
+  },
+  {
+   "name": "shell: the denial of an unreadable flow names the legacy configuration",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "releaseBranch": 5
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "correct the key in `.claude/quenching.json`"
+   },
+   "files": {
+    ".claude/quenching.json": "{}\n",
+    ".agents/quenching.json": "{}\n"
+   }
+  },
+  {
+   "name": "shell: the denial of an unreadable flow names the current configuration",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "releaseBranch": 5
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --base main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "correct the key in `.agents/quenching.json`"
+   },
+   "files": {
+    ".agents/quenching.json": "{}\n"
+   }
   }
  ]
 }

@@ -488,9 +488,10 @@ clean whose branch receives integration commits later; and, in the OpenCode guar
 both guards replace the rules above by one: they deny `gh pr create`, `gh pr new`, `az repos pr create` and
 `gh pr edit --base` when the PR goes into a primary, from any head, naming the key. A primary is the branch
 `origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
-and the declared `releaseBranch` (`main` when that is not a name); a new PR naming no base goes into the default
+and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
 branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
-corrected and `cq deploy --write` rewrites `rules.json`. In the hook, a brace expansion among the words of a new PR is
+corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
 also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
 `shared.git.branchPattern`, `--amend`/`rebase` over a `HEAD` already in its upstream (one

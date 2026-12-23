@@ -6,7 +6,7 @@
  */
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Probe } from "./probe.ts"
-import type { Rules, RulesReader, Section } from "./rules.ts"
+import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
   azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
   Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
@@ -465,7 +465,10 @@ function judgeUnreadable(env: Env, bases: Array<string | null>, directory: strin
   const hit = named.find((base) => primaries.has(base))
   if (hit === undefined && !implicit) return true
   const target = hit ? `into \`${hit}\`` : "with no base, which goes into the remote's default branch,"
-  found.deny.push(`the branch flow cannot be read (${wrong.join("; ")}), so a PR ${target} is denied: correct the key in \`.agents/quenching.json\`, run \`cq deploy --write\` (the guard reads \`rules.json\`) and open it again; a PR into another branch, a commit and a push are not affected.`)
+  const rules = env.rules.at(root)?.path
+  const legacy = ".claude/quenching.json"
+  const config = rules && env.probe.isFile(join(rules.slice(0, -RELATIVE.length), legacy)) ? legacy : ".agents/quenching.json"
+  found.deny.push(`the branch flow cannot be read (${wrong.join("; ")}), so a PR ${target} is denied: correct the key in \`${config}\`, run \`cq deploy --write\` (the guard reads \`rules.json\`) and open it again; a PR into another branch, a commit and a push are not affected.`)
   return true
 }
 
