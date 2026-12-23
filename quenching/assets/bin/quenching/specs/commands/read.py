@@ -19,7 +19,6 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.iterations import spec_plan
 from quenching.specs.milestone_scope import load_scope
-from quenching.specs import effort
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
@@ -332,6 +331,18 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "pendingReason", "claim", "composition")
 
 
+def _effort(info: dict) -> dict:
+    """The spec's effort. With no record it is the constant "no basis", so a common `status`
+    imports nothing for it."""
+    fm = info.get("frontmatter") or {}
+    if fm.get("agentEffort") or fm.get("humanEffort"):
+        from quenching.specs.effort import effort_of
+        return effort_of(info)
+    none = dict.fromkeys(("origin", "by", "why", "date"))
+    return {"agent": {"minutes": None, **none},
+            "human": {**dict.fromkeys(("decide", "review", "act", "total")), **none}}
+
+
 def _project(obj: dict, fields: list[str]) -> dict:
     """`id` and each dotted path as its own key; a path that leaves the objects reads null."""
     row = {"id": obj["id"]}
@@ -472,7 +483,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
         # Agent time and human attention, side by side and never summed.
-        "effort": effort.effort_of(info),
+        "effort": _effort(info),
         "path": display_locator(info["path"], root),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -555,7 +566,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                         f"{service['jobSize']} ({service['jobSizeVia']})")
         print(f"  service: {' · '.join(held)}")
     if any(obj["effort"][k]["origin"] for k in ("agent", "human")):
-        print(f"  effort: {effort.effort_line(obj['effort'])}")
+        from quenching.specs.effort import effort_line
+        print(f"  effort: {effort_line(obj['effort'])}")
     if total:
         print(f"  tasks: {checked}/{total} complete" +
               (f" · {blocked} blocked" if blocked else ""))

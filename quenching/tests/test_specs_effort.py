@@ -27,6 +27,7 @@ from quenching.specs.commands import fields as fields_mod
 from quenching.specs.commands import forecast as forecast_mod
 from quenching.specs.commands import read as read_mod
 from quenching.specs.commands.output import Emitter
+from quenching.mcp import cli as mcp_cli
 
 SPEC = "---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n"
 
@@ -59,6 +60,26 @@ class TheViews(unittest.TestCase):
     def test_an_off_scale_part_leaves_the_total_unknown(self):
         view = effort.human_view({"decide": "20", "review": "30", "act": "0", "via": "human"})
         self.assertEqual((None, None), (view["decide"], view["total"]))
+
+    def test_status_of_a_spec_with_no_record_builds_the_same_no_basis(self):
+        self.assertEqual(effort.effort_of({}), read_mod._effort({}))
+
+    def test_the_parser_offers_the_bands_and_the_one_authority(self):
+        parser, sub = cli.build_parser()
+        actions = {a.dest: a for a in sub.choices["effort"]._actions}
+        for part in effort.PARTS:
+            self.assertTrue(actions[part].help.endswith(", ".join(map(str, effort.BANDS))), part)
+        self.assertEqual([effort.SPOKEN_BY], actions["by"].choices)
+
+    def test_a_tool_call_takes_minutes_as_a_number_or_as_text(self):
+        surface = mcp_cli.surface()
+        for given in ({"agent": 30, "decide": "5", "clear": "false"}, {"agent": "30", "decide": 5}):
+            with mock.patch.object(surface.inner, "call_tool",
+                                   return_value=({"ok": True}, False)) as call:
+                surface.call_tool("specs_write", {"verb": "effort", "spec": "1", **given},
+                                  "/x", None)
+            got = call.call_args.args[1]
+            self.assertEqual((30, 5), (got["agent"], got["decide"]))
 
     def test_the_line_never_sums_the_two_fields(self):
         line = effort.effort_line(effort.effort_of({"frontmatter": {
@@ -222,6 +243,15 @@ class TheVerb(unittest.TestCase):
         _, text = run_verb(read_mod.cmd_status, self.root, spec="1", epic=None, no_fetch=False)
         self.assertIn("effort: agent no basis · attention decide 15, review 30, act 0 = 45 min "
                       "(human)", text)
+
+    def test_the_measured_time_is_neither_field(self):
+        text = SPEC.replace("title: One\n", "title: One\nagentTime: {total: 90, elapsed: 60, "
+                            "sessions: 2, runtime: opencode, scope: build, date: 2026-12-22}\n")
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"], text)
+        self.assertEqual((None, None), (self.effort()[1]["effort"]["agent"]["minutes"],
+                                        self.effort()[1]["effort"]["human"]["total"]))
+        code, obj = self.effort(agent=40, why="w")
+        self.assertEqual((0, 40), (code, obj["effort"]["agent"]["minutes"]))
 
     def test_the_date_forecast_does_not_read_the_minutes(self):
         def forecast():

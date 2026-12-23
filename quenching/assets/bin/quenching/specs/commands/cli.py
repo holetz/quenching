@@ -27,7 +27,7 @@ from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
 from quenching.specs.commands.output import Emitter, said_store_read
-from quenching.specs import effort, roles
+from quenching.specs import roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
 from quenching.specs.directory import ROLES
@@ -412,13 +412,13 @@ def _add_section_and_fields(sub) -> None:
     sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "
                                                 "attention, two fields never added"))
     sp.add_argument("spec")
-    sp.add_argument("--agent", help="the agent's minutes")
+    sp.add_argument("--agent", type=int, help="the agent's minutes")
     for part, what in (("decide", "to decide"), ("review", "to review"),
                        ("act", "to act outside the system")):
-        sp.add_argument(f"--{part}", help=f"human minutes {what}: "
-                                          f"{', '.join(map(str, effort.BANDS))}")
+        sp.add_argument(f"--{part}", type=int,
+                        help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
     sp.add_argument("--why", help="why this value, one line")
-    sp.add_argument("--by", choices=[effort.SPOKEN_BY],
+    sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
     sp.add_argument("--only", choices=["agent", "human"], help="withdraw one of the two")
