@@ -221,7 +221,9 @@ def _conclude(c: Cycle) -> None:
     c.git("merge", "-q", "--no-ff", f"origin/{c.branch}", "-m", f"Merge {c.branch}")
     c.git("push", "-q", "origin", BASE)
     c.run("conclude", "specs reconcile", "specs", "reconcile", "--write", "--json", essential=True)
-    c.run("conclude", "git worktree release", "git", "worktree", "release", "--path", str(c.slot), "--json")
+    # No `--branch`: `reconcile` has detached the slot, and a branch it no longer holds refuses.
+    c.run("conclude", "git worktree release", "git", "worktree", "release", "--path", str(c.slot),
+          "--spec", spec, "--session", SESSION, "--json")
     c.run("conclude", "specs claim release", "specs", "claim", "release", spec, "--session", SESSION, "--json")
     c.run("conclude", "specs status", "specs", "status", spec, "--json")
 

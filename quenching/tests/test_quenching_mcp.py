@@ -375,7 +375,8 @@ class Surface(unittest.TestCase):
                                             "allow_open_deps", "reason"})
         self.assertEqual(flags["add"], {"path", "branch", "base", "remote", "spec", "no_setup"})
         self.assertEqual(flags["retire"], {"path", "branch", "base", "remote", "discard_ignored"})
-        self.assertEqual(flags["release"], {"path", "branch", "base"})
+        self.assertEqual(flags["release"], {"path", "branch", "base", "spec", "session",
+                                            "force"})
         self.assertEqual(flags["slots"], set())
         self.assertEqual(flags["link"], set())
         described = [t["description"] for t in tools.values()]

@@ -31,6 +31,7 @@ from quenching.common.identity import NONE, current_session
 from quenching.common.links import _linked_part
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
+from quenching.git import liveness
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -441,11 +442,27 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     return None, False, failure
 
 
+def holder_state(holder: dict | None) -> str | None:
+    """`liveness.judge` of the session a lock records; None when it records none."""
+    if not holder or holder.get("session") in (None, "", NONE):
+        return None
+    return liveness.judge(holder, RECENT_LOCK_MINUTES, _lock_is_recent)
+
+
 def _holders(view: dict) -> list[dict]:
-    return [{"slot": s["n"], "path": s["path"], "branch": s["branch"],
-             **(s["holder"] or {"lock": s["locked"]}),
-             "release": shell_line(["cq", "git", "worktree", "release", "--path", s["path"]])}
-            for s in view["slots"] if s["state"] == "held"]
+    """The held slots, as a full pool reports them. A live session's carries no `release`: a
+    command ready to paste is one somebody pastes."""
+    rows = []
+    for slot in view["slots"]:
+        if slot["state"] != "held":
+            continue
+        row = {"slot": slot["n"], "path": slot["path"], "branch": slot["branch"],
+               **(slot["holder"] or {"lock": slot["locked"]})}
+        if holder_state(slot["holder"]) != liveness.LIVE:
+            row["release"] = shell_line(["cq", "git", "worktree", "release", "--path",
+                                         slot["path"]])
+        rows.append(row)
+    return rows
 
 
 PRIMARY_MARKER = "quenching-primary"
@@ -598,8 +615,9 @@ def acquire(args) -> int:
                        "needsHuman": wait,
                        "message": f"all {cap['max']} slots are held"
                                   + ("; the wait timed out" if wait else "")
-                                  + " — tell the human the limit was reached; a stale lock is "
-                                    "released with the command each holder names"}, args.json)
+                                  + " — tell the human the limit was reached; a holder that "
+                                    "carries `release` is dead or unrecorded and that command "
+                                    "frees it, one without it is a live session's"}, args.json)
     path = slot["path"]
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:
         switch = ("switch", args.branch)
@@ -922,8 +940,8 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
 
 def _holder_changed(cwd: str, seen: dict, args) -> str | None:
     """Why the slot no longer is the one this release was asked to give back, read fresh under
-    the pool mutex: its lock or branch moved since `seen`, or it does not match the `--branch` /
-    `--spec` the caller expects. None when it still is."""
+    the pool mutex: its lock or branch moved since `seen`, or it does not hold the `--branch`
+    the caller expects. None when it still is."""
     want = os.path.realpath(seen["path"])
     now = next((s for s in survey(cwd)["slots"] if os.path.realpath(s["path"]) == want), None)
     if now is None:
@@ -932,16 +950,54 @@ def _holder_changed(cwd: str, seen: dict, args) -> str | None:
         return f"its lock or branch changed since it was read (now {now['branch'] or 'detached'})"
     if args.path and args.branch and now["branch"] != args.branch:
         return f"it holds {now['branch'] or 'no branch'}, not the expected {args.branch}"
-    expected = getattr(args, "spec", None)
-    holder = now["holder"]
-    if expected and holder and holder["spec"] != str(expected):
-        return f"its lock names {holder['spec']}, not the expected {expected}"
     return None
+
+
+def _judge_release(slot: dict, args) -> tuple[dict | None, bool]:
+    """`(refusal, silent)`: the refusal for a slot the caller has shown no claim to, else None;
+    `silent` when the slot goes only because its holder stopped answering.
+
+    `--spec` must be what the lock names. Without it, `--branch` matching the slot is the proof;
+    with neither, only a live session other than the caller's keeps the slot. A lock naming no
+    session protects nothing, and `--force` passes every check."""
+    holder = slot.get("holder")
+    if getattr(args, "force", False) or not holder:
+        return None, False
+    expected = getattr(args, "spec", None)
+    who = (f"spec {holder['spec']}, session {holder['session'] or NONE} on "
+           f"{holder['host'] or 'an unnamed host'} since {holder['date'] or 'an unknown time'}")
+    refusal = {"path": slot["path"], "slot": slot["n"], "holder": holder}
+    if expected:
+        # `--branch` beside it also admits the lock a rebase took under the branch's name.
+        if holder["spec"] == str(expected) \
+                or (holder["spec"] == slot["branch"] == args.branch):
+            return None, False
+        return {**refusal, "code": "git-worktree-release-holder-changed",
+                "message": f"{slot['path']} is held by {who}, not by the expected spec "
+                           f"{expected}; it is left as it is"}, False
+    if args.branch and slot["branch"] == args.branch:
+        return None, False
+    if holder.get("session") == current_session(getattr(args, "session", None)):
+        return None, False
+    state = holder_state(holder)
+    if state != liveness.LIVE:
+        return None, state == liveness.SILENT
+    return {**refusal, "code": "git-worktree-release-held",
+            "message": f"{slot['path']} is held by {who}, a live session; it is left as it is. "
+                       "The slot is that session's to give back: check with its owner"}, False
+
+
+def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
+    """How many commits of `branch` neither the base nor a fetched ref of `remote` holds."""
+    code, out, _err = _git_run(cwd, *SAFE, "rev-list", "--count", f"refs/heads/{branch}",
+                               "--not", base_sha, f"--remotes={remote}")
+    return int(out.strip()) if code == 0 else None
 
 
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
-    when merged.
+    when merged. A slot the caller shows no claim to is refused (`_judge_release`);
+    the branch of a holder that only went silent is kept and reported (`branchKept`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
     held (exit 1): nothing of one spec may leak into the next, and nothing is committed or
@@ -960,6 +1016,9 @@ def release(args) -> int:
                       args.json)
     slot = match[0]
     path, branch = slot["path"], slot["branch"]
+    held, _silent = _judge_release(slot, args)
+    if held:
+        return refuse(held, args.json)
     base = _strip_remote(args.base, args.remote) if args.base else _default_base(cwd, args.remote)
     if not _branch_ok(cwd, base) or not _branch_ok(cwd, args.remote):
         return refuse({"code": "git-worktree-ref-invalid",
@@ -994,6 +1053,11 @@ def release(args) -> int:
                 return refuse({"code": "git-worktree-release-holder-changed", "path": path,
                                "slot": slot["n"], "message": f"{path}: {changed}; the slot "
                                "belongs to another holder now and is left as it is"}, args.json)
+            # Judged again under the mutex every taker locks through, on the lock just
+            # proved unchanged: no `acquire` lands between this check and the release.
+            held, silent = _judge_release(slot, args)
+            if held:
+                return refuse(held, args.json)
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))
@@ -1009,12 +1073,18 @@ def release(args) -> int:
                        "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
-    if tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
+    if tip and silent:
+        payload["branchKept"] = {"branch": branch,
+                                 "unpushed": _unpushed(cwd, branch, base_sha, args.remote)}
+    elif tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
     moved = payload.get("workarea") or []
-    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}"
-         + (f"; branch {branch} deleted" if payload["branchDeleted"] else
-            (f"; branch {branch} kept (not merged)" if branch else ""))
+    kept = payload.get("branchKept")
+    fate = (f"; branch {branch} deleted" if payload["branchDeleted"] else
+            f"; branch {branch} kept, {kept['unpushed']} commit(s) not on {args.remote}: its "
+            "holder was judged dead by silence" if kept else
+            f"; branch {branch} kept (not merged)" if branch else "")
+    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}" + fate
          + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
     return 0
 
