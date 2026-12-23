@@ -3637,6 +3637,14 @@ class PrChecksVerb(RepoCase):
         self.assertEqual((payload["state"], payload["reason"]), ("none", "no-workflow"))
         self.assertIn("workflow", payload["message"])
 
+    def test_each_check_carries_its_own_result_so_a_skipped_one_is_not_read_as_passed(self):
+        payload = self._read('[{"name":"gate","bucket":"skipping"},{"name":"lint","bucket":"pass"},'
+                             '{"name":"old","bucket":"cancel"}]')
+        self.assertEqual(payload["results"], [{"name": "gate", "result": "skipped"},
+                                              {"name": "lint", "result": "pass"},
+                                              {"name": "old", "result": "cancelled"}])
+        self.assertEqual(payload["checks"], ["gate", "lint", "old"])
+
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")
         self.assertEqual((denied["state"], denied["reason"]), ("none", "permission"))
@@ -4386,6 +4394,7 @@ class PullRequestView(unittest.TestCase):
         az.assert_called_once_with("repos", "pr", "show", "--id=7", "--detect=true",
                                    "--output=json")
         gh.assert_not_called()
+        self.assertIsNone(got["headSha"])
         self.assertEqual((got["state"], got["base"], got["head"], got["url"]),
                          ("MERGED", "master", "plan/7-x",
                           "https://dev.azure.com/o/p/_git/r/pullrequest/7"))
@@ -4393,9 +4402,10 @@ class PullRequestView(unittest.TestCase):
     def test_github_is_read_with_gh(self):
         code, got, az, gh = self.view("github", {
             "number": 7, "state": "OPEN", "baseRefName": "main", "headRefName": "plan/7-x",
-            "url": "https://github.com/o/r/pull/7"})
+            "url": "https://github.com/o/r/pull/7", "headRefOid": "a" * 40})
         self.assertEqual(code, 0)
         az.assert_not_called()
+        self.assertEqual(got["headSha"], "a" * 40)
         self.assertEqual((got["provider"], got["state"], got["base"]), ("github", "OPEN", "main"))
 
     def test_an_unreadable_pr_exits_1(self):

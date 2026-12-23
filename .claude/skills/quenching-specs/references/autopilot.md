@@ -204,6 +204,7 @@ A reused queue epic follows the same two modes below.
 of the spec-orchestrator's protocol — steps 3 (delegation briefs), 4
 (acceptance on a spec-verifier PASS, one `autonomous` runner spawn per member that develops, executes and concludes, the spec-verifier once before the publish, publish after the PASS,
 one re-spawn) and 5 (retry, idempotency) of `agents/spec-orchestrator.md`.
+A `GATE: ci` claim left `inconclusive` takes one more spec-verifier run at most, then `blocked` with `needs-human: nenhuma prova do gate`.
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return

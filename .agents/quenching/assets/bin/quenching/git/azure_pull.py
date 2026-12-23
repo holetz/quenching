@@ -42,7 +42,9 @@ def _read(argv: list[str], kind: type):
     return data, ""
 
 
-def _checks(number: int, org: str) -> tuple[str, list[str], str]:
+def _checks(number: int, org: str,
+            results: list | None = None) -> tuple[str, list[str], str]:
+    """The merge's verdict; `results`, when given, takes each counted policy's own result."""
     policies, message = _read(["repos", "pr", "policy", "list", f"--id={number}",
                                f"--org={org}", "--output=json"], list)
     if policies is None:
@@ -69,6 +71,12 @@ def _checks(number: int, org: str) -> tuple[str, list[str], str]:
             context = {}
         if not isinstance(context, dict):
             return "checks-unreadable", [], "malformed policy context"
+        if results is not None:
+            result = {"approved": "pass", "rejected": "fail", "queued": "pending",
+                      "running": "pending", "notApplicable": "skipped"}.get(status, "unknown")
+            if result == "pass" and build and context.get("isExpired") is True:
+                result = "pending"
+            results.append({"name": name, "result": result})
         if status == "approved" and build and context.get("isExpired") is True:
             pending.append(name)
         elif status == "approved":
@@ -99,9 +107,10 @@ CHECKS_STATE = {"green": "green", "failed": "red", "skipped-required": "skipped"
 def checks_azure(args, match: re.Match) -> int:
     """Read-only `pr checks` for an Azure web URL: the build and blocking policies, by `az`."""
     org = "https://" + (match["modern"] or match["legacy"])
-    state, names, message = _checks(int(match["number"]), org)
+    results: list = []
+    state, names, message = _checks(int(match["number"]), org, results)
     payload = {"ok": True, "url": args.url, "provider": "azure", "state": CHECKS_STATE[state],
-               "checks": names}
+               "checks": names, "results": results}
     if state == "no-checks":
         payload.update(reason="no-policy", message="no build policy evaluates this PR: the "
                                                    "target branch has no build validation")
