@@ -38,6 +38,7 @@ from types import SimpleNamespace
 
 from quenching.common.config import find_repo_root
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, refuse, shell_line
+from quenching.common.output import caller_root
 from quenching.common.remote import without_credentials
 
 
@@ -332,7 +333,7 @@ def _tick_call(payload: dict, spec: str, ident: str, renew: bool) -> str:
     payload["retry"] = retry = shell_line([CQ, "specs", "task", spec, "--check", ident,
                                            f"--subject={subject}", "--commit", sha])
     payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec, "action": "check",
-                            "task": ident, "subject": subject, "commit": sha}
+                            "task": ident, "subject": subject, "commit": sha, **caller_root()}
     if renew:
         payload["retry"] = retry = f"{retry} && {_renew_call(spec)}"
     return retry

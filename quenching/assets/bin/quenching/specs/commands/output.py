@@ -7,7 +7,7 @@ import json
 import sys
 
 from quenching.specs.config import load_config
-from quenching.common.output import emit as _emit
+from quenching.common.output import emit as _emit, root_arg
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.parse.sections import OMITTED_LINE
 
@@ -131,7 +131,7 @@ def refuse_omitted(args, out: Emitter, text: str, spec="<id>") -> int:
         return 0
     msg = (f"the body carries `{found.group(0).strip()}`, the notice of a shortened read and "
            "not the section's text, so nothing was written; read it whole with "
-           f'`specs_read(verb="section", spec={spec}, headings=["<Heading>"])`; to quote that '
+           f'`specs_read(verb="section", spec={spec}, headings=["<Heading>"]{root_arg()})`; to quote that '
            "line, indent it or put it inside a sentence")
     out.emit(args.json, {"ok": False, "code": "sp-write-omitted-notice", "message": msg},
              f"error: {msg}")

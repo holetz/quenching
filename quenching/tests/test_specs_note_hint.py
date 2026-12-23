@@ -223,6 +223,21 @@ class Hints(notes_suite.Store):
                 self.assertIn("noteHint", self.verb("discover", "1", "a finding"))
                 self.assertNotIn("noteHint", self.verb("discover", "1", "another"))
 
+    def archived(self, outcome):
+        self.linked()
+        for heading in ("Problem", "Outcome"):
+            self.verb("section", "1", heading, "--write", stdin="Closed.\n", agent=False)
+        self.verb("promote", "1", "--to", "archive", "--outcome", outcome, "--force", agent=False)
+        return self.verb("discover", "1", "a finding")
+
+    def test_an_abandoned_spec_serves_no_milestone(self):
+        self.assertNotIn("noteHint", self.archived("abandoned"))
+        self.assertNotIn("noteHint", self.verb("milestone", "1", "--remove", "beta-launch"))
+        self.assertNotIn("noteHint", self.verb("milestone", "1", "beta-launch"))
+
+    def test_a_done_spec_still_serves_it(self):
+        self.assert_hint(self.archived("done"), 1)
+
     def test_the_hint_writes_no_note(self):
         self.linked()
         self.verb("discover", "1", "a finding")
