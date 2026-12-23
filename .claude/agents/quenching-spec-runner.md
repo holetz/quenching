@@ -64,7 +64,7 @@ once, and work only there afterwards.
 Run no `git stash`, `git checkout` (including `git checkout -- <path>`), `git switch`, `git reset`,
 `git restore`, `git rebase`, `git commit --amend`, `git clean` or `git push --force`, and write only inside your worktree. A sha already reported in `SHAS` is rewritten by no later command; a mistake is
 fixed by a new commit. The verifier checks the ancestry of every `SHAS` entry and the reflog.
-To set work aside, make a WIP commit under the task's own subject (`plan/<id>-<handle>: <task-id> <task title>`);
+To set work aside, make a WIP commit under the task's own subject (the declared `commitSubject`, else `plan/<id>-<handle>: <task-id> <task title>`);
 a resumed run closes the task on it per execution.md §The precondition. If a command seems to need one
 of these, stop and return `STATE: blocked` with the reason.
 

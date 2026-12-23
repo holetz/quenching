@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# commit-msg — refuse a commit message outside `shared.git.subjectPatterns`, a `plan/` subject naming
-# another branch, or an agent co-authorship trailer, then a task commit staging code with no test
+# commit-msg — refuse a commit message outside `shared.git.subjectPatterns`, a subject prefixed with
+# another spec's branch, or an agent co-authorship trailer, then a task commit staging code with no test
 # where `shared.git.testRequired` is declared. Runs the source bodies, not the deployed copies.
 # Install: git config core.hooksPath scripts/githooks (see CONTRIBUTING.md).
 set -Eeuo pipefail

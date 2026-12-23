@@ -3,10 +3,11 @@
 
 The range is `<remote>/<release>..<remote>/<integration>` on the integration's first parent. Each
 merge there is one spec's entry, identified in a chain: the branch its subject names
-(`Merge pull request [#]N from [owner/]<branch>[ into <target>]`, `Merge branch '<branch>'`), read by
-`workref.branch_spec`; then `Related work items: #<id>` in its body (Azure DevOps); then the anchor
-of its commits' subjects (`workref.is_own_subject`). A merge none of them names, and a commit of one
-parent on the integration's own line, go to `unowned` — never dropped, never applied.
+(`Merge pull request [#]N from [owner/]<branch>[ into <target>]`, `Merge branch '<branch>'`,
+`<branch>: merge (<strategy>)`), read by `workref.merged_spec`; then `Related work items: #<id>` in
+its body (Azure DevOps); then the anchor of its commits' subjects (`workref.is_own_subject`). A merge
+none of them names, and a commit of one parent on the integration's own line, go to `unowned` — never
+dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
@@ -32,12 +33,10 @@ from datetime import datetime, timezone
 from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run
 from quenching.common.output import OK, REFUSAL, emit, emit_err
-from quenching.common.workref import branch_spec, is_own_subject
+from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec
 
 TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 _REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
-_PR_FROM_RE = re.compile(r"^Merge pull request #?(\d+) from (\S+?)(?: into \S+)?\s*$")
-_MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
 _WORK_ITEMS_RE = re.compile(r"Related work items:\s*#(\d+)")
 _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge commit; "
@@ -68,21 +67,6 @@ def _read(repo: str, *argv: str, stdin: str | None = None) -> str:
     return out
 
 
-def _branch_of(subject: str) -> str | None:
-    found = _PR_FROM_RE.match(subject)
-    if found:
-        return found[2]
-    found = _MERGE_BRANCH_RE.match(subject)
-    return found[1] if found else None
-
-
-def _spec_of_branch(branch: str | None) -> str | None:
-    if not branch:
-        return None
-    # GitHub writes `owner/branch`; a branch name may itself hold a slash.
-    return branch_spec(branch) or branch_spec(branch.partition("/")[2])
-
-
 def _spec_of_subjects(commits: list[dict]) -> str | None:
     for commit in commits:
         candidate = branch_spec(commit["subject"].partition(": ")[0])
@@ -93,7 +77,7 @@ def _spec_of_subjects(commits: list[dict]) -> str | None:
 
 def identify(subject: str, body: str, commits: list[dict]) -> tuple[str | None, str | None]:
     """`(spec id, how)` of one merge, `how` in `branch`, `workItem`, `subject`; `(None, None)`."""
-    spec = _spec_of_branch(_branch_of(subject))
+    spec = merged_spec(subject)
     if spec:
         return spec, "branch"
     found = _WORK_ITEMS_RE.search(body or "")
@@ -104,7 +88,7 @@ def identify(subject: str, body: str, commits: list[dict]) -> tuple[str | None, 
 
 
 def _pr_number(subject: str) -> int | None:
-    found = _PR_FROM_RE.match(subject) or _AZURE_PR_RE.match(subject)
+    found = PR_FROM_RE.match(subject) or _AZURE_PR_RE.match(subject)
     if found:
         return int(found[1])
     found = re.search(r"\(#(\d+)\)\s*$", subject)

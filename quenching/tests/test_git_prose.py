@@ -85,7 +85,7 @@ class VerifierGrants(unittest.TestCase):
             self.assertIn(surface, check)
         audit = (PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git" / "audit.py").read_text(encoding="utf-8")
         for marker in ("(removed or rewritten lines)", "(symlink)", "(no line read)",
-                       "(unparsed frontmatter)", "(deleted)"):
+                       "(unparsed frontmatter)", "(deleted)", "(pipeline not ruled out)"):
             self.assertIn(f'"{marker}"', audit)
             assert_contract(self, check, f"`{marker}`", reader="spec-verifier check 9, quoting the audit's `grants`")
 
