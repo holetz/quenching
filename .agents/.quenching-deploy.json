@@ -590,6 +590,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/notes.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/okrhint.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/okrs.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/__init__.py": "source",
