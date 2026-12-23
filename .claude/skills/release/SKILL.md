@@ -46,16 +46,17 @@ temporary checkout ([plan-git-record.md](/docs/standards/workflows/plan-git-reco
 **Done when:** the primary branch is known and a checkout exists, or the run has stopped and said
 why.
 
-### 1b. A release under way comes first
+### 1b. A pending release comes first
 ```bash
 ( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git release status --json )
 ```
-Read the `publish` signal before counting merges; `<version>` below is its value:
+The `publish` signal; `<version>` is its:
 `unpushed` → step 4's push, in `push`'s checkout (`blocked` → report it);
 `newCommits` 0 with `pending` → step 4b (run `cq specs push` first). A `pending` with `newCommits` is
 named (`unknown`, with `reason`) and step 4b offered; then, either way, `next: return` → step 5, and
-step 2.
-**Done when:** the pending step is chosen, or there is none.
+step 2. Before a new version, name `newerTags` (maybe abandoned) and ask once;
+`autonomous` reports it.
+**Done when:** a step is chosen.
 
 ### 2. Read what accumulated, and ask "release or habit?" at exactly one
 ```bash
@@ -86,8 +87,7 @@ policy**: this is human judgment the command conducts, per
 runs from the primary checkout: exit 1 or 2 stops the release with the findings — the plan is never
 presented over a red bench. Its fixed cost and the cycle times go in the plan.
 
-**Draft the changelog entry.** With `CHANGELOG.md` holding no `## <version>`
-yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
+**Draft the entry.** With no `## <version>` yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
 prints the entry: `## Unreleased`, the new `changelog.d/` fragments and one line per merged PR. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
 paragraphs of the earlier entries are the model, the PR list the evidence — after step 3b, because
 `cq specs release` accepts a tree dirty with `CHANGELOG.md` alone. The entry is the release's one

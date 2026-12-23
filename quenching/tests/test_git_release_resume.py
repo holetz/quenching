@@ -15,7 +15,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_git_release_status as status
-from quenching.git import release
+from quenching.git import release, release_status
 from test_git_inventory import Flow, git
 
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
@@ -289,9 +289,75 @@ class ATagThatStayedBehind(status.Release):
         git(self.repo, "tag", "-a", "1.10.0", "-m", "release: 1.10.0")
         self.assertIn("git release push 1.10.0", self.publish()[1].get("push", ""))
 
-    def test_it_is_named_whatever_the_local_primary_points_at(self):
+    def foreign(self, tag: str) -> None:
+        """An annotated tag on a line the local primary does not contain, as an `upstream` fetch leaves."""
+        git(self.repo, "checkout", "-q", "-b", f"line-{tag}", "origin/main")
+        self.flow.write(f"{tag}.txt", "x\n")
+        self.flow.commit(f"line {tag}")
+        git(self.repo, "tag", "-a", tag, "-m", tag)
+        git(self.repo, "checkout", "-q", "main")
+
+    def test_a_foreign_tag_is_named_and_hides_nothing(self):
+        self.foreign("5.0.0")
+        self.foreign("0.4.0")
+        after, seen = self.publish()
+        self.assertEqual(("publish", "1.10.0", ["0.4.0", "5.0.0"]),
+                         (after, seen.get("unpushed"), seen.get("otherTags")))
+        self.assertIn("git release push 1.10.0", seen["push"])
+        git(self.repo, "push", "-q", "origin", "main", "1.10.0")
+        after, seen = self.publish()
+        self.assertEqual((None, None, ["0.4.0", "5.0.0"]), (after, seen.get("unpushed"), seen.get("otherTags")))
+
+    def test_an_upstream_tag_merged_into_the_primary_is_not_ours(self):
+        git(self.repo, "tag", "-d", "1.10.0")
         git(self.repo, "reset", "-q", "--hard", "origin/main")
-        self.assertEqual("1.10.0", self.publish()[1].get("unpushed"))
+        self.foreign("5.0.0")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge line", "line-5.0.0")
+        seen = self.publish()[1]
+        self.assertEqual((None, ["5.0.0"]), (seen.get("unpushed"), seen.get("otherTags")))
+
+    def test_a_rebase_leaves_the_pending_tag_marked_newer_than_any_published(self):
+        self.foreign("0.4.0")
+        self.move_the_remote()
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "rebase", "-q", "origin/main")
+        after, seen = self.publish()
+        self.assertEqual(("publish", None, ["0.4.0", "1.10.0"], ["1.10.0"]),   # next as without the tag
+                         (after, seen.get("unpushed"), seen.get("otherTags"), seen.get("newerTags")))
+        text = release_status._human(self.status())
+        self.assertIn("1.10.0 is newer than any published version; if it is an abandoned release of "
+                      "this repository, a person decides", text)
+        self.assertNotIn("0.4.0 is newer", text)
+
+    def test_the_tag_at_the_tip_wins_over_a_higher_one_behind_it(self):
+        git(self.repo, "tag", "-a", "3.0.0", "-m", "older line", "main~1")
+        self.flow.write("next.txt", "x\n")
+        self.flow.commit("release: 1.11.0")
+        git(self.repo, "tag", "-a", "1.11.0", "-m", "release: 1.11.0")
+        self.assertEqual("1.11.0", self.publish()[1].get("unpushed"))
+
+    def test_a_primary_the_tag_is_not_on_only_names_it(self):
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        for gone in (False, True):
+            with self.subTest(local_primary_gone=gone):
+                if gone:
+                    git(self.repo, "checkout", "-q", "develop")
+                    git(self.repo, "branch", "-q", "-D", "main")
+                after, seen = self.publish()
+                self.assertEqual((None, None, ["1.10.0"]),
+                                 (after, seen.get("unpushed"), seen.get("otherTags")))
+
+    def test_without_a_checkout_on_the_primary_only_commands_are_quoted(self):
+        self.move_the_remote()
+        for tip in (False, True):
+            with self.subTest(tag_on_tip=not tip):
+                git(self.repo, "checkout", "-q", "develop")
+                blocked = self.publish()[1]["blocked"]
+                for quoted in blocked.split("`")[1::2]:
+                    self.assertTrue(quoted.startswith(("git ", "cd ")), blocked)
+                self.assertIn("no checkout", blocked)
+                git(self.repo, "checkout", "-q", "main")
+                git(self.repo, "reset", "-q", "--hard", "1.10.0")
 
     def test_an_old_leftover_the_remote_history_holds_is_not_a_release_under_way(self):
         git(self.repo, "tag", "-d", "1.10.0")
