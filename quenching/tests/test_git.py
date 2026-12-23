@@ -1126,7 +1126,7 @@ class Audit(RepoCase):
                                    "  - template: /root.yml\n",
             "templates/steps.yml": "steps: []\n",
             "root.yml": "steps: []\n",
-            "other.yml": "steps: []\n"})
+            "other.yml": "note: x\n"})
         self.assertEqual(sorted(got), ["azure-pipelines.yml", "root.yml", "templates/build.yml",
                                        "templates/steps.yml"])
 
@@ -1178,7 +1178,7 @@ class Audit(RepoCase):
         got = self._ci_surface({
             "azure-pipelines-docs.yml": "extends:\n  template: templates/main.yml@self\n",
             "templates/main.yml": "steps:\n- template: other.yml@tools\n",
-            "templates/other.yml": "steps: []\n"})
+            "templates/other.yml": "note: x\n"})
         self.assertEqual(sorted(got), ["azure-pipelines-docs.yml", "templates/main.yml"])
 
     def test_grants_keep_a_nested_azure_pipelines_file_and_a_real_root(self):
@@ -1187,6 +1187,55 @@ class Audit(RepoCase):
         self._commit_file("azure-pipelines.yml", "steps: []\n", "root")
         self.assertEqual(sorted(g["path"] for g in self._grants()),
                          ["azure-pipelines.yml", "integrations/foo/assets/deep/x/azure-pipelines-prod.yaml"])
+
+    def test_grants_read_an_azure_pipeline_under_any_name_and_its_templates(self):
+        got = self._ci_surface({
+            "azure_pipelines/release/pipeline.yml": "trigger: none\nstages:\n- template: ../shared/deploy.yml\n",
+            "azure_pipelines/shared/deploy.yml": "stages:\n- template: tail.txt\n",
+            "azure_pipelines/shared/tail.txt": "stages: []\n",
+            ".azure/check.YAML": "steps:\n- script: x\n",
+            "deploy/compose.yml": "services: {}\n",
+            "deploy/pod.yaml": "apiVersion: v1\nkind: Pod\n",
+            "tail.txt": "note\n"})
+        self.assertEqual(sorted(got), [".azure/check.YAML", "azure_pipelines/release/pipeline.yml",
+                                       "azure_pipelines/shared/deploy.yml", "azure_pipelines/shared/tail.txt"])
+        self.assertEqual({entry for entry in map(str, got.values())}, {"('surface', ['x: y'])"})
+
+    def test_grants_read_an_azure_pipeline_the_branch_adds_empties_or_deletes(self):
+        for rel in ("ci/emptied.yml", "ci/gone.yml"):
+            self._commit_on_main(rel, "steps:\n- script: x\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/new.yml", "pr: [main]\n", "new")
+        self._commit_file("ci/emptied.yml", "title: x\n", "emptied")
+        _run(self.wt, "rm", "-q", "ci/gone.yml")
+        _run(self.wt, "commit", "-q", "-m", "gone")
+        got = {(g["path"], g["kind"]): g["added"] for g in self._grants()}
+        self.assertEqual(got, {
+            ("ci/new.yml", "surface"): ["pr: [main]"],
+            ("ci/emptied.yml", "surface"): ["title: x"],
+            ("ci/emptied.yml", "unknown"): ["(removed or rewritten lines)"],
+            ("ci/gone.yml", "unknown"): ["(deleted)"]})
+
+    def test_grants_say_so_when_a_yaml_may_be_an_azure_pipeline(self):
+        for rel, text in {"ci/vars.yml": "variables:\n  a: b\n", "ci/flow.yml": "{steps: []}\n",
+                          "ci/lint.yml": "extends: base\nrules: {}\n"}.items():
+            self._commit_file(rel, text, rel)
+        self.assertEqual(self._grants(), [
+            {"path": rel, "kind": "unknown", "added": ["(pipeline not ruled out)"]}
+            for rel in ("ci/flow.yml", "ci/vars.yml")])
+
+    def test_grants_follow_the_templates_of_more_pipelines_than_the_read_cap(self):
+        from quenching.git import audit
+        for n in range(4):
+            self._commit_on_main(f"many/p{n}.yml", f"steps:\n- template: t{n}.yml\n")
+            self._commit_on_main(f"many/t{n}.yml", "steps: []\n")
+        with mock.patch.object(audit, "CI_READS", 2):
+            errors: list = []
+            env = audit._inert_env(self.repo)
+            audit._ci_includes(self.repo, ("main",), env, errors, {})
+            found, unknown = audit._azure_by_content(self.repo, ("main",), [], env, errors, {})
+        self.assertEqual((errors, unknown), ([], set()))
+        self.assertEqual({path for _k, path in found}, {f"many/t{n}.yml" for n in range(4)})
 
     def test_grants_take_a_github_uses_of_the_root_as_the_whole_repository(self):
         got = self._ci_surface({
