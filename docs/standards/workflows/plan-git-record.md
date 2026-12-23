@@ -7,7 +7,7 @@ tags: [workflows, specs, git, commits, records]
 timestamp: 2026-12-22
 audience: both
 authority: background
-source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
+source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2750, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
 maintainer: quenching
 ---
 
@@ -22,15 +22,14 @@ standard is the contract they answer to.
 
 ## A record is written before the thing it describes, except the merge
 
-This is the rule the rest of the file follows from. A record pointing at a commit can be written
-before that commit when it names something already decided about it. A commit subject is chosen
-before the commit exists, so it lets the task checkbox and the task's code travel in one commit.
+This is the rule the rest of the file follows from. A record pointing at a commit names something
+already decided about it, and the task tick is written once that commit exists, so it carries the
+subject and sha git recorded.
 
 Two consequences follow:
 
-- **`/quenching-specs execute` ticks the box before committing**, so the checkbox travels inside the commit
-  that implements it — one task, one commit. A section boundary does not reset, recommit, or rewrite
-  those task commits.
+- **`/quenching-specs execute` ticks the task after its commit succeeds**, in the spec store — one
+  task, one commit. A section boundary does not reset, recommit, or rewrite those task commits.
 - **`/quenching-git merge` stamps `merge:` after the merge is confirmed**, in the spec store, so
   **nothing is ever committed to the base branch after the merge** and no record claims a merge that
   did not happen. One
@@ -77,13 +76,9 @@ grammar `files:` and `verify:` already use:
       subject: plan/session-tokens: 3.2 Validate the token
 ```
 
-Written mechanically by `cq specs task --check <id> --subject <line>` — never by string surgery —
-and **before** the task commit, after the task has been verified and self-reviewed:
-
-```bash
-cq specs task --spec <id> --check <id> --subject "<subject>"
-git add <the task's files> && git commit -m "<subject>"
-```
+Written mechanically, never by string surgery, **after** the task has been verified,
+self-reviewed and committed: by `cq git commit` itself (§One call commits and ticks), or by
+`cq specs task --check <id> --subject <line> --commit <sha>` on a commit that already exists.
 
 The task subject stays attached to the task's own commit throughout the run. It resolves by
 substring match with `git log --grep="<the recorded subject>" --fixed-strings` and is not changed
@@ -94,6 +89,28 @@ and one actionable task. The default subject is then derived from that spec id, 
 title under the governing convention; an explicit subject takes precedence. Missing or ambiguous
 context refuses rather than guessing from the staged diff, branch recency or task order. The
 existing-index, hook and no-rewrite rules remain unchanged.
+
+### One call commits and ticks
+
+`cq git commit --path <p> --spec <id> --task <t>` does, in this order: stage, commit, tick, and with
+`--renew` (CLI only) renew the spec's reservation. `--path` stages exactly the named paths, and the
+call refuses when the index already holds a staged path outside them. Whatever the tick would refuse
+(a spec that does not own the branch, an unknown or already checked task, a member spec's item, a
+piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
+is staged.
+
+| What failed | Exit | What is left |
+| --- | --- | --- |
+| a refusal before the commit | 2 | HEAD, the index and the task as they were |
+| git or a hook rejects the commit | 1 | HEAD and the task as they were; the index put back byte for byte |
+| HEAD moved some other way, or cannot be read (`head-unclear`) | 1 | nothing undone, nothing ticked; the payload says what HEAD was and is and how to look and tick (a rewritten subject under `--spec` carries `sha` and `retry`) |
+| the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks (and renews, under `--renew`) |
+| the reservation is another machine's (`not-holder`) | 1 | the commit and the tick |
+| anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` finishes what is missing |
+
+A commit that exists is never made again: the way out of every row after it is in the payload. No
+reservation to renew is not a failure, and a git error while renewing is reported in `claim` with
+exit 0.
 
 ### Legacy commit anchors remain readable
 
@@ -118,10 +135,21 @@ accepted together or alone by the same `task --check`; neither is a replacement 
 
 ### Where each form can fail
 
+Whether the call committed is read from HEAD before and after, not from `git commit` returning,
+and git runs with no environment or configuration of the call's own. Unmoved: nothing was committed
+and the index goes back. A commit on the same ref, with the old HEAD as first parent (every parent,
+in a merge) and the subject asked for, amended or not, is this call's. When only the subject differs
+after a `git commit` that succeeded, a hook rewrote it: a call without a task answers `ok` with
+`subjectMatches: false`; with one, the task stays unticked and the message names the call that ticks
+it. Anything else is `head-unclear`: another commit, a reset, a checkout, and any move of HEAD under
+a `git commit` that refused, whatever its subject. An interrupt after the
+commit answers as any other failure and exits 130. Known limit: a concurrent commit with the same
+parent and subject cannot be told apart.
+
 A `commit-msg` hook that **replaces** the subject outright breaks a subject-anchored link; substring
 matching survives every hook that merely *adds*, which is nearly all of them. `/quenching-specs execute`
 compares `git log -1 --format=%s` against what it recorded and **reports a mismatch as a finding,
-writing nothing** — correcting it after the commit would restore the ordering this contract removed.
+writing nothing** — a tick carrying a subject no commit holds would claim proof of nothing.
 A commit-anchored link has no equivalent subject mismatch, but a `--commit` write that fails (a
 refusal, or a local compare-and-swap on the git store's pending ref that kept losing, mid-way through
 recording it) must be **reported, never left implicit**: the commit exists either way, and a tick that

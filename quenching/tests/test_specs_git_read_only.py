@@ -107,6 +107,7 @@ STAMPS = {
                  ["pr", "merge", "--url", AZURE_URL, "--spec", "1"]],
     "pr record": [["pr", "record", "--spec", "1", "--head", "plan/1-x", "--number", "7",
                    "--url", URL]],
+    "commit": [["commit", "--subject", "x", "--spec", "1", "--task", "1.1"]],
     "window open": [["window", "open", "--spec", "1", "--specs", "2"]],
     "window close": [["window", "close", "--spec", "1"],
                      ["window", "close", "--abandon", "--reason", "r"]],

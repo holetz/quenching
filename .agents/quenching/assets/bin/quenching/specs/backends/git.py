@@ -330,6 +330,21 @@ class GitBackend(SpecBackend):
                            action=action)
         return out
 
+    def write_blocker(self) -> str | None:
+        """Also a pending ref this user cannot write: the local write is a ref update."""
+        why = super().write_blocker()
+        if why:
+            return why
+        code, out, _ = self._git("rev-parse", "--git-path", self.pending_ref)
+        if code != 0:
+            return None
+        folder = os.path.dirname(os.path.join(self.repo_root, out.decode("utf-8", "replace").strip()))
+        while not os.path.isdir(folder):
+            folder = os.path.dirname(folder)
+        if not os.access(folder, os.W_OK | os.X_OK):
+            return f"the specs store is not writable: {folder}"
+        return None
+
     def _fetch_source(self) -> str:
         if not self.mirror_dir:
             return self.remote
