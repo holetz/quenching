@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import contextvars
 import io
 import json
 import os
@@ -108,6 +109,14 @@ def dump(payload) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
+_TOOL_CALL = contextvars.ContextVar("quenching_tool_call", default=False)
+
+
+def in_tool_call() -> bool:
+    """A verb running for a tool call, which only an agent makes."""
+    return _TOOL_CALL.get()
+
+
 def dispatch(main, argv: list[str], stdin: str | None = None,
              cwd: str | None = None) -> tuple[int, str, str]:
     """`main(argv)` in this process: `(exit code, stdout, stderr)`.
@@ -122,6 +131,7 @@ def dispatch(main, argv: list[str], stdin: str | None = None,
     held_stdin, held_cwd = sys.stdin, os.getcwd()
     held_env = _drop_git_location()
     sys.stdin = io.StringIO(stdin or "")
+    token = _TOOL_CALL.set(True)
     try:
         if cwd is not None:
             os.chdir(cwd)
@@ -131,6 +141,7 @@ def dispatch(main, argv: list[str], stdin: str | None = None,
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else 2
     finally:
+        _TOOL_CALL.reset(token)
         sys.stdin = held_stdin
         os.chdir(held_cwd)
         os.environ.update(held_env)

@@ -443,6 +443,87 @@ class SharedBase(VerbFixture):
                          (code, said["code"], self.remote_tip()), said)
 
 
+# The shapes of a declaration that is no list of objects, and what the answer calls each.
+DECLARED = {"a number": 5, "a boolean": True, "an object": {"id": "o1"}, "a string": "o1",
+            "no object": ["o9", 7, None]}
+
+
+class DeclaredShapes(VerbFixture):
+    """`specs.okrs` and `specs.milestones` that are no list of objects: the setter writes the
+    element, leaves what was declared and says what it found."""
+
+    fresh = SharedBase.fresh
+    SETTERS = {"okrs": ("okr-set", "sp-okr-malformed", "okrs"),
+               "milestones": ("milestone-set", "sp-milestone-malformed", "milestones")}
+
+    def test_every_shape_is_written_around_left_in_place_and_said(self):
+        number = 0
+        for key, (verb, code, reader) in self.SETTERS.items():
+            for found, value in DECLARED.items():
+                number += 1
+                ident = f"x{number}"
+                with self.subTest((key, found)):
+                    GitBackend(self.path).update_config(lambda specs: {**specs, key: value})
+                    exit_, said = self.fresh(verb, ident, "--name", "n")
+                    self.assertEqual(0, exit_, said)
+                    self.assertIn(found, said["declared"])
+                    self.assertIn(f"specs.{key}", said["declared"])
+                    self.assertEqual(value, GitBackend(self.path).read_config()[key])
+                    self.assertIn(ident, [i["id"] for i in self.fresh(reader)[1][key]])
+                    self.assertIn(code, [f["code"] for f in self.fresh("doctor")[1]["findings"]])
+
+    def test_a_shape_declared_in_the_repository_file_is_said_too(self):
+        for number, (key, (verb, _, _)) in enumerate(self.SETTERS.items()):
+            with self.subTest(key):
+                path = self._repo(f"file{number}", {key: 5})
+                exit_, said = self.fresh(verb, f"f{number}", "--name", "n", root=path)
+                self.assertEqual(0, exit_, said)
+                self.assertIn(f"specs.{key}", said["declared"])
+
+    def test_the_mcp_answers_the_same(self):
+        GitBackend(self.path).update_config(lambda specs: {**specs, "okrs": 5})
+        failed, said = self.mcp("specs_write", "okr_set", okr="o1", name="n")
+        self.assertEqual((False, True), (failed, "a number" in said.get("declared", "")), said)
+
+    def test_a_value_that_stopped_being_a_list_after_the_read_is_not_written_over(self):
+        for number, (key, (verb, _, reader)) in enumerate(self.SETTERS.items()):
+            with self.subTest(key):
+                ident = f"y{number}"
+                GitBackend(self.path).update_config(
+                    lambda specs: {**specs, key: [{"id": ident, "name": "listed"}]})
+                self.fresh(reader)                       # this clone now holds the list
+                other = self._repo(f"other{number}", {})
+                GitBackend(other).update_config(lambda specs: {**specs, key: 5})
+                exit_, said = self.cli(verb, ident, "--name", "n")
+                self.assertEqual(0, exit_, said)
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                self.assertEqual(5, GitBackend(self.path).read_config()[key])
+
+    def test_a_list_that_became_a_number_refuses_an_old_format_milestone(self):
+        GitBackend(self.path).update_config(
+            lambda specs: {**specs, "milestones": [{"id": "old id", "name": "listed"}]})
+        self.fresh("milestones")
+        other = self._repo("old", {})
+        GitBackend(other).update_config(lambda specs: {**specs, "milestones": 5})
+        exit_, said = self.cli("milestone-set", "old id", "--name", "n")
+        self.assertEqual((2, "sp-milestone-malformed"), (exit_, said["code"]), said)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        self.assertEqual(5, GitBackend(self.path).read_config()["milestones"])
+
+    def test_a_malformed_history_in_the_entry_is_kept_and_does_not_break_the_write(self):
+        for number, bad in enumerate((5, True, "text", {"a": 1}, ["row", 3])):
+            with self.subTest(bad=bad):
+                ident = f"h{number}"
+                GitBackend(self.path).update_config(lambda specs: {**specs, "okrs": [
+                    {"id": ident, "name": "n", "history": bad}]})
+                exit_, said = self.fresh("okr-set", ident, "--name", "outro")
+                self.assertEqual(0, exit_, said)
+                self.assertIn(bad, [r["from"] for r in said["okr"]["history"]
+                                    if r["field"] == "history"], said)
+
+
 class Roles(unittest.TestCase):
     PEOPLE = [{"id": "ana", "roles": ["dev"]}]
 

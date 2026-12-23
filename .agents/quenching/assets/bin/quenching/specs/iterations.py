@@ -94,7 +94,11 @@ def with_elements(values: dict, held: list[dict], unreadable: list[str]) -> tupl
                              "of `specs.milestones`; the element is read. An older `cq` recreates "
                              "the entry: update every clone, then delete it", id=ident))
     if held:
-        values = {**values, "milestones": unite(values.get("milestones"), held)}
+        listed = values.get("milestones")
+        if listed is not None and not isinstance(listed, list):   # the union would hide it
+            issues.append(_issue("sp-milestone-malformed", "milestones",
+                                 "`milestones` must be a list of objects"))
+        values = {**values, "milestones": unite(listed, held)}
     return values, issues
 
 

@@ -369,11 +369,13 @@ class CompareAndSwap(GitStoreFixture):
 class Reading(GitStoreFixture):
     def test_a_fresh_fetch_cache_skips_the_fetch_and_an_expired_one_does_not(self):
         a_path = self.clone("a")
+        other = GitBackend(self.clone("b"))
+        other.create_spec("plans", canonical._case_doc())
         GitBackend(a_path).list_specs()
-        GitBackend(self.clone("b")).create_spec("plans", canonical._case_doc())
-        self.assertEqual([], GitBackend(a_path).list_specs())
+        other.create_spec("plans", canonical._case_doc())
+        self.assertEqual([1], [r["id"] for r in GitBackend(a_path).list_specs()])
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0):
-            self.assertEqual([1], [r["id"] for r in GitBackend(a_path).list_specs()])
+            self.assertEqual([1, 2], [r["id"] for r in GitBackend(a_path).list_specs()])
 
     def _fetch_with_failures(self, errors):
         """`_fetch` on a clone whose fetch spawns fail with `errors` in order, then pass. The remote

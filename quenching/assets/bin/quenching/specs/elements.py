@@ -94,14 +94,46 @@ def _moves(field: str, old, new) -> list[tuple]:
     return moves
 
 
+_JSON_TYPES = {bool: "a boolean", int: "a number", float: "a number", str: "a string",
+               dict: "an object"}
+
+
+def declared_problem(key: str, value) -> str | None:
+    """What a write found in `specs.<key>` that is no list of objects, or None. It names the type,
+    never the value."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        return (f"`specs.{key}` is {_JSON_TYPES.get(type(value), 'no list')}, not a list of "
+                "objects: it was left as it is")
+    odd = sum(not isinstance(item, dict) for item in value)
+    return f"`specs.{key}` holds {odd} item(s) that are no object: they were left as they are" \
+        if odd else None
+
+
+def _history(value) -> tuple[list, object]:
+    """`(rows, rest)` of a stored `history`: its rows, and what is no row (the whole value when
+    it is no list, the odd items of one) for the writer to record, or None."""
+    if value in (None, "", []):
+        return [], None
+    if not isinstance(value, list):
+        return [], value
+    rows = [row for row in value if isinstance(row, dict)]
+    return rows, value if len(rows) < len(value) else None
+
+
 def revise(before: dict, changes: dict, *, at: str, actor: str | None, agent: bool,
            why: str | None = None) -> tuple[dict, dict]:
     """`(element, replaced)`: `before` with `changes` applied (None clears a field), one history
     row per field whose value really changes, and the previous value of each field that held one.
     """
     out = dict(before)
-    history = list(out.get("history") or [])
+    history, rest = _history(out.pop("history", None))
     replaced: dict = {}
+    if rest is not None:
+        replaced["history"] = rest
+        history.append({"at": at, "actor": actor, "agent": agent, "field": "history",
+                        "from": rest, "to": None, "why": "it was no list of history rows"})
     for field, value in changes.items():
         old = before.get(field)
         if old == value:
@@ -124,19 +156,25 @@ def absorb(element: dict, entries: list[dict], *, at: str, actor: str | None,
            agent: bool) -> tuple[dict, dict]:
     """`(element, discarded)` for a write that drops the configuration `entries` of an element:
     the element wins, and each value of an entry that differs from it gets a history row
-    (`from` the entry's, `to` the element's). `discarded` is field -> those values."""
+    (`from` the entry's, `to` the element's). The history rows of an entry join the element's,
+    without repeats and in date order; what in it is no row is discarded like a value.
+    `discarded` is field -> those values."""
     discarded: dict[str, list] = {}
+    rows: list = []
     for entry in entries:
-        for k, v in entry.items():
-            if k not in ("id", "history") and v not in (None, "", []) and v != element.get(k) \
-                    and v not in discarded.get(k, []):
+        held, rest = _history(entry.get("history"))
+        rows += held
+        differing = [(k, v) for k, v in entry.items()
+                     if k not in ("id", "history") and v != element.get(k)]
+        for k, v in [*differing, ("history", rest)]:
+            if v not in (None, "", []) and v not in discarded.get(k, []):
                 discarded.setdefault(k, []).append(v)
-    if not discarded:
-        return element, {}
-    rows = [{"at": at, "actor": actor, "agent": agent, "field": k, "from": v,
-             "to": element.get(k), "why": "configuration entry dropped, the element wins"}
-            for k, values in discarded.items() for v in values]
-    return {**element, "history": [*(element.get("history") or []), *rows]}, discarded
+    history = _union(element.get("history"), rows)
+    history += [{"at": at, "actor": actor, "agent": agent, "field": k, "from": v,
+                 "to": None if k == "history" else element.get(k),
+                 "why": "configuration entry dropped, the element wins"}
+                for k, values in discarded.items() for v in values]
+    return ({**element, "history": history} if history else element), discarded
 
 
 def _union(*histories) -> list:
