@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-STEP_LINK = re.compile(r"^Run it from \[step \d+\]\(\.agents/skills/quenching-specs/references/(specs-[a-z]+/step-[^)]+)\), read whole\.\n", re.M)
+STEP_LINK = re.compile(r"^Run it from \[step \d+\]\(\.agents/skills/quenching-(?:specs|git)/references/((?:specs-[a-z]+|[a-z-]+-stages)/step-[^)]+)\), read whole\.\n", re.M)
 
 
 def flow_text(index: Path) -> str:

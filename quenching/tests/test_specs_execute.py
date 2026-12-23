@@ -389,8 +389,8 @@ class TaskExecutionContractTests(unittest.TestCase):
         # Structure: the epic authorization heading exists, its read call validates, both
         # grant checks cite it, and no new bash grant is added to the tools line.
         self.assertIn("Epic authorization (checks 9 and 10)", heading_titles(raw))
-        assert_tool_call(self, verifier, "specs_read", verb="show",
-                         contains=("spec=<epic>", "full=true"))
+        assert_tool_call(self, verifier, "specs_read", verb="section",
+                         contains=("spec=<epic>", 'heading="Design"'))
         self.assertEqual(verifier.count("(§Epic authorization)"), 2)
         head = raw.split("---")[1]
         self.assertNotIn("cq specs section", head)

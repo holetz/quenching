@@ -300,7 +300,7 @@ class PullRequestPayload(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.command = PR_CREATE.read_text(encoding="utf-8")
+        cls.command = flow_text(PR_CREATE)
         cls.payload_step = workflow_steps(PR_CREATE)[2]["body"]
 
     def test_spec_payload_names_the_canonical_sections_in_order(self):
