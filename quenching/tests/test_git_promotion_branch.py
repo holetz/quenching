@@ -78,6 +78,29 @@ class PromotionBranch(unittest.TestCase):
             self.promote(["101"], name="promo/2")
         self.assertEqual(ctx.exception.err["code"], "git-promotion-dirty")
 
+    def test_the_cli_refuses_an_absent_spec_and_a_branch_with_nothing_to_open(self):
+        self.flow.declare(SELECTIVE)
+        git(self.repo, "add", ".agents")
+        self.flow.commit("config")
+        self.flow.push()
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.spec("plan/102-b", {"b.txt": "b\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"], trailer=False)
+        self.flow.hotfix({"b.txt": "b\n", "o.txt": "o\n"})   # 102's content, in another patch
+        self.flow.back_merge()
+        cases = [("101", "git-promotion-unknown-spec", "equal patch"),
+                 ("102", "git-promotion-nothing-to-apply", "no PR")]
+        for spec, code, said in cases:
+            with self.subTest(code=code):
+                proc = subprocess.run(
+                    [sys.executable, CQ, "git", "promotion-branch", "--specs", spec,
+                     "--name", f"promo/{spec}", "--json"],
+                    cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+                out = json.loads(proc.stdout)
+                self.assertEqual((proc.returncode, out["code"]), (2, code), out)
+                self.assertIn(said, out["remedy"])
+
     def test_a_source_conflict_stops_and_resume_keeps_the_hotfix(self):
         a = self.flow.spec("plan/101-a", {"app.txt": "one\nfeature\n"})
         self.flow.hotfix({"app.txt": "one\nhotfix\n"})

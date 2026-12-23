@@ -25,6 +25,9 @@ A conflict on a source file stops the run (`git-promotion-conflict`) with the fi
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
 kept — stages it and reruns with `--resume`.
 
+A run that leaves the branch with no commit over the primary is refused by the command
+(`git-promotion-nothing-to-apply`): there is no PR to open.
+
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
 
@@ -41,6 +44,9 @@ from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_invento
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
+_ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary, by "
+                  "the trailer or by an equal patch, even if the primary undid it since; to bring it "
+                  "again, cherry-pick it on a branch cut from the primary and open its PR")
 
 
 class PromotionStop(Exception):
@@ -374,7 +380,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         held = [reverted_text(row) for row in inventory["reverted"] if row["spec"] in unknown]
         raise _stop("git-promotion-unknown-spec",
                     "every --specs id must be listed by `cq git inventory`",
-                    unknown=unknown, listed=list(listed), **({"remedy": "; ".join(held)} if held else {}))
+                    unknown=unknown, listed=list(listed), remedy="; ".join(held) or _ABSENT_REMEDY)
     rows = [row for row in inventory["specs"] if row["spec"] in wanted]
     order = sorted((c["at"], c["sha"], row["spec"]) for row in reversed(rows) for c in row["commits"])
     todo = {sha: spec for _, sha, spec in order}
@@ -423,6 +429,13 @@ def cmd_promotion_branch(args) -> int:
     try:
         flow = branch_flow(top, cfg, remote=args.remote)
         payload = promote(top, cfg, flow, specs, args.name, args.remote, args.resume)
+        if not _out(top, "rev-list", "--max-count=1", f"{payload['base']}..{payload['branch']}").strip():
+            raise _stop("git-promotion-nothing-to-apply",
+                        "every copy came out empty: the primary already has what these specs write, "
+                        "and the branch has no commit to open a PR from", branch=payload["branch"],
+                        skipped=payload["skipped"],
+                        remedy="open no PR and stamp nothing; compare the specs with the primary and "
+                               "delete the branch")
     except PromotionStop as exc:
         return refuse({k: v for k, v in exc.err.items() if k != "exit"}, args.json, [])   # with the remedy
     except (GitFlowRefusal, InventoryRefusal) as exc:
