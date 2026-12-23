@@ -397,7 +397,7 @@ stands when any of these holds:
 Otherwise `promote` refuses and `reconcile` lists the spec as `needs-human`, both naming the ways out:
 merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a squash retitled in the
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
-confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`.
+confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot> --spec <id>`.
 
 **An archived spec with no `outcome` receives it from `promote` alone** (spec 2743): `cq specs
 promote <id> --outcome done|abandoned` writes that field, without moving the spec or touching another

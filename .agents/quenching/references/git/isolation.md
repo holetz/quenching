@@ -143,9 +143,16 @@ after the merge — detached at the remote base and re-locked as free under `que
 - A slot is released only clean: a dirty tree, or ignored content no `shared.regenerablePaths`
   entry covers, keeps it held — nothing of one spec leaks into the next, and nothing is committed or
   discarded to free it.
-- A release names what it gives back: `branch` and `spec` are what the slot must still hold, and
-  the check and the detach run under the same pool mutex `acquire` claims under. A slot another
-  session took meanwhile is refused `git-worktree-release-holder-changed` and left as it is.
+- A release names what it gives back: `spec` must be what the slot's lock names, and `branch` what
+  the slot carries. A `spec` the lock does not name, or a slot that changed while the release ran, is
+  refused `git-worktree-release-holder-changed`; the check and the detach run under the same pool
+  mutex `acquire` claims under.
+- With neither `spec` nor `branch`, a slot another live session holds is refused
+  `git-worktree-release-held`, naming the holder. The caller's own session (`session`), a dead one, a
+  lock naming no session and a lock quenching did not write are released as asked. A session is
+  dead when Claude Code no longer lists it, or OpenCode wrote nothing for it in an hour; where
+  neither answers, a lock older than an hour. `force` (`--force`) releases whoever holds the slot.
+  Claude Code sub-agents share their parent's session id, so a flow always passes `spec` or `branch`.
 - Only slots count. A worktree under any other name — cut before slots, or by the harness — is
   listed and never counted, never taken; a merged one is removed with `retire`.
 

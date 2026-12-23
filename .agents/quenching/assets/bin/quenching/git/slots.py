@@ -31,6 +31,7 @@ from quenching.common.identity import NONE, current_session
 from quenching.common.links import _linked_part
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
+from quenching.git import liveness
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -444,7 +445,9 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
 def _holders(view: dict) -> list[dict]:
     return [{"slot": s["n"], "path": s["path"], "branch": s["branch"],
              **(s["holder"] or {"lock": s["locked"]}),
-             "release": shell_line(["cq", "git", "worktree", "release", "--path", s["path"]])}
+             "release": shell_line(["cq", "git", "worktree", "release", "--path", s["path"],
+                                    *(["--spec", spec] if (spec := (s["holder"] or {}).get(
+                                        "spec", "")).isdigit() else [])])}
             for s in view["slots"] if s["state"] == "held"]
 
 
@@ -919,8 +922,8 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
 
 def _holder_changed(cwd: str, seen: dict, args) -> str | None:
     """Why the slot no longer is the one this release was asked to give back, read fresh under
-    the pool mutex: its lock or branch moved since `seen`, or it does not match the `--branch` /
-    `--spec` the caller expects. None when it still is."""
+    the pool mutex: its lock or branch moved since `seen`, or it does not hold the `--branch`
+    the caller expects. None when it still is."""
     want = os.path.realpath(seen["path"])
     now = next((s for s in survey(cwd)["slots"] if os.path.realpath(s["path"]) == want), None)
     if now is None:
@@ -929,16 +932,47 @@ def _holder_changed(cwd: str, seen: dict, args) -> str | None:
         return f"its lock or branch changed since it was read (now {now['branch'] or 'detached'})"
     if args.path and args.branch and now["branch"] != args.branch:
         return f"it holds {now['branch'] or 'no branch'}, not the expected {args.branch}"
-    expected = getattr(args, "spec", None)
-    holder = now["holder"]
-    if expected and holder and holder["spec"] != str(expected):
-        return f"its lock names {holder['spec']}, not the expected {expected}"
     return None
+
+
+def _not_the_callers(slot: dict, args) -> dict | None:
+    """The refusal for a slot the caller has shown no claim to, else None.
+
+    `--spec` must be what the lock names.
+    Without it, `--branch` matching the slot is the proof; with neither, only a live session
+    other than the caller's keeps the slot. A lock naming no session protects nothing, and
+    `--force` passes every check."""
+    holder = slot.get("holder")
+    if getattr(args, "force", False) or not holder:
+        return None
+    expected = getattr(args, "spec", None)
+    who = (f"spec {holder['spec']}, session {holder['session'] or NONE} on "
+           f"{holder['host'] or 'an unnamed host'} since {holder['date'] or 'an unknown time'}")
+    refusal = {"path": slot["path"], "slot": slot["n"], "holder": holder}
+    if expected:
+        # `--branch` beside it also admits the lock a rebase took under the branch's name.
+        if holder["spec"] == str(expected) \
+                or (holder["spec"] == slot["branch"] == args.branch):
+            return None
+        return {**refusal, "code": "git-worktree-release-holder-changed",
+                "message": f"{slot['path']} is held by {who}, not by the expected spec "
+                           f"{expected}; it is left as it is (`--force` releases it anyway)"}
+    if args.branch and slot["branch"] == args.branch:
+        return None
+    session = holder.get("session")
+    if not session or session == NONE \
+            or session == current_session(getattr(args, "session", None)) \
+            or not liveness.is_live(holder, RECENT_LOCK_MINUTES, _lock_is_recent):
+        return None
+    return {**refusal, "code": "git-worktree-release-held",
+            "message": f"{slot['path']} is held by {who}, a live session; it is left as it is. "
+                       "If that is the work you mean to release, pass `--spec` with its spec; "
+                       "`--force` releases it whoever holds it"}
 
 
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
-    when merged.
+    when merged. A slot the caller shows no claim to is refused (`_not_the_callers`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
     held (exit 1): nothing of one spec may leak into the next, and nothing is committed or
@@ -957,6 +991,9 @@ def release(args) -> int:
                       args.json)
     slot = match[0]
     path, branch = slot["path"], slot["branch"]
+    held = _not_the_callers(slot, args)
+    if held:
+        return refuse(held, args.json)
     base = _strip_remote(args.base, args.remote) if args.base else _default_base(cwd, args.remote)
     if not _branch_ok(cwd, base) or not _branch_ok(cwd, args.remote):
         return refuse({"code": "git-worktree-ref-invalid",
@@ -991,6 +1028,11 @@ def release(args) -> int:
                 return refuse({"code": "git-worktree-release-holder-changed", "path": path,
                                "slot": slot["n"], "message": f"{path}: {changed}; the slot "
                                "belongs to another holder now and is left as it is"}, args.json)
+            # Judged again under the mutex every taker locks through, on the lock just
+            # proved unchanged: no `acquire` lands between this check and the release.
+            held = _not_the_callers(slot, args)
+            if held:
+                return refuse(held, args.json)
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))

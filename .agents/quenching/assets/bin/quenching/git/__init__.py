@@ -177,8 +177,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="add/retire: the remote whose base is fetched (default: origin); a remote "
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
-                    help="acquire/add: stamp this spec's `branch` record (base, work) once the "
-                         "worktree is taken; refused before any write when the spec does not own --branch")
+                    help="acquire/add/release: the spec taking the worktree, or the one the slot "
+                         "given back must hold. acquire/add stamp its `branch` record; refused before any write when the spec does not own --branch")
     sp.add_argument("--allow-open-deps", action="store_true", dest="allow_open_deps",
                     help="acquire: go on past an open `dependsOn`; needs --reason")
     sp.add_argument("--reason", metavar="TEXT",
@@ -190,8 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
     sp.add_argument("--session", metavar="ID",
-                    help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
-                         "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
+                    help="acquire/release: the caller's session (default $OPENCODE_SESSION_ID "
+                         "or $CLAUDE_CODE_SESSION_ID; MCP: pass it)")
+    sp.add_argument("--force", action="store_true",
+                    help="release: give the slot back whoever holds it")
     sp.add_argument("--no-setup", action="store_true",
                     help="acquire/adopt/add: skip the declared `worktreeSetup` (default: it runs "
                          "once, after the link)")
