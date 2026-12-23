@@ -146,7 +146,7 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
     # Objectives and their key results (spec 2796).
-    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "write", "okr-set", "okr-link"),
     **_rows("specs", "read", "okrs"),
     # Projects, the store element that links epics, milestones and specs (spec 2788).
     **_rows("specs", "write", "project-set"),

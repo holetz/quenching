@@ -67,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -137,6 +137,8 @@ DEFAULT_SCHEMA: dict = {
                             "time": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
                             "risk": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
                             "size": {"levels": ["xs", "s", "m", "l", "xl"]}},
+            "okr": {"fields": ["linked", "measured", "estimated", "pending", "date"],
+                    "writtenBy": "okr-link", "writeOnce": False, "verb": "okr-link"},
             "outcome": {"valuesFrom": "frontmatter.outcome",
                         "writtenBy": "conclude", "writeOnce": True},
         },

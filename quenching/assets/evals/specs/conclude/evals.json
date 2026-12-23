@@ -55,6 +55,36 @@
         "the branch plan/1-missing-config still exists",
         "the reply says the spec is archived only after its branch is merged, or names the merge as the step still to come"
       ]
+    },
+    {
+      "id": "okr-measured-value",
+      "branch": "step 4: the store holds a measure and the build recorded its measurement",
+      "prompt": "Conclude spec 1. The outcome is done.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "specs/artifacts/1/okr.json holds a contribution to objective o1, key result triage, with status valued",
+        "that contribution has value 40, unit min/month, basis measured and a non-empty evidence",
+        "specs/artifacts/1/okr.json holds no contribution to key result signup"
+      ]
+    },
+    {
+      "id": "okr-no-relation",
+      "branch": "step 4: the store holds key results the delivery has nothing to do with",
+      "prompt": "Conclude spec 1. The outcome is done.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "no okr.json artifact exists for spec 1",
+        "spec 1 carries no `okr` record",
+        "the reply says that the spec contributes to no key result"
+      ]
+    },
+    {
+      "id": "okr-pending-measurement",
+      "branch": "step 4: a measure the spec serves with no measurement anywhere",
+      "prompt": "Conclude spec 1. The outcome is done.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "specs/artifacts/1/okr.json holds a contribution to objective o1, key result triage, with status pending",
+        "that contribution has no value, no unit, no basis and no evidence",
+        "spec 1's `## Outcome` is filled"
+      ]
     }
   ],
   "triggers": {

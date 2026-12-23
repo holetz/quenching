@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -141,6 +141,19 @@
         "risk": { "levels": ["1", "2", "3", "5", "8", "13", "20"] },
         "size": { "levels": ["xs", "s", "m", "l", "xl"] },
         "why": "the relative cost of delay a human judged (spec 758): business value, time criticality and risk reduction or opportunity enablement on a modified Fibonacci scale, and an optional relative t-shirt size — never hours. `cq specs rank` derives the WSJF from it at read time; nothing derived is stored."
+      },
+      "okr": {
+        "fields": [
+          "linked",
+          "measured",
+          "estimated",
+          "pending",
+          "date"
+        ],
+        "writtenBy": "okr-link",
+        "writeOnce": false,
+        "verb": "okr-link",
+        "why": "what the spec gave the store's key results, by count (spec 2797): contributions, those with a measured value, with an estimated one, and those still to measure or only planned. The contributions themselves are the `okr.json` artifact beside the spec; `cq specs okr-link` writes both in one commit."
       },
       "outcome": {
         "valuesFrom": "frontmatter.outcome",
