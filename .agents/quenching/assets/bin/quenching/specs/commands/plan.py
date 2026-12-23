@@ -20,7 +20,7 @@ from quenching.specs.contract import CONTRACTS, envelope
 from quenching.common.config import config_name
 from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import revise, valid_id
+from quenching.specs.elements import absorb, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
@@ -331,14 +331,19 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
             if remove:
                 return None, without
-            before = current
-            if before is None and entry is not None:
-                before = {k: v for k, v in entry.items() if v not in (None, "", [])}
-                before["id"] = ident
-                if "doneWhen" in before:
-                    before["doneWhen"] = done_when(before["doneWhen"])
+            before, listed_as = current, None
+            if entry is not None:
+                listed_as = {k: v for k, v in entry.items() if v not in (None, "", [])}
+                listed_as["id"] = ident
+                if "doneWhen" in listed_as:
+                    listed_as["doneWhen"] = done_when(listed_as["doneWhen"])
+            if before is None:
+                before = listed_as
             item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at,
                                     actor=author, agent=agent, why=why)
+            if current is not None and listed_as is not None:
+                item, discarded = absorb(item, listed_as, at=at, actor=author, agent=agent)
+                replaced = {**discarded, **replaced}
             said.update(created=before is None, replaced=replaced)
             if current is None and entry is not None and item == before:
                 return None, None          # nothing changes: the entry stays where it is

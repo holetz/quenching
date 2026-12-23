@@ -21,6 +21,7 @@ from quenching.specs import elements
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 from quenching.specs.config import load_config
 
@@ -72,6 +73,18 @@ class Rules(unittest.TestCase):
                          elements.unite(entries, held))
         self.assertEqual(["r1"], elements.shadowed(entries, held))
         self.assertEqual("broken", elements.unite("broken", []))
+
+    def test_dropping_the_entry_keeps_the_values_the_element_overrides(self):
+        element = {"id": "r1", "due": "2", "name": "n"}
+        entry = {"id": "r1", "due": "1", "name": "n", "owner": "bo", "team": ""}
+        kept, discarded = elements.absorb(element, entry, at="t", actor="ana", agent=False)
+        self.assertEqual({"due": "1", "owner": "bo"}, discarded)
+        self.assertEqual([("due", "1", "2"), ("owner", "bo", None)],
+                         [(r["field"], r["from"], r["to"]) for r in kept["history"]])
+        self.assertEqual("2", kept["due"])
+        self.assertEqual((element, {}),
+                         elements.absorb(element, {"id": "r1", "due": "2"}, at="t",
+                                         actor="ana", agent=False))
 
     def test_a_store_without_elements_refuses(self):
         with self.assertRaises(BackendRefusal) as caught:
@@ -179,6 +192,20 @@ class Reads(store.GitStoreFixture):
         rows = {row["key"]: row for row in effective(path)["values"]}
         self.assertEqual(("branch", "2027-05-05"), (rows["specs.milestones"]["source"],
                                                     rows["specs.milestones"]["value"][0]["due"]))
+
+    def test_a_write_records_what_it_discards_from_a_recreated_entry(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-05-05")
+        GitBackend(path).update_config(
+            lambda specs: {**specs, "milestones": [{"id": "r1", "due": "2027-09-09"}]})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.main(["--root", path, "milestone-set", "r1", "--name", "M", "--json"])
+        said = json.loads(out.getvalue())
+        self.assertEqual((0, "2027-09-09"), (code, said["replaced"]["due"]))
+        held = _read(GitBackend(path))
+        self.assertEqual("2027-05-05", held["due"])
+        self.assertIn(("due", "2027-09-09", "2027-05-05"),
+                      [(r["field"], r["from"], r["to"]) for r in held["history"]])
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

@@ -87,6 +87,21 @@ def revise(before: dict, changes: dict, *, at: str, actor: str | None, agent: bo
     return out, replaced
 
 
+def absorb(element: dict, entry: dict, *, at: str, actor: str | None,
+           agent: bool) -> tuple[dict, dict]:
+    """`(element, discarded)` for a write that drops the configuration `entry` of an element:
+    the element wins, and each value of the entry that differs from it gets a history row
+    (`from` the entry's, `to` the element's)."""
+    discarded = {k: v for k, v in entry.items()
+                 if k not in ("id", "history") and v not in (None, "", []) and v != element.get(k)}
+    if not discarded:
+        return element, {}
+    rows = [{"at": at, "actor": actor, "agent": agent, "field": k, "from": v,
+             "to": element.get(k), "why": "configuration entry dropped, the element wins"}
+            for k, v in discarded.items()]
+    return {**element, "history": [*(element.get("history") or []), *rows]}, discarded
+
+
 def _union(*histories) -> list:
     rows: dict[str, object] = {}
     for history in histories:
