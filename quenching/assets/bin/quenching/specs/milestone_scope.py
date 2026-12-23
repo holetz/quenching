@@ -5,8 +5,9 @@ epics to the stories, and follows `dependsOn` and the composites' `after:` trans
 node reached carries why it is there: `via` (`direct`, `feature`, `epic` or `dependency`, in
 that precedence) and `because` (the id of the feature, epic or spec that asks for it, empty when
 direct). A project is walked from its epics and
-loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered; the walk still goes through
-an abandoned feature, whose stories keep their own state. Only stories are
+loose specs the same way, then takes what its milestones ask for. A spec abandoned is outside the scope: it can no longer be delivered; a walk that reaches an abandoned
+feature through a composite still goes into its stories, while a link on that feature itself brings
+nothing. Only stories are
 counted; a feature or an epic is a reason. Pure derivation over the documents the caller read,
 with a `visited` set, so a cycle never stops a read."""
 from __future__ import annotations
@@ -59,7 +60,7 @@ class ScopeIndex:
         info = self.infos[key]
         return info.get("phase") == "archive" and not is_done(info.get("frontmatter") or {})
 
-    def _passes(self, key: str) -> bool:
+    def passes(self, key: str) -> bool:
         """An abandoned feature: outside the scope itself, with the stories it lists inside."""
         info = self.infos.get(key)
         return (info is not None and key in self.members
@@ -87,11 +88,11 @@ class ScopeIndex:
                 for member in self.members.get(queue.pop(0), []):
                     if put(member, via, because):
                         queue.append(member)
-                    elif self._passes(member) and member not in passed:
+                    elif self.passes(member) and member not in passed:
                         passed.add(member)
                         queue.append(member)
 
-        seeds = [s for s in seeds if put(s, "direct", "") or self._passes(s)]
+        seeds = [s for s in seeds if put(s, "direct", "")]
         for seed in seeds:
             if seed in self.members:
                 level = presentation_level(self.infos[seed])

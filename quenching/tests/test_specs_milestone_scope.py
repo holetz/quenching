@@ -114,9 +114,8 @@ class TheScope(Store):
         self.backend.create_spec("plans", doc("kept"))
         self.backend.create_spec("archive", doc("given up", "milestone: near\noutcome: abandoned",
                                                 "- [ ] S1 Kept — spec: #8"))
-        self.assertEqual(("feature", "9"), self.scope("near")[8])
-        self.assertNotIn(9, self.scope("near"))
-        self.write(9, "milestone: near\n", "")
+        self.assertFalse({8, 9} & set(self.scope("near")), "its own link brings nothing")
+        self.assertEqual({}, load_scope(self.backend, load_config(self.root)).for_spec(8))
         self.write(3, "spec: #4", "spec: #4\n- [ ] S2 Two — spec: #9")
         self.assertEqual(("feature", "3"), self.scope("near")[8])
 

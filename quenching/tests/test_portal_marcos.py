@@ -366,6 +366,12 @@ class Abandoned(MarcosCase):
         self.close(self.story, "done")
         self.close(self.feature, "abandoned")
 
+        own = {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]}
+        self.assertFalse({self.story, live} & own, "the abandoned feature's own link brings nothing")
+        self.assertEqual(self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"],
+                         self.cli("milestones", "primeiro")["totals"])
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
         answer = self.cli("milestones", "primeiro")
         rows = {str(r["id"]) for r in answer["specs"]}
         self.assertLessEqual({self.story, live}, rows)
