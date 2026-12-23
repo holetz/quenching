@@ -75,6 +75,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
     Output that is not one JSON object is the refusal `sp-portal-verb`."""
     from quenching.specs.commands.cli import main
+    from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
     with _STDIO:
         reset_listing_cache()   # what another process wrote since the last verb is seen
@@ -93,7 +94,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         sys.stdin = io.StringIO(stdin or "")
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                    members.recording() as foreign:
+                    muted(), members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
