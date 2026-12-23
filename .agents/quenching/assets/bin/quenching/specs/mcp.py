@@ -1077,7 +1077,7 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
             from quenching.mcp import catalog   # lazy: the catalog imports this module
             args = catalog.canonical(SYNONYMS[name], args)
         _reject_unknown(schema, args)
-        root = server.call_root(args, root)
+        root = server.call_root(args, root, repository=True)
         argv = build(args)
         body = stdin(args) if stdin else None
         question = gate(args) if gate else None
