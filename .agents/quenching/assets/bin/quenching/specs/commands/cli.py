@@ -26,7 +26,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, said_store_read
 from quenching.specs import roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
@@ -960,30 +960,32 @@ def main(argv: list[str]) -> int:
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
     overridden = False
-    try:
-        # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
-        warning, refusal = roles.guard(args.cmd, args, root)
-        if refusal:
-            return out.emit_err(args.json, refusal)
-        out.roles = warning
-        if warning and warning["why"] == "override":
-            from quenching.specs import activity
-            activity.set_override({"role": warning["role"], "reason": warning["reason"]})
-            overridden = True
-        return DISPATCH[args.cmd](args, root, out)
-    except BackendRefusal as e:
-        # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
-        # fail in the middle of a primitive that has no error channel, and the contract is
-        # a legible refusal and never a traceback — so the failure is raised where it
-        # happens, carrying the message already built, and converted exactly once here.
-        return out.emit_err(args.json, e.err)
-    except UnclosedFence as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    except RecordNotReadBack as e:
-        return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
-                                        "key": e.key, "message": str(e)})
-    finally:
-        if overridden:
-            from quenching.specs import activity
-            activity.set_override(None)
+    # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
+    with said_store_read(root, args.json and args.cmd != "mcp"):
+        try:
+            # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
+            warning, refusal = roles.guard(args.cmd, args, root)
+            if refusal:
+                return out.emit_err(args.json, refusal)
+            out.roles = warning
+            if warning and warning["why"] == "override":
+                from quenching.specs import activity
+                activity.set_override({"role": warning["role"], "reason": warning["reason"]})
+                overridden = True
+            return DISPATCH[args.cmd](args, root, out)
+        except BackendRefusal as e:
+            # THE ONE PLACE A TRANSPORT FAILURE BECOMES AN EXIT CODE. An external backend can
+            # fail in the middle of a primitive that has no error channel, and the contract is
+            # a legible refusal and never a traceback — so the failure is raised where it
+            # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except UnclosedFence as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        except RecordNotReadBack as e:
+            return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
+                                            "key": e.key, "message": str(e)})
+        finally:
+            if overridden:
+                from quenching.specs import activity
+                activity.set_override(None)
