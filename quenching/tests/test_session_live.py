@@ -429,10 +429,6 @@ class ForeignQuestionTest(unittest.TestCase):
                 self.assertEqual(set(self._rows(self.repo)), {"own", "sub", "tree", "nested", "other"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AliveWindows(unittest.TestCase):
     """`_alive_nt` sem tocar em kernel32: uma API falsa decide cada desfecho."""
 
@@ -469,3 +465,7 @@ class AliveWindows(unittest.TestCase):
 
     def test_falha_ao_ler_o_codigo_conta_como_vivo(self):
         self.assertTrue(live._alive_nt(123, self.Api(code=None)))  # noqa: SLF001
+
+
+if __name__ == "__main__":
+    unittest.main()

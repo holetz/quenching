@@ -66,10 +66,6 @@ class Folding(unittest.TestCase):
         self.assertIn("differs", err)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RootOption(unittest.TestCase):
     """`--root` after the verb: `status`, `show` and `section` read that repository from any cwd."""
 
@@ -180,3 +176,7 @@ class IdWithSeveralPositionals(unittest.TestCase):
     def test_a_digits_only_text_takes_the_explicit_form(self):
         args = folded("discover", "6", "5")
         self.assertEqual((args.spec, args.text), ("6", "5"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -185,3 +185,7 @@ class TheFlowsThatReadTheDoctor(unittest.TestCase):
                          contains=('detail="testModules"', "offset="))
         assert_tool_call(self, align, "proof_read", verb="inventory")
         self.assertIn("`testModulesByLayer`", align)
+
+
+if __name__ == "__main__":
+    unittest.main()

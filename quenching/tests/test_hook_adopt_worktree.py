@@ -115,3 +115,7 @@ class TheNoOps(unittest.TestCase):
                                 capture_output=True, text=True, cwd=str(REPO_ROOT), check=True)
         primary = pathlib.Path(common.stdout.strip()).parent
         self.assertEqual({}, run({"cwd": str(primary)}))
+
+
+if __name__ == "__main__":
+    unittest.main()
