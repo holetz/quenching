@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -88,6 +89,75 @@ class TheViews(unittest.TestCase):
         self.assertIn("agent 60 min", line)
         self.assertIn("= 15 min", line)
         self.assertNotIn("75", line)
+
+
+def a_row(n: int, minutes: float, complexity: str = "low", tasks: str = "1-3") -> dict:
+    day = (datetime.date(2026, 1, 1) + datetime.timedelta(days=n)).isoformat()
+    return {"spec": 100 + n, "minutes": minutes, "complexity": complexity, "tasks": tasks,
+            "start": day, "end": f"{day}T~"}
+
+
+def a_target(complexity: str = "low", tasks: int = 2, ident: int = 1) -> dict:
+    return {"id": ident, "frontmatter": {"priority": {"complexity": complexity}},
+            "tasks": [{"kind": "task"}] * tasks}
+
+
+class TheHistory(unittest.TestCase):
+    def test_ten_of_the_same_complexity_and_tasks_make_the_group(self):
+        rows = [a_row(n, 10 * (n + 1)) for n in range(10)]
+        got = effort.estimate(rows, a_target())
+        self.assertEqual({"complexity": "low", "tasks": "1-3"}
+                         if got["method"] == "similar" else {"complexity": None, "tasks": None},
+                         got["group"])
+        self.assertEqual((10, 3), (got["samples"], len(got["examples"])))
+        self.assertEqual((got["p50"], 109), (got["minutes"], got["examples"][0]["id"]))
+        self.assertLessEqual(got["p50"], got["p85"])
+
+    def test_a_small_task_band_widens_to_the_complexity(self):
+        rows = [a_row(n, 30, tasks="4-7" if n < 6 else "1-3") for n in range(12)]
+        group, peers = effort.similar(rows, "low", "4-7")
+        self.assertEqual(({"complexity": "low", "tasks": None}, 12), (group, len(peers)))
+
+    def test_fewer_than_ten_similar_is_no_basis_and_no_number(self):
+        rows = [a_row(n, 30) for n in range(9)] + [a_row(20 + n, 30, "high") for n in range(30)]
+        got = effort.estimate(rows, a_target())
+        self.assertEqual([None] * 3, [got[k] for k in ("minutes", "p50", "p85")])
+        self.assertEqual("no basis", effort.agent_text(effort.agent_view(None, got)))
+
+    def test_only_the_latest_specs_are_read_and_never_the_spec_itself(self):
+        rows = [a_row(n, 900) for n in range(20)] + [a_row(20 + n, 10) for n in range(200)]
+        self.assertEqual(10, effort.estimate(rows, a_target())["p85"])
+        rows = [a_row(n, 30) for n in range(10)]
+        self.assertIsNone(effort.estimate(rows, a_target(ident=100))["minutes"])
+
+    def test_the_calibration_widens_a_range_that_ran_short(self):
+        rows = [a_row(n, 1.02 ** n * (10 + n * 7 % 11)) for n in range(80)]
+        test = effort.backtest(rows)
+        self.assertGreater(test["calibration"]["p85"], 1)
+        self.assertGreater(test["p85Coverage"], test["p85RawCoverage"])
+        self.assertGreater(test["p50Coverage"], test["p50RawCoverage"])
+
+    def test_the_similar_group_stands_only_when_it_beats_the_median(self):
+        mixed = [a_row(n, 10 if n % 2 else 400, "low" if n % 2 else "high") for n in range(60)]
+        self.assertEqual("similar", effort.backtest(mixed)["method"])
+        self.assertEqual("median", effort.backtest([a_row(n, 30) for n in range(30)])["method"])
+
+    def test_each_spec_is_predicted_only_from_the_ones_before_it(self):
+        same_day = [{**a_row(n, 30), "start": "2026-01-01", "end": "2026-01-01T~"}
+                    for n in range(30)]
+        self.assertEqual(0, effort.backtest(same_day)["samples"])
+
+    def test_the_history_is_the_done_specs_with_a_measured_time(self):
+        def spec(ident, **fm):
+            return {"id": ident, "frontmatter": {"priority": {"complexity": "Low"},
+                                                 "reviewed": {"date": "2026-01-02"}, "outcome": "done",
+                                                 **fm},
+                    "tasks": [{"kind": "task"}] * 9}
+        infos = [spec(1, agentTime={"total": "12.5"}), spec(2), spec(3, agentTime={"total": "0"}),
+                 spec(4, agentTime={"total": "8"}, outcome="abandoned")]
+        rows = effort.measured(infos, {})
+        self.assertEqual([(1, 12.5, "low", "8+")],
+                         [(r["spec"], r["minutes"], r["complexity"], r["tasks"]) for r in rows])
 
 
 class TheVerb(unittest.TestCase):
