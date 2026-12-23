@@ -4,10 +4,10 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -562,13 +562,20 @@ class Leadership(git_store.GitStoreFixture):
     def test_a_remote_that_hangs_refuses_the_expecting_writes_soon_and_writes_nothing(self):
         was = self.read()["selected"]["due"]
         tip = self.remote_tip()
-        subprocess.run(["git", "-C", self.root, "config", "remote.origin.uploadpack", "sleep 8; false"], check=True)
+        # The remote answers only after `hold` is gone (60 s at most), and then leaves `answered`:
+        # a write that waited for it is seen by that file, not by a clock.
+        parked = tempfile.mkdtemp(prefix="quenching-remote-")
+        self.addCleanup(shutil.rmtree, parked, True)
+        hold, answered = os.path.join(parked, "hold"), os.path.join(parked, "answered")
+        open(hold, "w").close()
+        script = (f"i=0; while [ $i -lt 600 ] && [ -e {shlex.quote(hold)} ]; do sleep 0.1; i=$((i+1)); "
+                  f"done; : > {shlex.quote(answered)}; false")
+        subprocess.run(["git", "-C", self.root, "config", "remote.origin.uploadpack", script], check=True)
         for argv in (("milestone-set", "a", f"--due={was}", f"--expect-due={was}"),
                      ("project-set", "p", "--name=P", "--add-milestones=a")):
             with self.subTest(argv=argv), mock.patch.object(git_backend, "FRESH_FETCH_S", 1):
-                started = time.monotonic()
                 code, payload = self.verb(*argv)
-                self.assertLess(time.monotonic() - started, 6.0)
+                self.assertFalse(os.path.exists(answered), "the write waited for the hanging remote")
                 self.assertEqual((code, payload.get("code")), (2, "sp-git-fetch-failed"), payload)
         self.assertEqual(self.remote_tip(), tip)
 
