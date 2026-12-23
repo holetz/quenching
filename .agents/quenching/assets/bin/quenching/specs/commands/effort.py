@@ -1,7 +1,8 @@
 """`effort` — read, fix or withdraw a spec's agent time and human attention.
 
 A value is fixed with a reason. One a person fixed is not replaced by an agent run, unless the
-person said it in the conversation (`--by human-in-context`)."""
+person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
+reason, leaving in `## Discoveries` who, when, why and the value removed."""
 from __future__ import annotations
 
 from quenching.common.frontmatter import parse_frontmatter
@@ -10,6 +11,7 @@ from quenching.specs import effort, iterations, roles
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
+from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
@@ -47,6 +49,22 @@ def _pinned_refusal(args, out: Emitter, info: dict, records: list[str]) -> int |
     return None
 
 
+def _removal(name: str, held: dict, by: str, why: str) -> str:
+    """One line of the trail: the value removed, who had fixed it, who withdrew it and why."""
+    fields = ("minutes",) if name == effort.AGENT_RECORD else effort.PARTS
+    value = ", ".join(f"{k} {held.get(k)}" for k in fields)
+    return (f"- effort: withdrew `{name}` ({value}; fixed via {held.get('via')} by "
+            f"{held.get('by')} on {held.get('date')}: {held.get('why')}) — by {by} on "
+            f"{iterations.today()}: {why}")
+
+
+def _with_discoveries(info: dict, lines: list[str]) -> str:
+    sec = info["sections"].get("Discoveries")
+    held = f"{sec['body'].rstrip()}\n" if sec and sec["filled"] else "\n"
+    block = f"## Discoveries\n{held}" + "".join(f"{line}\n" for line in lines)
+    return upsert_section(info, "Discoveries", block)[0]
+
+
 def cmd_effort(args, root: str, out: Emitter) -> int:
     parts = {k: getattr(args, k) for k in effort.PARTS if getattr(args, k) is not None}
     clear, only = args.clear, args.only
@@ -58,9 +76,11 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     why = (args.why or "").strip()
     if writes and not why:
         return _refuse(args, out, "sp-effort-no-why", "a fixed value carries its reason: --why")
-    if (why and not writes) or (args.by and not (writes or clear)):
+    if (why or args.by) and not (writes or clear):
         return _refuse(args, out, "sp-effort-conflict",
-                       "--why goes with a value, --by with a value or --clear")
+                       "--why and --by go with a value or with --clear")
+    if why and scalar_break(why):
+        return _refuse(args, out, "sp-bad-scalar", "`--why` is one line")
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -95,11 +115,18 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
 
     text = info["text"]
     if args.clear:
+        fm = info["frontmatter"]
+        if not why and any(effort.pinned(fm.get(name)) for name in touched):
+            return _refuse(args, out, "sp-effort-no-why",
+                           "withdrawing a value a person fixed carries its reason: --why")
+        by = effort.SPOKEN_BY if spoken else _author(root, agent)
+        trail = [_removal(name, fm[name], by, why) for name in touched
+                 if effort.fixed(fm.get(name)) and (why or effort.pinned(fm[name]))]
+        if trail:
+            text = _with_discoveries(info, trail)
         for name in touched:
             text = drop_frontmatter_record(text, name)
     else:
-        if why and scalar_break(why):
-            return _refuse(args, out, "sp-bad-scalar", "`--why` is one line")
         stamp = {"via": "human" if spoken or not agent else "agent",
                  "by": effort.SPOKEN_BY if spoken else _author(root, agent),
                  "why": why, "date": iterations.today()}

@@ -390,7 +390,9 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   who fixed it and why. Every MCP tool call is an agent run. When the person says the value in the
   conversation, the agent records it with `--by human-in-context`, as for `approved`.
 - **The verb.** `cq specs effort <id>` reads; `--agent`, `--decide`, `--review`, `--act` with
-  `--why` fix; `--clear` withdraws both, `--clear --only agent|human` one. Writing takes the role
+  `--why` fix; `--clear` withdraws both, `--clear --only agent|human` one. Withdrawing a value a
+  person fixed takes `--why` and appends one `effort:` line to the spec's `## Discoveries`: who, when,
+  why and the value removed (the activity feed carries names only). Writing takes the role
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.

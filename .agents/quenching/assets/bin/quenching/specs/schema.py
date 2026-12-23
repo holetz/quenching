@@ -191,8 +191,8 @@ DEFAULT_SCHEMA: dict = {
 
 
 def _behavioral(node):
-    """A schema with the prose stripped. `note`/`why` exist for a human reading
-    schema.json; the embedded fallback has never carried them, and they are not what the
+    """A schema with the prose stripped. A `note`/`why` holding TEXT exists for a human reading
+    schema.json; an object under either name is a record FIELD's constraint and stays. the embedded fallback has never carried them, and they are not what the
     tool branches on.
 
     Moved verbatim out of the pre-refactor specs script. Left behind when `DEFAULT_SCHEMA` moved
@@ -200,7 +200,8 @@ def _behavioral(node):
     carries `note`/`why`) and `DEFAULT_SCHEMA` (which never has), a comparison that is `False`
     by construction and reports drift on every conformant pair."""
     if isinstance(node, dict):
-        return {k: _behavioral(v) for k, v in node.items() if k not in ("note", "why")}
+        return {k: _behavioral(v) for k, v in node.items()
+                if not (k in ("note", "why") and isinstance(v, str))}
     if isinstance(node, list):
         return [_behavioral(v) for v in node]
     return node

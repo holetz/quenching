@@ -19,7 +19,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.mcp import server
-from quenching.specs import effort, roles
+from quenching.specs import effort, iterations, roles
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands import effort as effort_mod
@@ -167,12 +167,48 @@ class TheVerb(unittest.TestCase):
     def test_withdrawing_goes_back_to_no_basis(self):
         self.person_fixes()
         self.effort(agent="40", why="w")
-        code, obj = self.effort(clear=True, only="human")
+        code, obj = self.effort(clear=True, only="human", why="redo")
         self.assertEqual((None, 40), (obj["effort"]["human"]["origin"],
                                       obj["effort"]["agent"]["minutes"]))
-        code, obj = self.effort(clear=True)
+        code, obj = self.effort(clear=True, why="redo")
         self.assertEqual((0, None), (code, obj["effort"]["agent"]["origin"]))
         self.assertIsNone(self.record("agentEffort"))
+
+    def discoveries(self):
+        sec = self.backend.read_specs(["1"])["1"]["sections"].get("Discoveries")
+        return sec["body"] if sec else ""
+
+    def test_withdrawing_a_persons_value_takes_a_reason(self):
+        self.person_fixes()
+        for extra in ({}, {"by": effort.SPOKEN_BY}):
+            with self.as_agent() if extra else contextlib.nullcontext():
+                code, obj = self.effort(clear=True, **extra)
+            self.assertEqual((2, "sp-effort-no-why"), (code, obj["code"]))
+        with self.as_agent():
+            code, obj = self.effort(clear=True, why="mine")
+        self.assertEqual((2, "sp-effort-pinned"), (code, obj["code"]))
+        self.assertEqual("15", self.record("humanEffort")["decide"])
+        self.assertEqual("", self.discoveries())
+
+    def test_the_withdrawal_leaves_who_when_why_and_the_value(self):
+        self.person_fixes()
+        with self.as_agent():
+            code, _ = self.effort(clear=True, why="scope changed", by=effort.SPOKEN_BY)
+        self.assertEqual(0, code)
+        self.assertIsNone(self.record("humanEffort"))
+        line = self.discoveries().strip()
+        for part in ("`humanEffort` (decide 15, review 30, act 0", "two open calls, one PR",
+                     f"by {effort.SPOKEN_BY} on {iterations.today()}: scope changed"):
+            self.assertIn(part, line)
+        self.effort(agent="40", why="w")
+        self.effort(clear=True, why="again")
+        self.assertEqual(2, len(self.discoveries().strip().splitlines()))
+
+    def test_an_agent_value_nobody_pinned_goes_without_a_trail(self):
+        with self.as_agent():
+            self.effort(agent="40", why="guess")
+            code, _ = self.effort(clear=True)
+        self.assertEqual((0, ""), (code, self.discoveries()))
 
     def test_the_record_verb_does_not_write_an_effort_record(self):
         code, out = run_verb(fields_mod.cmd_record, self.root, spec="1", name="humanEffort",
