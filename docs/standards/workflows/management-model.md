@@ -57,7 +57,8 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
 `noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the
 `objectives` of `specStatus`; `1.20.0` with the history's range in `effort.agent`; `1.21.0` with the
-`by` of `note` and the `news` of `chatContext`).
+`by` of `note` and the `news` of `chatContext`; `1.22.0` with the `version` of `okr`, the
+`contributions` of `keyResult` and the `count`, `progress` and `abandoned` of its `totals`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -467,9 +468,20 @@ concludes the spec and count at once; a person corrects or retires one at any ti
 - **Reading.** `cq specs okrs` answers each key result with `totals`: the `specs`, `planned` and
   `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
   is the last one written).
+- **What the read carries.** Each key result has `contributions`, the rows behind its totals, each
+  with `spec`, `version` and, when it is left out of the counts, `left` (`abandoned`, `noEvidence`,
+  `outOfRange`, `otherUnit`). The contribution of an abandoned spec is listed and counted nowhere.
+  `totals` adds `count` (of `specs`) and, on a measure, `progress` per basis, 0 to 1: a `sum` is an
+  amount against the distance from `baseline` to `target`, a `latest` or `average` is a level
+  between them. The text output names each row left out, with its reason.
+- **A writer that read first.** `okr-set --expect <version>` (the objective's) and `okr-link
+  --expect <version>` (the contribution's; empty: none) are compared inside the store write, on
+  every retry: a different one is `sp-okr-changed` and nothing is written. `okr-link --motive` is
+  the reason of a correction or a retirement, kept in its history.
 - **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
-  numbers are read in them. The check runs inside the same commit as the edit, so a contribution
-  arriving from another clone is seen.
+  numbers are read in them. The one change of unit accepted is back to the unit that every
+  contribution carrying one already uses (an older clone could move it). The check runs inside the
+  same commit as the edit, so a contribution arriving from another clone is seen.
 - **In the flows.** `status` carries `objectives` (how many) only where the store holds one, so
   `conclude` and `develop` make no call for a project without any. `conclude` records
   contributions before `## Outcome`, and a missing measurement never holds it; `develop` may stamp `planned` and add the
@@ -839,11 +851,15 @@ stamping an approval.
   (`{decision, why, action, actor, actorRoles, allowed, agent}`) and on the text output as one
   `roles:` line on stderr; a silent allow adds nothing.
 - **Agents.** An agent acts under the identity `resolve_actor` resolves — `QUENCHING_ACTOR`
-  first, so a person of the directory may stand for the agent. An **agent run** is
-  `QUENCHING_AGENT` true; without that variable, any of `CLAUDECODE`, `AI_AGENT` or
-  `OPENCODE_SESSION_ID` in the environment; `QUENCHING_AGENT=0` declares a person. By default an
-  orchestrator or an executor is never stopped by the policy; `agents: enforce` holds agents to
-  it too.
+  first, so a person of the directory may stand for the agent. An **agent run** is every MCP
+  tool call, whatever the server's environment says; else `QUENCHING_AGENT` true or, without that
+  variable, any of `CLAUDECODE`, `AI_AGENT` or `OPENCODE_SESSION_ID` in the environment
+  (`QUENCHING_AGENT=0` declares a person). One function answers it for the role check and for
+  every authorship stamp (`agent` on notes, contributions and element histories, `via` on
+  effort). By default an orchestrator or an executor whose environment says it is an agent is
+  never stopped by the policy; a tool call from a server with none of those variables gets the
+  same warning only where `agents: allow` is **declared**. `agents: enforce` holds every agent
+  run to it too.
 - **The override.** `--as-role <role> --reason <text>` on every guarded verb (`as_role` and
   `reason` on the MCP write tools, `specs_record` and `specs_create` included) writes in spite of
   the policy. Both go together, the role is one of the directory's and one the action admits,

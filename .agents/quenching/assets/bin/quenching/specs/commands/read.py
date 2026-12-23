@@ -373,12 +373,13 @@ def _brief_row(info: dict) -> dict:
 
 
 # Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
-# of the batch was found (`composition` exists only on a composite).
+# of the batch was found (`composition` exists only on a composite, `objectives` only where the
+# store holds one).
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition")
+                 "pendingReason", "claim", "composition", "objectives")
 
 
 def _effort(info: dict) -> dict:

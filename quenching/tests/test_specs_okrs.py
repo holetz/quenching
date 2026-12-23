@@ -118,11 +118,24 @@ class Contributions(unittest.TestCase):
     def test_totals_keep_measured_and_estimated_apart(self):
         held = {7: _row(**self.VALUE), 8: _row(**{**self.VALUE, "value": 10, "basis": "estimated"}),
                 9: _row(), 10: _row(status="planned"), 11: _row(**{**self.VALUE, "value": 12})}
-        self.assertEqual({"specs": [7, 8, 9, 11], "planned": [10], "pending": [9],
-                          "measured": 42, "estimated": 10}, okrs.totals(MEASURE, held))
+        self.assertEqual({"specs": [7, 8, 9, 11], "planned": [10], "pending": [9], "count": 4,
+                          "measured": 42, "estimated": 10,
+                          "progress": {"measured": 0.14, "estimated": 0.0333}},
+                         okrs.totals(MEASURE, held))
+        gone = okrs.totals(MEASURE, held, {8, 11})
+        self.assertEqual(([7, 9], [8, 11], 30, None), tuple(
+            gone[k] for k in ("specs", "abandoned", "measured", "estimated")))
         self.assertEqual(21, okrs.totals({**MEASURE, "combine": "average"}, held)["measured"])
         self.assertEqual({"linked": 5, "measured": 2, "estimated": 1, "pending": 2},
                          okrs.summary(list(held.values())))
+
+    def test_a_level_is_placed_between_the_baseline_and_the_target(self):
+        level = {**MEASURE, "combine": "latest"}
+        held = {7: _row(**{**self.VALUE, "value": 250})}
+        self.assertEqual(0.5, okrs.totals(level, held)["progress"]["measured"])
+        for missing in ("baseline", "target"):
+            bare = {k: v for k, v in level.items() if k != missing}
+            self.assertIsNone(okrs.totals(bare, held)["progress"]["measured"], missing)
 
     def test_an_artifact_of_another_shape_is_not_read_as_empty(self):
         self.assertEqual({"contributions": [], "history": []}, okrs.contributions(None))
@@ -722,6 +735,59 @@ class Link(VerbFixture):
         self.assertEqual(0, self.cli("okr-set", "o1", "--kr",
                                      json.dumps({"id": "tempo", "unit": "h/mês"}))[0])
 
+    def test_a_unit_changed_under_contributions_goes_back_to_theirs_and_nowhere_else(self):
+        self.link(*self.VALUE, "--why", "w")
+        self.link("--why", "w", spec=self.new_spec())          # pending: it has no unit
+        # What a clone of an older version could do: change the unit with no lock.
+        backend = GitBackend(self.path)
+
+        def change(current, specs):
+            results = okrs.apply_result(current["keyResults"], {"id": "tempo", "unit": "h/mês"})
+            return {**current, "keyResults": results}, None
+
+        backend.update_element("okr", "o1", change)
+        self.assertIsNone(self.result()["measured"])
+        tip = self.remote_tip()
+        for patch in ({"unit": "dias"},
+                      {"unit": "min/mês", "kind": "participation", "direction": None,
+                       "how": None, "combine": None, "baseline": None}):
+            code, said = self.cli("okr-set", "o1", "--kr", json.dumps({"id": "tempo", **patch}))
+            self.assertEqual((2, "sp-okr-locked"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        code, said = self.cli("okr-set", "o1", "--kr",
+                              json.dumps({"id": "tempo", "unit": "min/mês"}))
+        self.assertEqual(0, code, said)
+        self.assertEqual(30, self.result()["measured"])
+
+    def test_contributions_in_two_units_leave_the_unit_locked(self):
+        self.link(*self.VALUE, "--why", "w")
+        other = self.new_spec()
+        backend = GitBackend(self.path)
+
+        def move(unit):
+            def change(current, specs):
+                results = okrs.apply_result(current["keyResults"], {"id": "tempo", "unit": unit})
+                return {**current, "keyResults": results}, None
+            backend.update_element("okr", "o1", change)
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+
+        move("h/mês")
+        self.link(*self.VALUE, "--unit", "h/mês", "--why", "w", spec=other)
+        code, said = self.cli("okr-set", "o1", "--kr",
+                              json.dumps({"id": "tempo", "unit": "min/mês"}))
+        self.assertEqual((2, "sp-okr-locked"), (code, said["code"]), said)
+
+    def test_the_reason_of_a_change_takes_a_version_and_a_package_but_no_e_mail(self):
+        code, said = self.cli("okr-set", "o1", "--name", "n", "--why",
+                              "sobe para react@18.x e @scope/pkg")
+        self.assertEqual(0, code, said)
+        tip = self.remote_tip()
+        code, said = self.cli("okr-set", "o1", "--name", "m", "--why", "pedido de ana@exemplo.test")
+        self.assertEqual((2, "sp-bad-scalar"), (code, said.get("code")), said)
+        self.assertNotIn("ana@", json.dumps(said))
+        self.assertEqual(tip, self.remote_tip())
+
     def test_the_documented_call_concludes_what_was_planned(self):
         for kr, concluded in (("adesao", "linked"), ("tempo", "pending")):
             self.link("--status", "planned", "--why", "previsto", kr=kr)
@@ -774,6 +840,70 @@ class Link(VerbFixture):
         self.assertNotIn(token, json.dumps(said))
 
 
+class Expected(VerbFixture):
+    """What a screen writes with: the `version` it read, checked inside the write."""
+    VALUE = Link.VALUE
+
+    def setUp(self):
+        super().setUp()
+        self.cli("okr-set", "o1", "--name", "n", "--kr", json.dumps(MEASURE))
+        self.spec = self.new_spec()
+
+    new_spec, link = Link.new_spec, Link.link
+    DOC = Link.DOC
+
+    def read(self):
+        return self.cli("okrs", "o1")[1]["okr"]
+
+    def rows(self):
+        return _result(self.read(), "tempo")["contributions"]
+
+    def test_a_write_on_a_stale_version_writes_nothing(self):
+        seen = self.read()["version"]
+        self.assertEqual(0, self.cli("okr-set", "o1", "--name", "novo", "--expect", seen)[0])
+        tip = self.remote_tip()
+        for expected in (seen, ""):
+            code, said = self.cli("okr-set", "o1", "--name", "outro", "--expect", expected)
+            self.assertEqual((2, "sp-okr-changed"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual(0, self.cli("okr-set", "o2", "--name", "n", "--expect", "")[0])
+
+        self.assertEqual(0, self.link(*self.VALUE, "--why", "w", "--expect", "")[0])
+        held = self.rows()[0]["version"]
+        self.assertEqual(0, self.link("--value", "31", "--motive", "releitura",
+                                      "--expect", held)[0])
+        tip = self.remote_tip()
+        for argv in (("--value", "32", "--expect", held), ("--remove", "--expect", held),
+                     (*self.VALUE, "--why", "w", "--expect", "")):
+            code, said = self.link(*argv)
+            self.assertEqual((2, "sp-okr-changed"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        history = okrs.contributions(GitBackend(self.path).read_artifact(self.spec, "okr.json"))
+        self.assertEqual("releitura", history["history"][-1]["why"])
+
+    def test_a_motive_with_an_email_is_refused(self):
+        code, said = self.link("--why", "w", "--motive", "pergunte a ana@exemplo.invalid")
+        self.assertEqual((2, "sp-okr-invalid"), (code, said["code"]), said)
+
+    def test_an_abandoned_spec_leaves_the_counts_and_the_text_says_why(self):
+        gone = self.new_spec("archive")
+        self.link(*self.VALUE, "--why", "w", spec=gone)
+        backend = GitBackend(self.path)
+        info = backend.read_spec(gone)[0]
+        backend.write_spec(info, info["text"].replace("title: t\n",
+                                                      "title: t\noutcome: abandoned\n"))
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        result = _result(self.read(), "tempo")
+        self.assertEqual(([], [int(gone)], None), tuple(
+            result["totals"][k] for k in ("specs", "abandoned", "measured")))
+        self.assertEqual("abandoned", result["contributions"][0]["left"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.path, "okrs", "o1"])
+        self.assertIn(f"#{gone} 30 min/mês — the spec was abandoned", out.getvalue())
+
+
 class StatusObjectives(VerbFixture):
     def test_status_says_how_many_objectives_there_are_only_when_there_is_one(self):
         path = GitBackend(self.path).create_spec("plans", "---\ntitle: t\ndate: 2026-01-01\n---\n")
@@ -789,6 +919,8 @@ class StatusObjectives(VerbFixture):
         self.assertNotIn("objectives", status())
         self.cli("okr-set", "o1", "--name", "n")
         self.assertEqual(1, status()["objectives"])
+        code, said = self.cli("status", "--specs", ident, "--fields", "objectives")
+        self.assertEqual((0, 1), (code, said["specs"][0]["objectives"]), said)
 
 
 class Roles(unittest.TestCase):
