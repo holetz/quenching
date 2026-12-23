@@ -111,6 +111,25 @@ class Unread(GitStoreFixture):
             code, out, _ = self.run_cli("push", "--json")
             self.assertEqual((2, "sp-git-pending-unread"), (code, json.loads(out)["code"]), out)
 
+    def test_a_handoff_says_why_it_stayed_and_that_the_spec_is_unknown(self):
+        body = os.path.join(self.tmp, "h.md")
+        with open(body, "w", encoding="utf-8") as fh:
+            fh.write("## Objetivo\nx\n## Estado\nx\n## Próximos passos\nx\n")
+        from quenching.specs.commands import handoff
+        refusal = git_mod._refusal("sp-git-pending-unread", "git did not say; run the push")
+        with mock.patch.object(handoff, "missing_sections", return_value=[]), \
+                mock.patch.object(GitBackend, "push", side_effect=refusal), \
+                mock.patch.object(handoff, "find_match", side_effect=refusal):
+            code, out, err = self.run_cli("handoff", "write", "--from", body, "--focus", "x",
+                                          "--push", "--json")
+        obj = json.loads(out)
+        self.assertEqual((0, False), (code, obj["sent"]), out)
+        self.assertIn("git did not say", obj["message"])
+        self.assertIn("cq specs push", obj["message"])
+        self.assertIn("cq specs push", obj["block"])
+        self.assertIsNone(obj["spec"])
+        self.assertIn("git did not say", obj["specUnread"])
+
 
 if __name__ == "__main__":
     unittest.main()
