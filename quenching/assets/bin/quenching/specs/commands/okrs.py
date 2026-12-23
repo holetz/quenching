@@ -154,10 +154,10 @@ def cmd_okr_set(args, root: str, out: Emitter) -> int:
 
     def write(current: dict | None, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.
-        # The list in effect stands in only for a key the store does not declare: a value that
+        # The repository file stands in only for a key the store does not declare: a value that
         # is no list is left as it is, never written over.
         listed = specs.get("okrs")
-        listed = cfg["okrs"] if listed is None else listed
+        listed = cfg["fileDeclared"].get("okrs") if listed is None else listed
         said.pop("declared", None)         # this runs again after a lost push
         problem = declared_problem("okrs", listed)
         if problem:
