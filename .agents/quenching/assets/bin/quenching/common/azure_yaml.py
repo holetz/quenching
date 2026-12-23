@@ -218,8 +218,9 @@ def _foreign(text: str) -> bool:
 def classify(text: str) -> str | None:
     """`PIPELINE` for a file with a pipeline's body at its top level, `None` for one that cannot be
     an Azure pipeline or template (a top-level key Azure refuses, a top-level list, nothing it could
-    run, a lone `extends:` or `variables:` of a shape Azure refuses), `UNKNOWN` for the rest: the reader did not understand the top level, the file may be a
-    `variables:` or `extends:` one, or it names a pipeline key somewhere and is not well formed."""
+    run, a lone `extends:` or `variables:` of a shape Azure refuses), `UNKNOWN` for the rest: the
+    reader did not understand the top level, the file may be a `variables:` or `extends:` one, or it
+    names a pipeline key somewhere and is not well formed."""
     keys, unread, templated = _top(text)
     if keys & _BODY:
         return PIPELINE
