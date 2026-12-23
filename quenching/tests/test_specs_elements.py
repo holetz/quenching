@@ -432,6 +432,9 @@ class Reads(store.GitStoreFixture):
         cfg = load_config(path)
         self.assertEqual(([], ["sp-element-unreadable"]),
                          (cfg["milestones"], [i["code"] for i in cfg["planIssues"]]))
+        _, said = self._cli(path, "forecast", "--milestone", "r1")
+        self.assertIn("no JSON object", said["message"])
+        self.assertNotIn("storeRead", said["message"])
 
     def test_the_move_to_a_tracker_carries_the_milestones_into_the_configuration(self):
         backend = GitBackend(self.clone("a"))
