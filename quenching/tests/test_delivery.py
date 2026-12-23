@@ -528,7 +528,7 @@ class DeliveryResults(unittest.TestCase):
                 "azure-pipelines.yml": body + "steps:\n- script: echo ok\n",
             })
             self.assertEqual([], payload["inventory"]["workflows"][0]["triggers"])
-            self.assertIn("delivery-trigger-unreachable",
+            self.assertNotIn("delivery-trigger-unreachable",
                           {item["code"] for item in payload["findings"]})
 
     def test_azure_pr_and_schedules_are_triggers_with_trigger_none(self):
@@ -545,13 +545,13 @@ class DeliveryResults(unittest.TestCase):
             self.assertNotIn("delivery-trigger-unreachable",
                              {item["code"] for item in payload["findings"]}, name)
 
-    def test_azure_pr_none_stays_without_trigger(self):
+    def test_azure_pr_none_lists_no_trigger_and_is_not_reported(self):
         for body in ("trigger: none\npr: none\n", "trigger: none\npr:\n- none\n"):
             payload, _ = self._run({
                 "azure-pipelines.yml": body + "steps:\n- script: echo ok\n",
             })
             self.assertEqual([], payload["inventory"]["workflows"][0]["triggers"])
-            self.assertIn("delivery-trigger-unreachable",
+            self.assertNotIn("delivery-trigger-unreachable",
                           {item["code"] for item in payload["findings"]})
 
     def test_github_schedule_in_on_is_a_trigger(self):

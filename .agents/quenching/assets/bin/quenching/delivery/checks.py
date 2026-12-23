@@ -251,7 +251,9 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
     reachable = _reachable(workflow)
     unread = ", ".join(workflow.unread_templates)
 
-    if not workflow.triggers or not workflow.jobs:
+    # `trigger: none` turns off CI only: an Azure pipeline still runs by a branch policy, a schedule,
+    # another pipeline or by hand (learn.microsoft.com/azure/devops/pipelines/build/triggers).
+    if not workflow.jobs or not workflow.triggers and workflow.kind != "azure-pipelines":
         findings.append(_finding(
             "delivery-trigger-unreachable",
             "workflow does not expose a trigger-to-job path",
