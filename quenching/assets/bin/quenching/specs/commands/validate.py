@@ -551,7 +551,7 @@ def validate_spec(backend: SpecBackend, s: dict,
                 hop = by_id[hop]["dropped"]
             else:
                 break
-        if why is None and hop != target and by_id[hop].get("descoped"):
+        if why is None and by_id[hop].get("descoped"):
             why = "a chain that ends at a task descoped with no replacement"
         if why is None:
             continue
