@@ -347,6 +347,22 @@ class NeverRead(GitStoreFixture):
             self.assertIn(said, payload["message"])
         self.assertEqual("", _sh(path, "for-each-ref", "refs/quenching").strip())
 
+    def test_fetching_off_with_no_local_ref_refuses_the_write_and_says_the_way_out(self):
+        path, _ = self.held_clone()
+        before = _sh(self.tmp, "ls-remote", self.remote, "refs/heads/quenching")
+        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+            code, payload = self.capture(path, "x")
+        self.assertEqual((2, "sp-role-policy-unread"), (code, payload.get("code")), payload)
+        self.assertIn("unset QUENCHING_SPECS_NO_FETCH", payload["message"])
+        self.assertEqual("", _sh(path, "for-each-ref", "refs/quenching").strip())
+        self.assertEqual(before, _sh(self.tmp, "ls-remote", self.remote, "refs/heads/quenching"))
+
+    def test_fetching_off_a_repository_started_here_takes_the_first_spec(self):
+        for name, commit in (("off-unborn", False), ("off-committed", True)):
+            with self.subTest(name), mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+                code, payload = self.capture(self.started(name, commit), "first")
+                self.assertEqual(0, code, payload)
+
     def unreachable(self, path):
         _sh(path, "config", "remote.origin.url", os.path.join(self.tmp, "not-created.git"))
 
