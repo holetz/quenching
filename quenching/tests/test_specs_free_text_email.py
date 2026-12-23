@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import random
 import sys
 import tempfile
 import time
@@ -115,6 +116,49 @@ class TheGluedAndTheInvisible(unittest.TestCase):
                          f"ana@example{mark}.com", f"ana@example.{mark}com"):
                 with self.subTest(text=ascii(text)):
                     self.assertTrue(has_email(text if text.count(".") else text + ".com"))
+
+
+class TheGluedAddresses(unittest.TestCase):
+    """Spec 2854: whatever glues two addresses, no part of either stays."""
+
+    LOCALS = ("ana", "bob", "carla.souza", "dora+x")
+    DOMAINS = ("example.com", "example.org", "exemplo.com.br")
+    JOINTS = ("", "-", ".", "_", "1", "2", "-2026", "+", ",", ";", ":", "/", "|", "=", "'", "(",
+              " ", "@", ".@", "\u200b", "\u00ad", "\ufeff", "\u200b@", "\u200b-\u2060")
+
+    def assert_nothing_stays(self, text):
+        out = redact_email(text)
+        self.assertFalse(has_email(out), ascii(out))
+        self.assertNotRegex(out.replace("<e-mail>", ""), "[a-z]", ascii(text))
+
+    def test_the_cases_the_review_found(self):
+        for joint in ("\u200b", "-", "2"):
+            with self.subTest(joint=ascii(joint)):
+                self.assert_nothing_stays(f"ana@example.com{joint}bob@example.org")
+
+    def test_generated_chains(self):
+        rng = random.Random(2854)
+        for _ in range(5000):
+            parts = []
+            for _ in range(rng.randint(2, 5)):
+                address = f"{rng.choice(self.LOCALS)}@{rng.choice(self.DOMAINS)}"
+                if rng.random() < 0.3:
+                    cut = rng.choice([i for i in range(1, len(address))])
+                    if address[cut - 1] != "@" or rng.random() < 0.5:
+                        address = address[:cut] + rng.choice("\u200b\u00ad") + address[cut:]
+                parts += [address, rng.choice(self.JOINTS)]
+            text = "".join(parts)
+            with self.subTest(text=ascii(text)):
+                self.assert_nothing_stays(text)
+
+    def test_a_domain_shaped_like_a_pre_release_is_one(self):
+        for text in ("ana@1.0.0-beta.example.com", "ana@1.0.0-alpha.example.com.br",
+                     "ana@1.0.0-rc.1.example.com"):
+            with self.subTest(text=text):
+                self.assertTrue(has_email(text))
+        for text in ("pkg@1.0.0-alpha.beta", "pkg@1.0.0-rc.1", "pkg@1.0.0-beta-dev.2"):
+            with self.subTest(text=text):
+                self.assertFalse(has_email(text))
 
 
 class TheDomain(unittest.TestCase):

@@ -48,7 +48,7 @@ _TRAILING = "._-\u00ad\ufeff" + "".join(map(chr, (*range(0x200b, 0x2010), *range
                                                *range(0x2060, 0x2065), *range(0x2066, 0x206a))))
 # `react@18.x`, `pkg@1.0.0-alpha.beta` and `pkg@1.0.0.tar.gz` name no person.
 _NAMED_VERSION = re.compile(r"v?[0-9]+(?:\.[0-9]+)?(?:\.x)+"
-                            r"|v?[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)(?:[.-]\w+)*|\.tar\.gz)")
+                            r"|v?[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)(?:[.-](?:alpha|beta|rc|dev|[0-9]+))*|\.tar\.gz)")
 _VERSION_START = re.compile(r"v?[0-9]+\.[0-9]+")
 
 
@@ -86,7 +86,8 @@ def _addresses(part: str):
     while at >= 0:
         start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
         length = _domain_length(part, at + 1)
-        if start < at and length:
+        # `end == at`: the address before read into this one's local part (`a@x.combob@y.org`).
+        if length and (start < at or end == at > 0):
             end = at + 1 + length
             yield start, end
         at = part.find("@", at + 1)

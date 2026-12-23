@@ -611,8 +611,9 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts when its
   domain ends in a label of letters, or does not start with a version and has, after the first dot, a
   label opening in two letters (`ana@example.com-2026`), so `react@18.2.0` and `deploy@10.0.0.1` pass,
-  as do the version forms `18.x`, `1.0.0-alpha.beta` (`alpha`, `beta`, `rc`) and `1.0.0.tar.gz`.
-  Invisible characters in a domain are read through. A git remote
+  as do the version forms `18.x`, `1.0.0-alpha.beta` (after `alpha`, `beta` or `rc`, only `alpha`,
+  `beta`, `rc`, `dev` and numbers) and `1.0.0.tar.gz`. Invisible characters in a domain are read
+  through, and addresses glued to one another are all masked. A git remote
   is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
   bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
   Section bodies are not checked: an address can be part of their text.
