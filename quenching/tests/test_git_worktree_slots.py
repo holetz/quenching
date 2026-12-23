@@ -44,6 +44,18 @@ def _args(**kw):
     return argparse.Namespace(**base)
 
 
+def _relock(main, path, session, date="2020-01-01T00:00:00Z", spec="7"):
+    reason = f"quenching: {spec} · {session} · {socket.gethostname()} · {date}"
+    _git(main, "worktree", "unlock", path)
+    _git(main, "worktree", "lock", "--reason", reason, path)
+
+
+def _age_locks(main):
+    """Every holder becomes one whose session cannot be asked and whose lock is old: dead."""
+    for slot in slots.survey(main)["slots"]:
+        _relock(main, slot["path"], "s1")
+
+
 class SlotRepo(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -403,6 +415,44 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
         self.assertEqual({"branch": "plan/1-a", "unpushed": 0}, out["branchKept"])
         self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
 
+    def _silent_with_two_commits(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        return got
+
+    def test_a_branch_deleted_on_the_remote_leaves_its_commits_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        self.assertIsNotNone(slots._commit(self.main, "refs/remotes/origin/plan/1-a"))
+        self.assertEqual(2, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_commits_another_remote_head_holds_are_not_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "refs/heads/other", "refs/heads/plan/1-a")
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.assertEqual(0, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_with_no_remote_the_message_names_the_base(self):
+        got = self.take()
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        _git(self.main, "remote", "remove", "origin")
+        out = self.give_back(got)[1]
+        self.assertEqual(1, out["branchKept"]["unpushed"], out)
+        buf = io.StringIO()
+        got = self.take(spec_branch="plan/2-b")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        with contextlib.redirect_stdout(buf):
+            slots.release(_args(path=got["path"], session="s2", json=False))
+        self.assertIn("1 commit(s) not on main:", buf.getvalue())
+        self.assertNotIn("origin", buf.getvalue().split("kept")[1])
+
     def test_claude_code_answers_by_its_session_registry(self):
         sessions = os.path.join(self.claude, "sessions")
         os.makedirs(sessions)
@@ -453,6 +503,134 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
         self.assertEqual((2, "git-worktree-release-holder-changed"), (code, out["code"]), out)
         self.assertEqual(taken["lock"], slots.survey(self.main)["slots"][0]["locked"])
         self.assertEqual("plan/2-b", _git(taken["path"], "branch", "--show-current").strip())
+
+
+class AtTheCeilingALiveSessionKeepsItsSlot(SlotRepo):
+    """Every slot is merged and clean; only the session each lock names tells them apart."""
+
+    def setUp(self):
+        super().setUp()
+        self.config({"min": 1, "max": 1, "waitMinutes": 1, "pollSeconds": 1})
+        self.db = os.path.join(self.base, "opencode.db")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.base, "claude"),
+                                           "QUENCHING_OPENCODE_DB": self.db})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+        code, got = self.run_verb("acquire", branch="plan/1-a", session="ses_a")
+        self.assertEqual(code, 0, got)
+        self.path = got["path"]
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "push", "-q", "origin", "plan/1-a:main")
+
+    def wrote(self, age_s):
+        with contextlib.closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT, time_updated INTEGER)")
+            db.execute("DELETE FROM session_v2")
+            db.execute("INSERT INTO session_v2 VALUES ('ses_a', ?)",
+                       (int((time.time() - age_s) * 1000),))
+
+    def take(self, **kw):
+        return self.run_verb("acquire", branch="plan/9-new", session="s2", **kw)
+
+    def assert_kept(self, code, out, refusal="git-worktree-slots-full"):
+        self.assertEqual((2, refusal), (code, out.get("code")), out)
+        self.assertEqual("plan/1-a", _git(self.path, "branch", "--show-current").strip())
+
+    def assert_taken(self, code, out):
+        self.assertEqual((0, self.path), (code, out.get("path")), out)
+        self.assertEqual("plan/9-new", _git(self.path, "branch", "--show-current").strip())
+
+    def test_a_live_holder_keeps_it_and_the_refusal_names_it(self):
+        self.wrote(0)
+        _relock(self.main, self.path, "ses_a")
+        code, out = self.take()
+        self.assert_kept(code, out)
+        self.assertEqual("ses_a", out["holders"][0]["session"])
+        self.assertNotIn("release", out["holders"][0])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            slots.acquire(_args(branch="plan/9-new", session="s2", json=False))
+        self.assertIn("session ses_a", err.getvalue())
+        self.assertIn("a live session", err.getvalue())
+        self.assertNotIn("worktree release --path", err.getvalue())
+
+    def test_the_callers_own_live_session_keeps_it_too(self):
+        self.wrote(0)
+        self.assert_kept(*self.run_verb("acquire", branch="plan/9-new", session="ses_a"))
+
+    def test_a_dead_holder_gives_it_up(self):
+        self.wrote(2 * 3600)
+        self.assert_taken(*self.take())
+
+    def test_an_unrecorded_holder_gives_it_up(self):
+        _relock(self.main, self.path, "-", date=_now())
+        self.assert_taken(*self.take())
+
+    def test_an_unknown_holder_is_judged_by_the_locks_age(self):
+        _relock(self.main, self.path, "s1", date=_now())
+        self.assert_kept(*self.take())
+        _relock(self.main, self.path, "s1")
+        self.assert_taken(*self.take())
+
+    def test_a_dead_holder_left_unmerged_is_listed_with_its_command_in_the_text(self):
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "more")
+        _relock(self.main, self.path, "s1")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(2, slots.acquire(_args(branch="plan/9-new", json=False)))
+        self.assertIn(slots._holders(slots.survey(self.main))[0]["release"], err.getvalue())
+
+    def test_the_session_is_asked_under_the_pool_mutex(self):
+        _relock(self.main, self.path, "s1")
+        lock = os.path.join(self.main, ".git", "quenching-slots.lock")
+        seen = []
+
+        def judged(holder):
+            seen.append(os.path.exists(lock))
+            return slots.liveness.LIVE
+
+        with mock.patch.object(slots, "holder_state", judged):
+            self.take()
+        self.assertTrue(seen and seen[0], seen)
+
+    def test_two_takers_of_one_dead_slot_never_both_win(self):
+        _relock(self.main, self.path, "s1")
+        procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
+                                   f"plan/{n}-new", "--base", "main", "--session", f"s{n}",
+                                   "--no-setup", "--json"],
+                                  cwd=self.main, stdout=subprocess.PIPE, text=True)
+                 for n in (8, 9)]
+        outs = [json.loads(p.communicate(timeout=60)[0]) for p in procs]
+        self.assertEqual([0, 2], sorted(p.returncode for p in procs), outs)
+        won = next(o for o in outs if o["ok"])
+        self.assertEqual(won["branch"], _git(self.path, "branch", "--show-current").strip())
+
+    def waiting(self, on_first_sleep):
+        now = [0]
+
+        def sleep(seconds):
+            if now[0] == 0:
+                on_first_sleep(seconds)
+            now[0] += 40  # a slot still held on the next lap ends the wait after it
+
+        clock = mock.Mock(wraps=slots.time, sleep=sleep, monotonic=lambda: now[0])
+        with mock.patch.object(slots, "time", clock):
+            return self.take(wait=True, timeout_minutes=1)
+
+    def test_wait_takes_the_slot_when_the_session_ends(self):
+        self.wrote(0)
+        self.assert_taken(*self.waiting(lambda _s: self.wrote(2 * 3600)))
+
+    def test_wait_takes_the_slot_that_reconcile_frees(self):
+        self.wrote(0)
+
+        def reconcile(_seconds):
+            # What `reconcile` runs for a merged spec: a release naming the holder.
+            self.assertEqual(0, self.run_verb("release", path=self.path, spec="plan/1-a")[0])
+
+        self.assert_taken(*self.waiting(reconcile))
 
 
 class TheCeiling(SlotRepo):
@@ -580,6 +758,7 @@ class TheCeiling(SlotRepo):
             if n == 1:
                 _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual([f["branch"] for f in out["freed"]], ["plan/1-x"])
@@ -600,6 +779,7 @@ class TheCeiling(SlotRepo):
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         self._leave_handoff(first, "next.md", "from spec 1\n")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], first)
@@ -753,6 +933,7 @@ class TheCeiling(SlotRepo):
                 shutil.rmtree(pathlib.Path(first, ".quenching"), ignore_errors=True)
                 self._commit_link(first, ".quenching", outside)
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(out["path"], first, out)
         self.assertUntouched(outside)
@@ -841,6 +1022,7 @@ class TheCeiling(SlotRepo):
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         folder = self._leave_bootstrap(first)
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], first)
@@ -854,6 +1036,7 @@ class TheCeiling(SlotRepo):
                 first = got["path"]
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         return first
 
     def test_a_merged_holder_with_unrecognized_ignored_content_is_never_taken(self):
