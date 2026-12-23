@@ -43,6 +43,7 @@ import subprocess
 
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
+from quenching.common.remote import without_credentials
 from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
                                      doubt_text, reverted_text)
@@ -189,7 +190,7 @@ def _regenerate(repo: str, command: str | None, globs: list[str]) -> None:
         if proc.returncode != 0:
             raise _stop("git-promotion-regenerate-failed",
                         f"shared.git.regenerate exited {proc.returncode}", command=command,
-                        output=(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
+                        output=without_credentials(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
     if globs:
         picked = [p for _, p in _status(repo, "all") if is_generated(p, globs)]
         if picked:
@@ -217,7 +218,7 @@ def _commit(repo: str, argv: list[str], source: str, spec: str,
     if proc.returncode != 0:
         raise _stop("git-promotion-hook-refused",
                     "a hook refused the promotion commit; the branch is left as it stands",
-                    spec=spec, source=source, output=(proc.stdout + proc.stderr)[-DIFF_LIMIT:],
+                    spec=spec, source=source, output=without_credentials(proc.stdout + proc.stderr)[-DIFF_LIMIT:],
                     remedy="fix what the hook names, stage it, then rerun with --resume")
 
 
@@ -268,7 +269,7 @@ def _pick(repo: str, source: str, spec: str, globs: list[str], command: str | No
                 "regenerated": regenerated}
     if not _picking(repo):
         raise _stop("git-promotion-pick-failed", "git cherry-pick failed without a pick in progress",
-                    spec=spec, source=source, output=(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
+                    spec=spec, source=source, output=without_credentials(proc.stdout + proc.stderr)[-DIFF_LIMIT:])
     return _settle(repo, source, spec, globs, command)
 
 
@@ -425,7 +426,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                     *([] if exists else [base]))
         if proc.returncode != 0:
             raise _stop("git-promotion-cut-failed", f"could not switch to `{name}` from `{base}`",
-                        output=proc.stdout + proc.stderr)
+                        output=without_credentials(proc.stdout + proc.stderr))
     applied = []
     if picking:
         if _unmerged(repo):
