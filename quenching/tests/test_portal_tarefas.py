@@ -455,6 +455,26 @@ class Reads(StoreCase):
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
+    def test_decide_shows_every_item_the_verb_lists(self):
+        note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True, "author": None,
+                "replyTo": None, "refs": []}
+        done = self.backend.create_spec("archive", CAPTURED.format(title="Zeta")).rsplit("/", 1)[1]
+        rows = [{**note, "id": n, "target": t} for n, t in (
+            ("n1", {"kind": "spec", "id": self.beta}), ("n2", {"kind": "spec", "id": self.beta}),
+            ("n3", {"kind": "milestone", "id": "m1"}), ("n4", {"kind": "project", "id": "p1"}),
+            ("n5", {"kind": "spec", "id": done}))]
+        self.backend.read_log = lambda kind: [json.dumps(r) for r in rows] if kind == "notes" else []
+        listed = {(i["kind"], i.get("spec"), i.get("milestone"), i.get("project"), i.get("note"))
+                  for g in self.cli("waiting")["groups"] for i in g["items"]}
+        items = self.panel.decide(self.ctx, {})["items"]
+        self.assertEqual(7, len(listed))
+        self.assertEqual(len(listed), len(items))
+        self.assertEqual({(n, s, m, p) for _, s, m, p, n in listed},
+                         {(i.get("note"), i.get("spec"), i.get("milestone"), i.get("project"))
+                          for i in items})
+        inbox = self.panel.inbox(self.ctx)
+        self.assertEqual((7, 7), (len({i.id for i in inbox}), self.panel.summary(self.ctx).waiting))
+
 
 class Writes(StoreCase):
     def order(self):

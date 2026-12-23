@@ -630,6 +630,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/waiting.py": "source",
+
     ".agents/quenching/assets/bin/quenching/toolchain/checks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/toolchain/cli.py": "source",
