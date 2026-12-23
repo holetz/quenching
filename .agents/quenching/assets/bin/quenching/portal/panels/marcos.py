@@ -13,6 +13,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
+from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 
 Verb = Callable[..., dict]
@@ -39,7 +40,7 @@ def effort_totals(verb: Verb, ctx: PortalContext, ident: object) -> dict[str, An
         if error.code == "sp-unknown-milestone":
             raise Refused(404, error.code, f"não há marco `{wanted}`") from None
         raise
-    return {"effort": found.get("effort"), "cli": f"cq specs milestones {wanted} --json"}
+    return {"effort": found.get("effort"), "cli": shell_line(["cq", "specs", "milestones", wanted, "--json"])}
 
 
 def today() -> str:

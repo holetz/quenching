@@ -945,8 +945,8 @@ class Grades(unittest.TestCase):
             reply = json.dumps([{"assertion": n, "result": "pass", "evidence": "proof"} for n in names])
             return [g["result"] for g in runner.grade_reply(["a", "b"], reply, "proof")]
         self.assertEqual(grades("b", "a"), ["pass", "pass"])
-        self.assertEqual(grades("a"), ["pass", "unknown"])
-        self.assertEqual(grades("a", "a", "b"), ["unknown", "pass"])
+        self.assertEqual(grades("a"), ["unknown", "unknown"])
+        self.assertEqual(grades("a", "a", "b"), ["unknown", "unknown"])
         self.assertEqual(grades("a", "paraphrased b"), ["unknown", "unknown"])
         self.assertEqual(grades("a", "b", "other"), ["unknown", "unknown"])
 

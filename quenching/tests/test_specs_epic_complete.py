@@ -86,6 +86,18 @@ class Epic(Store):
                         outcome=outcome, force=force, dry_run=True, remote=None)
 
 
+class AbandonedSubEpic(Epic):
+    def test_next_says_where_the_story_is_and_the_way_out(self):
+        b = self.backend
+        b.__init__()
+        b.create_spec("plans", epic_doc(self.LEVEL, items(2)))                        # 1
+        b.create_spec("archive", doc("sub epic", f"level: epic\n{GONE}", items(3)))   # 2
+        b.create_spec("plans", doc("still open", APPROVED))                          # 3
+        row = next(r for r in self.next(epic="1")["leftOut"] if r["spec"] == "3")
+        self.assertIn("abandoned spec 2", row["why"])
+        self.assertIn('specs_write(verb="link_add", epic=', row["why"])
+
+
 class Declared(Epic):
     def test_status_counts_the_open_story(self):
         got = self.status()
@@ -263,6 +275,23 @@ class Below(Epic):
         self.epic(2)
         self.done(99)
         self.assert_open("99")
+
+
+class MalformedBelow(Epic):
+    """A delivered feature whose line for a story does not parse: that story is not walked."""
+
+    def setUp(self):
+        super().setUp()
+        b = self.backend
+        b.create_spec("plans", doc("still open", APPROVED))                       # 7
+        self.lost = b.create_spec("archive", doc("delivered feature", "outcome: done",
+                                                 "- [] S1 Lost — spec: #7"))      # 8
+        b.create_spec("plans", epic_doc(self.LEVEL, items(8)))                    # 9
+
+    def test_the_composite_stays_open_and_names_the_line(self):
+        out = run_verb(epic_mod.cmd_epic_status, self.root, epic="9")
+        self.assertIn("malformed", str(out["blocked"]))
+        self.assertLess(out["progress"]["done"], out["progress"]["total"])
 
 
 class Undeclared(Epic):

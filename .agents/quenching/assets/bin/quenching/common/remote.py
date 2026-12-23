@@ -23,7 +23,7 @@ _SSH_HOST_RE = re.compile(r"[\w.-]+:")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
 # Only a text with one of these can hold a secret with no URL around it (`leak.secret_mask`).
 _SECRET_HINT = re.compile(
-    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password")
+    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|k_live_|aiza|npm_|xox|glpat-|authorization|pat\b|token|password")
 
 
 def _shown_login(userinfo: str) -> str:

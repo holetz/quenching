@@ -98,6 +98,15 @@ class BareTokens(unittest.TestCase):
             self.assertEqual(named + "***", shown_error(named + self.PAT))
             self.assertEqual(named + "***", shown_error(named + self.PAT + "ab" * 16))
 
+    def test_the_other_provider_prefixes_are_masked_and_slugs_stay(self):
+        for prefix in ("sk-", "sk-proj-", "sk-svcacct-"):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {prefix}{self.BODY} here"))
+        for text in ("task-" + self.BODY, "a disk-sk-" + self.BODY,
+                     "branch sk-proj-rename-the-long-module-of-the-store",
+                     "branch sk-proj-migrate-the-store-v2-layout",
+                     "sk-learn-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
+
     def test_ordinary_text_is_left_as_it_came(self):
         for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
                      "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",
@@ -170,6 +179,16 @@ class BareTokens(unittest.TestCase):
         for _ in range(3000):
             text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
             self.assertTrue(inside(shown_error(text), as_before(text)), repr(text))
+
+    def test_payment_google_and_npm_keys_are_masked_and_slugs_stay(self):
+        body = "Zq7a" * 9                   # assembled here, so no scanner reads a key
+        for value in ("sk_" + "live_" + body[:24], "rk_" + "live_" + body[:24],
+                      "AI" + "za" + body[:35], "np" + "m_" + body[:36]):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {value} here"))
+        for text in ("npm_config_registry_of_the_very_long_project_name_2024",
+                     "branch desk_live_reload_of_the_dashboard", "sk_live_mode",
+                     "Aizawa-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
 
     def test_the_quote_that_closes_a_cited_name_opens_no_value(self):
         for text in ("error: pathspec 'password=' did not match any file(s) known to 'git'",

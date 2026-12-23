@@ -49,6 +49,15 @@ class AddFiles(_Workspace):
                          r"files-added: task 2\.1 \+ src/d\.py, new/dir/e\.py — o teste mora ali "
                          r"\(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, pessoa\)")
 
+    def test_an_odd_author_name_stays_out_of_the_line(self):
+        for name in ("a\rb", "a\u2028b", "a (2020-01-01T00:00:00Z, b)"):
+            self.backend.author = lambda name=name: name
+            _, got = self.add(files=(f"src/{len(name)}.py",))
+            self.assertTrue(got["ok"], got)
+            said = self.run_section(heading="Discoveries")[1]["body"]
+            for odd in ("\r", "\u2028", "(2020-01-01"):
+                self.assertNotIn(odd, said)
+
     def test_a_file_added_first_widens_nothing(self):
         self.assertEqual(self.add(files=("pkg/zz",))[0], 0)
         for path in ("pkg/**", "pkg/*", "pkg/"):

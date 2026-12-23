@@ -51,6 +51,17 @@ def shell_line(argv) -> str:
                     for word in map(str, argv))
 
 
+def flag_value(flag: str, value: object) -> list[str]:
+    """`flag value` as argv; a value that starts with `-` is glued on, or it reads as an option."""
+    return [f"{flag}={value}"] if str(value).startswith("-") else [flag, str(value)]
+
+
+def mcp_call(tool: str, **args: object) -> str:
+    """`tool(name=value, …)` as a suggested MCP call: every value is a JSON literal."""
+    said = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
+    return f"{tool}({said})"
+
+
 def printable(name: str) -> str:
     """`name` on one line: a file name with a line break would print as a line of its own."""
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
