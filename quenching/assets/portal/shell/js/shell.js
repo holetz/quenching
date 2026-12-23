@@ -102,7 +102,7 @@ function Nav({ data, active, status }) {
   const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only;
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
-      ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, hot: awaited.has(p.id),
+      ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, overlap: i ? 0 : p.summary.overlap || 0, hot: awaited.has(p.id),
       down: p.summary.state === "unknown" && p.summary.reason,
     })));
     return { id, items, open: id === "overview" || !closed.includes(id) || items.some((i) => i.key === active) };
@@ -110,7 +110,7 @@ function Nav({ data, active, status }) {
   const badge = (n, hot) => html`<span class=${"count" + (hot ? " count-hot" : "")} role="img"
     aria-label=${plural(n, "item pede atenção", "itens pedem atenção")}>${n}</span>`;
   const group = (g) => {
-    const sum = g.items.reduce((n, i) => n + i.waiting, 0);
+    const sum = g.items.reduce((n, i) => n + i.waiting - i.overlap, 0);
     return html`<div class="nav-group" data-section=${g.id} key=${g.id}>
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
         <span>${SECTION_TITLES[g.id] || g.id}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false) : null}

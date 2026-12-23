@@ -28,7 +28,7 @@ from quenching.specs.parse import edit
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank", "schedule",
-                    "section", "show", "status"})
+                    "section", "show", "status", "waiting"})
 _ANSWERS: dict = {}    # (root, argv, reader) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
