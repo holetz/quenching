@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
@@ -273,9 +273,18 @@ Both lists match like the promotion's (`fnmatch` on the whole path, `*` crossing
 runs. A malformed `ignore` opens no window and holds every PR that an open one judges. A window opened
 before the unit changed carries `dirs` and is judged by directory, and answers `dirs`, until it closes.
 
-**Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a
-member, because the fix of a failed test goes to the member spec by PR during the window. A fork's
-branch passes under neither name.
+**What passes.** Two branch names: the primary itself, the back-merge that ends the release, and the
+work branch of a member, because the fix of a failed test goes to the member spec by PR during the
+window. And a back-merge under any other name, such as the recipe's `back-merge/<date>` after a
+conflict, when it is proven: the head holds the tip of the primary and, beyond the primary and the
+integration branch, at most one commit, a two-parent merge that differs from git's own merge of its
+parents only in the files that conflict. The name alone never passes it, so a `back-merge/x` with work
+of its own is held, and so is work carried inside the merge commit. What git cannot answer, a git
+without `merge-tree --write-tree` (2.38) included, is not proven. The resolution inside a conflicted
+file is the PR review's to judge. A fork's branch never passes.
+
+**The way out by hand.** A back-merge that cannot be proven, for instance after the primary moved past
+it, goes through with `cq git window close --spec <release>`, then the merge. The refusal says so.
 
 **Who opens and closes.** `/quenching-git release` opens it before the test and closes it after the
 back-merge. No merge closes it by itself: a hotfix's back-merge in the middle of a release would end
