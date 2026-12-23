@@ -446,7 +446,7 @@ function remoteDefault(env: Env, root: string): string | null {
 
 /**
  * A regra do fluxo ilegível, no lugar das que o leem (`judge_unreadable` do hook): nega o PR para a
- * primária, de qualquer head. `implicit` diz que a chamada sem base vai para a branch padrão. False,
+ * primária, de qualquer head. `implicit` diz que a chamada pode não nomear base, e ir para a branch padrão. False,
  * e nada julgado, quando o fluxo se lê.
  */
 function judgeUnreadable(env: Env, bases: Array<string | null>, directory: string | null, found: Found, implicit: boolean): boolean {
@@ -462,7 +462,7 @@ function judgeUnreadable(env: Env, bases: Array<string | null>, directory: strin
   primaries.add(release?.trim() ? release : "main")
   const named = bases.filter((base): base is string => !!base).map((base) => base.replace(/^refs\/heads\//, ""))
   const hit = named.find((base) => primaries.has(base))
-  if (hit === undefined && (named.length || !implicit)) return true
+  if (hit === undefined && !implicit) return true
   const target = hit ? `into \`${hit}\`` : "with no base, which goes into the remote's default branch,"
   found.deny.push(`the branch flow cannot be read (${wrong.join("; ")}), so a PR ${target} is denied: correct the key in \`.agents/quenching.json\`, run \`cq deploy --write\` (the guard reads \`rules.json\`) and open it again; a PR into another branch, a commit and a push are not affected.`)
   return true
@@ -486,7 +486,8 @@ function judgeRetarget(env: Env, bases: Array<string | null>, directory: string 
  * é o que cada leitura das opções declara; basta uma dizer a primária.
  */
 function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | null, directory: string | null, found: Found): void {
-  if (judgeUnreadable(env, bases, directory, found, true)) return
+  // o primeiro é a leitura ingênua, que pode tomar o valor de outra opção por base
+  if (judgeUnreadable(env, bases, directory, found, bases.slice(1).some((base) => !base))) return
   const settings = gitSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"

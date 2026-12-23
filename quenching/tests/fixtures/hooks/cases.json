@@ -6495,6 +6495,26 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: with an unreadable flow, a base that is only the body's text is no base",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": 5
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "gh pr create --body -Bdevelop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "no base"
+   }
   }
  ]
 }

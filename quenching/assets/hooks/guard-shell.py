@@ -1124,7 +1124,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     the primary is denied from any head. The primary may be the remote's default branch (`main` and
     `master` when unknown) or the declared `releaseBranch` (`main` when that is not a name); the
     default is left out when it is the declared integration branch, so the correction can reach it.
-    `implicit` says a call naming no base goes into the default branch. False, and nothing judged,
+    `implicit` says the call may name no base, and so go into the default branch. False, and nothing judged,
     when the flow can be read."""
     settings = git_settings(directory)
     wrong = unreadable_keys(settings)
@@ -1138,7 +1138,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     primaries.add(release if isinstance(release, str) and release.strip() else "main")
     named = [base.removeprefix("refs/heads/") for base in bases if base]
     hit = next((base for base in named if base in primaries), None)
-    if hit is None and (named or not implicit):
+    if hit is None and not implicit:
         return True
     target = f"into `{hit}`" if hit else "with no base, which goes into the remote's default branch,"
     found["deny"].append(f"the branch flow cannot be read ({'; '.join(wrong)}), so a PR {target} is "
@@ -1328,7 +1328,8 @@ def judge_gh(args: list[str], directory, found: dict, settled: bool = True,
         judge_retarget(bases, directory, found)
         return
     bases.append(option_value(args[2:], "--base", "-B"))
-    if judge_unreadable(bases, directory, found, implicit=True):
+    # the last one is the naive reading, which may take another option's value for the base
+    if judge_unreadable(bases, directory, found, implicit=not all(bases[:-1])):
         return
     if selective(directory):
         judge_selective_pr(bases, gh_readings(args[2:], whole, "--head", "-H"), directory, found,
@@ -1379,7 +1380,8 @@ def judge_az(args: list[str], directory, found: dict, settled: bool = True) -> N
         targets = [value.removeprefix("refs/heads/") for value in
                    (option_value(rest, "--target-branch", "-t"),
                     az_option(rest, "--target-branch", "-t")) if value]
-        if judge_unreadable(targets, directory, found, implicit=True):
+        if judge_unreadable(targets, directory, found,
+                            implicit=not az_option(rest, "--target-branch", "-t")):
             return
         if selective(directory):
             judge_selective_pr(targets, (az_option(rest, "--source-branch", "-s"),), directory, found,
