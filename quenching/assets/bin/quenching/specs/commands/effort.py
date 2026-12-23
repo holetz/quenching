@@ -11,7 +11,6 @@ from __future__ import annotations
 import re
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.mcp import server
 from quenching.specs import effort, forecast, iterations, roles
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -97,6 +96,22 @@ def store_history(store: dict):
         [i for i in store["archived"] if "agentTime" in i["text"]], store["events"]))
 
 
+def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
+    """`(total, {id: spec_minutes})` of the stories of one scope, over the documents already read:
+    the history is the archived ones among them, replayed only if an open spec needs it."""
+    def history_rows():
+        try:
+            events, _ = backend.list_events(None, None)
+        except BackendRefusal:
+            events = []
+        return effort.measured([i for i in infos.values() if i.get("phase") == "archive"],
+                               forecast.events_by_spec(events))
+
+    history = effort.estimator(history_rows)
+    held = {key: effort.spec_minutes(infos[key], history) for key in stories}
+    return effort.totals(list(held.items())), held
+
+
 def _with_history(backend, info: dict) -> dict:
     return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
 
@@ -163,6 +178,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
                            record=name)
 
+    from quenching.mcp import server      # deferred: `rank` imports this module
     # A tool call is an agent run whatever the server's environment says.
     agent = server.in_tool_call() or roles.is_agent_run()
     spoken = args.by == effort.SPOKEN_BY

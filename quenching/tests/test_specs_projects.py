@@ -197,6 +197,31 @@ class Scope(VerbFixture):
         self.assertEqual(sorted([inside, dated, loose, later]),
                          sorted(str(i) for i in forecast["target"]["specs"]), forecast)
 
+    def test_the_effort_total_counts_each_story_once_and_matches_its_rows(self):
+        epic, one, two = (self.spec(n) for n in ("epico", "um", "dois"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one],
+                     ["milestone-set", "m1", "--name", "Marco"], ["milestone", one, "m1"],
+                     ["effort", one, "--decide", "5", "--review", "15", "--act", "0",
+                      "--agent", "40", "--why", "conta", "--by", "human-in-context"],
+                     ["project-set", "p1", "--name", "Portal", "--add", f"{epic},{one},{two}",
+                      "--add-milestones", "m1"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        view = self.shown()
+        total = view["effort"]
+        stories = [r["effort"] for r in view["specs"] if r["story"]]
+        self.assertEqual((2, 2), (total["specs"], len(stories)))
+        for side in ("agent", "human"):
+            held = [r[side] for r in stories if r[side] is not None]
+            self.assertEqual((sum(held), 1), (total[side]["minutes"], total[side]["noBasis"]))
+        code, said = self.cli("milestones", "m1")
+        self.assertEqual((1, 40, 20), (said["effort"]["specs"],
+                                       said["effort"]["agent"]["minutes"],
+                                       said["effort"]["human"]["minutes"]), said)
+        code, said = self.cli("status", "--epic", epic, "--effort")
+        self.assertEqual((1, 40, 20), (said["effort"]["specs"],
+                                       said["effort"]["agent"]["minutes"],
+                                       said["effort"]["human"]["minutes"]), said)
+
     def test_a_member_of_another_repository_is_said_by_the_project_and_its_forecast(self):
         epic, one = self.spec("epico"), self.spec("um")
         for argv in (["level", epic, "epic"], ["link", "add", epic, one],

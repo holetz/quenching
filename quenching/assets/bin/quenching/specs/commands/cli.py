@@ -269,6 +269,9 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--effort", action="store_true",
+                    help="with --epic: the agent and attention totals of its stories (reads the "
+                         "whole store)")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"

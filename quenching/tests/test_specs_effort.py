@@ -191,6 +191,49 @@ class TheHistory(unittest.TestCase):
                           for r in rows])
 
 
+def a_spec(ident: int, fm: dict | None = None, done: bool = False) -> dict:
+    return {"id": ident, "phase": "archive" if done else "plans", "tasks": [{"kind": "task"}],
+            "frontmatter": {"priority": {"complexity": "low"},
+                            **({"outcome": "done"} if done else {}), **(fm or {})}}
+
+
+class TheTotals(unittest.TestCase):
+    HUMAN = {"decide": 5, "review": 15, "act": 0, "via": "human"}
+
+    def total(self, specs: list[dict], history=None) -> dict:
+        return effort.totals([(s["id"], effort.spec_minutes(s, history)) for s in specs])
+
+    def test_agent_and_human_apart_and_no_basis_counted(self):
+        got = self.total([
+            a_spec(1, {"agentTime": {"total": "12"}, "humanEffort": self.HUMAN}, done=True),
+            a_spec(2, {"agentEffort": {"minutes": 30, "via": "human"}}),
+            a_spec(3)])
+        self.assertEqual({"minutes": 42, "done": 12, "ahead": 30, "noBasis": 1},
+                         {k: got["agent"][k] for k in ("minutes", "done", "ahead", "noBasis")})
+        self.assertEqual({"minutes": 20, "done": 20, "ahead": None, "noBasis": 2}, got["human"])
+        self.assertEqual(3, got["specs"])
+
+    def test_no_base_is_never_a_zero(self):
+        got = self.total([a_spec(1), a_spec(2, done=True)])
+        self.assertEqual((None, 2, None, 2), (got["agent"]["minutes"], got["agent"]["noBasis"],
+                                              got["human"]["minutes"], got["human"]["noBasis"]))
+        self.assertIn("agent no basis (2 of 2 specs)", effort.totals_text(got))
+
+    def test_the_sum_is_of_p50_with_the_widest_range_its_method_and_warning(self):
+        def history(info):
+            short = [f"{effort.UNDERESTIMATES} 1-3 tasks: x"] if info["id"] == 1 else []
+            p50, p85 = {1: (100, 110), 2: (10, 400)}[info["id"]]
+            return {"minutes": p50, "p50": p50, "p85": p85, "method": "median", "warnings": short}
+        got = self.total([a_spec(1), a_spec(2)], history)["agent"]
+        self.assertEqual((110, "median", {"id": 2, "p50": 10, "p85": 400}, 2),
+                         (got["minutes"], got["method"], got["largestRange"], got["estimated"]))
+        self.assertIn("100 of 110", got["warnings"][0])
+        self.assertIn(effort.UNDERESTIMATES, got["warnings"][1])
+        text = effort.totals_text(self.total([a_spec(1), a_spec(2)], history))
+        self.assertIn("method median", text)
+        self.assertIn("warning:", text)
+
+
 class TheVerb(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

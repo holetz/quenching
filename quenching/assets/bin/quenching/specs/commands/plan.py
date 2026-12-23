@@ -149,11 +149,15 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
                              str(r["id"]).isdigit() else 0, str(r["id"])))
     stories = [r for r in rows if r["story"]]
     missing = [r for r in stories if not r["done"]]
+    from quenching.specs.commands.effort import scope_effort     # deferred: `status` imports here
+    total, minutes = scope_effort(backend, infos, [str(r["id"]) for r in stories])
+    for r in stories:
+        r["effort"] = {k: minutes[str(r["id"])][k] for k in ("agent", "human")}
     totals = {"total": len(stories), "done": len(stories) - len(missing),
               "remaining": len(missing), "blocked": sum(1 for r in missing if r["blocked"])}
     keys = ("id", "title", "stage", "via", "because", "otherMilestones", "blocked")
     held = index.impediments(milestone) if milestone else {}
-    view = {"count": len(rows), "specs": rows, "totals": totals,
+    view = {"count": len(rows), "specs": rows, "totals": totals, "effort": total,
             "missing": [{k: r[k] for k in keys} for r in missing]}
     if milestone:
         view["impediments"] = [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
@@ -203,6 +207,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         if view["specs"]:
             print(f"  stories: {totals['total']} · done {totals['done']} · missing "
                   f"{totals['remaining']} · blocked {totals['blocked']}")
+        if view["specs"]:
+            from quenching.specs.effort import totals_text
+            print(totals_text(view["effort"]))
         for r in view["specs"]:
             why = r["via"] + (f" of {r['because']}" if r["because"] else "")
             print(f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
