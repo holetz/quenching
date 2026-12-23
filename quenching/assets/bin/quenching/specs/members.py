@@ -11,6 +11,9 @@ import contextlib
 import hashlib
 import os
 import re
+import sys
+import threading
+import time
 
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
@@ -29,20 +32,91 @@ _FOREIGN: dict[str, GitBackend] = {}
 _RENEWED = False
 _SIGNATURES: dict[str, tuple] = {}  # url -> the signature last taken, so a check runs no git
 _OPENED: dict | None = None     # url -> signature of each store read under `recording`
+RENEW_SECONDS = 30.0
+# A store no answer needed for this long is not renewed: three of the page's 30 s polls, so a late
+# poll does not stop the renewal, and a closed or hidden page costs at most three more fetches.
+IDLE_SECONDS = 90.0
+# A renewal still running after this answers `unreadable`: under the 30 s, so the next poll says so.
+OVERDUE_SECONDS = 25.0
+_USED: dict[str, float] = {}     # url -> when an answer last needed it
+_STARTED: dict[str, float] = {}  # url -> when its last renewal started
+_RUNNING: set[str] = set()
+_WAKE = threading.Event()
+_clock = time.monotonic
+
+
+def fetching_off() -> bool:
+    return os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
 
 
 def renew_in_background() -> None:
-    """From now on a foreign store already read is never fetched by a read: `refresh_foreign`
-    renews it, and a read of one that stands refused answers `unreadable`."""
+    """From now on a foreign store already read is never fetched by a read: a background thread
+    renews it while answers need it, and one that stands refused answers `unreadable`."""
     global _RENEWED
+    if _RENEWED:
+        return
     _RENEWED = True
+    threading.Thread(target=_schedule, daemon=True, name="quenching-members-refresh").start()
 
 
-def refresh_foreign() -> None:
+def _schedule() -> None:
+    while True:
+        _WAKE.clear()
+        _WAKE.wait(renew_due())
+
+
+def _due(url: str, store: GitBackend) -> float:
+    last = _STARTED.get(url, store._fetched_at)
+    return float("-inf") if last is None else last + RENEW_SECONDS
+
+
+def used(urls) -> None:
+    """An answer needed these stores: they stay renewed, and one that is due is renewed now."""
+    now = _clock()
+    for url in urls:
+        store = _FOREIGN.get(url)
+        if store is not None:
+            _USED[url] = now
+            if url not in _RUNNING and _due(url, store) <= now:
+                _WAKE.set()
+
+
+def _spawn(work) -> None:
+    threading.Thread(target=work, daemon=True, name="quenching-members-fetch").start()
+
+
+def renew_due(spawn=_spawn) -> float | None:
+    """Start the renewal of every store in use and due, each on its own so a remote that hangs
+    holds only itself; the seconds until the next one is due, None when nothing is in use."""
+    now, wait = _clock(), None
     for url, store in list(_FOREIGN.items()):
-        if not store.fetch_on_read:     # one whose first read is running fetches on its own
+        # one whose first read is running fetches on its own
+        if store.fetch_on_read or url in _RUNNING or now - _USED.get(url, float("-inf")) >= IDLE_SECONDS:
+            continue
+        left = _due(url, store) - now
+        if left <= 0:
+            _STARTED[url] = now
+            _RUNNING.add(url)
+            spawn(lambda url=url, store=store: _renew(url, store))
+            left = RENEW_SECONDS
+        wait = left if wait is None else min(wait, left)
+    return wait
+
+
+def _renew(url: str, store: GitBackend) -> None:
+    try:
+        if not fetching_off():
             store.refresh_remote()
-            _sign(url, store)
+        _sign(url, store)    # also without a fetch: another process may have moved the mirror
+    except Exception as exc:  # noqa: BLE001 — a failure keeps what is held
+        print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}", file=sys.__stderr__)
+    finally:
+        _RUNNING.discard(url)
+        _WAKE.set()
+
+
+def _overdue(url: str) -> bool:
+    return url in _RUNNING and _clock() - _STARTED[url] >= OVERDUE_SECONDS
 
 
 def _sign(url: str, store: GitBackend) -> tuple:
@@ -56,6 +130,8 @@ def foreign_signature(url: str) -> tuple | None:
     store = _FOREIGN.get(url)
     if store is None:
         return None
+    if _overdue(url):
+        return ("overdue",)
     if not store.fetch_on_read and url in _SIGNATURES:
         return _SIGNATURES[url]
     try:
@@ -134,7 +210,7 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
     if local:
         got = backend.read_specs(sorted(set(local.values())))
         members.update({key: got.get(bare) for key, bare in local.items()})
-    no_fetch = os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
+    no_fetch = fetching_off()
     for repo, wanted in foreign.items():
         target = sibling_url(url, repo)
         # A tracker backend resolves nothing: its foreign members are unreadable by contract.
@@ -144,10 +220,11 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
         got = None
         if store is not None:
             # A renewal that failed leaves the old mirror behind: it is not read as good.
-            refused_before = _RENEWED and store.read_refusal
+            late = _overdue(target)
+            refused_before = _RENEWED and (late or store.read_refusal)
             try:
                 if _OPENED is not None:
-                    _record(target, _sign(target, store))
+                    _record(target, ("overdue",) if late else _sign(target, store))
                 if not (refused_before or no_fetch and not store.has_local_ref()):
                     got = store.read_specs(sorted(set(wanted.values())))
             except BackendRefusal as refused:
@@ -161,6 +238,7 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
                     _FOREIGN.pop(target, None)
             if _RENEWED:
                 store.fetch_on_read = False
+                used([target])
         if got is None:
             unreadable.update(wanted)
         members.update({key: (got or {}).get(spec_id) for key, spec_id in wanted.items()})

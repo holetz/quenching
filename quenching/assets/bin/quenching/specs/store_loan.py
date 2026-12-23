@@ -71,6 +71,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
             kept = _ANSWERS.get(key)
             if kept and kept[0] == signature \
                     and all(members.foreign_signature(url) == was for url, was in kept[1].items()):
+                members.used(kept[1])
                 return 0, json.loads(kept[2])
         held = sys.stdin
         sys.stdin = io.StringIO(stdin or "")
@@ -110,7 +111,7 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     read waits on the network; setting the returned event stops it. A clone with no local copy of
     the store fetches once first, or the first page would be empty."""
     if hasattr(backend, "fetch_on_read"):
-        if not backend.has_local_ref():
+        if not (backend.has_local_ref() or members.fetching_off()):
             backend.refresh_remote()
         backend.fetch_on_read = False
     claims.keep(root)
@@ -119,7 +120,7 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     def renew() -> None:
         while not stop.is_set():
             try:
-                if hasattr(backend, "refresh_remote"):
+                if hasattr(backend, "refresh_remote") and not members.fetching_off():
                     backend.refresh_remote()
                 claims.refresh(root)
             except Exception as exc:  # noqa: BLE001 — a network failure keeps what is held
@@ -128,23 +129,6 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
             stop.wait(every)
 
     threading.Thread(target=renew, daemon=True, name="quenching-store-refresh").start()
-    return stop
-
-
-def keep_foreign_fresh(every: float = REFRESH_SECONDS) -> threading.Event:
-    """Renew the stores of other repositories the reads opened, on their own daemon thread, so
-    that a remote that hangs never holds the project's own store; setting the event stops it."""
-    stop = threading.Event()
-
-    def renew() -> None:
-        while not stop.wait(every):
-            try:
-                members.refresh_foreign()
-            except Exception as exc:  # noqa: BLE001 — a failure keeps what is held
-                print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}",
-                      file=sys.__stderr__)
-
-    threading.Thread(target=renew, daemon=True, name="quenching-members-refresh").start()
     return stop
 
 
@@ -159,7 +143,6 @@ def serve_in_background(root: str, backend) -> None:
     defer_lookups()
     members.renew_in_background()
     keep_fresh(root, backend)
-    keep_foreign_fresh()
 
 
 def nested_heading(text: str) -> str | None:

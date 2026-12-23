@@ -1,7 +1,10 @@
 """The portal's kept answer about a member of another repository (spec 2774): it follows that
 repository's store once the background renewal ran, without any fetch on a request."""
 
+import os
 import shutil
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -10,7 +13,7 @@ import test_specs_epic_members as fixture
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
 from quenching.specs import members, store_loan
-from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.git import NO_FETCH_ENV, GitBackend
 from quenching.specs.parse.fields import set_frontmatter_key
 
 REF = "holetz/quenching#2"
@@ -24,13 +27,18 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         self.root = find_repo_root(self.forge)
         backends_mod._BACKEND_CACHE[self.root] = self.local
         # `create` and `getattr`: without the fix these names are absent and the assertions fail
-        for cache in (store_loan._ANSWERS, getattr(members, "_SIGNATURES", {})):
-            cache.clear()
-            self.addCleanup(cache.clear)
-        # what `serve_in_background` sets
-        patcher = mock.patch.object(members, "_RENEWED", True, create=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ("_SIGNATURES", "_USED", "_STARTED", "_RUNNING"):
+            held = getattr(members, name, set())
+            held.clear()
+            self.addCleanup(held.clear)
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        self.later = 0.0        # the renewal's clock runs this far ahead: no test sleeps
+        for name, value in (("_RENEWED", True),     # what `serve_in_background` sets
+                            ("_clock", lambda: time.monotonic() + self.later)):
+            patcher = mock.patch.object(members, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.fetches = []
         real = GitBackend._fetch
 
@@ -43,13 +51,13 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def renew(self):
-        """One lap of the background renewal."""
-        def by_hand():
-            for store in members._FOREIGN.values():
-                store.refresh_remote()
-
-        getattr(members, "refresh_foreign", by_hand)()
+    def renew(self, after=30.0):
+        """What the background thread does `after` seconds later."""
+        self.later += after
+        renew_due = getattr(members, "renew_due", None)
+        if renew_due is None:
+            return members.refresh_foreign()
+        return renew_due(spawn=lambda work: work())
 
     def member(self):
         code, got = store_loan.verb(self.root, ["status", "2"])
@@ -92,6 +100,76 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         shutil.move(self.quenching_remote + ".gone", self.quenching_remote)
         self.renew()
         self.assertNotEqual("unreadable", self.member())
+
+
+    def test_it_is_renewed_while_answers_need_it_and_left_alone_when_idle(self):
+        self.member()
+        del self.fetches[:]
+        for _ in range(5):
+            self.renew()
+            self.member()
+        self.assertEqual(5, len(self.fetches), "one per 30 s in use")
+        del self.fetches[:]
+        for _ in range(120):    # an hour with no request
+            self.renew()
+        self.assertLessEqual(len(self.fetches), 2)
+        del self.fetches[:]
+        self.assertIsNone(self.renew())
+        self.assertEqual([], self.fetches)
+
+    def test_the_first_request_after_idle_answers_at_once_and_renews(self):
+        before = self.member()
+        self.renew(3600)
+        self.drop_the_member()
+        del self.fetches[:]
+        self.assertEqual(before, self.member())
+        self.assertEqual([], self.fetches, "a request fetched")
+        self.assertTrue(members._WAKE.is_set())
+        self.renew(0)
+        self.assertEqual("dropped", self.member())
+
+    def test_a_renewal_that_hangs_reads_unread_before_the_next_poll(self):
+        self.member()
+        held = []
+        self.later += 3600
+        members.used(list(members._FOREIGN))
+        members.renew_due(spawn=held.append)
+        members.renew_due(spawn=held.append)
+        self.assertEqual(1, len(held), "one renewal at a time per store")
+        self.later += 25
+        self.assertEqual("unreadable", self.member())
+        held[0]()
+        self.assertNotEqual("unreadable", self.member())
+
+    def test_a_repository_removed_from_the_epic_stops_being_renewed(self):
+        self.member()
+        info, _ = self.local.read_spec(2)
+        self.local.write_spec(info, info["text"].split("## Tasks")[0])
+        self.renew()
+        store_loan.verb(self.root, ["status", "2"])
+        self.renew(60)
+        del self.fetches[:]
+        store_loan.verb(self.root, ["status", "2"])
+        self.renew()
+        self.assertEqual([], self.fetches)
+
+    def test_no_fetch_keeps_both_renewals_off_the_network(self):
+        self.member()
+        del self.fetches[:]
+        with mock.patch.dict(os.environ, {NO_FETCH_ENV: "1"}):
+            for _ in range(3):
+                self.renew()
+                self.member()
+            self.assertEqual([], self.fetches)
+            own = mock.Mock(spec=["fetch_on_read", "has_local_ref", "refresh_remote"])
+            own.has_local_ref.return_value = False
+            laps = []
+            with mock.patch.object(store_loan.claims, "keep"), \
+                    mock.patch.object(store_loan.claims, "refresh", lambda root: laps[0].set()), \
+                    mock.patch.object(threading.Thread, "start", autospec=True) as start:
+                laps.append(store_loan.keep_fresh(self.root, own))
+                start.call_args.args[0]._target()      # one lap of the thread, here
+            own.refresh_remote.assert_not_called()
 
 
 if __name__ == "__main__":
