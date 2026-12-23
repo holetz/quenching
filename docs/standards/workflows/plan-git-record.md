@@ -95,7 +95,8 @@ existing-index, hook and no-rewrite rules remain unchanged.
 `cq git commit --path <p> --spec <id> --task <t>` does, in this order: stage, commit, tick. `--path` stages exactly the named paths, and the
 call refuses when the index already holds a staged path outside them. Whatever the tick would refuse
 (a spec that does not own the branch, an unknown or already checked task, a member spec's item, a
-piped `verify:`) is refused before anything is staged.
+piped `verify:`, a store that cannot be read or would refuse the write) is refused before anything
+is staged.
 
 | What failed | Exit | What is left |
 | --- | --- | --- |

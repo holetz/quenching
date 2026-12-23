@@ -15,6 +15,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git import main as git_main
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 
 SPEC = """---
@@ -190,6 +191,27 @@ class Tick(CommitCase):
         code, out = self.commit(*self.ARGS)
         self.assertEqual((2, "git-pr-spec-head-mismatch"), (code, out["code"]))
         self.assertEqual(before, (self.head(), self.index()))
+
+    def test_a_store_that_refuses_the_read_or_the_write_refuses_before_anything(self):
+        before = (self.head(), self.index())
+        down = BackendRefusal({"code": "sp-gh-api-error", "message": "the store is down"})
+        with mock.patch.object(self.backend, "read_spec", side_effect=down):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((2, "sp-gh-api-error"), (code, out["code"]), out)
+        with mock.patch.dict(os.environ, {"QUENCHING_SPECS_READ_ONLY": "1"}):
+            code, out = self.commit(*self.ARGS)
+        self.assertEqual((2, "sp-read-only"), (code, out["code"]), out)
+        self.assertEqual(before, (self.head(), self.index()))
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "needs a directory this user cannot write")
+    def test_an_unwritable_pending_ref_blocks_the_git_store(self):
+        store = GitBackend(self.repo, card=None)
+        self.assertIsNone(store.write_blocker())
+        folder = os.path.join(self.repo, ".git", "refs", "quenching")
+        os.makedirs(folder)
+        self.addCleanup(os.chmod, folder, 0o755)
+        os.chmod(folder, 0o555)
+        self.assertIn("not writable", store.write_blocker())
 
     def test_a_tick_that_fails_says_so_with_the_sha_and_never_commits_twice(self):
         stale = BackendRefusal({"code": "sp-gh-api", "message": "the store is down"})

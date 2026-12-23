@@ -38,6 +38,13 @@ class SpecBackend:
     # embedding that must only read; the portal honours it beside its own `--read-only`.
     read_only = False
 
+    def write_blocker(self) -> str | None:
+        """Why a write would be refused, asked without writing; None when nothing says so. A
+        caller that cannot undo its own earlier step asks this first."""
+        if self.read_only or transport_read_only():
+            return "the specs store is read-only"
+        return None
+
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
         """Every spec descriptor, or a lean native index row, oldest first within each phase."""
         raise NotImplementedError

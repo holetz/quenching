@@ -145,6 +145,10 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
         return spec, _refused(as_json, (err or {}).get("message", "no such spec"),
                               (err or {}).get("code"))
     sid = str(info["id"])
+    blocked = backend.write_blocker()
+    if blocked:
+        return spec, _refused(as_json, f"{blocked}; the tick would fail after the commit",
+                              "sp-read-only")
     task = _find_task(info["tasks"], ident)
     if any(str(item["label"]) == ident for item in parse_items(info)):
         why = ("sp-link-derived-task", f"'{ident}' in {sid} is a member spec's item, never ticked")
@@ -239,7 +243,12 @@ def cmd_commit(args) -> int:
         if body:
             message = f"{subject}\n\n{body}"
     if spec is not None:
-        spec, refused = _task_refusal(spec.strip(), task.strip(), subject, args.json)
+        try:
+            spec, refused = _task_refusal(spec.strip(), task.strip(), subject, args.json)
+        except Exception as exc:  # noqa: BLE001 — nothing is written yet: any failure refuses
+            err = getattr(exc, "err", {})
+            return _refused(args.json, f"the task could not be checked, so nothing was committed: "
+                                       f"{err.get('message', exc)}", err.get("code"))
         if refused is not None:
             return refused
     top, names, bad = _named_paths(args.paths or [])
