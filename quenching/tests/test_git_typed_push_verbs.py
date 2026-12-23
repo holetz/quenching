@@ -236,7 +236,8 @@ class AnAgentReleases(ReleaseFixture):
 
     def assertHandedToThePerson(self, got):
         self.assertEqual("git-release-unconfirmed", got.get("code"), got)
-        self.assertIn("`cq git release push 1.1.0`", got["message"])
+        self.assertIn(f"`{got['remedy']}`", got["message"])
+        self.assertIn("git release push 1.1.0", got["remedy"])
         self.assertEqual(("1.1.0", "1.1.0", "main", 1),
                          (got["version"], got["tag"], got["branch"], got["commits"]))
         self.assertNothingPushed()
