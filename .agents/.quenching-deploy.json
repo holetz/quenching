@@ -518,6 +518,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/plan.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/projects.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/promote.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/push.py": "source",
@@ -597,6 +599,8 @@
     ".agents/quenching/assets/bin/quenching/specs/parse/tasks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/text.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/projects.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
 

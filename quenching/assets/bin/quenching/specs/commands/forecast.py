@@ -45,7 +45,8 @@ def _read(args, root: str, out: Emitter):
                 if fc.in_scope(i, cfg, scope.get("team"), scope.get("area"))]
     rows, counts = fc.departures(archived, store["events"], cfg, policy["cycleStart"])
     infos = {str(i["id"]): i for i in store["open"] + store["archived"]}
-    return {"cfg": cfg, "scope": scope, "store": store, "policy": policy, "day": day,
+    return {"cfg": cfg, "backend": backend, "scope": scope, "store": store, "policy": policy,
+            "day": day,
             "reach": ScopeIndex(infos, cfg) if cfg.get("milestones") else None,
             "rows": rows, "hist": fc.history(rows, day, policy, counts),
             "archived": archived,
@@ -172,31 +173,29 @@ def _day_arg(value) -> str | None:
     return parse_field_date(value.strip()) if isinstance(value, str) and value.strip() else None
 
 
+def _reach(ctx: dict):
+    """The scope index of the store: the one the queue built, or one for this question."""
+    if ctx["reach"] is None:
+        ctx["reach"] = ScopeIndex({str(i["id"]): i for i in
+                                   ctx["store"]["open"] + ctx["store"]["archived"]}, ctx["cfg"])
+    return ctx["reach"]
+
+
+def _left(ctx: dict, keys) -> list:
+    """The ids of the stories of `keys` still to do among the specs the question is scoped to."""
+    reach = _reach(ctx)
+    left = {k for k in keys if reach.is_story(k) and not reach.done(k)}
+    return [i["id"] for i in ctx["open"] if str(i["id"]) in left]
+
+
 def _epic_items(epic: dict, ctx: dict) -> dict:
-    """The open members of an epic in this store: its `## Tasks` links and the specs whose
-    `epic:` names it; a member of another repository is `foreign`, one the store lacks
-    `missing`; archived members (done or abandoned) are not left to do."""
-    from quenching.specs.parse.epics import parse_items
-    open_by_id = {str(i["id"]): i for i in ctx["store"]["open"]}
-    archived = {str(i["id"]) for i in ctx["store"]["archived"]}
-    keys, foreign, missing = [], [], []
-    for item in parse_items(epic):
-        key = str(item.get("spec") or "")
-        if not key or key == str(epic["id"]):
-            continue
-        if "#" in key:
-            foreign.append(key)
-        elif key in open_by_id:
-            keys.append(key)
-        elif key not in archived:
-            missing.append(key)
-    keys += [k for k, i in open_by_id.items() if k not in keys and k != str(epic["id"])
-             and str((i.get("frontmatter") or {}).get("epic") or "").lstrip("#")
-             == str(epic["id"])]
-    scope = ctx["scope"]
-    chosen = [open_by_id[k] for k in keys
-              if fc.in_scope(open_by_id[k], ctx["cfg"], scope.get("team"), scope.get("area"))]
-    return {"specs": [i["id"] for i in chosen], "foreign": foreign, "missing": missing}
+    """The stories left in an epic's scope, the one a project that links it counts
+    (`ScopeIndex.of_epic`); a member of another repository is `foreign`, one the store lacks
+    `missing`."""
+    reach = _reach(ctx)
+    scope = reach.of_epic(epic["id"])
+    return {"specs": _left(ctx, scope), "foreign": reach.foreign({str(epic["id"]), *scope}),
+            "missing": sorted(reach.unresolved.get(f"epic:{epic['id']}", set()))}
 
 
 def _queue(ctx: dict) -> list[dict]:
@@ -211,13 +210,14 @@ def _queue(ctx: dict) -> list[dict]:
 def _target(args, ctx: dict, out: Emitter):
     """`(target, exit)`: what is forecast — `{kind, id?, items, specs?, due?, dueVia?, until?}`."""
     cfg, day = ctx["cfg"], ctx["day"]
-    when = [k for k in ("items", "epic", "milestone") if getattr(args, k, None) is not None]
+    when = [k for k in ("items", "epic", "milestone", "project")
+            if getattr(args, k, None) is not None]
     howmany = [k for k in ("by",) if getattr(args, k, None)]
     dues = bool(getattr(args, "dues", False))
     if len(when) + len(howmany) + int(dues) != 1:
         return None, _refuse(args, out, "sp-forecast-target",
-                             "name one question: --items N, --epic E or --milestone M (when), "
-                             "--by D (how many), or --dues")
+                             "name one question: --items N, --epic E, --milestone M or --project P "
+                             "(when), --by D (how many), or --dues")
     due = None
     if getattr(args, "due", None):
         due = _day_arg(args.due)
@@ -252,12 +252,21 @@ def _target(args, ctx: dict, out: Emitter):
                 f"`{args.milestone}` is no milestone of `specs.milestones`"
             return None, _refuse(args, out, "sp-unknown-milestone", why,
                                  given=args.milestone)
-        reach = ctx["reach"]
-        left = {k for k in reach.stories(ms["id"]) if not reach.done(k)}
-        specs = [i["id"] for i in ctx["open"] if str(i["id"]) in left]
+        specs = _left(ctx, _reach(ctx).of(ms["id"]))
         return {"kind": "milestone", "id": ms["id"], "items": len(specs), "specs": specs,
                 "due": due or ms.get("due"),
                 "dueVia": "given" if due else "milestone" if ms.get("due") else None}, 0
+    if kind == "project":
+        from quenching.specs.commands.projects import find_project   # deferred: the import budget
+        item, refusal = find_project(ctx["backend"], cfg, args.project)
+        if item is None:
+            return None, _refuse(args, out, refusal["code"], refusal["message"],
+                                 given=refusal["given"], known=refusal["known"])
+        scope = _reach(ctx).of_project(item)
+        specs = _left(ctx, scope)
+        return {"kind": "project", "id": item["id"], "items": len(specs), "specs": specs,
+                "foreign": _reach(ctx).foreign(scope),
+                "due": due, "dueVia": "given" if due else None}, 0
     epic = next((i for i in ctx["store"]["open"] + ctx["store"]["archived"]
                  if str(i["id"]) == str(args.epic).lstrip("#")), None)
     if epic is None:
@@ -291,8 +300,8 @@ def _when_text(block: dict) -> list[str]:
 
 
 def cmd_forecast(args, root: str, out: Emitter) -> int:
-    """The Monte Carlo over the history's daily throughput: when N items, an epic or a
-    milestone are done (50/85/95), how many are done by a day, or
+    """The Monte Carlo over the history's daily throughput: when N items, an epic, a
+    milestone or a project are done (50/85/95), how many are done by a day, or
     `--dues`, each open spec with a due forecast at its place in the `rank` queue."""
     trials = getattr(args, "trials", None)
     if trials is not None and not 1 <= trials <= fc.MAX_TRIALS:

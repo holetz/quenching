@@ -34,7 +34,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "milestone-order": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign", "effort": "assign", "type": "capture",
-                  "okr-set": "prioritize"}
+                  "okr-set": "prioritize", "project-set": "plan"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
@@ -48,7 +48,7 @@ COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal ch
                          "milestone-set", "milestone-order", "okr-set",
                          "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "portal milestone-link", "portal epic-link"],
+          "plan": ["milestone", "level", "project-set", "portal milestone-link", "portal epic-link"],
           "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort"]}
 MAX_REASON = 200
@@ -128,6 +128,11 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "effort":
         writes = getattr(args, "clear", False) or any(
             getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "project-set":
+        writes = any(getattr(args, k, None) is not None
+                     for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
+                               "add_milestones", "remove_milestones"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "okr-set":
         writes = any(getattr(args, k, None) is not None

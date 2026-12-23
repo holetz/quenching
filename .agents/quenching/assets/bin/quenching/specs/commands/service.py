@@ -14,7 +14,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
-                                          scope_filters)
+                                          project_scope, scope_filters)
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs import iterations
@@ -151,7 +151,9 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     day = iterations.today()
     specs = backend.list_specs("plans")
     batch = backend.read_specs([s["id"] for s in specs])
-    reach = load_scope(backend, cfg, pflt.get("milestone"))
+    reach, refusal = project_scope(backend, cfg, pflt)
+    if refusal:
+        return out.emit_err(args.json, refusal)
     listed, infos = {}, []
     for s in specs:
         info = batch.get(str(s["id"])) or derive_info(s, "")
@@ -166,7 +168,8 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
             for n, (key, info, service) in enumerate(kept, 1)]
     obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
            **({"returned": len(rows)} if limit is not None else {}),
-           **({"scope": {**flt, **{k: v for k, v in pflt.items() if k != "current_ids"}}}
+           **({"scope": {**flt, **{k: v for k, v in pflt.items()
+                                   if k not in ("current_ids", "within")}}}
               if flt or pflt else {}),
            **({"service": wanted} if wanted else {}), "specs": rows}
     if args.json:

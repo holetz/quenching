@@ -237,4 +237,7 @@ it names the retired key, not the composition.
   composite's body. A member may also be a dependency of something else; the two graphs never merge.
 - **It is not a work-item hierarchy.** No parent-child link is written, no type changes, and the
   level never reaches the tracker as anything but a label and a body line.
+- **It is not a project.** A project is a store element that links composites, milestones and
+  loose specs ([management-model.md](management-model.md) §Projects). It is no fourth level: a spec
+  never says which project holds it, and no project is needed to compose or to deliver.
 - **It is not a license to tick.** A spec item's box stays open; the state lives in the member.

@@ -25,6 +25,7 @@ from quenching.specs.parse import derive_info
 from quenching.specs.selective import load_release_calendar
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.okrs import issues
+from quenching.specs import projects
 from quenching.specs.service import spec_service
 
 
@@ -154,6 +155,19 @@ def _okr_findings(root: str, cfg: dict) -> list[dict]:
                      remedy=f"`cq specs okr-set {issue['id'] or '<id>'}` (git store), or edit "
                             "`specs.okrs` / the file under `specs/artifacts/_okrs/`")
             for issue in issues(cfg.get("okrs"), held, unreadable)]
+
+
+def _project_findings(root: str, cfg: dict) -> list[dict]:
+    """The same for the projects (`quenching.specs.projects`)."""
+    held, unreadable = [], []
+    if cfg["backend"] == "git":
+        backend, err = open_backend(root)
+        if not err:
+            held, unreadable = backend.read_elements("project")
+    return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
+                     remedy=f"`cq specs project-set {issue['id'] or '<id>'}` (git store), or edit "
+                            "`specs.projects` / the file under `specs/artifacts/_projects/`")
+            for issue in projects.issues(cfg.get("projects"), held, unreadable)]
 
 
 def cmd_config(args, root: str, out: Emitter) -> int:
@@ -416,6 +430,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     findings.extend(_service_findings(root, cfg))
     findings.extend(_integration_findings(root, cfg))
     findings.extend(_okr_findings(root, cfg))
+    findings.extend(_project_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

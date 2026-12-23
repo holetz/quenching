@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 032868fcee8956981e8bd561736d4526c45243255099ad687990f5783cf55e6d -->
+<!-- source_sha256: 2b650fbb136538b85acf4b7382f88574e7da5efd9929bf8b102738632d30db2a -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -166,6 +166,8 @@
 *[priced]: the boolean field sk-unscoped-bash carries in the JSON: the command body opens a line with the literal marker **Why \Bash\ is unrestricted here.**, outside a fence, or it does not.
 *[Probe]: the opening run of a front's own verifier (cq knowledge validate, cq specs doctor, cq components doctor) whose exit code decides whether an align inventories anything at all, making a no-op align cost a couple of tool calls; the same programs run again as the closing verification.
 *[probe]: the opening run of a front's own verifier (cq knowledge validate, cq specs doctor, cq components doctor) whose exit code decides whether an align inventories anything at all, making a no-op align cost a couple of tool calls; the same programs run again as the closing verification.
+*[Project]: a store element that links epics, features, milestones and loose specs, with an owner and a state; its scope is computed from the links, and it is no level of a spec.
+*[project]: a store element that links epics, features, milestones and loose specs, with an owner and a state; its scope is computed from the links, and it is no level of a spec.
 *[Projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[Promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.

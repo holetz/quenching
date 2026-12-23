@@ -2,7 +2,7 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-23
 audience: both
@@ -425,6 +425,40 @@ write no client, person or confidential goal in them.
   milestones; a move to git copies back no entry an element holds.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
+
+## Projects
+
+A **project** gathers what one effort spans: several composites, several milestones and loose
+specs. It has a name, a goal, an owner, a state (`active`, `paused`, `done`) and free text. It is no
+level of a spec ([spec-composition.md](spec-composition.md) §What composition is not), it is never
+required, and there is no project inside a project.
+
+- **The element.** One JSON file per project, `specs/artifacts/_projects/<id>.json`, on the same
+  base as the milestone element (§The milestone element): `id`, `name`, `goal`, `owner`, `state`,
+  `epics`, `milestones`, `specs`, `text` and `history`. **The link lives in the project alone**, many
+  to many: no spec and no milestone names a project.
+- **Writing.** `cq specs project-set <id> [--name] [--goal] [--owner] [--state] [--text] [--add ids]
+  [--remove ids] [--add-milestones ids] [--remove-milestones ids] [--why]`. `--add` takes spec ids:
+  an epic or a feature goes to `epics`, any other to `specs`. A new project needs `--name` and is
+  born `active`; a person changes the state, nothing closes a project by itself. No text takes an
+  e-mail address. The role is `plan` (§Roles and the write policy).
+- **Scope, computed.** From the linked epics and specs down the composition and across
+  `dependsOn`, as a milestone's (§Milestones), plus what each linked milestone's scope holds. A story
+  reached only through a milestone counts and says `via: milestone`. An abandoned spec leaves the
+  counts, and a composite (a release included) is a reason, never a story. Nothing is stored: a
+  story listed later in a linked epic is in the project with no other write.
+- **Reading.** `cq specs projects [id]` (kinds `projectList`, `projectDetail`, the detail with the
+  stories counted per reason); `--project <id>` narrows `list`, `rank` and `forecast` to the same
+  scope, and an unknown or unread project is refused (`sp-unknown-project`), never answered empty.
+  MCP: `specs_write(verb="project_set")`, `specs_read(verb="projects")`. A project changes nothing
+  in the queue's order.
+- **One total for an epic.** `forecast --epic` counts the stories of the scope a project linking the
+  epic alone would have. The retired `epic:` frontmatter key adds no member.
+- **Two writers.** `epics`, `milestones` and `specs` are joined as sets: what either clone added
+  stays and what either removed leaves. Every other field follows the element's merge.
+- **Nothing is dropped in silence**, a failed read is said, one unreadable project is named and not
+  written over, and only the git store writes, as for objectives (§Objectives and key results).
+  `specs.projects` is the list a tracker carries after a move from the git store.
 
 ## Classes of service, due dates and the cost of delay
 

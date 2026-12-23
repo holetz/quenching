@@ -9,7 +9,7 @@
   "properties": {
     "schema": {"const": "management/v1"},
     "version": {"type": "string", "description": "the contract's semver, from `x-version`"},
-    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs); later members add kinds within v1"}
+    "kind": {"type": "string", "description": "which payload follows: `specList` (cq specs list), `specStatus` (cq specs status), `personList` (cq specs people), `teamList` (cq specs teams), `actor` (cq specs whoami), `activity` (cq specs activity), `areaList` (cq specs areas), `rankList` (cq specs rank), `flow` (cq specs flow), `forecast` (cq specs forecast), `capacity` (deprecated in spec 2613, no longer emitted), `chatContext` (cq specs context), `okrList`/`okrDetail` (cq specs okrs), `projectList`/`projectDetail` (cq specs projects); later members add kinds within v1"}
   },
   "additionalProperties": true,
   "$defs": {
@@ -768,6 +768,59 @@
         "kind": {"const": "okrDetail"},
         "ok": {"type": "boolean"},
         "okr": {"$ref": "#/$defs/okr"}
+      },
+      "additionalProperties": true
+    },
+    "project": {
+      "type": "object",
+      "description": "A project: the composites, milestones and loose specs it links (spec 2788).",
+      "required": ["id", "name", "state"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "goal": {"type": "string"},
+        "owner": {"type": ["string", "null"]},
+        "state": {"type": "string", "enum": ["active", "paused", "done"]},
+        "epics": {"type": "array", "items": {"type": "string"}},
+        "milestones": {"type": "array", "items": {"type": "string"}},
+        "specs": {"type": "array", "items": {"type": "string"}},
+        "text": {"type": "string"},
+        "history": {"type": "array", "items": {"type": "object"}, "description": "one `{at, actor, agent, field, from, to, why}` per changed field"}
+      },
+      "additionalProperties": true
+    },
+    "projectList": {
+      "type": "object",
+      "description": "The store's projects (`cq specs projects`, spec 2788).",
+      "required": ["schema", "version", "kind", "ok", "count", "projects"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "projectList"},
+        "ok": {"type": "boolean"},
+        "count": {"type": "integer"},
+        "projects": {"type": "array", "items": {"$ref": "#/$defs/project"}}
+      },
+      "additionalProperties": true
+    },
+    "projectDetail": {
+      "type": "object",
+      "description": "One project and every spec its links reach (`cq specs projects <id>`, spec 2788).",
+      "required": ["schema", "version", "kind", "ok", "project", "specs", "totals"],
+      "properties": {
+        "schema": {"const": "management/v1"},
+        "version": {"type": "string"},
+        "kind": {"const": "projectDetail"},
+        "ok": {"type": "boolean"},
+        "project": {"$ref": "#/$defs/project"},
+        "count": {"type": "integer"},
+        "specs": {"type": "array", "items": {"type": "object"}},
+        "totals": {"type": "object", "description": "stories `{total, done, remaining, blocked}`"},
+        "missing": {"type": "array", "items": {"type": "object"}},
+        "reasons": {"type": "object", "description": "stories per `via`: direct, feature, epic, dependency, milestone"},
+        "unresolved": {"type": "array", "items": {"type": "string"}},
+        "foreign": {"type": "array", "items": {"type": "string"}, "description": "members of another repository the scope lists and does not count"},
+        "unresolvedMilestones": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": true
     },

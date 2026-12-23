@@ -46,6 +46,7 @@ WRITES = {
     ("milestone",): ["milestone", "1", "m1"],
     ("milestone-set",): ["milestone-set", "m2", "--name", "Two"],
     ("okr-set",): ["okr-set", "o2", "--name", "Two"],
+    ("project-set",): ["project-set", "p2", "--name", "Two"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],
     ("milestone-order",): ["milestone-order", "m1"],
@@ -90,7 +91,7 @@ READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
-    ["milestones"], ["okrs"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
+    ["milestones"], ["okrs"], ["projects"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]
@@ -194,6 +195,7 @@ class ReadOnlyStore(GitStoreFixture):
                               "workItemTypes": {"incidente": {"description": "d"}}})
         backend.push()
         for argv in (["milestone-set", "m1", "--name", "One"], ["okr-set", "o1", "--name", "One"],
+                     ["project-set", "p1", "--name", "One"],
                      ["level", "3", "epic"],
                      ["level", "2", "epic"], ["link", "add", "3", "1"]):
             code, said = self.run_cq(argv)
