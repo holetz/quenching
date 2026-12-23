@@ -1372,6 +1372,7 @@
       "report-check",
       "warn-git-add-all",
       "guard-shell",
+      "scripts/hooks/guard-test-scope.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py"
