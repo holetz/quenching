@@ -147,6 +147,13 @@ class Undone(unittest.TestCase):
         self.assertEqual(self.both(), undone)
         self.assertNotEqual(revert, out["undone"][0]["reverts"][0]["sha"])
 
+    def test_a_git_before_2_31_answers_the_same(self):
+        self.revert(self.promote(), "-m", "1")
+        edited = self.amend("take the release back")
+        self.flow.back_merge()
+        with failing_git("--diff-merges"):
+            self.assertEqual([(edited, ["101", "102"])], self.read()[1])
+
     def test_a_revert_that_names_no_commit_is_a_doubt(self):
         self.revert(self.promote(), "-m", "1")
         for message in ('Revert "Merge pull request #2 from x/develop"', "take the release back",
@@ -191,7 +198,7 @@ class Undone(unittest.TestCase):
     def test_a_failed_read_refuses_instead_of_reading_no_revert(self):
         self.revert(self.promote(), "-m", "1")
         self.amend("take the release back")   # the diffs are read only for what no message explains
-        for needle in ("--diff-merges=first-parent", "--full-history", "--first-parent"):
+        for needle in ("diff-tree", "--topo-order", "--first-parent"):
             with self.subTest(needle=needle), failing_git(needle):
                 with self.assertRaises(InventoryRefusal):
                     self.flow.inventory(MERGE)

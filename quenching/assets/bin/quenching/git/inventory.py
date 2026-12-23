@@ -305,23 +305,31 @@ def _history(repo: str, tip: str) -> dict[str, dict]:
     return found
 
 
-def _changes(repo: str, stdin: str, *argv: str) -> dict[str, set]:
-    """Of each commit listed, the `(path, old blob, new blob)` it changes, a merge against its first
-    parent."""
-    code, out, err = _git_run(repo, "log", "-z", "--no-renames", "--diff-merges=first-parent", "--raw",
-                              "--no-abbrev", "--format=%x00%x00%H", *argv, stdin=stdin, raw=True)
+def _changes(repo: str, history: dict, shas, paths=()) -> dict[str, set]:
+    """Of each of `shas` that changes something, under `paths` when given, the `(path, old blob, new
+    blob)` against its first parent. `diff-tree` with the parent named, not `log --diff-merges`,
+    which git 2.30 lacks."""
+    stdin = "".join(" ".join([sha, *history[sha]["parents"][:1]]) + "\n" for sha in shas)
+    if not stdin:
+        return {}
+    # a list too long for a command line is filtered here instead
+    wanted = set(paths)
+    limit = [f":(literal){path}" for path in paths] if sum(map(len, paths)) < 20000 else []
+    code, out, err = _git_run(repo, "diff-tree", "--stdin", "-r", "-z", "--root", "--no-renames",
+                              "--no-abbrev", "--", *limit, stdin=stdin, raw=True)
     if code != 0:
-        raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
+        raise _refusal("git-inventory-git-failed",
+                       f"git diff-tree failed: {err.strip() or f'exit {code}'}")
     found: dict[str, set] = {}
     commit, fields = "", iter(out.split("\0"))
     for field in fields:
-        meta = field.lstrip("\n")
-        if meta.startswith(":"):
-            _, _, old, new, _ = meta.split()
-            found[commit].add((next(fields), old, new))
-        elif _SHA_RE.fullmatch(meta):
-            commit = meta
-            found[commit] = set()
+        if field.startswith(":"):
+            _, _, old, new, _ = field.split()
+            path = next(fields)
+            if not wanted or path in wanted:
+                found.setdefault(commit, set()).add((path, old, new))
+        elif field:
+            commit = field
     return found
 
 
@@ -379,7 +387,7 @@ def _deliveries(repo: str, history: dict[str, dict], release: str,
     return entries, at
 
 
-def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str, int],
+def _unsaid(repo: str, history: dict, entries: list, at: dict[str, int],
             resolved: set[str], told: set[str], settled) -> list[tuple[str, str, set[str]]]:
     """`(sha, reason, delivered commits it may undo)` of the primary's own entries that may be a
     revert and do not say of what: not `told` already, by naming a delivered commit or a revert."""
@@ -388,16 +396,19 @@ def _unsaid(repo: str, release: str, history: dict, entries: list, at: dict[str,
            if index > first and not promote and not new & told]
     if not own:
         return []
-    mine = _changes(repo, "".join(f"{sha}\n" for _, sha, _ in own), "--no-walk", "--stdin")
+    mine = _changes(repo, history, [sha for _, sha, _ in own])
     paths = sorted({path for changes in mine.values() for path, _, _ in changes})
     if not paths:
         return []
-    # the history of those paths alone; all of it where the list would not fit a command line
-    limit = [f":(literal){path}" for path in paths] if sum(map(len, paths)) < 20000 else []
-    theirs = _changes(repo, "", "--full-history", release, "--", *limit)
+    # what a promote brought as a whole, what each of its commits did, and what came after. A merge
+    # inside it is left out: its first-parent diff is what the primary sent back, not a delivery
+    single = [c for c in at if len(history[c]["parents"]) == 1]
+    theirs = _changes(repo, history, dict.fromkeys(
+        [sha for index, (sha, _, promote) in enumerate(entries) if promote or index > first] + single),
+        paths)
     brought: list[set] = [set() for _ in entries]
-    for commit, index in at.items():
-        brought[index] |= theirs.get(commit, set())
+    for commit in single:
+        brought[at[commit]] |= theirs.get(commit, set())
     delivered: set = set()   # what the promotes made, up to the entry being read
     shipped: set[str] = set()
     found = []
@@ -481,7 +492,7 @@ def _undone(repo: str, release: str, integration: str,
 
     resolved = {r["sha"] for r in on if r["hits"]}
     aimed = {r["sha"] for r in on if r["hits"] & (at.keys() | reverting)}
-    unsure = _unsaid(repo, release, history, entries, at, resolved, aimed | cancelled, settled)
+    unsure = _unsaid(repo, history, entries, at, resolved, aimed | cancelled, settled)
 
     wanted = set(hits).union(*(commits for _, _, commits in unsure))
     brought = _bringers(repo, (release, integration), wanted) if wanted else {}
