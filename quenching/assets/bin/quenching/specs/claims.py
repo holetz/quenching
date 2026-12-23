@@ -22,7 +22,6 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
 from quenching.common.remote import without_credentials
-from quenching.config.autonomy import coerce as coerce_autonomy
 from quenching.specs.backends.base import require_store_writes
 
 CLAIMS = CLAIM_REFS
@@ -66,6 +65,9 @@ def _parse(stamp: str | None) -> datetime.datetime | None:
 
 
 def claim_minutes(root: str) -> int:
+    # deferred: the config package loads the session pillar, and a read asks for no minutes
+    from quenching.config.autonomy import coerce as coerce_autonomy
+
     block = namespace(load_config(root), "shared").get("autonomy")
     return coerce_autonomy(block)[0]["claimMinutes"]
 

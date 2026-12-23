@@ -236,6 +236,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/conventions_audit.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/copies.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/history.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/hooks.py": "source",

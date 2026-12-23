@@ -10,8 +10,11 @@ collects zero tests exits 0 and reads exactly like a run where everything passed
 """
 
 import ast
+import concurrent.futures
+import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -100,6 +103,217 @@ class GitIsolation(unittest.TestCase):
             read = subprocess.run(["git", "-C", tmp, "config", "--get", "init.defaultBranch"],
                                   check=True, capture_output=True, text=True).stdout.strip()
         self.assertEqual("trunk", read)
+
+
+BIN = PLUGIN_ROOT / "assets" / "bin"
+OPTIONAL = ("design", "ops", "proof", "toolchain", "delivery", "opensource", "security")
+COMBINATIONS = ("core", *(f"core,{name}" for name in OPTIONAL))
+
+# An import of a module a combination does not ship, outside `try/except ImportError`, and why it
+# cannot fail there: (deployed file, module). An entry no combination produces any more is refused.
+_PILLAR = "PILLARS row: cq refuses an absent pillar by name before importing it"
+UNSHIPPED_OK = {
+    **{("cq", f"quenching.{name}"): _PILLAR
+       for name in ("design.cli", "ops.cli", "proof.cli", "delivery.cli", "toolchain.cli",
+                    "security", "opensource.cli")},
+    ("quenching/mcp/catalog.py", "quenching.security"):
+        "only on the `leak` row, a verb of quenching-security: no such tool without the module",
+    **{("quenching/specs/commands/validate.py", name):
+        "the name compared with ModuleNotFoundError.name, not an import"
+       for name in ("quenching.proof", "quenching.proof.config")},
+}
+
+# Run by a clean interpreter against the deployed `bin`: imports every module, then `--help` of
+# every verb of every pillar the tree carries, walking each parser's subcommands.
+PROBE = r"""
+import argparse, contextlib, importlib, io, json, pathlib, runpy, sys, traceback
+bin_dir = pathlib.Path(sys.argv[1])
+sys.path.insert(0, str(bin_dir))
+failures, verbs = [], []
+for path in sorted((bin_dir / "quenching").rglob("*.py")):
+    parts = list(path.relative_to(bin_dir).with_suffix("").parts)
+    name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    try:
+        importlib.import_module(name)
+    except BaseException:
+        failures.append(f"import {name}: {traceback.format_exc(limit=-1)}")
+cq = runpy.run_path(str(bin_dir / "cq"), run_name="cq_probe")
+seen = []
+original = argparse.ArgumentParser.print_help
+def record(self, file=None):
+    seen.append(self)
+    original(self, file)
+argparse.ArgumentParser.print_help = record
+
+def help_of(argv):
+    seen.clear()
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cq["run"]([*argv, "--help"])
+    except SystemExit as exc:
+        code = exc.code
+    except BaseException:
+        code = traceback.format_exc(limit=-3)
+    if code not in (0, None):
+        failures.append(f"{' '.join(argv)} --help: {code} {err.getvalue()}")
+        return
+    verbs.append(" ".join(argv))
+    for action in list(seen[-1]._actions) if seen else []:
+        if isinstance(action, argparse._SubParsersAction):
+            for name in action.choices:
+                help_of([*argv, name])
+
+for pillar in cq["PILLARS"]:
+    if cq["present"](pillar):
+        help_of([pillar])
+for top in ("deploy", "doctor", "modules"):
+    help_of([top])
+sys.__stdout__.write(json.dumps({"failures": failures, "verbs": verbs}))
+"""
+
+
+def _dotted(base: pathlib.Path) -> set[str]:
+    """Every module and namespace package under `base/quenching`."""
+    names = set()
+    for path in (base / "quenching").rglob("*.py"):
+        parts = list(path.relative_to(base).with_suffix("").parts)
+        if parts[-1] == "__init__":
+            parts.pop()
+        names.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
+    return names
+
+
+def unshipped_imports(bin_dir: pathlib.Path, source: set[str]) -> set[tuple[str, str, bool]]:
+    """(file, module, guarded) for each import, anywhere in a deployed file, of a module the tree
+    lacks; a string naming a source module counts, since `import_module` takes one."""
+    shipped = _dotted(bin_dir)
+    found = set()
+    for path in [bin_dir / "cq", *(bin_dir / "quenching").rglob("*.py")]:
+        relative = path.relative_to(bin_dir).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        guarded = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Try) and any(
+                    handler.type is None or re.search("ImportError|ModuleNotFoundError",
+                                                      ast.unparse(handler.type))
+                    for handler in node.handlers):
+                guarded.update(id(child) for stmt in node.body for child in ast.walk(stmt))
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                package = relative.split("/")[:-1]
+                base = node.module or ""
+                if node.level:
+                    base = ".".join([*package[:len(package) - node.level + 1],
+                                     *([base] if base else [])])
+                names = [base, *(f"{base}.{alias.name}" for alias in node.names
+                                 if f"{base}.{alias.name}" in source)]
+            elif isinstance(node, ast.Constant) and node.value in source:
+                names = [node.value]
+            found.update((relative, name, id(node) in guarded) for name in names
+                         if name.split(".")[0] == "quenching" and name not in shipped)
+    return found
+
+
+def _git(repo: pathlib.Path, *argv: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *argv], check=True, capture_output=True)
+
+
+def _exercise(root: pathlib.Path, modules: str) -> dict:
+    """Deploy `modules` into a clone of a local bare origin, then probe the deployed tree."""
+    origin, target = root / "origin.git", root / "target"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", str(target)], check=True)
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid")):
+        _git(target, "config", key, value)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+
+    def run(*argv: str, stdin: str = "") -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, *argv], cwd=target, env=env, input=stdin,
+                              capture_output=True, text=True, encoding="utf-8", timeout=120)
+
+    deployed = run(str(BIN / "cq"), "deploy", "--target", str(target), "--modules", modules,
+                   "--write")
+    if deployed.returncode:
+        return {"failures": [f"deploy: {deployed.stdout}{deployed.stderr}"]}
+    config = target / ".agents" / "quenching.json"
+    config.write_text(json.dumps({**json.loads(config.read_text(encoding="utf-8")),
+                                  "backend": "git"}), encoding="utf-8")
+    _git(target, "remote", "add", "origin", str(origin))
+    _git(target, "commit", "-q", "--allow-empty", "-m", "one")
+    _git(target, "push", "-q", "origin", "HEAD")
+    bin_dir = target / ".agents" / "quenching" / "assets" / "bin"
+    probe = run("-I", "-c", PROBE, str(bin_dir))
+    if probe.returncode:
+        return {"failures": [f"probe: {probe.stderr}"]}
+    report = json.loads(probe.stdout)
+    rpc = "".join(json.dumps({"jsonrpc": "2.0", "id": ident, "method": method,
+                              "params": params}) + "\n" for ident, method, params in (
+        (1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                           "clientInfo": {"name": "t", "version": "1"}}),
+        (2, "tools/list", {}),
+        (3, "tools/call", {"name": "specs_read", "arguments": {"verb": "validate"}})))
+    for argv, stdin in ((("specs", "new", "alpha", "--title", "Alpha"), "## Problem\n\nA problem.\n"),
+                        (("specs", "validate"), ""), (("specs", "doctor"), ""),
+                        (("specs", "status", "--spec", "1"), ""), (("specs", "list"), ""),
+                        (("git", "state", "--json"), ""), (("mcp",), rpc)):
+        done = run(str(bin_dir / "cq"), *argv, stdin=stdin)
+        if done.returncode or "Traceback" in done.stderr:
+            report["failures"].append(f"{' '.join(argv)}: exit {done.returncode} {done.stdout[:1500]}{done.stderr[:500]}")
+        elif argv == ("mcp",):
+            replies = {m.get("id"): m for m in map(json.loads, done.stdout.splitlines())}
+            if not replies.get(2, {}).get("result", {}).get("tools"):
+                report["failures"].append(f"mcp tools/list: {replies.get(2)}")
+            if replies.get(3, {}).get("result", {}).get("isError", True):
+                report["failures"].append(f"mcp specs_read validate: {replies.get(3)}")
+    report["unshipped"] = unshipped_imports(bin_dir, _dotted(BIN))
+    return report
+
+
+class DeployedTreeImportsOnlyWhatItShips(unittest.TestCase):
+    """The source tree has every module, so only a deploy shows an import of one it lacks."""
+
+    def test_every_optional_module_has_a_combination(self):
+        manifest = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text("utf-8"))
+        core = {"specs", "git", "knowledge", "components"}
+        self.assertEqual({m["name"].removeprefix("quenching-") for m in manifest["modules"]}
+                         - core, set(OPTIONAL))
+
+    def test_every_deployed_combination_answers_and_explains_its_unshipped_imports(self):
+        # One test on purpose: xdist would repeat a class-level deploy in every worker it reached.
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = {m: pathlib.Path(tmp, m.replace(",", "-")) for m in COMBINATIONS}
+            for root in roots.values():
+                root.mkdir()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                futures = {m: pool.submit(_exercise, root, m) for m, root in roots.items()}
+                reports = {m: future.result() for m, future in futures.items()}
+        seen = set()
+        for modules, report in reports.items():
+            found = report.get("unshipped", set())
+            seen.update((file, name) for file, name, _ in found)
+            with self.subTest(modules=modules):
+                self.assertEqual(report["failures"], [])
+                self.assertIn("specs validate", report["verbs"])
+                self.assertEqual(sorted((f, n) for f, n, guarded in found
+                                        if not guarded and (f, n) not in UNSHIPPED_OK), [])
+        self.assertEqual(sorted(set(UNSHIPPED_OK) - seen), [], "stale UNSHIPPED_OK entry")
+
+    def test_the_scan_sees_an_import_inside_a_function(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = pathlib.Path(tmp, "quenching")
+            package.mkdir()
+            pathlib.Path(tmp, "cq").write_text("", "utf-8")
+            (package / "a.py").write_text(
+                "def f():\n    from quenching import gone\n"
+                "def g():\n    try:\n        import quenching.gone\n"
+                "    except ImportError:\n        pass\n", "utf-8")
+            found = unshipped_imports(pathlib.Path(tmp), {"quenching.gone"})
+        self.assertEqual(sorted(found), [("quenching/a.py", "quenching.gone", False),
+                                         ("quenching/a.py", "quenching.gone", True)])
 
 
 if __name__ == "__main__":

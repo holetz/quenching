@@ -14,12 +14,12 @@ CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 
 # Unique modules with `-S`, on 3.11 / 3.12 / 3.13 / 3.14. Each ceiling is the worst measure plus 1.
 # The standard library's imports move the total; the package's own do not vary across the four.
-# `specs status --root <empty dir>` refuses (exit 2): 208 / 206 / 209 / 219, package 80.
-MODULE_CEILING = 220
-PACKAGE_CEILING = 81
-# `specs status --spec 1` on a git store (exit 0): 213 / 211 / 214 / 224, package 83.
-STATUS_MODULE_CEILING = 225
-STATUS_PACKAGE_CEILING = 84
+# `specs status --root <empty dir>` refuses (exit 2): 186 / 184 / 187 / 197, package 61.
+MODULE_CEILING = 198
+PACKAGE_CEILING = 62
+# `specs status --spec 1` on a git store (exit 0): 188 / 186 / 189 / 199, package 62.
+STATUS_MODULE_CEILING = 200
+STATUS_PACKAGE_CEILING = 63
 FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal",
              "quenching.mcp.catalog")  # the verb suggestion's, on a usage error alone
 

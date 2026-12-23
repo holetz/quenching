@@ -10,7 +10,6 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
 from quenching.specs.commands.output import Emitter, read_one
-from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.read import _next_phase
 from quenching.specs.parse import PHASES
 from quenching.specs.parse.derive import derive_info
@@ -426,6 +425,7 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
                  f"dry-run: would record outcome: {outcome} on {sid}")
         return 0
     backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
+    from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
     out.emit(args.json, {"ok": True, "id": sid, "from": info["folder"], "to": "archive",
                          "outcome": outcome, "warn": [],
@@ -632,6 +632,7 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                                       f"outcome '{outcome}' was ALREADY written to "
                                       f"'{info['id']}' and the spec did not move; re-run promote")
         raise
+    from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,

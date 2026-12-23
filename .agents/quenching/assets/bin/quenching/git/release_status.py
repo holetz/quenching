@@ -218,7 +218,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
                 doubtful += [r["sha"] for r in left["unownedDoubtful"]]
                 gone, maybe = left["undone"], left["undoneDoubtful"]
             else:
-                gone, maybe = undone_in(repo, release, base)
+                gone, maybe = undone_in(repo, release, base,
+                                        resolve_promotion(cfg, flow) == "selective")
             undone = [r["spec"] or r["commits"][0]["sha"] for r in gone]
             unsure = [r["sha"] for r in maybe]
         landed = landed and not doubtful
