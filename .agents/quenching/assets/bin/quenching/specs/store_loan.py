@@ -17,11 +17,13 @@ from quenching.specs import claims, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
+from quenching.specs.parse import edit
 
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"activity", "flow", "list", "rank", "schedule", "section", "show", "status"})
+_READS = frozenset({"activity", "flow", "forecast", "list", "milestones", "rank", "schedule", "section", "show",
+                    "status"})
 _ANSWERS: dict = {}    # (root, argv) -> (signature, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
@@ -74,8 +76,9 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 try:
-                    # `--json` right after the verb, so an argv that ends in `-- <text>` stays text
-                    code = main(["--root", root, *argv[:1], "--json", *argv[1:]])
+                    # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
+                    head = 2 if argv[:1] == ["link"] else 1
+                    code = main(["--root", root, *argv[:head], "--json", *argv[head:]])
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
@@ -136,6 +139,12 @@ def serve_in_background(root: str, backend) -> None:
     """What a long-lived server turns on so no read waits on the network."""
     defer_lookups()
     keep_fresh(root, backend)
+
+
+def nested_heading(text: str) -> str | None:
+    """The line of `text` that would open a section of its own inside a section body, else None: a panel asks before
+    it creates the spec that would carry it."""
+    return edit.nested_heading(text)
 
 
 def writes_blocked() -> str:
