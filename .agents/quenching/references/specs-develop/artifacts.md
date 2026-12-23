@@ -197,8 +197,18 @@ the deploy **deletes** it, or `validate` warns `sp-deploy-mirror-undeclared` (th
 ### Tasks without a commit
 
 **An operational task declares `files: (operational)`**: a redeploy, a `systemctl is-active`, the
-repository gate. Its `verify:` is its only proof (`sp-operational-no-verify` warns when absent), and a
-path beside the marker is refused (`sp-files-operational`). Readers return `operational: true`, which
+repository gate. The gate task is written like this:
+
+```markdown
+- [ ] 4.2 Run the closing gate
+      files: (operational)
+      verify: <the repository's declared gate>
+```
+
+Globs such as `tests/**` there leave a task with no commit that the verifier FAILs
+(`sp-gate-task-files` warns before `approved`; `sp-task-no-commit` at the tick). Its `verify:` is its
+only proof (`sp-operational-no-verify` warns when absent), and a path beside the marker is refused
+(`sp-files-operational`). Readers return `operational: true`, which
 is what excuses the commit sha; a task that simply has no `files:` line returns the same empty list
 without the flag.
 
