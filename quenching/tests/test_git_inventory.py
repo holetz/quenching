@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.git.inventory import InventoryRefusal, build_inventory, identify
+from quenching.git.inventory import InventoryRefusal, _human, build_inventory, identify
 
 CQ = str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq")
 FLOW = {"flow": "integration", "base": "develop", "releaseBranch": "main"}
@@ -146,6 +146,10 @@ class Flow:
         return build_inventory(self.repo, cfg or SELECTIVE, FLOW, now=now)
 
 
+def doubtful(payload: dict) -> list[str]:
+    return [row["spec"] for row in payload["doubtful"]]
+
+
 def ids(payload: dict) -> list[str]:
     return [row["spec"] for row in payload["specs"]]
 
@@ -235,9 +239,11 @@ class Inventory(unittest.TestCase):
             with self.subTest(undone=undone):
                 self.flow = Flow(self)
                 self.hotfix_copy(undone=undone)
-                self.assertEqual(ids(self.flow.inventory()), ["102"])
-                self.flow.back_merge()
-                self.assertEqual(ids(self.flow.inventory()), ["102"])
+                for merged in (False, True):
+                    if merged:
+                        self.flow.back_merge()
+                    out = self.flow.inventory()
+                    self.assertEqual((ids(out), doubtful(out)), (["102"], ["101"]))
 
     def test_a_patch_the_primary_had_before_the_commit_promotes_nothing(self):
         self.flow.hotfix({"a.txt": "a\n"})
@@ -263,6 +269,91 @@ class Inventory(unittest.TestCase):
         self.flow.copy(first["commit"])
         self.flow.back_merge()
         self.assertIn("103", ids(self.flow.inventory()))
+
+    def assertDoubt(self, spec: list[str], copies: int = 1) -> None:
+        out = self.flow.inventory()
+        self.assertEqual((ids(out), doubtful(out)), ([], spec))
+        for row in out["doubtful"]:
+            self.assertEqual(len(row["doubts"][0]["primary"]), copies)
+        text = _human(out)
+        self.assertNotIn("nothing on the integration branch", text)
+        self.assertIn(out["doubtful"][0]["doubts"][0]["primary"][0][:9], text)
+
+    def test_two_specs_with_the_same_patch_and_one_copy_are_both_in_doubt(self):
+        self.flow.hotfix({"v.txt": "1\n"})
+        self.flow.back_merge()
+        a = self.flow.spec("plan/101-a", {"v.txt": "2\n"})
+        repo = self.flow.repo
+        git(repo, "checkout", "-q", "-b", "plan/102-b", a["commit"] + "~1")
+        self.flow.write("v.txt", "2\n")
+        self.flow.commit("plan/102-b: 1.1 work")
+        git(repo, "checkout", "-q", "develop")
+        git(repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #2 from o/plan/102-b", "plan/102-b")
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"], trailer=False)
+        self.flow.back_merge()
+        self.assertDoubt(["101", "102"])
+
+    def test_an_old_primary_patch_is_a_doubt_on_a_branch_cut_before_the_back_merge(self):
+        for merged_before in (False, True):
+            with self.subTest(merged_before=merged_before):
+                self.flow = Flow(self)
+                repo = self.flow.repo
+                git(repo, "checkout", "-q", "-b", "plan/103-c", "develop")
+                self.flow.write("a.txt", "a\n")
+                self.flow.commit("plan/103-c: 1.1 work")
+                self.flow.hotfix({"a.txt": "a\n"}, "fix: add")
+                git(repo, "rm", "-q", "a.txt")
+                self.flow.commit("fix: remove a")
+                self.flow.push()
+                if merged_before:
+                    self.flow.back_merge()
+                git(repo, "checkout", "-q", "develop")
+                git(repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                    "Merge pull request #3 from o/plan/103-c", "plan/103-c")
+                self.flow.push()
+                self.assertDoubt(["103"])
+
+    def test_code_that_differs_only_in_indentation_is_not_the_same_patch(self):
+        base = "def f(x):\n    if x:\n        a()\n"
+        self.flow.hotfix({"p.py": base})
+        self.flow.back_merge()
+        self.flow.spec("plan/104-d", {"p.py": base + "        b()\n"})
+        self.flow.hotfix({"p.py": base + "    b()\n"})
+        repo = self.flow.repo
+        git(repo, "checkout", "-q", "develop")
+        git(repo, "merge", "-q", "--no-ff", "--no-verify", "-s", "ours", "-m",
+            "Merge branch 'main' into develop", "main")
+        self.flow.push()
+        out = self.flow.inventory()
+        self.assertEqual((ids(out), doubtful(out)), (["104"], []))
+
+    def test_a_spec_with_only_some_commits_on_the_primary_says_so_in_text(self):
+        repo = self.flow.repo
+        git(repo, "checkout", "-q", "-b", "plan/101-a", "develop")
+        self.flow.write("a.txt", "a\n")
+        first = self.flow.commit("plan/101-a: 1.1 work")
+        self.flow.write("b.txt", "b\n")
+        self.flow.commit("plan/101-a: 1.2 work")
+        git(repo, "checkout", "-q", "develop")
+        git(repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #1 from o/plan/101-a", "plan/101-a")
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(first, trailer=False)
+        self.assertIn("in doubt, 1 of 2 pending commits", _human(self.flow.inventory()))
+        git(repo, "commit", "-q", "--amend", "--no-verify", "-m",
+            f"copy\n\n(cherry picked from commit {first})")
+        self.flow.push()
+        self.assertIn("partial: 1 already on the primary", _human(self.flow.inventory()))
+
+    def test_an_unowned_commit_matched_by_patch_stays_and_says_so(self):
+        sha = self.flow.direct({"x.txt": "x\n"}, "squashed work (#5)")
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(sha, trailer=False)
+        out = self.flow.inventory()
+        self.assertEqual((out["unowned"], [u["sha"] for u in out["unownedDoubtful"]]), ([], [sha]))
+        self.assertIn(f"doubtful unowned: {sha[:9]}", _human(out))
 
     def test_merge_mode_does_not_read_the_back_merged_copy(self):
         self.hotfix_copy(undone=True)
@@ -328,6 +419,140 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(InventoryRefusal) as ctx:
             self.flow.inventory()
         self.assertEqual(ctx.exception.err["code"], "git-inventory-ref-missing")
+
+
+class PatchCases(unittest.TestCase):
+    """The histories the verification of spec 2764 built, each with the group its specs land in."""
+
+    def setUp(self):
+        self.flow = Flow(self)
+        self.repo = self.flow.repo
+
+    def groups(self) -> tuple[list[str], list[str], list[str]]:
+        """`(listed, doubtful, reverted)`."""
+        out = self.flow.inventory()
+        return ids(out), doubtful(out), [r["spec"] for r in out["reverted"]]
+
+    def branch_off(self, name: str, path: str, data: bytes, start: str = "develop") -> None:
+        git(self.repo, "checkout", "-q", "-b", name, start)
+        self.put(path, data, f"{name}: 1.1 work")
+
+    def put(self, path: str, data: bytes, subject: str) -> None:
+        pathlib.Path(self.repo, path).write_bytes(data)
+        git(self.repo, "add", path)
+        self.flow.commit(subject)
+
+    def merge(self, name: str) -> None:
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            f"Merge pull request #5 from o/{name}", name)
+        self.flow.push()
+
+    def on_main(self, path: str, data: bytes) -> None:
+        git(self.repo, "checkout", "-q", "main")
+        self.put(path, data, "fix: on main")
+        self.flow.push()
+
+    def drop_on_main(self, path: str) -> None:
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "rm", "-q", path)
+        self.flow.commit("fix: remove")
+        self.flow.push()
+
+    def promoted_by_hand(self) -> dict:
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"], trailer=False)
+        return a
+
+    def again(self) -> None:
+        """Spec 103 adds back a file develop still had after the back-merge."""
+        git(self.repo, "checkout", "-q", "develop")
+        if pathlib.Path(self.repo, "a.txt").exists():
+            git(self.repo, "rm", "-q", "a.txt")
+            self.flow.commit("plan/200-y: 1.1 rm")
+        self.flow.spec("plan/103-c", {"a.txt": "a\n"})
+
+    def test_a_trailer_on_one_of_two_equal_patches_leaves_the_other_plainly_missing(self):
+        self.flow.hotfix({"c.txt": "x=0\n"})
+        self.flow.back_merge()
+        a = self.flow.spec("plan/101-a", {"c.txt": "x=1\n"})
+        self.flow.direct({"c.txt": "x=0\n"}, "plan/300-z: 1.1 reset")
+        self.flow.spec("plan/102-b", {"c.txt": "x=1\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"])
+        self.flow.back_merge()
+        self.assertEqual(self.groups(), (["102"], [], []))
+
+    def test_an_empty_commit_has_no_patch_to_doubt(self):
+        git(self.repo, "checkout", "-q", "-b", "plan/101-a", "develop")
+        git(self.repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "plan/101-a: 1.1 empty")
+        self.merge("plan/101-a")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "empty on main")
+        self.flow.push()
+        self.assertEqual(self.groups(), (["101"], [], []))
+
+    def test_a_stale_branch_merged_after_the_back_merge_is_a_doubt(self):
+        git(self.repo, "branch", "stale", "develop")
+        self.on_main("a.txt", b"a\n")
+        self.drop_on_main("a.txt")
+        self.flow.back_merge()
+        self.branch_off("plan/101-a", "a.txt", b"a\n", "stale")
+        self.merge("plan/101-a")
+        self.assertEqual(self.groups(), ([], ["101"], []))
+
+    def test_a_copy_reverted_on_the_primary_and_applied_again_is_reverted(self):
+        self.promoted_by_hand()
+        git(self.repo, "revert", "--no-edit", "HEAD")
+        self.flow.push()
+        self.flow.back_merge()
+        self.assertEqual(self.groups(), ([], [], ["101"]))
+        self.again()
+        self.assertEqual(self.groups(), ([], [], ["101", "103"]))
+
+    def test_a_patch_applied_again_after_a_plain_removal_is_plainly_missing(self):
+        self.promoted_by_hand()
+        self.drop_on_main("a.txt")
+        self.flow.back_merge()
+        self.assertEqual(self.groups(), ([], ["101"], []))
+        self.again()
+        self.assertEqual(self.groups(), (["103"], ["101"], []))
+
+    def test_a_patch_the_primary_wrote_apart_and_removed_is_a_doubt(self):
+        self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.on_main("a.txt", b"a\n")
+        self.drop_on_main("a.txt")
+        self.assertEqual(self.groups(), ([], ["101"], []))
+        self.flow.back_merge()
+        self.assertEqual(self.groups(), ([], ["101"], []))
+
+    def test_binary_files_that_differ_are_not_the_same_patch(self):
+        self.on_main("logo.png", b"\0v0")
+        self.flow.back_merge()
+        for spec, before in (("101", False), ("102", True)):
+            with self.subTest(cut_before_the_hotfix=before):
+                name = f"plan/{spec}-a"
+                if before:
+                    git(self.repo, "branch", name, "develop")
+                self.on_main("logo.png", f"\0hotfix {spec}".encode())
+                if not before:
+                    self.flow.back_merge()
+                    git(self.repo, "branch", name, "develop")
+                git(self.repo, "checkout", "-q", name)
+                self.put("logo.png", f"\0design {spec}".encode(), f"{name}: 1.1 work")
+                git(self.repo, "checkout", "-q", "develop")
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-X", "theirs", "-m",
+                    f"Merge pull request #5 from o/{name}", name)
+                self.flow.push()
+                self.assertEqual(doubtful(self.flow.inventory()), [])
+                self.assertIn(spec, ids(self.flow.inventory()))
+
+    def test_the_same_empty_file_on_both_sides_is_a_doubt(self):
+        self.branch_off("plan/101-a", "empty", b"")
+        self.merge("plan/101-a")
+        self.on_main("empty", b"")
+        self.assertEqual(self.groups(), ([], ["101"], []))
 
 
 class Command(unittest.TestCase):

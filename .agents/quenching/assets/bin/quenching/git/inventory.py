@@ -10,10 +10,11 @@ none of them names, and a commit of one parent on the integration's own line, go
 dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
-with its sha (the trailer first: a resolved conflict or a regeneration changes the patch), else when
-`git cherry` finds an equivalent patch. `git cherry` compares only with what the primary has and the
-integration lacks, which a back-merge empties, so under `selective` a commit also counts when a
-primary commit it does not descend from has its patch (`_copied_by_patch`, spec 2764).
+with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
+an equal patch proves nothing (spec 2764): a primary commit with the same patch, byte for byte, that
+the commit does not descend from puts it in doubt (`_patch_matches`). A spec whose pending commits
+are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
+commit no spec owns goes to `unownedDoubtful` instead of `unowned`. None is dropped.
 
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
@@ -45,6 +46,11 @@ _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge 
                   "a commit of one parent is never promoted")
 _UNKNOWN_REMEDY = ("name the spec in the merged branch (`plan/<id>-…`), in `Related work items: "
                    "#<id>` or in the commits' subjects")
+_DECLARE = ("already promoted → declare it by a commit on the primary, through a PR, empty is enough "
+            "(`git commit --allow-empty`), with one `(cherry picked from commit <sha>)` line per sha")
+_ON_PURPOSE = ("to promote it on purpose, on a branch cut from the primary run `git cherry-pick -x "
+               "--allow-empty --keep-redundant-commits <sha>…` and open its PR; this may restore what "
+               "the primary deleted")
 _REVERTED_REMEDY = ("a spec with a revert in its history is promoted by hand: on a branch cut from the "
                     "primary, bring what the integration branch has of it, with one `(cherry picked "
                     "from commit <sha>)` line per sha in `commits`, and open its PR")
@@ -144,28 +150,30 @@ def copied_from(repo: str, body: str) -> set[str]:
     return own
 
 
-def _patches(repo: str, *revs: str) -> list[list[str]]:
-    """`[patch id, sha]` of each commit of `revs`."""
+def _patches(repo: str, *revs: str, how: str = "--stable") -> list[list[str]]:
+    """`[patch id, sha]` of each commit of `revs`; `--verbatim` counts whitespace."""
     diffs = _read(repo, "log", "-p", "--no-merges", "--no-ext-diff", *revs, "--")
-    return [line.split() for line in _read(repo, "patch-id", "--stable", stdin=diffs).splitlines()]
+    return [line.split() for line in _read(repo, "patch-id", how, stdin=diffs).splitlines()]
 
 
-def _copied_by_patch(repo: str, release: str, pending: set[str], within: set[str]) -> set[str]:
-    """The shas of `pending` whose patch a primary commit they do not descend from has: what a commit
-    was built on cannot be a copy of it. A primary commit whose trailer names another commit of
-    `within`, the integration's range, already says whose copy it is."""
+def _patch_matches(repo: str, release: str, pending: set[str], within: set[str]) -> dict[str, list[str]]:
+    """`{sha: primary shas}` of each of `pending` whose patch, byte for byte, a primary commit it does
+    not descend from has: what a commit was built on cannot be a copy of it. A primary commit whose
+    trailer names another commit of `within`, the integration's range, already says whose copy it
+    is. A match is a doubt, never a proof."""
     if not pending:
-        return set()
-    mine = _patches(repo, "--no-walk", *sorted(pending))
+        return {}
+    mine = _patches(repo, "--no-walk", *sorted(pending), how="--verbatim")
     wanted = {patch for patch, _ in mine}
     code, base, err = _git_run(repo, "merge-base", "--octopus", *sorted(pending))
     if code not in (0, 1):
         raise _refusal("git-inventory-git-failed", f"git merge-base failed: {err.strip() or f'exit {code}'}")
     found: dict[str, list[str]] = {}
-    for patch, sha in _patches(repo, release, *([f"^{base.strip()}"] if base.strip() else [])):
+    for patch, sha in _patches(repo, release, *([f"^{base.strip()}"] if base.strip() else []),
+                               how="--verbatim"):
         if patch in wanted:
             found.setdefault(patch, []).append(sha)
-    copied = set()
+    matches: dict[str, list[str]] = {}
     for patch, sha in mine:
         for copy in found.get(patch, []):
             named = set(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", copy, "--")))
@@ -176,9 +184,8 @@ def _copied_by_patch(repo: str, release: str, pending: set[str], within: set[str
                 raise _refusal("git-inventory-git-failed",
                                f"git merge-base failed: {err.strip() or f'exit {code}'}")
             if code == 1:
-                copied.add(sha)
-                break
-    return copied
+                matches.setdefault(sha, []).append(copy)
+    return matches
 
 
 def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[dict]]:
@@ -259,7 +266,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     payload = {"promotion": promotion, "flow": flow["flow"], "remote": remote,
                "integrationBranch": flow["base"] if flow["flow"] == "integration" else None,
                "releaseBranch": flow["releaseBranch"], "range": None,
-               "specs": [], "unowned": [], "reverted": []}
+               "specs": [], "doubtful": [], "unowned": [], "unownedDoubtful": [], "reverted": []}
     if flow["flow"] != "integration":
         return payload
     release, integration = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
@@ -270,8 +277,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration)
-    promoted = standing | {line[2:].strip() for line in _read(repo, "cherry", release, integration)
-                           .splitlines() if line.startswith("- ")}
+    promoted = set(standing)
+    if promotion != "selective":
+        promoted |= {line[2:].strip() for line in _read(repo, "cherry", release, integration)
+                     .splitlines() if line.startswith("- ")}
     out = _read(repo, "log", "--first-parent", "--reverse", "--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b",
                f"{release}..{integration}")
     entries: list[dict] = []
@@ -288,9 +297,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                         "inner": inner, "spec": spec, "how": how})
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
+    doubts = {}
     if promotion == "selective":
-        promoted |= _copied_by_patch(repo, release, {c["sha"] for e in entries for c in e["commits"]}
-                                     - promoted, set(owner))
+        doubts = _patch_matches(repo, release, {c["sha"] for e in entries for c in e["commits"]}
+                                - promoted, set(owner))
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}
@@ -323,10 +333,18 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             for bearer in bearers:
                 carries.setdefault(bearer, []).append(c)
             if not bearers and c["sha"] not in promoted:
-                payload["unowned"].append({
-                    "sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
-                    "reason": "unidentified" if unknown else "single-parent",
-                    "remedy": _UNKNOWN_REMEDY if unknown else _SQUASH_REMEDY})
+                row = {"sha": c["sha"], "subject": c["subject"], "merge": entry["merge"],
+                       "reason": "unidentified" if unknown else "single-parent",
+                       "remedy": _UNKNOWN_REMEDY if unknown else _SQUASH_REMEDY}
+                payload["unowned"].append(row)
+    if promotion == "selective" and payload["unowned"]:
+        # no verb promotes these, so any equal patch is a doubt, whatever its trailer names
+        maybe = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
+        payload["unownedDoubtful"] = [
+            {**u, "primary": maybe[u["sha"]],
+             "remedy": f"an equal patch on the primary proves nothing: {_DECLARE}; {u['remedy']}"}
+            for u in payload["unowned"] if u["sha"] in maybe]
+        payload["unowned"] = [u for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
     for spec, row in specs.items():
         there = standing if spec in why else promoted
@@ -345,7 +363,12 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             row["remedy"] = _REVERTED_REMEDY
             payload["reverted"].append(row)
         else:
-            listed.append(row)
+            row["doubts"] = [{"sha": c["sha"], "primary": doubts[c["sha"]]}
+                             for c in pending if c["sha"] in doubts]
+            if row["doubts"]:
+                row["remedy"] = (f"an equal patch on the primary proves nothing: {_DECLARE}; "
+                                 f"{_ON_PURPOSE}")
+            (payload["doubtful"] if len(row["doubts"]) == len(pending) else listed).append(row)
     for row, mine in waiting:
         last = {p: c["at"] for c in mine for p in c["paths"]}
         for other, theirs in waiting:
@@ -366,17 +389,35 @@ def reverted_text(row: dict) -> str:
             + " ".join(c["sha"] for c in row["commits"]))
 
 
+def doubt_text(row: dict) -> str:
+    """What is in doubt in a row and the two ways out."""
+    matched = "; ".join(f"{d['sha'][:9]} has the same patch as "
+                        + ", ".join(p[:9] for p in d["primary"]) + " on the primary" for d in row["doubts"])
+    return (f"spec {row['spec']} in doubt, {len(row['doubts'])} of {len(row['commits'])} pending "
+            f"commits: {matched}: {row['remedy']}; shas of spec {row['spec']}: "
+            + " ".join(c["sha"] for c in row["commits"]))
+
+
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
     for row in payload["specs"]:
         deps = ", ".join(d["spec"] for d in row["probableDependencies"]) or "-"
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
-                     f"commits {len(row['commits'])}  depends-on? {deps}")
+                     f"commits {len(row['commits'])}  depends-on? {deps}"
+                     + (f"  partial: {len(row['promotedCommits'])} already on the primary"
+                        if row["promotedCommits"] else ""))
+        if row["doubts"]:
+            lines.append(f"doubt: {doubt_text(row)}")
+    for row in payload["doubtful"]:
+        lines.append(f"doubtful: {doubt_text(row)}")
     for row in payload["reverted"]:
         lines.append(f"reverted: {reverted_text(row)}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
-    if not payload["specs"] and not payload["unowned"] and not payload["reverted"]:
+    for row in payload["unownedDoubtful"]:
+        lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: same patch as "
+                     f"{', '.join(p[:9] for p in row['primary'])} on the primary: {row['remedy']}")
+    if not any(payload[k] for k in ("specs", "doubtful", "unowned", "unownedDoubtful", "reverted")):
         lines.append("nothing on the integration branch is missing from the primary")
     return "\n".join(lines)
 

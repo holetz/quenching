@@ -25,6 +25,10 @@ A conflict on a source file stops the run (`git-promotion-conflict`) with the fi
 commit's diff; the person promoting resolves it — the primary prevails, so a hotfix already there is
 kept — stages it and reruns with `--resume`.
 
+A chosen spec in doubt (an equal patch on the primary, no trailer) refuses
+(`git-promotion-doubtful-spec`) before anything is cut; a spec with only some commits in doubt goes
+on only when each of those changes nothing on the primary, and the payload's `doubts` says so.
+
 A run that leaves the branch with no commit over the primary is refused by the command
 (`git-promotion-nothing-to-apply`): there is no PR to open.
 
@@ -40,13 +44,13 @@ import subprocess
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.output import OK, REFUSAL, emit, emit_err, refuse
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
-                                     reverted_text)
+                                     doubt_text, reverted_text)
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
-_ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary, by "
-                  "the trailer or by an equal patch, even if the primary undid it since; to bring it "
-                  "again, cherry-pick it on a branch cut from the primary and open its PR")
+_ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary by "
+                  "a `(cherry picked from commit <sha>)` line; to bring it again, cherry-pick it on a "
+                  "branch cut from the primary and open its PR")
 
 
 class PromotionStop(Exception):
@@ -318,6 +322,26 @@ def _complete(repo: str, source: str, spec: str, globs: list[str],
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
 
 
+def _changes_primary(repo: str, release: str, sha: str) -> bool:
+    """Whether applying `sha` alone on the tip of `release` would change it, a conflict included."""
+    proc = _run(repo, "merge-tree", "--write-tree", f"--merge-base={sha}^1", release, sha)
+    return (proc.returncode != 0
+            or proc.stdout.split()[:1] != _out(repo, "rev-parse", f"{release}^{{tree}}").split())
+
+
+def _refuse_doubts(repo: str, release: str, inventory: dict, wanted: list[str]) -> None:
+    """A chosen spec in doubt stops the run for a person: all of its pending commits matched by
+    patch, or one of them that would change the primary (it may restore what was deleted there)."""
+    held = [row for row in inventory["doubtful"] if row["spec"] in wanted]
+    held += [row for row in inventory["specs"] if row["spec"] in wanted
+             and any(_changes_primary(repo, release, d["sha"]) for d in row["doubts"])]
+    if held:
+        raise _stop("git-promotion-doubtful-spec",
+                    "an equal patch on the primary is a doubt, not a proof; a person decides",
+                    doubtful=[{"spec": r["spec"], "doubts": r["doubts"]} for r in held],
+                    remedy="; ".join(doubt_text(row) for row in held))
+
+
 def _left(repo: str, name: str, base: str, todo: dict[str, str], listed: set[str],
           picking: str | None) -> tuple[list[str], dict[str, str]]:
     """`(sources still to copy, {source handled: why})` of an existing branch, `todo` in the
@@ -375,6 +399,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     inventory = build_inventory(repo, cfg, flow, remote)
     listed = {row["spec"]: row for row in inventory["specs"]}
     wanted = [str(s).strip().lstrip("#") for s in specs if str(s).strip()]
+    _refuse_doubts(repo, base, inventory, wanted)
     unknown = [s for s in wanted if s not in listed]
     if unknown or not wanted:
         held = [reverted_text(row) for row in inventory["reverted"] if row["spec"] in unknown]
@@ -412,6 +437,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                if sha in handled and all(a["source"] != sha for a in applied)]
     return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
             "resumed": bool(resume and exists),
+            "doubts": [{"spec": row["spec"], **d} for row in rows for d in row["doubts"]],
             "applied": [a for a in applied if a.get("sha")],
             "skipped": skipped + [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
                                   for a in applied if not a.get("sha")]}
@@ -444,5 +470,8 @@ def cmd_promotion_branch(args) -> int:
     lines += [f"applied {a['source'][:7]} -> {a['sha'][:7]} spec {a['spec']}"
               + (" (regenerated)" if a["regenerated"] else "") for a in payload["applied"]]
     lines += [f"skipped {s['source'][:7]} spec {s['spec']} ({s['reason']})" for s in payload["skipped"]]
+    lines += [f"in doubt {d['sha'][:7]} spec {d['spec']}: same patch as "
+              f"{', '.join(p[:7] for p in d['primary'])}, and it changes nothing on the primary"
+              for d in payload["doubts"]]
     emit(args.json, {"ok": True, **payload}, "\n".join(lines))
     return OK
