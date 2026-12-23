@@ -59,7 +59,8 @@ def cmd_claim(args, root: str, out: Emitter) -> int:
                                             "message": f"not a spec id: {spec_id!r}"})
         return _change(args, root, store, me, spec_id, out)
     except claims.ClaimError as e:
-        return out.emit_err(args.json, {"code": "sp-claim-git", "exit": 2, "message": str(e)})
+        return out.emit_err(args.json, {"code": "sp-claim-git", "exit": 2, "message": str(e),
+                                        **({"hook": e.hook} if e.hook else {})})
 
 
 def _list(args, root, store, me, out) -> int:
