@@ -4,7 +4,7 @@ title: Skill evaluation
 description: What it takes to claim a skill works — with/without runs in isolated processes, assertions graded on quoted evidence, a rate reported with its fixture, and a delta reported even when it is zero
 resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py, scripts/eval_images/**
 tags: [automation, skills, evaluation, testing, benchmark]
-timestamp: 2026-12-17
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate: /quenching-components agent-new and /quenching-components hook-new each carry a committed evals.json + grading.json + benchmark.json with a non-zero stated delta (2026-07-27)"
@@ -147,9 +147,15 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   directory and without the skill. A comparison whose grader changed between runs measures the
   graders. A grade whose quoted evidence is not a verbatim substring of the arm's output or of the
   fixture snapshot is downgraded to `unknown`, so an unquoted pass never counts.
-- **The default grader is the DeepSeek V4.1 Flash 1017 model service.** `run_evals.py` uses the
-  `gateway` profile with `system.ai.deepseek-v4-1-flash-1017` and an output ceiling of at least
-  16,000 tokens when no `--grader-*` flag is given. Over the 36 recorded spike H1 cases it agreed with
+- **A project declares its own grader.** `shared.evalGrader` (`harness`, `model`, `effort`) in
+  `.agents/quenching.json` names it; a `--grader-*` option wins, field by field, and a declared
+  `model` and `effort` belong to the declared `harness`. The effort reaches the harness in its own
+  form (`claude --effort`, the `#variant` of an OpenCode model); a harness with no form refuses it.
+  `summary.json` and `benchmark.json` record `harness`, `model` and `effort`: two rates compare only
+  when the three are equal. `command-eval` uses the same declaration.
+- **With nothing declared, the grader is the DeepSeek V4.1 Flash 1017 model service.** `run_evals.py`
+  uses the `gateway` profile with `system.ai.deepseek-v4-1-flash-1017` and an output ceiling of at least
+  16,000 tokens. Over the 36 recorded spike H1 cases it agreed with
   the Opus grader on 116 of 120 assertions (96.7%), on all 116 it graded, with no risky verdict, for
   about US$ 0.34 against about US$ 3.34 for Opus (`spikes/h1/REGRADE.md` in the forge). The endpoint
   and the credential come only from the environment (`EVAL_GATEWAY_URL`, `EVAL_GATEWAY_TOKEN`);
@@ -167,15 +173,18 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   to the snapshot the grader reads beside `git status`, the refs' logs and the diff. The rule of
   [A measured rate is conditional on its fixture](#a-measured-rate-is-conditional-on-its-fixture)
   holds unchanged: the fixture is reported with the rate.
-- **The default mode is a disposable container; `--host` is the operator's own.** Without
-  `--host`, each arm runs in a container from `--image`, with only the run directory mounted (the
-  fixture and the `setup.sh` origin), a temporary `HOME`, the fixture's git identity and the
-  invoking user's uid and gid. Automatic permission is a property of that envelope, not of the
-  bare profile: it lives in the profile's `container.permission` (`--auto` for `opencode`,
-  `--permission-mode bypassPermissions` for `claude`) and is
-  expanded only into the argv that runs inside the image. The host argv never receives it, and
-  under `--host` no profile widens a permission: the operator passes the mode through
-  `--extra-arg`. A profile without a `container` block is refused unless `--host` is passed.
+- **The default mode is a disposable container; the host is the fallback.** Each arm runs in a
+  container from `--image`, with only the run directory mounted (the fixture and the `setup.sh`
+  origin), a temporary `HOME`, the fixture's git identity and the invoking user's uid and gid. With
+  no `--image` or no credential, the arms run on the host, decided by the owner on 2026-12-23: the
+  run says so and why on stderr, and `summary.json` records `mode: {where: "host", reason}`.
+  `--host` asks for it directly. A container that was asked for and cannot run for another reason
+  (two credentials, a profile with no `container` block, a runtime that fails) stays an error. A
+  project turns the fallback off with `shared.evalHostFallback: false`, and the run then refuses.
+- **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
+  for `opencode`, `--permission-mode bypassPermissions` for `claude`) is expanded into an arm's argv
+  in the container and on the host, where it reaches the whole machine: the fixture is a disposable
+  directory, not a sandbox. The grader never receives it.
 - **The image contract.** `container.argv` is the command the container runs, so the image's
   `ENTRYPOINT` either does not exist or executes its own arguments. Provider variables travel only
   by name (`--env NAME`); the value never reaches an argv, and the image removes it from the
@@ -198,9 +207,10 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   run past `--timeout` is killed by the container's name. It keeps the `bridge` network, so a session
   reaches the internet and any service of the machine that listens on the container interface, and it
   can spend the credential through the relay while it lives.
-- **The `opencode` flags come from the H1 spike, not from a re-run.** `run --model --format json`
-  and, in the container, `--auto` and `--command` are the ones the spike runs used against
-  OpenCode 1.19.4; no live OpenCode has run them since.
+- **The `opencode` arm flags come from the H1 spike, not from a re-run.** `run --model --format json`,
+  `--auto` and `--command` are the ones the spike runs used against OpenCode 1.19.4; no live
+  OpenCode has run the arm since. The grader's reply is read from the event lines one
+  `run --format json` call to OpenCode 2.4.5 printed.
 - **A change to the surface is measured against its own baseline.** `--arms with,baseline
   --baseline-ref <ref>` runs the `with` arm twice over: once on the working tree's surface and once
   on the surface `cq deploy` installs from `<ref>`'s `quenching/` tree (exported with `git archive`,
