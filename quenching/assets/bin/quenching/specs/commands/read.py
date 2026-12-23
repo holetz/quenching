@@ -13,6 +13,7 @@ from quenching.common.io import write_text
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
@@ -324,7 +325,7 @@ def _brief_row(info: dict) -> dict:
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
-                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending",
+                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending", "pendingReason",
                  "claim", "composition")
 
 
@@ -468,7 +469,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
         "path": display_locator(info["path"], root),
-        "pending": _pending(backend),
+        **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),
     }
@@ -586,7 +587,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(f"  claim: {c['holder']}" + (f" ({c['label']})" if c["label"] else "")
               + f" · {'live' if c['live'] else 'not live'} · expires {c['expires']}"
               + (" · mine" if c["mine"] else ""))
-    if obj["pending"]:
+    if obj["pending"] == "unknown":
+        print(f"  pending: unknown — {obj['pendingReason']}")
+    elif obj["pending"]:
         artifacts = len(obj["pending"]["artifacts"])
         counted = f"{len(obj['pending']['specs'])} spec(s)"
         if artifacts:
@@ -619,12 +622,16 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     return 0
 
 
-def _pending(backend) -> dict | None:
-    """The git store's unsent local writes, `{specs, artifacts, since}`, or None (nothing
-    pending, or a tracker backend)."""
-    state = getattr(backend, "pending_state", lambda: None)()
-    return ({"specs": state["specs"], "artifacts": state.get("artifacts") or [],
-             "since": state["since"]} if state else None)
+def _pending(backend) -> dict:
+    """`{pending}`: the git store's unsent local writes, `{specs, artifacts, since}`, or None
+    (nothing pending, or a tracker backend). When git does not say, `pending` is `unknown` and
+    `pendingReason` tells why."""
+    try:
+        state = getattr(backend, "pending_state", lambda: None)()
+    except BackendRefusal as refused:
+        return {"pending": "unknown", "pendingReason": refused.err["message"]}
+    return {"pending": {"specs": state["specs"], "artifacts": state.get("artifacts") or [],
+                        "since": state["since"]} if state else None}
 
 
 def cmd_export(args, root: str, out: Emitter) -> int:

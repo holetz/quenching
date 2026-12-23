@@ -98,6 +98,19 @@ class Unread(GitStoreFixture):
                 code, out, _ = self.approve()
                 self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
 
+    def test_reads_answer_from_the_pushed_tip_and_say_pending_is_unknown(self):
+        with self.silent(self.FAILURES["pending"]):
+            code, out, err = self.run_cli("status", "1", "--json")
+            obj = json.loads(out)
+            self.assertEqual((0, "unknown"), (code, obj["pending"]), out)
+            self.assertIn("injected: no answer", obj["pendingReason"])
+            for argv in (("list", "--json"), ("config", "--json"), ("status", "1")):
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual(0, code, out + err)
+            self.assertIn("pending: unknown", out)
+            code, out, _ = self.run_cli("push", "--json")
+            self.assertEqual((2, "sp-git-pending-unread"), (code, json.loads(out)["code"]), out)
+
 
 if __name__ == "__main__":
     unittest.main()
