@@ -320,7 +320,8 @@ class Reads(store.GitStoreFixture):
         git_mod._STORES.clear()
         backends_mod._BACKEND_CACHE.clear()
         with contextlib.redirect_stdout(io.StringIO()) as out, \
-                contextlib.redirect_stderr(io.StringIO()):
+                contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch("sys.stdin", io.StringIO()):     # `new` reads a body from stdin
             code = cli.main(["--root", path, *argv, "--json"])
         return code, json.loads(out.getvalue())
 
