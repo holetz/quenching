@@ -30,9 +30,10 @@ def _call(tool: str, verb: str, **args) -> str:
 
 
 def one_section(payload: dict) -> dict:
-    """A read of one heading carries its body flat and again in `sections`: keep the flat one."""
+    """A read of one heading carries its body flat and again in `sections`: keep the list, the
+    shape every read answers in."""
     if "body" in payload and len(payload.get("sections") or ()) == 1:
-        return {k: v for k, v in payload.items() if k != "sections"}
+        return {k: v for k, v in payload.items() if k != "body"}
     return payload
 
 

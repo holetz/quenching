@@ -18,7 +18,7 @@ def _doc(**sizes):
 def test_one_heading_answers_its_body_once():
     row = {"heading": "Design", "state": "filled", "body": "b"}
     out = shorten.one_section({"ok": True, **row, "sections": [row]})
-    assert out["body"] == "b" and "sections" not in out
+    assert out["sections"] == [row] and "body" not in out
     two = {"ok": True, "sections": [row, row]}
     assert shorten.one_section(two) == two
 
