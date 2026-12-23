@@ -11,6 +11,8 @@ dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
+the copy must also have brought the commit whole (`copies.left_out`, `_partial`); else it is in doubt
+with the paths left out, those the same at both tips aside (spec 2776). Under `selective`
 an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
 the commit does not descend from puts it in doubt (`_patch_matches`). A spec whose pending commits
 are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
@@ -25,7 +27,8 @@ with each revert, what is still to promote and the way to do it by hand. `This r
 in the range or on the primary, reaches the spec that brought the revert and the specs of what it
 undoes (`_reverts`), known by the commits' subjects, by their sources or by the merges that brought
 them to either branch (`_bringers`). There only the trailer of a copy still standing proves a commit
-promoted. A trailer inherited from the message of what was copied proves nothing (`copied_from`).
+promoted. A trailer inherited from the message of what was copied proves nothing (`copied_from`), though under
+`selective` reverting that copy does reach the commit it brought whole (`_carried`).
 
 The store is never read: `dependsOn` and the recorded decisions are joined by whoever consumes the
 payload. Nothing is fetched: the caller fetches `<remote>` first.
@@ -38,10 +41,11 @@ import os
 import re
 from datetime import datetime, timezone
 
-from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
+from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run, path_text
 from quenching.common.output import OK, REFUSAL, emit, emit_err
 from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec
+from quenching.git import copies
 
 TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 _REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
@@ -105,6 +109,14 @@ def _pr_number(subject: str) -> int | None:
     return int(found[1]) if found else None
 
 
+def _in_clone_commit(repo: str, sha: str) -> bool:
+    """Whether this clone holds the commit `sha`, a root one included."""
+    code, _out, err = _git_run(repo, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}")
+    if code not in (0, 1):
+        raise _refusal("git-inventory-git-failed", f"git rev-parse failed: {err.strip() or f'exit {code}'}")
+    return code == 0
+
+
 def _in_clone(repo: str, name: str) -> bool:
     """Whether this clone holds `name` and its first parent; a revert may name a commit it lacks."""
     code, _out, err = _git_run(repo, "rev-parse", "--verify", "--quiet", f"{name}^1")
@@ -153,25 +165,49 @@ def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     return _bodies(repo, "--topo-order", *revs)
 
 
-def copied_from(repo: str, body: str) -> set[str]:
+def copied_from(repo: str, body: str, strict: bool = False) -> set[str]:
     """The shas the message `body` says its commit copies, by trailer. A trailer already in the
     message of another of those sources says where *that* one came from; under a source this clone
-    lacks nobody can tell, so the trailers above it are not counted either."""
+    lacks nobody can tell, so the trailers above it are not counted either. Under `strict` a source
+    this clone holds and git cannot read refuses (spec 2776)."""
     found = TRAILER_RE.findall(body)
     own = set(found)
     for at, source in enumerate(found if len(found) > 1 else []):
-        code, text, _ = _git_run(repo, "log", "-1", "--format=%B", source, "--")
+        code, text, err = _git_run(repo, "log", "-1", "--format=%B", source, "--")
+        if code != 0 and strict and _git_run(repo, "rev-parse", "--verify", "--quiet",
+                                             f"{source}^{{commit}}")[0] != 1:   # 1: not in the clone
+            raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
         own -= set(TRAILER_RE.findall(text) if code == 0 else found[:at])
     return own
 
 
-def _ways(who: str, doubted: list[str], pending: list[str]) -> str:
-    """The remedy of a doubt, as commands to follow to the letter: only the shas in doubt are
-    declared promoted, while promoting on purpose takes every pending one."""
-    lines = " ".join(f'-m "(cherry picked from commit {sha})"' for sha in doubted)
+def _declare(repo: str, who: str, shas: list[str]) -> str:
+    """The empty commit that declares `shas` promoted. A sha that the message of another of them
+    already cites goes in a commit of its own, else `copied_from` would not count it."""
+    cited: set[str] = set()
+    for sha in shas if len(shas) > 1 else []:
+        cited |= set(TRAILER_RE.findall(_read(repo, "log", "-1", "--format=%B", sha, "--"))) - {sha}
+    groups = [[sha] for sha in shas if sha in cited]
+    rest = [sha for sha in shas if sha not in cited]
+    return " then ".join(
+        f'`git commit --allow-empty -m "declare {who} already promoted" '
+        + " ".join(f'-m "(cherry picked from commit {sha})"' for sha in group) + "`"
+        for group in [*groups, rest] if group)
+
+
+def _remedy(repo: str, who: str, doubts: list[dict], pending: list[str]) -> str:
+    """The ways out of a doubt, as commands to follow to the letter: only the shas in doubt are
+    declared promoted."""
+    declare = _declare(repo, who, [d["sha"] for d in doubts])
+    if any("paths" in d for d in doubts):
+        return ("part of what a trailer names reached the primary, and nothing is promoted again by "
+                "itself. Read the paths left out. If the primary is as it should be, on a branch cut "
+                f"from it run {declare} and open its PR. If a part is missing, bring it there by "
+                "hand, with the same trailer line in that commit's message. `cq git inventory "
+                "--doubts` lists every sha in doubt")
     return ("an equal patch on the primary proves nothing. Already promoted → on a branch cut from "
-            f'the primary run `git commit --allow-empty -m "declare {who} already promoted" {lines}` '
-            "and open its PR. To promote it on purpose, on a branch cut from the primary run "
+            f"the primary run {declare} and open its PR. To promote it on purpose, on a branch cut "
+            "from the primary run "
             f"`git cherry-pick -x --allow-empty --keep-redundant-commits {' '.join(pending)}` and open "
             "its PR; this may restore what the primary deleted. `cq git inventory --doubts` lists "
             "every sha in doubt")
@@ -233,14 +269,94 @@ def _patch_matches(repo: str, release: str, pending: set[str], within: set[str])
     return matches
 
 
-def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[dict]]:
-    """`(standing, reverts)`: the shas whose copy, by trailer, the primary still has, and every
+def _deltas(repo: str, shas: set[str]) -> tuple[dict[str, copies.Delta], set[str]]:
+    """`(deltas, merges)`: what each of `shas` adds and removes, against its first parent, read in
+    one `diff-tree`, a commit that changes nothing having no entry; and which of them are merges."""
+    listed = "".join(f"{sha}\n" for sha in sorted(shas))
+    parents = _read(repo, "log", "--no-walk", "--stdin", "--format=%H %P", stdin=listed).splitlines()
+    code, out, err = _git_run(
+        repo, "-c", "core.quotePath=false", "diff-tree", "--stdin", "-p", "-r", "--root",
+        "--no-renames", "--no-prefix", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--submodule=short", "--diff-algorithm=myers",
+        stdin="".join(" ".join(line.split()[:2]) + "\n" for line in parents), raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git diff-tree failed: {err.strip() or f'exit {code}'}")
+    return copies.parse(out), {line.split()[0] for line in parents if len(line.split()) > 2}
+
+
+def _differing(repo: str, release: str, integration: str) -> set[str]:
+    """The paths whose content or mode differs between the two tips, written as a diff header of
+    `_deltas` writes them."""
+    code, out, err = _git_run(repo, "-c", "core.quotePath=false", "diff-tree", "-r", "--name-only",
+                              "--no-renames", release, integration, "--", raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git diff-tree failed: {err.strip() or f'exit {code}'}")
+    return {line for line in out.split("\n") if line}
+
+
+def _partial(repo: str, tips: tuple[str, str], standing: dict[str, list[str]], pending: set[str],
+             globs: list[str]) -> dict[str, dict]:
+    """`{sha: {primary, paths}}` of each of `pending` that a trailer on the primary names and no copy
+    brought whole (spec 2776). An empty commit declares it, and copies of the same sha add up. A
+    path that is the same at both `tips` has nothing left to promote."""
+    named = {sha: standing[sha] for sha in pending if sha in standing}
+    if not named:
+        return {}
+    sources: dict[str, list[str]] = {}
+    for sha, mine in standing.items():
+        for copy in mine:
+            sources.setdefault(copy, []).append(sha)
+    wanted = {copy for mine in named.values() for copy in mine}
+    wanted |= {sha for copy in wanted for sha in sources[copy] if _in_clone_commit(repo, sha)}
+    delta, merges = _deltas(repo, wanted)
+    found = {}
+    differing: set[str] | None = None
+    for sha, mine in named.items():
+        # an empty commit is someone's declaration; an empty merge says nothing of its own
+        if any(copy not in delta and copy not in merges for copy in mine):
+            continue
+        groups = [[delta.get(s, {}) for s in sources[copy] if s in wanted] for copy in mine]
+        had = [delta.get(copy, {}) for copy in mine]
+        lost = [copies.left_out(group, [got], globs) for group, got in zip(groups, had)]
+        paths = copies.left_out([delta.get(sha, {})], had, globs)
+        # of a copy of several commits, only the one that owns a lacked line is in doubt: a later
+        # source may have rewritten what this one added
+        paths = [p for p in paths if all(
+            p in missing and copies.owns(delta.get(sha, {}), group, got, p)
+            for missing, group, got in zip(lost, groups, had))]
+        if paths and all(lost):
+            differing = _differing(repo, *tips) if differing is None else differing
+            paths = [p for p in paths if p in differing]
+        if paths and all(lost):
+            found[sha] = {"primary": mine, "paths": paths}
+    return found
+
+
+def _carried(repo: str, undone: list[tuple[str, str]]) -> set[str]:
+    """The inherited trailers of the `undone` commits whose source that commit brought whole: they
+    prove no promotion, yet undoing the commit undoes them too (spec 2776)."""
+    found = set()
+    for sha, text in undone:
+        inherited = {s for s in set(TRAILER_RE.findall(text)) - copied_from(repo, text, strict=True)
+                     if _in_clone_commit(repo, s)}
+        if inherited:
+            delta, _ = _deltas(repo, inherited | {sha})
+            found |= {s for s in inherited
+                      if s in delta and sha in delta and not copies.left_out([delta[s]], [delta[sha]], [])}
+    return found
+
+
+def _reverts(repo: str, release: str, integration: str,
+             selective: bool = False) -> tuple[dict[str, list[str]], list[dict]]:
+    """`(standing, reverts)`: the shas whose copy, by trailer, the primary still has, each with
+    those copies, and every
     revert on either branch, each with the shas and the specs it `hits`.
 
     What a revert undoes is the commit it names, or all that a merge brought, plus the sources of
     the copies among them; a copy made without the trailer is known by its patch or its subject. A
     revert that is itself a copy follows the integration branch: it takes out only what it names."""
-    standing, copies, sources, reverts = set(), set(), set(), []
+    standing: dict[str, list[str]] = {}
+    taken, sources, reverts = set(), set(), []
     span = f"{release}..{integration}"
     ahead: list[list[str]] | None = None
     for on, revs in ((release, release), (integration, span)):
@@ -250,13 +366,16 @@ def _reverts(repo: str, release: str, integration: str) -> tuple[set[str], list[
             here = [name for name in names if _in_clone(repo, name)]
             undone = [m for name in here for m in _messages(repo, name, f"^{name}^1")]
             hits = {s for s, _ in undone}
-            if on == release and sha not in copies and not sources.intersection(mine):
-                standing |= copied_from(repo, body)
-                copies |= hits
+            if on == release and sha not in taken and not sources.intersection(mine):
+                for source in copied_from(repo, body, strict=selective):
+                    standing.setdefault(source, []).append(sha)
+                taken |= hits
                 sources |= set() if mine else hits
             if not names:
                 continue
-            hits = hits.union(*(copied_from(repo, text) for _, text in undone))
+            hits = hits.union(*(copied_from(repo, text, strict=selective) for _, text in undone))
+            if selective:
+                hits |= _carried(repo, undone)
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):
                 ahead = _patches(repo, span) if ahead is None else ahead
                 same = {patch for name in here for patch, _ in _patches(repo, name, f"^{name}^1")}
@@ -596,7 +715,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                            ref=ref, remedy=f"git fetch {remote}")
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
-    standing, reverts = _reverts(repo, release, integration)
+    standing, reverts = _reverts(repo, release, integration, promotion == "selective")
     payload["undone"], payload["undoneDoubtful"] = _undone(repo, release, integration, reverts)
     promoted = set(standing)
     if promotion != "selective":
@@ -618,10 +737,19 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                         "inner": inner, "spec": spec, "how": how})
     owner = {sha: e["spec"] for e in entries
              for sha in (*(c["sha"] for c in e["commits"]), *e["inner"], e["merge"])}
-    doubts = {}
+    doubts: dict[str, dict] = {}
+    partial: dict[str, dict] = {}
     if promotion == "selective":
-        doubts = _patch_matches(repo, release, {c["sha"] for e in entries for c in e["commits"]}
-                                - promoted, set(owner))
+        inside = {c["sha"] for e in entries for c in e["commits"]}
+        globs = declared_generated(cfg)[0]
+        if wide := copies.hides_everything(globs):
+            payload["warnings"] = [{"code": "git-inventory-generated-hides-all", "globs": wide,
+                                    "message": "shared.git.generated matches every path, so no copy "
+                                               "is ever seen to leave a part out: " + " ".join(wide)}]
+        partial = _partial(repo, (release, integration), standing, inside, globs)
+        promoted -= partial.keys()
+        matched = _patch_matches(repo, release, inside - promoted, set(owner))
+        doubts = {**{sha: {"primary": found} for sha, found in matched.items()}, **partial}
     in_range = set(owner.values()) - {None}
     why: dict[str, list[dict]] = {}   # the reverts of each spec's history
     hit = {sha for revert in reverts for sha in revert["hits"]}
@@ -660,15 +788,18 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
                 payload["unowned"].append(row)
     if promotion == "selective" and payload["unowned"]:
         # no verb promotes these, so any equal patch is a doubt, whatever its trailer names
-        maybe = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
+        matched = _patch_matches(repo, release, {u["sha"] for u in payload["unowned"]}, set())
+        maybe = {**{sha: {"primary": found} for sha, found in matched.items()},
+                 **{u["sha"]: partial[u["sha"]] for u in payload["unowned"] if u["sha"] in partial}}
         payload["unownedDoubtful"] = [
-            {**u, "primary": maybe[u["sha"]],
-             "remedy": f"{_ways('commit ' + u['sha'][:9], [u['sha']], [u['sha']])}; else {u['remedy']}"}
+            {**u, **maybe[u["sha"]], "remedy": _remedy(
+                repo, 'commit ' + u['sha'][:9], [{"sha": u["sha"], **maybe[u["sha"]]}], [u["sha"]])
+                + f"; else {u['remedy']}"}
             for u in payload["unowned"] if u["sha"] in maybe]
         payload["unowned"] = [u for u in payload["unowned"] if u["sha"] not in maybe]
     listed, waiting = [], []
     for spec, row in specs.items():
-        there = standing if spec in why else promoted
+        there = standing.keys() - partial.keys() if spec in why else promoted
         mine = carries.get(spec, [])
         pending = [c for c in mine if c["sha"] not in there]
         if not pending:
@@ -682,13 +813,19 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             row["reverts"] = [{**{k: r[k] for k in ("sha", "subject", "on", "undoes")},
                                "undoesSpec": spec in r["undone"]} for r in why[spec]]
             row["remedy"] = _REVERTED_REMEDY
+            short = [{"sha": c["sha"], **partial[c["sha"]]} for c in pending if c["sha"] in partial]
+            if short:
+                row["doubts"] = short
+                row["remedy"] += ("; " + "; ".join(map(doubt_reason, short)) + ": bring what is "
+                                  "missing with the same trailer line, or, if the primary is as it "
+                                  f"should be, run {_declare(repo, f'spec {spec}', [d['sha'] for d in short])}")
             payload["reverted"].append(row)
         else:
-            row["doubts"] = [{"sha": c["sha"], "primary": doubts[c["sha"]]}
+            row["doubts"] = [{"sha": c["sha"], **doubts[c["sha"]]}
                              for c in pending if c["sha"] in doubts]
             if row["doubts"]:
-                row["remedy"] = _ways(f"spec {spec}", [d["sha"] for d in row["doubts"]],
-                                      [c["sha"] for c in pending])
+                row["remedy"] = _remedy(repo, f"spec {spec}", row["doubts"],
+                                        [c["sha"] for c in pending])
             (payload["doubtful"] if len(row["doubts"]) == len(pending) else listed).append(row)
     for row, mine in waiting:
         last = {p: c["at"] for c in mine for p in c["paths"]}
@@ -700,9 +837,19 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     return payload
 
 
-def undone_in(repo: str, release: str, integration: str) -> tuple[list[dict], list[dict]]:
+def undone_in(repo: str, release: str, integration: str,
+              selective: bool = False) -> tuple[list[dict], list[dict]]:
     """`_undone` alone, for who asks nothing about what still waits on the integration branch."""
-    return _undone(repo, release, integration, _reverts(repo, release, integration)[1])
+    return _undone(repo, release, integration, _reverts(repo, release, integration, selective)[1])
+
+
+def doubt_reason(doubt: dict) -> str:
+    """One commit's doubt, in the words every refusal uses."""
+    there = ", ".join(p[:9] for p in doubt["primary"])
+    if "paths" in doubt:
+        return (f"{doubt['sha'][:9]} came in part: {there} on the primary names it and left out "
+                + ", ".join(doubt["paths"]))
+    return f"{doubt['sha'][:9]} has the same patch as {there} on the primary"
 
 
 def reverted_text(row: dict) -> str:
@@ -717,8 +864,7 @@ def reverted_text(row: dict) -> str:
 
 def doubt_text(row: dict) -> str:
     """What is in doubt in a row and the two ways out."""
-    matched = "; ".join(f"{d['sha'][:9]} has the same patch as "
-                        + ", ".join(p[:9] for p in d["primary"]) + " on the primary" for d in row["doubts"])
+    matched = "; ".join(map(doubt_reason, row["doubts"]))
     return (f"spec {row['spec']} in doubt, {len(row['doubts'])} of {len(row['commits'])} pending "
             f"commits: {matched}: {row['remedy']}")
 
@@ -733,10 +879,10 @@ def undone_text(row: dict) -> str:
 def doubted_shas(payload: dict) -> str:
     """What `--doubts` prints: one trailer line per commit in doubt, with whose it is."""
     lines = []
-    for row in payload["specs"] + payload["doubtful"]:
+    for row in payload["specs"] + payload["doubtful"] + payload["reverted"]:
         subjects = {c["sha"]: c["subject"] for c in row["commits"]}
         lines += [f"(cherry picked from commit {d['sha']})  spec {row['spec']}: {subjects[d['sha']]}"
-                  for d in row["doubts"]]
+                  for d in row.get("doubts", [])]
     lines += [f"(cherry picked from commit {u['sha']})  unowned: {u['subject']}"
               for u in payload["unownedDoubtful"]]
     return "\n".join(lines) or "no commit in doubt"
@@ -744,6 +890,7 @@ def doubted_shas(payload: dict) -> str:
 
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
+    lines += [f"warning: {w['message']}" for w in payload.get("warnings", [])]
     for row in payload["specs"]:
         deps = ", ".join(d["spec"] for d in row["probableDependencies"]) or "-"
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
@@ -764,8 +911,8 @@ def _human(payload: dict) -> str:
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
     for row in payload["unownedDoubtful"]:
-        lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: same patch as "
-                     f"{', '.join(p[:9] for p in row['primary'])} on the primary: {row['remedy']}")
+        lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: {doubt_reason(row)}: "
+                     f"{row['remedy']}")
     if not any(payload[k] for k in ("specs", "doubtful", "unowned", "unownedDoubtful", "reverted",
                                     "undone", "undoneDoubtful")):
         lines.append("nothing on the integration branch is missing from the primary")

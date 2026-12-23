@@ -299,10 +299,12 @@ def _no_fetch_refusal(args, root: str, backend) -> dict | None:
 
 
 def _claim(info: dict, root: str, snap: dict) -> dict | None:
-    from quenching.specs.commands.promote import closed  # `promote` imports this module
-
-    return claims.reading(snap, info["id"],
-                          str(info["id"]) in snap["leases"] and closed(info, root))
+    terminal = str(info["id"]) in snap["leases"]
+    if terminal:
+        # deferred: only a lease needs it, and `promote` imports this module
+        from quenching.specs.commands.promote import closed
+        terminal = closed(info, root)
+    return claims.reading(snap, info["id"], terminal)
 
 
 MAX_BRIEF = 20
