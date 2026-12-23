@@ -14,7 +14,7 @@ policy, reviewing its diff, committing it alone, and recording the spec task aft
 revealed, merging, and archiving (after the merge) belong to `/quenching-specs conclude`.
 
 `Bash` is unrestricted: the verification and Git commands are resolved from the live spec. The
-commit itself is one `git_write(verb="commit", subject=…, root=<worktree>)` call, which commits the worktree's existing index.
+commit and its tick are one `git_write(verb="commit", paths=…, spec=…, task=…)` call (step 5e).
 
 ## Resolving the tool
 
@@ -68,7 +68,7 @@ Building: <id>
 Task 3/7 — 3.2 <task title>
   files: src/middleware/auth.ts, src/config/limits.ts
 ✓ self-review: clean
-✓ chain: verify && check && commit
+✓ chain: verify && commit
     verify: pnpm test middleware/ — passed
     checked 3.2 (subject: plan/<id>-<handle>: 3.2 <task title>)
     committed a1b2c3d — subject matches
