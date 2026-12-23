@@ -124,9 +124,19 @@ removal is listed as missing.
   commits squashed into one, a changed context) is listed as plainly missing, and promoting it can
   bring back what the primary removed since: read the promotion PR's diff.
 
+**A promote undone on the primary.** A revert there leaves what the promote brought as ancestors of
+the primary, outside the range, and merging again brings nothing back. What a promote delivered and a
+revert of the primary's own undoes goes to `undone`, by spec; a revert the integration authored and
+promoted does not. A primary commit that may undo it and names no commit goes to `undoneDoubtful`
+with its `reason`: its diff is the exact inverse of what was delivered, or it says it reverts and
+touches it. `release status` keeps the promote open, in both promotion modes, and asks for no date.
+The ways out are a person's: revert the revert through a PR, or declare on the primary, by an empty
+commit with the `(cherry picked from commit <sha>)` line, that it is settled. The limit: a revert
+reworded without the word and not an exact inverse is not recognised.
+
 The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
-reverted}`; each spec is
+reverted, undone, undoneDoubtful}`; each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
 at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
