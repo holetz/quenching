@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from quenching.common.config import (NAMESPACES, _load_local_layer, _load_user_layer,
                                      find_repo_root, repository_document)
-from quenching.common.jsonkeys import duplicate_keys_message
+from quenching.common.io import duplicate_keys_message
 from quenching.config.autonomy import DEFAULTS as AUTONOMY_DEFAULTS, coerce as coerce_autonomy
 from quenching.config.ci import DEFAULTS as CI_DEFAULTS, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST_DEFAULTS

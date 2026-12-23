@@ -14,8 +14,7 @@ from quenching.common.git import _git, remember_remote_url, remembered_remote_ur
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import read_text, write_text
-from quenching.common.jsonkeys import duplicate_keys_message, loads_noting_duplicates
+from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
 from quenching.common.paths import native_path
 
 
@@ -537,11 +536,17 @@ def _load_local_layer(repo_root: str) -> dict:
     return out
 
 
-def layer_duplicate_warnings(repo_root: str) -> list[str]:
-    """One warning for each of the user and local layer files that declares a key twice."""
-    layers = (_load_user_layer(), _load_local_layer(repo_root))
-    return [duplicate_keys_message(layer["path"], layer["duplicateKeys"])
-            for layer in layers if layer.get("duplicateKeys")]
+def layer_warnings(repo_root: str) -> list[str]:
+    """One warning for each of the user and local layer files that cannot be read or declares a
+    key twice."""
+    out = []
+    for layer in (_load_user_layer(), _load_local_layer(repo_root)):
+        if layer["unparseable"]:
+            out.append(f"{layer['path']} cannot be read, so nothing in it applies: "
+                       f"{layer['unparseable']}")
+        elif layer.get("duplicateKeys"):
+            out.append(duplicate_keys_message(layer["path"], layer["duplicateKeys"]))
+    return out
 
 
 def _has_path(document: dict, parts: list[str]) -> bool:

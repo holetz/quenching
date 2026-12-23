@@ -29,12 +29,11 @@ from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
 from quenching.common.config import (active_provider, config_name, config_path,
-                                     find_repo_root, layer_duplicate_warnings, load_config,
+                                     find_repo_root, layer_warnings, load_config,
                                      prepare_minimal_config, repository_document,
                                      write_minimal_config)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
-from quenching.common.io import read_text
-from quenching.common.jsonkeys import duplicate_keys_message
+from quenching.common.io import duplicate_keys_message, read_text
 from quenching.common.output import OK, emit, refuse
 
 
@@ -145,9 +144,10 @@ def _missing_payload(report: dict) -> dict:
 
 
 def config_report(root: str) -> dict | None:
-    """`_repository_report`, plus `warnings` naming a user or local layer that repeats a key."""
+    """`_repository_report`, plus `warnings` naming a user or local layer that cannot be
+    read or repeats a key."""
     report = _repository_report(root)
-    warnings = layer_duplicate_warnings(find_repo_root(root)) if report is not None else []
+    warnings = layer_warnings(find_repo_root(root)) if report is not None else []
     return {**report, "warnings": warnings} if warnings else report
 
 

@@ -20,7 +20,7 @@ from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, repository_document
-from quenching.common.jsonkeys import duplicate_keys_message
+from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd

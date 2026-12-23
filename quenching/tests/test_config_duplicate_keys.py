@@ -14,7 +14,7 @@ import _paths  # noqa: F401
 import test_specs_git_backend as store
 
 from quenching.common.doctor import _config_line, config_report
-from quenching.common.jsonkeys import loads_noting_duplicates
+from quenching.common.io import loads_noting_duplicates
 from quenching.config.effective import effective
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +71,7 @@ class Readers(unittest.TestCase):
         self.assertIn("shared.hooks", " ".join(json.loads(done.stdout)["warnings"]))
 
 
-class Layers(unittest.TestCase):
+class LayerFiles(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -89,6 +89,8 @@ class Layers(unittest.TestCase):
         return subprocess.run([sys.executable, str(CQ), *args], cwd=self.repo, capture_output=True,
                               encoding="utf-8", timeout=120)
 
+
+class Layers(LayerFiles):
     def test_check_and_doctor_name_the_other_layers_without_refusing(self):
         before = self.cq("config", "check", "--json").returncode
         self.local.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
@@ -132,6 +134,34 @@ class Layers(unittest.TestCase):
                     continue
                 done = self.cq(*args)
                 self.assertNotIn("Traceback", done.stderr, (depth, args, done.stderr[-600:]))
+
+
+class UnreadableValues(LayerFiles):
+    def test_an_integer_past_the_digit_limit_is_a_file_that_cannot_be_read(self):
+        huge = '{"shared": {"components": {"usageWindowDays": %s}}}' % ("9" * 5000)
+        before = self.cq("config", "check", "--json")
+        for path, other in ((self.user, self.local), (self.local, self.user)):
+            path.write_text(huge, encoding="utf-8")
+            other.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
+            done = self.cq("config", "check", "--json")
+            self.assertEqual(before.returncode, done.returncode, done.stderr)
+            said = json.loads(done.stdout)
+            self.assertEqual(json.loads(before.stdout)["missing"], said["missing"])
+            warnings = " | ".join(said["warnings"])
+            self.assertIn(f"{path.name} cannot be read", warnings)
+            self.assertIn(f"{other.name} declares", warnings)
+            for args in (("doctor",), ("config", "show", "--effective")):
+                self.assertNotIn("Traceback", self.cq(*args).stderr, (path.name, args))
+
+    def test_show_escapes_keys_in_text_and_keeps_them_in_json(self):
+        key = "x\x1b\x07y"
+        self.config.write_text(json.dumps({"shared": {key: 1}}), encoding="utf-8")
+        self.local.write_text(json.dumps({"shared": {key + "z": 1}}), encoding="utf-8")
+        text = self.cq("config", "show", "--effective").stdout
+        self.assertEqual([], [c for c in text if c != "\n" and not c.isprintable()])
+        self.assertIn("shared.x\\x1b\\x07y ", text)
+        said = json.loads(self.cq("config", "show", "--effective", "--json").stdout)
+        self.assertIn(f"shared.{key}", [row["key"] for row in said["values"]])
 
 
 class UnreadStore(store.GitStoreFixture):

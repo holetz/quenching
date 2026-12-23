@@ -15,12 +15,12 @@ import sys
 from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
                                       DEFAULT_PROVIDER, PROVIDER_ENV, active_provider,
-                                      find_repo_root, layer_duplicate_warnings,
+                                      find_repo_root, layer_warnings,
                                       local_config_path, posix_path, repository_document)
 from quenching.common.git import _git, real_git_path
-from quenching.common.io import keep_eol, write_text
-from quenching.common.jsonkeys import duplicate_keys_message, loads_noting_duplicates
-from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
+from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
+from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
+                                      refuse)
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
@@ -37,12 +37,14 @@ def _render(payload: dict) -> str:
             state = "not applied (backend is not git)"
         lines.append(f"  {layer['name']:<11} {layer['path'] or '-'}  [{state}]")
     lines.append("")
-    width = max((len(row["key"]) for row in payload["values"]), default=0)
-    for row in payload["values"]:
-        lines.append(f"{row['key']:<{width}} = {json.dumps(row['value'], ensure_ascii=False)}"
-                     f"  [{row['source']}]")
+    rows = [(printable(row["key"]), row) for row in payload["values"]]
+    width = max((len(key) for key, _ in rows), default=0)
+    for key, row in rows:
+        value = _terminal_safe(json.dumps(row["value"], ensure_ascii=False))
+        lines.append(f"{key:<{width}} = {value}  [{row['source']}]")
     if payload.get("warnings"):
-        lines.extend(["", "warnings:", *(f"  {warning}" for warning in payload["warnings"])])
+        lines.extend(["", "warnings:",
+                      *(f"  {printable(warning)}" for warning in payload["warnings"])])
     return "\n".join(lines)
 
 
@@ -112,7 +114,7 @@ def cmd_export(args) -> int:
 
 
 def _terminal_safe(text: str) -> str:
-    """Indented JSON with each unprintable character it left raw written as a `\\u` escape, which
+    """JSON text with each unprintable character it left raw written as a `\\u` escape, which
     reads back as the same document."""
     return "".join(c if c == "\n" or c.isprintable() else json.dumps(c)[1:-1] for c in text)
 
@@ -147,7 +149,7 @@ def cmd_check(args) -> int:
     root = resolve_root(args.root)
     path = config_path(find_repo_root(root))
     # the user and local layers are each checkout's own: named, never refused
-    warnings = layer_duplicate_warnings(find_repo_root(root))
+    warnings = layer_warnings(find_repo_root(root))
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     named = {"warnings": warnings} if warnings else {}

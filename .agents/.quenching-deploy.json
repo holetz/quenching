@@ -76,8 +76,6 @@
 
     ".agents/quenching/assets/bin/quenching/common/jsonc.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/common/jsonkeys.py": "source",
-
     ".agents/quenching/assets/bin/quenching/common/leak.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/leak_patterns.py": "source",
