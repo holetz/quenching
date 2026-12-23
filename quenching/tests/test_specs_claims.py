@@ -365,6 +365,39 @@ TOKEN = "ghp_" + "a1B2" * 9
 ADDRESS = "someone" + "@" + "private.example.org"
 
 
+# Invented values, each assembled so no line of this file is a finding of the leak gate.
+VALUE = "zq9" + "Lm4xT7"
+ECHOED = [form.replace("@@", VALUE) for form in (
+    "API_KEY=@@", "CLIENT_SECRET=@@", "GH_TOKEN=@@", "pass" "word = @@", "PRIVATE-TOKEN: @@",
+    "X-Api-Key: @@", "Cookie: id=@@", "Authorization: Bear" "er @@", "bear" "er @@",
+    "GET /x?access_" "token=@@&page=1", "tool --tok" "en @@", "curl -u ana:@@ host.invalid",
+    '{"api_' 'key": "@@"}', "https://ana:@@@host.invalid/r", "using sk_" "live_@@",
+    "using AI" "za@@", "using np" "m_@@", "using gh" "p_@@", "\x1b[31mgh" "p_@@\x1b[0m",
+    "TOKEN:\n@@", "gh\np_@@", "g\x00h" "p_@@", "\x1b[1mpass\x1b[0mwd=@@",
+    "digest Ab3@@Ab3@@Ab3@@", "got Q7@@@@", "long " + "y " * 2000 + "@@")]
+
+
+class WhatARefusalShows(unittest.TestCase):
+    def test_no_value_a_hook_echoes_is_shown(self):
+        for text in ECHOED:
+            with self.subTest(text=text[:60]):
+                shown = " | ".join(claims._tail(f"before\n{text}\n"))
+                self.assertNotIn(VALUE, shown)
+                self.assertIn("left out", shown)
+
+    def test_ordinary_lines_and_commit_shas_are_shown(self):
+        for text in ("SyntaxError: invalid syntax", 'File "common/leak.py", line 3',
+                     "commit " + "0123456789abcdef" * 2 + "01234567 refused",
+                     "error: failed to push some refs to '/srv/r.git'", "3 tests failed in test_x"):
+            with self.subTest(text=text):
+                self.assertEqual([text], claims._tail(text))
+
+    def test_only_the_last_lines_and_one_count_are_shown(self):
+        lines = claims._tail("".join(f"noise {i}.\n" for i in range(500)) + "GH_TOKEN=abc\n" * 3)
+        self.assertLessEqual(len(lines), claims.TAIL_LINES + 1)
+        self.assertEqual("4 lines left out: they may hold a secret", lines[-1])
+
+
 @unittest.skipIf(os.name == "nt", "the fixture hooks are sh scripts")
 class RefusedByAHook(ClaimFixture):
     def setUp(self):
@@ -397,28 +430,25 @@ class RefusedByAHook(ClaimFixture):
         self.assertIn("noise 199.", message)
         self.assertNotIn("noise 0.", message)
 
-    def test_secrets_and_addresses_of_either_stream_are_masked(self):
-        self.pre_push(f"echo 'out {TOKEN} {ADDRESS}'\necho 'err {TOKEN} {ADDRESS}' >&2\nexit 1")
+    def test_secrets_and_addresses_of_either_stream_are_left_out(self):
+        self.pre_push(f"echo 'out {TOKEN} {ADDRESS}'\necho 'by {ADDRESS}' >&2\nexit 1")
         message = self.refused()
         self.assertNotIn(TOKEN, message)
         self.assertNotIn(ADDRESS, message)
-        self.assertIn("out *** <e-mail>", message)
-        self.assertIn("err *** <e-mail>", message)
+        self.assertIn("left out", message)
 
-    def test_a_coloured_token_is_masked(self):
-        for token in (TOKEN, "github_" + "pat_" + "a1B2" * 9):
-            with self.subTest(token=token[:4]):
-                self.pre_push(f"printf '\\033[31m%s\\033[0m\\n' '{token}' >&2\nexit 1")
-                message = self.refused()
-                self.assertNotIn(token, message)
-                self.assertNotIn("\x1b", message)
+    def test_the_message_says_what_to_do_next_and_never_to_skip_the_hook(self):
+        self.pre_push("echo refused >&2\nexit 7")
+        message = self.refused()
+        self.assertIn("(exit 7)", message)
+        self.assertIn("fix what the hook asks for and claim again", message)
+        self.assertIn("run the hook by hand", message)
+        self.assertNotIn("--no-verify", message)
+        self.assertNotIn("\n", message)
 
-    def test_only_a_tail_of_a_huge_output_is_masked_and_a_key_is_not_cut_in_two(self):
-        begin = "-----BEGIN " + "PRIVATE KEY-----"
-        key = "\n".join([begin, *("MIIEowIBAAKCAQEA" * 4,) * 40])
-        for text in ("x\n" * 100000 + key, key + "\n" + "y" * 70000 + "\n" + "z\n" * 3):
-            self.assertNotIn("MIIE", " ".join(claims._tail(text)))
-        self.assertLess(len(claims._last("line\n" * 100000)), 100000)
+    def test_the_exit_code_is_there_when_the_server_refused(self):
+        self.hook(os.path.join(self.remote, "hooks"), "pre-receive", "exit 1")
+        self.assertIn("git push exited 1", self.refused())
 
     def test_a_refusal_of_the_server_is_not_laid_on_pre_push(self):
         self.hook(os.path.join(self.remote, "hooks"), "pre-receive",

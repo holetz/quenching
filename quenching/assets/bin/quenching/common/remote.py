@@ -3,7 +3,6 @@ a message may show."""
 from __future__ import annotations
 
 import re
-from bisect import bisect_right
 from urllib.parse import unquote, urlsplit
 
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
@@ -22,33 +21,14 @@ _PASSWORD_END_RE = re.compile(r"[\s@]")
 _SSH_USER_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+):")
 _SSH_HOST_RE = re.compile(r"[\w.-]+:")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
-# What a terminal obeys rather than shows, each read as one space: a complete CSI, a complete
-# string sequence (OSC, DCS, SOS, PM, APC), the few other complete escapes no token starts inside,
-# in their 7 and 8 bit forms, and any other control but tab and newline, a lone ESC included.
-_CONTROL_RE = re.compile(
-    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
-    r"|(?:\x1b[\]P^_X]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9b-\x9f\n]*(?:\x07|\x9c|\x1b\\)"
-    r"|\x1b(?:[()*+][0-~]|[78=>c])"
-    r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-# One control character, whatever follows it: `\x9b` before a token also reads as a CSI that ends on
-# its first letter.
-_ONE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # Only a text with one of these can hold a secret with no URL around it (`leak.secret_mask`).
 _SECRET_HINT = re.compile(
-    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password"
-    r"|private key")
-# The same words with no boundary, which a control removed may have taken.
-_MAY_HIDE_RE = re.compile(_SECRET_HINT.pattern.replace(r"\b", "").replace("private key", "private ?key"))
+    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password")
 
 
 def _shown_login(userinfo: str) -> str:
     """The part of an SSH `user:password` a message keeps: the `git` every forge shares, or nothing."""
     return "git@" if re.split(r":|%3a", userinfo, maxsplit=1, flags=re.I)[0] == "git" else ""
-
-
-def _may_hide(text: str) -> bool:
-    """Whether a reading of `text` could hold something to hide: a login or a word of the mask."""
-    return "@" in text or _MAY_HIDE_RE.search(text) is not None
 
 
 def _next(pattern: re.Pattern[str], text: str):
@@ -118,8 +98,12 @@ def _logins(text: str, hidden: bytearray) -> None:
             hidden[index] = 1
 
 
-def _hidden(text: str) -> tuple[bytearray, bytearray]:
-    """One reading of `text`: a 1 at each position of a login, and at each one of a secret."""
+def without_credentials(text: str) -> str:
+    """`text`, a remote URL or a message that quotes one, with no embedded credential and no token a
+    tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
+
+    For what is shown or written to a file only: a command, a comparison or the choice of a provider
+    reads the real URL."""
     # A login is read on the text as it came, where the mask has not taken its `@` yet, and on the
     # filled one. What either reading or the mask hides stays hidden.
     filled, masked = text, bytearray(len(text))
@@ -133,65 +117,14 @@ def _hidden(text: str) -> tuple[bytearray, bytearray]:
             other = bytearray(len(text))
             _logins(filled, other)
             login = bytearray(a | b for a, b in zip(login, other))
-    return login, masked
-
-
-def _hide_read(text: str, spans: list, filler: str, found: tuple) -> None:
-    """Add to `found`, the hidden positions of `text`, what `text` with each of `spans` read as
-    `filler` hides. A run hidden there is hidden whole here, what a span held included."""
-    pieces, at, sources, length, done = [], [], [], 0, 0
-    for start, end in (*spans, (len(text), None)):
-        for piece, first, last in ((text[done:start], done, None), (filler, start, end)):
-            if piece and first < len(text):
-                pieces.append(piece)
-                at.append(length)
-                sources.append((first, last))
-                length += len(piece)
-        done = end
-    for hidden, read in zip(found, _hidden("".join(pieces))):
-        start = read.find(1)
-        while start >= 0:
-            end = read.find(0, start)
-            end = len(read) if end < 0 else end
-            here = bisect_right(at, start) - 1
-            first, last = sources[here]
-            low = first if last else first + start - at[here]
-            here = bisect_right(at, end - 1) - 1
-            first, last = sources[here]
-            high = last or first + end - at[here]
-            hidden[low:high] = b"\1" * (high - low)
-            start = read.find(1, end)
-
-
-def without_credentials(text: str) -> str:
-    """`text`, a remote URL or a message that quotes one, with no terminal control sequence, no
-    embedded credential and no token a tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
-
-    For what is shown or written to a file only: a command, a comparison or the choice of a provider
-    reads the real URL."""
-    login, masked = _hidden(text)
-    # A text with no control, the usual one, is read once.
-    spans = ([match.span() for match in _CONTROL_RE.finditer(text)]
-             if _ONE_CONTROL_RE.search(text) else [])
-    if spans and (_may_hide(_CONTROL_RE.sub("", text)) or _may_hide(_ONE_CONTROL_RE.sub("", text))):
-        # Besides the text as it came: a control read as a space keeps the boundary a token is read
-        # by, and one read as nothing joins a token it cuts. What any reading hides is hidden.
-        for filler in (" ", ""):
-            _hide_read(text, spans, filler, (login, masked))
-        ones = [match.span() for match in _ONE_CONTROL_RE.finditer(text)]
-        _hide_read(text, ones, "", (login, masked))
     if 1 not in login and 1 not in masked:
-        return _CONTROL_RE.sub(" ", text) if spans else text
-    skipped = bytearray(len(text))      # 1 where a control starts, 2 on the rest of it
-    for start, end in spans:
-        skipped[start:end] = b"\1" + b"\2" * (end - start - 1)
+        return text
     out, masking = [], False
-    for char, gone, secret, control in zip(text, login, masked, skipped):
+    for char, gone, secret in zip(text, login, masked):
         if gone:
             continue
         if not secret:
-            if control != 2:
-                out.append(" " if control else char)
+            out.append(char)
         elif not masking:
             out.append("***")
         masking = bool(secret)

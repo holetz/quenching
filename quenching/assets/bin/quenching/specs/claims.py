@@ -34,11 +34,26 @@ SKEW = datetime.timedelta(minutes=2)
 SNAPSHOT_TTL = 5.0
 # What a listing that only marks reservations accepts: the portal polls `list --full` every 30 s.
 LIST_TTL = 120.0
-# How much of each stream of a refused push a message carries: its last lines, each cut short.
-TAIL_LINES = 10
-LINE_MAX = 300
-# What is masked of a stream, taken from its end: far more than the lines a message carries.
-WINDOW_CHARS, WINDOW_LINES = 65536, 200
+# What a refused push shows: the last lines of each stream, of the last ones looked at, each cut.
+TAIL_LINES, LOOKED_AT, LINE_MAX = 8, 40, 300
+# A line longer than this is left out unread: cutting it could part a value from its name.
+LONG_LINE = 2000
+# What a terminal obeys rather than shows; a line is judged with it removed and read as a space.
+_CONTROL_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+                         r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# A line is left out on the look of a credential, not on proof: losing a harmless one is cheaper
+# than one value in a transcript.
+_SECRET_WORD = r"key|token|secret|pass|pwd|auth|cookie|credential|bearer|signature|sig\b|session"
+_WORD_RE = re.compile(rf"(?i){_SECRET_WORD}")
+_VALUE_RE = re.compile(r"[=:]\s*\S")            # anywhere after the word
+_CREDENTIAL_RE = re.compile(
+    rf"(?i:--[\w-]*(?:{_SECRET_WORD})[\w-]*\s+\S)|(?i:bearer\s+\S)"
+    r"|(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S|://[^/\s]*@"
+    r"|gh[pousr]_|github_pat_|glpat-|[sr]k[-_](?:live|test|ant|proj)|AKIA|ASIA|AIza|npm_|xox[a-z]-"
+    r"|ya29\.|eyJ|PRIVATE KEY|\*\*\*")
+_RUN_RE = re.compile(r"[A-Za-z0-9+=]{16,}")     # a path or a name is broken by `/ . - _`
+_URLSAFE_RE = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
+_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -78,30 +93,57 @@ def claim_minutes(root: str) -> int:
     return coerce_autonomy(block)[0]["claimMinutes"]
 
 
-def _last(text: str) -> str:
-    """The end of a stream, cut at a line boundary before it is masked: a huge one costs the mask
-    only this. A private key the cut would leave with no `BEGIN` comes whole."""
-    start, lines = len(text) - WINDOW_CHARS, len(text)
-    for _ in range(WINDOW_LINES):
-        lines = text.rfind("\n", 0, lines) if lines > 0 else -1
-    if start <= 0 or lines < 0:
-        return text
-    start = min(text.rfind("\n", 0, start) + 1, lines + 1)
-    begin = text.rfind("-----BEGIN ", max(start - WINDOW_CHARS, 0), start)
-    if begin >= 0 and text.find("-----END ", begin, start) < 0:
-        start = text.rfind("\n", 0, begin) + 1
-    return text[start:]
+def _mixed(run: str, *kinds) -> bool:
+    return all(any(map(kind, run)) for kind in kinds)
 
 
-def _tail(text: str) -> list[str]:
-    """The last lines of a stream of a refused push, masked before the cut, which would otherwise
-    leave half a secret or half an address standing."""
+def _secret_like(line: str) -> bool:
+    word = _WORD_RE.search(line)
+    if (word and _VALUE_RE.search(line, word.end())) or _CREDENTIAL_RE.search(line):
+        return True
+    return (any(_mixed(run, str.isalpha, str.isdigit) and not _SHA_RE.fullmatch(run)
+                for run in _RUN_RE.findall(line))
+            or any(_mixed(run, str.islower, str.isupper, str.isdigit)
+                   for run in _URLSAFE_RE.findall(line)))
+
+
+def _shown_lines(text: str) -> tuple[list[str], int]:
+    """The last lines of one stream that may be shown, and how many were left out. A line that
+    looks like a credential takes its neighbours with it, and two that only look like one joined
+    go too: a value can be parted from its name, or in two, by a line break."""
     # deferred: only a refused push needs the masks, and most commands never push a claim
     from quenching.common.leak import shown_error
     from quenching.specs.parse.fields import redact_email
 
-    lines = [line.strip() for line in redact_email(shown_error(_last(text))).splitlines()]
-    return [line[:LINE_MAX] for line in lines if line and line != "Done"][-TAIL_LINES:]
+    every = [line for line in re.split(r"[\r\n]+", text) if line.strip() not in ("", "Done")]
+    lines = every[-LOOKED_AT:]
+    long = [len(line) > LONG_LINE for line in lines]
+    joined = ["" if big else _CONTROL_RE.sub("", line).strip() for line, big in zip(lines, long)]
+    spaced = ["" if big else _CONTROL_RE.sub(" ", line).strip() for line, big in zip(lines, long)]
+    found = {i for i in range(len(lines))
+             if long[i] or _secret_like(joined[i]) or _secret_like(spaced[i])}
+    parted = {k for i in range(len(lines) - 1)
+              if not {i, i + 1} & found and _secret_like(joined[i] + joined[i + 1])
+              for k in (i, i + 1)}
+    out = {k for i in found | parted for k in (i - 1, i, i + 1) if 0 <= k < len(lines)}
+    # The first line looked at may be the value of a name that was not looked at.
+    first = 1 if len(every) > len(lines) else 0
+    kept = [redact_email(shown_error(spaced[i]))[:LINE_MAX]
+            for i in range(first, len(lines)) if i not in out]
+    return kept[-TAIL_LINES:], len(out)
+
+
+def _tail(*streams: str) -> list[str]:
+    """What a message carries of a refused push: each stream's last lines, then one count of the
+    lines left out."""
+    shown, dropped = [], 0
+    for kept, out in map(_shown_lines, streams):
+        shown += kept
+        dropped += out
+    if dropped:
+        shown.append(f"{dropped} line{'s' if dropped > 1 else ''} left out: "
+                     f"{'they' if dropped > 1 else 'it'} may hold a secret")
+    return shown
 
 
 def _pre_push_exit(trace: str) -> int | None:
@@ -251,8 +293,7 @@ class Store:
                 trace = os.path.join(tmp, "trace2.json")
                 code, out, err = _git_run(self.root, "push", "--quiet", "--porcelain", lease,
                                           "--", self.remote, f"{new or ''}:{ref}",
-                                          env={**os.environ, "GIT_TRACE2_EVENT": trace},
-                                          cut=_last)
+                                          env={**os.environ, "GIT_TRACE2_EVENT": trace})
                 refused_by = _pre_push_exit(trace) if code != 0 else None
         if code == 0:
             return True
@@ -260,9 +301,15 @@ class Store:
         # moved it); a ref still at the expected value means git refused for another reason.
         if self.heads(spec_id).get(str(spec_id)) != expected:
             return False
-        said = " | ".join(_tail(out) + _tail(err))
-        why = f"the pre-push hook refused the push (exit {refused_by}): " if refused_by else ""
-        raise ClaimError(f"git could not move {ref}: {why}{said}")
+        if refused_by:
+            why = f"the pre-push hook refused the push (exit {refused_by})"
+            todo = ("fix what the hook asks for and claim again; run the hook by hand to see "
+                    "its full output")
+        else:
+            verb = "update-ref" if self.scope == "local" else "push"
+            why, todo = f"git {verb} exited {code}", "fix what git reports and claim again"
+        raise ClaimError(f"git could not move {ref}: {why}: {' | '.join(_tail(out, err))}"
+                         f" — next: {todo}")
 
 
 def view(lease: dict, me: str, at: datetime.datetime, terminal: bool = False) -> dict:

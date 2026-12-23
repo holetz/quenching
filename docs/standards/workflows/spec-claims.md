@@ -71,10 +71,12 @@ to the remote) means the remote refuses the refs, and the run says another machi
 the same spec.
 
 The push runs the clone's `pre-push`, so a hook can refuse the reservation. A refusal that left the
-ref where it was carries the last lines of git's and the hook's output, with credentials, personal
-paths and e-mails masked. It says `the pre-push hook refused the push (exit <n>)` only when git's
-trace2 events of that push record the hook failing; no other refusal is laid on it. A ref that
-moved is a lost compare-and-swap (exit 1), whatever the hook did.
+ref where it was says, in one line, the exit code, the last lines of git's and the hook's output and
+what to do next. It says `the pre-push hook refused the push (exit <n>)` only when git's trace2
+events of that push record the hook failing; no other refusal is laid on it. The message reaches the
+calling agent's transcript, so a line that looks like it carries a credential is left out whole, with
+its neighbours, and only counted: the hook run by hand shows the rest. A ref that moved is a lost
+compare-and-swap (exit 1), whatever the hook did.
 
 ## Choosers
 

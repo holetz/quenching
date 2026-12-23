@@ -5,7 +5,6 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import os
-from typing import Callable
 
 from quenching.common.remote import without_credentials
 
@@ -138,8 +137,7 @@ def _text(data: bytes | str | None) -> str:
 
 
 def _git_run(cwd: str, *argv: str, stdin: str | None = None,
-             env: dict[str, str] | None = None, raw: bool = False,
-             cut: Callable[[str], str] | None = None) -> tuple[int, str, str]:
+             env: dict[str, str] | None = None, raw: bool = False) -> tuple[int, str, str]:
     """Exit code, stdout AND stderr of one git command — the two halves `_git` throws away.
 
     A SIBLING of `_git`, never a change to it: every existing caller reads `""` as "this repo
@@ -156,9 +154,7 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
     `stdin` crosses the pipe as UTF-8 bytes: a text-mode pipe writes `\\n` as `os.linesep`, so on
     Windows `git mktree` would name the entry `lease.json\\r`. The output keeps the text-mode
     contract (UTF-8, `errors="replace"`, `\\r\\n` and `\\r` read as `\\n`), except the stdout of a
-    `raw` read: every byte of a `-z` path survives, an invalid one as a surrogate for `path_text`.
-
-    `cut` takes of stderr the part the caller shows, before the mask, which costs by the size."""
+    `raw` read: every byte of a `-z` path survives, an invalid one as a surrogate for `path_text`."""
     import subprocess
     if not os.path.isdir(cwd):
         return 127, "", f"not a directory: {cwd}"
@@ -167,8 +163,7 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
         out = subprocess.run(["git", *argv], capture_output=True, timeout=seconds, cwd=cwd,
                              input=None if stdin is None else stdin.encode("utf-8"), env=env)
         text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
-        err = _text(out.stderr)
-        return out.returncode, text, without_credentials(cut(err) if cut else err)
+        return out.returncode, text, without_credentials(_text(out.stderr))
     except subprocess.TimeoutExpired:
         return 124, "", timeout_message(argv, seconds)
     except (OSError, ValueError, subprocess.SubprocessError) as e:   # noqa: BLE001

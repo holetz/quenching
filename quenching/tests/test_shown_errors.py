@@ -187,13 +187,7 @@ class BareTokens(unittest.TestCase):
                            ("https://a:password:", "a"),
                            ("password:", " "), ("password: ", "a"), ("", "password: a "), ("", "password=\""),
                            ("", "password: 'x "), ("password=\"", "\\"), ("", "password=\" "), ("", "authorization:"),
-                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/"),
-                           ("", "\x1b"), ("", "\x1b["), ("", "\x1b]"), ("\x1b", " "), ("\x1b[", "1;"),
-                           ("", "\x9d"), ("", "\x90a"), ("\x1b[0mghp_ ", "a\x00"),
-                           ("-----BEGIN " + "PRIVATE KEY-----\n", " "), ("-----BEGIN " + "PRIVATE KEY-----", " a"),
-                           ("-----BEGIN " + "PRIVATE KEY-----\n", "a" * 20 + " "),
-                           ("-----BEGIN " + "PRIVATE KEY-----", "\n"), ("-----BEGIN " + "PRIVATE KEY-----", "\n \t"),
-                           ("-----BEGIN " + "PRIVATE KEY-----", "\nAbc: "), ("", "-----BEGIN " + "PRIVATE KEY-----\n")):
+                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
                 assert_linear(self, shown_error,
                               lambda size: head + unit * (size // len(unit)), 4000)
@@ -207,82 +201,6 @@ class BareTokens(unittest.TestCase):
             got = github.resolve_github_repo(".")[2]
         self.assertEqual(("sp-gh-repo-unresolved", "~/work/origin.git"), (got["code"], got["remote"]))
         self.assertNotIn(home, got["message"])
-
-
-# Assembled at run time, each with the part that must not show: a literal would be a finding.
-_BODY = "a1B2c3D4e5F6g7H8i9J0" * 2
-KINDS = {kind: (lead + _BODY, _BODY) for kind, lead in (
-    ("classic", "ghp_"), ("oauth", "gho_"), ("fine", "github_" + "pat_"), ("anthropic", "sk-" + "ant-"),
-    ("openai", "sk-" + "proj-"), ("slack", "xox" + "b-"), ("gitlab", "gl" + "pat-"),
-    ("bearer", "Authorization: Bearer "), ("password", "pass" + "word="))}
-KINDS["aws"] = ("AKIA" + "ABCDEFGH23456789", "ABCDEFGH2345")
-KINDS["azure"] = ("token " + "a1b2" * 13, "a1b2a1b2")
-KINDS["url"] = ("https://ana:" + _BODY + "@host.invalid/r", _BODY)
-
-_C1 = [chr(code) for code in range(0x80, 0xA0)]
-_C0 = [chr(code) for code in (*range(9), *range(11, 32), 127)]
-# Complete sequences, 7 and 8 bit, and what a control alone or a broken sequence looks like.
-SEQUENCES = ["\x1b[31m", "\x1b[0m", "\x1b[1;38;5;196m", "\x1b[K", "\x9b31m", "\x1b(B", "\x1bc",
-             "\x1b]0;title\x07", "\x1b]8;;x\x1b\\", "\x9d0;title\x9c", "\x1bPq\x1b\\",
-             "\x1bXs\x1b\\", "\x1b^s\x1b\\", "\x1b_s\x1b\\", "\x90q\x9c", "\x98s\x9c", "\x9es\x9c",
-             "\x9fs\x9c"]
-BROKEN = ["\x1b", "\x1b ", "\x1b[", "\x1b]", "\x1bP", "\x1b\\"]
-
-
-class ControlSequences(unittest.TestCase):
-    def test_no_token_shows_with_a_control_before_inside_or_after_it(self):
-        for kind, (text, secret) in KINDS.items():
-            at = text.index(secret) + len(secret) // 2
-            for control in (*SEQUENCES, *_C0, *_C1, *BROKEN):
-                for where, made in (("before", f"x{control}{text}"), ("alone", control + text),
-                                    ("inside", text[:at] + control + text[at:]),
-                                    ("after", f"{text}{control}x")):
-                    # A broken sequence leaves its own letters, which no reading takes out.
-                    if control in BROKEN and len(control) > 1 and where != "after":
-                        continue
-                    shown = shown_error(made)
-                    left = shown.replace("***", " ")
-                    if secret[:8] in left or secret[-8:] in left:
-                        self.fail(f"{kind} {where} {control!r}: {shown!r}")
-
-    def test_what_the_text_hid_with_no_control_read_stays_hidden(self):
-        # `develop` masked the text as it came: a boundary a control gave must still be one.
-        for text, secret in KINDS.values():
-            for before in (*_C0, *_C1, *SEQUENCES, *BROKEN, "x\x1b ", "x\x1b[31", "x\x1bP"):
-                made = before + text
-                if not any(pattern.search(made) for pattern in leak._BARE_TOKENS.values()):
-                    continue
-                self.assertNotIn(secret[-8:], shown_error(made), ascii(made))
-
-    def test_a_control_is_a_space_and_lines_tabs_and_accents_are_kept(self):
-        self.assertEqual("a\tb \nerro: não é possível\n",
-                         remotes.without_credentials("a\tb\r\nerro: não é possível\n"))
-        self.assertEqual("a b c ", remotes.without_credentials("a\x1b[31mb\x00c\x1b]0;t\x07"))
-        self.assertEqual(" hp ", remotes.without_credentials("\x1bhp\x1b"))
-        self.assertEqual(" ]0;title\nfatal: x", remotes.without_credentials("\x1b]0;title\nfatal: x"))
-
-
-class PrivateKeys(unittest.TestCase):
-    BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
-    END = "-----END " + "RSA PRIVATE KEY-----"
-    ONE, TWO = "MIIEowIBAAKCAQEA0x1y2z3+4/5", "Q29udGVudCBvZiBhIGtleQ=="
-
-    def test_a_private_key_block_whole_or_cut_is_masked(self):
-        lines = (self.BEGIN, self.ONE, self.TWO, self.END)
-        for text in ("\n".join(lines), "\n".join(lines[:3]), "  \n".join(lines), "  \r\n".join(lines),
-                     "  \n".join(lines[:3]), " ".join(lines), "".join(lines), " ".join(lines[:3]),
-                     self.BEGIN + self.ONE, '"' + "\\n".join(lines) + '"'):
-            with self.subTest(text=text):
-                shown = shown_error(f"a\n{text}")
-                self.assertNotIn("MIIE", shown)
-                self.assertNotIn("Q29u", shown)
-        self.assertTrue(shown_error("\n".join((*lines, "fatal: x"))).endswith("\nfatal: x"))
-
-    def test_ordinary_text_about_keys_is_left_as_it_came(self):
-        for text in (f"{self.BEGIN} not found in the file", "MONKEY=1 CACHE_KEY=linux-x86",
-                     "PRIMARY_KEY=id on branch feature/KEY=abc", '{"body": "API_KEY=abc", "n": 1}'):
-            with self.subTest(text=text):
-                self.assertEqual(text, shown_error(text))
 
 
 class OtherQuotedOutput(unittest.TestCase):
