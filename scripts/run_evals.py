@@ -621,6 +621,8 @@ def resolve_grader(args, declared: dict, profiles: dict) -> dict:
     option_model, option_variant = split(args.grader_model)
     declared_model, declared_variant = split(declared.get("model"))
     declared_effort = declared.get("effort")
+    if option_model:
+        declared_variant = None  # the variant belongs to the model the option replaced
     if not option_model and not args.grader_effort and declared_effort and declared_variant \
             and declared_effort != declared_variant:
         raise ValueError(f"shared.evalGrader declares effort {declared_effort!r} and the model variant "

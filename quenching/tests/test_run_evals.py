@@ -511,6 +511,9 @@ class Runner(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual(calls[0][calls[0].index("--model") + 1], "prov/small#low")
         self.assertEqual(summary["grader"], {"harness": "opencode", "model": "prov/small", "effort": "low"})
+        code, text, calls, summary = self.graded("--grader-model", "prov/big")
+        self.assertEqual(calls[0][calls[0].index("--model") + 1], "prov/big")
+        self.assertIsNone(summary["grader"]["effort"])
 
     def test_a_grader_that_cannot_be_honoured_is_refused_before_any_arm(self):
         for argv, shared, needle in (
