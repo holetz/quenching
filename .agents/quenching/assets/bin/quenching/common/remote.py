@@ -9,12 +9,17 @@ _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/
 
 
 # What stands before the host's `@`: the whole authority up to its last `@`, or, when a password
-# carries a raw `/`, everything up to the next one (a numeric port is no password).
-_USERINFO_RE = re.compile(
-    r"\b([A-Za-z][A-Za-z0-9+.-]{0,30})://"
-    r"([^\s/]{0,4096}|[^\s/@:\[]{0,4096}:(?!\d+(?:[/\s]|$))[^\s@]{0,4096})@")
+# carries a raw `/`, everything up to the next one (a numeric port is no password). And
 # `user:password@host:`, the way ssh names the destination it was given in its own errors.
-_SSH_LOGIN_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]{1,4096}:[^\s/]{1,4096})@(?=[\w.-]+:)")
+# Read by scanning, not by one pattern each: a pattern retried from every start is quadratic on a
+# long run, and a length limit on it lets a longer credential through.
+_SCHEME_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]{0,30})://")
+_NAME_RE = re.compile(r"[^\s/@:\[]*")
+_PORT_RE = re.compile(r"\d+(?:[/\s]|$)")
+_AUTHORITY_END_RE = re.compile(r"[\s/]")
+_PASSWORD_END_RE = re.compile(r"[\s@]")
+_SSH_USER_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+):")
+_SSH_HOST_RE = re.compile(r"[\w.-]+:")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
 # Only a text with one of these can hold a secret with no URL around it (`leak.masked_secrets`).
 _SECRET_HINT = re.compile(
@@ -24,6 +29,58 @@ _SECRET_HINT = re.compile(
 def _shown_login(userinfo: str) -> str:
     """The part of an SSH `user:password` a message keeps: the `git` every forge shares, or nothing."""
     return "git@" if re.split(r":|%3a", userinfo, maxsplit=1, flags=re.I)[0] == "git" else ""
+
+
+def _next(pattern: re.Pattern[str], text: str):
+    """The first match of the one-character `pattern` at or after a position, `len(text)` with none,
+    for positions that only grow: the text between two of them is searched once."""
+    found = -1
+
+    def at(position: int) -> int:
+        nonlocal found
+        if found < position:
+            match = pattern.search(text, position)
+            found = match.start() if match else len(text)
+        return found
+
+    return at
+
+
+def _url_logins(text: str, shown) -> str:
+    """`text` with `shown(scheme, userinfo)` in place of each `scheme://userinfo@`."""
+    out, copied, position, password_end = [], 0, 0, _next(_PASSWORD_END_RE, text)
+    while match := _SCHEME_RE.search(text, position):
+        start = position = match.end()
+        end = _AUTHORITY_END_RE.search(text, start)
+        at = text.rfind("@", start, end.start() if end else len(text))
+        if at < 0:
+            colon = _NAME_RE.match(text, start).end()
+            if not text.startswith(":", colon) or _PORT_RE.match(text, colon + 1):
+                continue
+            at = password_end(colon + 1)
+            if not text.startswith("@", at):
+                continue
+        out += [text[copied:match.start()], shown(match.group(1), text[start:at])]
+        copied = position = at + 1
+    return "".join(out) + text[copied:]
+
+
+def _ssh_logins(text: str) -> str:
+    """`text` with the login of each `user:password@host:` reduced to what a message keeps."""
+    out, copied, position, segment_end = [], 0, 0, _next(_AUTHORITY_END_RE, text)
+    last_end, last_at = -1, -1
+    while match := _SSH_USER_RE.search(text, position):
+        start, colon, position = match.start(), match.end() - 1, match.end()
+        end = segment_end(position)
+        if end != last_end:             # the last `@` before a host is one per segment
+            last_end, last_at = end, text.rfind("@", position, end)
+            while last_at >= 0 and not _SSH_HOST_RE.match(text, last_at + 1):
+                last_at = text.rfind("@", position, last_at)
+        if last_at < colon + 2:
+            continue
+        out += [text[copied:start], _shown_login(text[start:last_at])]
+        copied = position = last_at + 1
+    return "".join(out) + text[copied:]
 
 
 def without_credentials(text: str) -> str:
@@ -38,16 +95,14 @@ def without_credentials(text: str) -> str:
     if "@" not in text:
         return text
 
-    def shown(match: re.Match) -> str:
-        scheme, userinfo = match.groups()
+    def shown(scheme: str, userinfo: str) -> str:
         if scheme.lower() not in _SSH_SCHEMES:
             return f"{scheme}://"
         if ":" not in userinfo and "%3a" not in userinfo.lower():
-            return match.group(0)
+            return f"{scheme}://{userinfo}@"
         return f"{scheme}://{_shown_login(userinfo)}"
 
-    text = _USERINFO_RE.sub(shown, text)
-    return _SSH_LOGIN_RE.sub(lambda match: _shown_login(match.group(1)), text)
+    return _ssh_logins(_url_logins(text, shown))
 
 
 # The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.

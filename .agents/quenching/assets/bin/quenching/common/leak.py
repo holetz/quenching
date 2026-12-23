@@ -77,11 +77,11 @@ _BARE_TOKENS = {
 # No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
 _NAMED_SECRETS = (
     # `Authorization: <scheme> <value>`: the scheme stays.
-    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?(?!see\b)[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
     # With no scheme the value needs a digit, so a long error name after the colon stays.
     re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?)(?=[a-z+/_=.~-]*[0-9])[a-z0-9+/_=.~-]{16,}"),
-    # `password=<value>`; a placeholder (`<...>`, `$VAR`, `{...}`, `***`) stays.
-    re.compile(r"(?i)(password=[\"']?)(?![<$*{\"'])[^\s\"'&;]+"),
+    # `password=<value>` or `password:<value>`; a placeholder (`<...>`, `$VAR`, `{...}`, `***`) stays.
+    re.compile(r"(?i)(password[=:][\"']?)(?![<$*{\"'])[^\s\"'&;]+"),
     # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
     re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
                r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),

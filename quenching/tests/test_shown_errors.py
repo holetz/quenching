@@ -108,10 +108,12 @@ class BareTokens(unittest.TestCase):
         self.assertEqual("password=*** rest", shown_error(f"password={value} rest"))
         self.assertEqual("https://h/?PGPASSWORD='***'", shown_error("https://h/?PGPASSWORD='hunter2'"))
         self.assertEqual("Authorization: ***", shown_error(f"Authorization: {value}"))
+        self.assertEqual("password:***", shown_error(f"password:{value}"))
 
     def test_ordinary_words_about_passwords_and_authorization_stay(self):
         for text in ("set password=<value> and retry", "password=$DB_PASSWORD", "the password = prompt",
-                     "Authorization: AuthorizationFailedForThisUser", "Authorization: required"):
+                     "Authorization: AuthorizationFailedForThisUser", "Authorization: required",
+                     "Authorization: see docs/authentication.md", "invalid password: account locked"):
             self.assertEqual(text, shown_error(text))
 
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
@@ -126,7 +128,7 @@ class BareTokens(unittest.TestCase):
         for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
                            ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
                            ("", "a_"), ("", "ghp_-"), ("", "password="), ("", "authorization:"),
-                           ("@ ", "'a:"), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
+                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
                 short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
                 # 8 times the text: a linear pass takes about 8 times as long, a quadratic one 64.
