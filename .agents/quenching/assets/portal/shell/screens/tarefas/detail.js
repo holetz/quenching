@@ -299,7 +299,8 @@ function Decision({ spec, onApprove, onNote }) {
   const approval = spec.waiting.kind === "approval";
   return html`<section class="decision" data-test="decision"><div class="decision-text"><div class="kicker">Espera a sua decisão</div>
       <strong>${approval ? "Aprovar o desenho e liberar a execução?" : "O que destrava esta spec?"}</strong>
-      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p></div>
+      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p>
+      ${approval && spec.approve_how ? html`<p data-test="approve-how">${inline(spec.approve_how)}</p>` : null}</div>
     ${spec.writable ? html`<div class="page-actions">
       ${approval && spec.can_approve ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
       <button type="button" class=${"btn" + (approval ? "" : " primary")} data-test="ask-change" onClick=${onNote}>${approval ? "Pedir mudança" : "Registrar a decisão"}</button></div>` : null}
@@ -410,7 +411,7 @@ export function DecideView({ tick }) {
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => {
       const byId = Object.fromEntries(d.items.map((item) => [item.id, item]));
-      return html`${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
+      return html`${d.approve_how && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
           <ul class="queue">${g.ids.map((id) => row(d, byId[id], g.person || "-"))}</ul><//>`)
         : html`<${Card} flush title="Tudo o que espera" note=${d.groups.length ? askedText(d.groups[0]) : ""} data-test="decide-view">
           <ul class="queue">${d.items.map((item) => row(d, item, "-"))}</ul><//>`}
