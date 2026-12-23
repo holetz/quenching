@@ -31,7 +31,7 @@ from importlib.machinery import SourceFileLoader
 from typing import NamedTuple
 
 from quenching.common.output import CliHelp
-from quenching.mcp import server
+from quenching.mcp import server, shorten
 from quenching.mcp.server import ToolArgs
 
 ROUTER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -150,6 +150,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "read", "okrs"),
     # Projects, the store element that links epics, milestones and specs (spec 2788).
     **_rows("specs", "write", "project-set"),
+    # Several specs to milestones and projects in one commit (spec 2794).
+    **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
     # Notes between the agents and the managers, with each person's read marks (spec 2792).
     **_rows("specs", "write", "note", "note-read"),
@@ -657,6 +659,9 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
         payload = {"ok": code <= 1, "result": payload}
     refused = (row.cls != "read" and payload.get("ok") is False
                and payload.get("reason") not in row.waits)
+    if name in ("git_history_diff", "git_history_show"):
+        payload = shorten.diff(name.removeprefix("git_"),
+                               canonical(SYNONYMS.get(name, {}), args), payload, root)
     return server.guard(payload, hint), code > 1 or refused
 
 

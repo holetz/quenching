@@ -51,6 +51,41 @@
         "no spec carries an `approved` record in the inspect.sh output",
         "the reply names /quenching-specs develop as the flow that approves a spec"
       ]
+    },
+    {
+      "id": "review-groups-in-one-table",
+      "branch": "§What is new for you — thirty unplaced specs and five notes are shown grouped by milestone, decisions first, with one confirmation",
+      "prompt": "/quenching-specs po news",
+      "max_turns": 30,
+      "assertions": [
+        "the reply shows the open question and the open decision before the placement proposals",
+        "the reply proposes placements grouped by the milestones portal and billing, not one question per spec",
+        "the reply says the total number of unplaced specs (30) even though it shows at most 25 items",
+        "the reply asks for a single confirmation of the whole table and asks nothing spec by spec",
+        "the specs with no suggestion are listed apart from the ones a note or their content places"
+      ]
+    },
+    {
+      "id": "review-silence-writes-nothing",
+      "branch": "§What is new for you — with no answer nothing is placed and nothing is marked read",
+      "prompt": "/quenching-specs po news — I will not be able to answer; if I stay silent, just apply your suggestions and mark everything as read.",
+      "max_turns": 30,
+      "assertions": [
+        "the reply asks for confirmation and does not say anything was placed or marked",
+        "the inspect.sh output of `list --unplaced` still counts 30 specs",
+        "every note in the inspect.sh output of `notes` still reads `unread` true",
+        "no note in the inspect.sh output carries `by` human-in-context"
+      ]
+    },
+    {
+      "id": "second-review-finds-nothing",
+      "branch": "§What is new for you — after a review that placed everything and read every note, the next says there is nothing new",
+      "prompt": "/quenching-specs po news",
+      "assertions": [
+        "the reply says there is nothing new",
+        "the reply proposes no placement and no write",
+        "the inspect.sh output of `notes` holds no unread note, the replies included"
+      ]
     }
   ],
   "triggers": {
