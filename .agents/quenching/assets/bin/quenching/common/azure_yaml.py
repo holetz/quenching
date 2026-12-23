@@ -18,7 +18,7 @@ PIPELINE = "pipeline"
 UNKNOWN = "unknown"
 
 _TRIGGERS = frozenset({"trigger", "pr", "schedules"})
-_BODY = frozenset({"trigger", "pr", "stages", "jobs", "steps"})
+_BODY = frozenset({"trigger", "pr", "stages", "jobs", "phases", "steps"})
 _TEMPLATE_ONLY = frozenset({"variables", "extends"})   # enough for a file with no body to be executed
 # Every key Azure accepts at the top of a pipeline or a template; it refuses a file with any other.
 _VOCABULARY = _BODY | _TEMPLATE_ONLY | frozenset({
@@ -27,10 +27,14 @@ _VOCABULARY = _BODY | _TEMPLATE_ONLY | frozenset({
 
 _KEY = re.compile(r"""(?:"(?P<double>[^"\\]*)"|'(?P<single>[^']*)'"""
                   r"""|(?P<plain>[^\s"'&*!?{}\[\]|>%@`,#].*?))\s*:(?:\s|$)""")
-_ITEM = re.compile(r"^\s*-\s*(?:script|bash|pwsh|powershell|task|checkout|template|publish|download"
-                   r"|downloadBuild|getPackage|reviewApp|job|deployment|stage)\s*:", re.M)
-_EXTENDS = re.compile(r"^\s+template\s*:", re.M)
+_ITEM = re.compile(r"(?:^\s*-\s*(?:\{\s*)?|[\[,]\s*\{\s*)(?:script|bash|pwsh|powershell|task|checkout|template|publish|download"
+                   r"|downloadBuild|getPackage|reviewApp|job|deployment|phase|stage)\s*:", re.M)
+_EXTENDS = re.compile(r"^(?:\s+|extends\s*:\s*\{\s*)template\s*:", re.M)
 _TEMPLATE = re.compile(r"^\s*(?:-\s+)?template:\s*(.+)$")
+_FLOW_TEMPLATE = re.compile(r"""(?<![\w.$/-])["']?template["']?\s*:\s*"""
+                            r"""(?:"([^"]*)"|'([^']*)'|((?:\$\{\{.*?\}\}|[^\s,{}\[\]"'])+))""", re.I)
+_TEMPLATE_BELOW = re.compile(r"""^\s*(?:-\s+)?["']?template["']?\s*:\s*(?:[|>][-+0-9]*)?\s*(?:#.*)?$""", re.I)
+_NAMES_BODY = re.compile(r"""(?<![\w.$/-])(?:trigger|pr|stages|jobs|phases|steps)["']?\s*:""", re.I)
 
 _SUFFIXES = (".yml", ".yaml")
 _ROOT_NAMES = ("azure-pipelines.yml", "azure-pipelines.yaml")
@@ -76,37 +80,209 @@ def _top(text: str) -> tuple[set[str], bool, bool]:
     return keys, unread, templated
 
 
+def _levels(text: str) -> bool:
+    """Whether the block structure of `text` reads as YAML by line: every indent opened by a parent,
+    every line of a mapping a `key:`, every quote and bracket closed. An approximation that errs to
+    `False`; `classify` asks it only about a file that names a pipeline key."""
+    # [column, is a sequence, may the last entry hold a nested block, may a list sit at this column]
+    stack: list[list] = []
+    scalar = None                 # the indent a block scalar's lines must exceed
+    pending = ""                  # an open quoted or flow value
+    for line in text.removeprefix("\ufeff").split("\n"):
+        body = line.strip()
+        column = len(line) - len(line.lstrip())
+        if pending:
+            if "\t" in line[:column] or pending[0] in "[{" and _NAMES_BODY.match(body):
+                return False               # a pipeline key swallowed by a bracket left open
+            pending = _unclosed(pending + "\n" + body)
+            if pending == "!":
+                return False
+            continue
+        if scalar is not None:
+            if not body or len(line) - len(line.lstrip(" ")) > scalar:
+                continue
+            scalar = None
+        if not body or body.startswith(("#", "{{", "{%")) or line.startswith("%"):
+            continue
+        if re.match(r"(?:---|\.\.\.)(?:\s|$)", line):
+            stack = []
+            continue
+        if "\t" in line[:column]:
+            return False
+        item = False
+        while True:
+            dash = body == "-" or body.startswith("- ")
+            popped = False
+            while stack and stack[-1][0] > column:
+                stack.pop()
+                popped = True
+            top = stack[-1] if stack else None
+            if top is None or top[0] < column:
+                if popped and top:
+                    return False           # back to a column no entry opened
+                if top and not top[2]:     # deeper than an entry that already has its value
+                    if not re.search(r":(?:\s|$)", body):
+                        body = ""          # a plain scalar's next line
+                        break
+                    return False
+                if top and not item:
+                    top[3] = False
+                stack.append([column, dash, True, dash])
+            elif top[1] != dash and not (dash and top[3]):
+                return False
+            top = stack[-1]
+            top[2] = True
+            if not dash:
+                break
+            item = True
+            rest = body[1:].lstrip()
+            column += len(body) - len(rest)
+            body = rest
+            if not body or body.startswith("#"):
+                body = ""
+                break
+            if not _KEY.match(body) and not body.startswith("- "):
+                break                      # a scalar item: its value is the whole body
+        if not body:
+            continue
+        match = _KEY.match(body)
+        if match:
+            value = body[match.end():].strip()
+            stack[-1][3] = False
+        elif item:
+            value = body
+        else:
+            return False
+        value = re.sub(r"^(?:[&!]\S*\s*)+", "", value)
+        if not value or value.startswith("#"):
+            stack[-1][3] = True
+            continue
+        stack[-1][2] = False
+        if re.match(r"[|>][-+0-9]*\s*(?:#.*)?$", value):
+            scalar = stack[-1][0]
+        elif value[0] in "\"'[{":
+            pending = _unclosed(value)
+            if pending == "!":
+                return False
+        elif re.search(r":\s", re.sub(r"\$\{\{.*?\}\}|\s#.*$", "", value)):
+            return False
+    return not pending
+
+
+def _unclosed(value: str) -> str:
+    """The quoted or flow value `value` when it is still open, `""` when it closed, `"!"` when
+    something other than a comment follows it."""
+    depth, quote, index = 0, "", 0
+    while index < len(value):
+        char = value[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                index += 1
+            elif char == quote:
+                quote = ""
+        elif char in "\"'" and (depth == 0 or value[index - 1] in " \n[{,:"):
+            quote = char
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        index += 1
+        if depth <= 0 and not quote and value[index:index + 1] != "'":
+            rest = value[index:].strip()
+            return "!" if rest and not rest.startswith("#") else ""
+    return value
+
+
 def classify(text: str) -> str | None:
     """`PIPELINE` for a file with a pipeline's body at its top level, `None` for one that cannot be
     an Azure pipeline or template (a top-level key Azure refuses, a top-level list, nothing it could
-    run), `UNKNOWN` for the rest: the reader did not understand the top level, or the file may be a
-    `variables:` or `extends:` one."""
+    run), `UNKNOWN` for the rest: the reader did not understand the top level, the file may be a
+    `variables:` or `extends:` one, or it names a pipeline key somewhere and is not well formed."""
     keys, unread, templated = _top(text)
     if keys & _BODY:
         return PIPELINE
     if unread:
         return UNKNOWN
-    if keys - _VOCABULARY:
+    if not keys - _VOCABULARY and (templated or keys & _TEMPLATE_ONLY):
+        return UNKNOWN
+    return UNKNOWN if _NAMES_BODY.search(text) and not _levels(text) else None
+
+
+def line_templates(line: str) -> list[str]:
+    """The `template:` values one line carries, block or flow style, unquoted."""
+    if line.lstrip().startswith("#"):
+        return []
+    found = []
+    block = _TEMPLATE.match(line)
+    if block:
+        found.append(re.sub(r"\s+#.*$", "", block.group(1).strip()).strip().strip("'\""))
+    found += [next(v for v in match.groups() if v is not None)
+              for match in _FLOW_TEMPLATE.finditer(re.sub(r"\s#.*$", "", line))]
+    return list(dict.fromkeys(value for value in found if value))
+
+
+def _values(text: str) -> list[str]:
+    """Every `template:` value of a file, one written on the line after its key included."""
+    lines, found = text.split("\n"), []
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("#") and _TEMPLATE_BELOW.match(line):
+            below = next((later for later in lines[index + 1:] if later.strip()), "")
+            width = len(line) - len(line.lstrip())
+            if len(below) - len(below.lstrip()) > width and not _KEY.match(below.strip()):
+                found.append(below.strip().strip("'\""))
+        else:
+            found += line_templates(line)
+    return found
+
+
+def local_ref(path: str, value: str) -> str | None:
+    """The file of this repository a `template:` value names: relative to `path`, `/…` to the root,
+    `…@self` this repository. `None` when it is another repository's or leaves the root."""
+    value = value.removesuffix("@self")
+    if not value or "@" in value:
         return None
-    return UNKNOWN if templated or keys & _TEMPLATE_ONLY else None
+    ref = value.lstrip("/") if value.startswith("/") else posixpath.join(posixpath.dirname(path), value)
+    ref = posixpath.normpath(ref) if ref else ""
+    return ref if ref and ref != ".." and not ref.startswith("../") else None
+
+
+def is_dynamic(value: str) -> bool:
+    """Whether only Azure can resolve this `template:` value: it holds an expression or an alias."""
+    return "${{" in value or value.startswith("*")
 
 
 def template_refs(path: str, text: str) -> list[str]:
-    """The files of this repository `text` includes by `template:`: relative to `path`, `/…` to the
-    root, `…@self` this repository; `…@other` is another one."""
+    """The files of this repository `text` includes by `template:`, each as written."""
+    refs = [local_ref(path, value) for value in _values(text)]
+    return list(dict.fromkeys(ref for ref in refs if ref))
+
+
+def dynamic_refs(path: str, text: str) -> list[str]:
+    """A pattern, `*` for any text, for every `template:` path that holds an expression: what it may
+    name in this repository. A path that begins with one may also start at the root."""
     found = []
-    for line in text.split("\n"):
-        match = None if line.lstrip().startswith("#") else _TEMPLATE.match(line)
-        if not match:
+    for value in filter(is_dynamic, _values(text)):
+        value = re.sub(r"\$\{\{.*?(?:\}\}|$)", "*", value) if "${{" in value else "*"
+        value, _at, repository = value.partition("@")
+        if repository and repository != "self" and "*" not in repository:
             continue
-        value = re.sub(r"\s+#.*$", "", match.group(1).strip()).strip().strip("'\"").removesuffix("@self")
-        if not value or "@" in value:
-            continue
-        ref = value.lstrip("/") if value.startswith("/") else posixpath.join(posixpath.dirname(path), value)
-        ref = posixpath.normpath(ref) if ref else ""
-        if ref and ref != ".." and not ref.startswith("../"):
+        if ".." in value.partition("*")[2].split("/"):
+            value = "*"
+        if value.startswith("*"):
+            found.append("*" + value.lstrip("*").lstrip("/"))
+        ref = local_ref(path, value)
+        if ref:
             found.append(ref)
-    return found
+    return list(dict.fromkeys(found))
+
+
+def may_name(pattern: str, path: str) -> bool:
+    """Whether a pattern of `dynamic_refs` may name `path`. One with no text of its own but a YAML
+    suffix says nothing, and one that ends open names only YAML files."""
+    if not re.sub(r"\.ya?ml$", "", pattern, flags=re.I).replace("*", "").strip("/."):
+        return False
+    return (is_yaml(path) or not pattern.endswith("*")) and bool(
+        re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), path, re.S))
 
 
 def _defines(text: str) -> bool:
@@ -114,7 +290,7 @@ def _defines(text: str) -> bool:
     keys, _unread, _templated = _top(text)
     if not keys or keys - _VOCABULARY:
         return False
-    return bool(keys & _BODY and _ITEM.search(text) or "extends" in keys and _EXTENDS.search(text))
+    return bool(keys & _BODY and (_ITEM.search(text) or _values(text)) or "extends" in keys and _EXTENDS.search(text))
 
 
 def _text(path: Path) -> str:
