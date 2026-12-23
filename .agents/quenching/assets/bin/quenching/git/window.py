@@ -13,8 +13,9 @@ request changes (`git diff base...head`). Neither side counts the generated file
 taken. A window opened before spec 2739 holds `dirs`, the parent directories, and is judged by
 directory until it closes. `merge_refusal` is what
 `cq git pr merge` asks on both providers. Two heads pass: the primary itself (the back-merge that
-ends the release) and the work branch of a member (the fix of what the test found); a fork's
-branch never does, whatever its name. `check` gives the same answer to a CI step, for the provider
+ends the release) and the work branch of a member (the fix of what the test found). So does a
+back-merge the primary's name is not on, proven by its commits and never by its branch name
+(spec 2765, `_proven_back_merge`). A fork's branch never passes, whatever its name. `check` gives the same answer to a CI step, for the provider
 that completes a merge by itself (spec 2739).
 
 Exit 0 ok · 1 a window already open, another release's, the swap lost, or `check` holding the pull
@@ -146,6 +147,34 @@ def _pr_files(repo: str, base: str, source: str, head: str, globs: dict) -> set[
                        "--", raw=True), globs)
 
 
+def _proven_back_merge(repo: str, base: str, head: str, release: str) -> bool:
+    """The head holds the tip of the primary and, beyond the primary and `base`, at most one commit:
+    a two-parent merge that differs from git's own merge of its parents only in the files that
+    conflict. What git cannot answer is not proven."""
+    tracked = [f"refs/remotes/{REMOTE}/{name}" for name in (release, base)]
+    try:
+        _run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE,
+             *(f"+refs/heads/{name}:refs/remotes/{REMOTE}/{name}" for name in (release, base)))
+        sha = _run(repo, "rev-parse", "--verify", "--end-of-options", f"{head}^{{commit}}").strip()
+        _run(repo, "merge-base", "--is-ancestor", tracked[0], sha)
+        own = _run(repo, "rev-list", "--parents", sha, "--not", *tracked).splitlines()
+        if not own:
+            return True
+        commit, *parents = own[0].split()
+        if len(own) != 1 or len(parents) != 2:
+            return False
+        code, out, _err = _git_run(repo, "merge-tree", "--write-tree", "--name-only",
+                                   "--no-messages", "-z", *parents, raw=True)
+        if code not in (0, 1) or not out:   # 1 is a merge with conflicts
+            return False
+        tree, *conflicted = out.split("\0")
+        changed = _run(repo, "diff-tree", "-r", "--no-renames", "--ignore-submodules=none",
+                       "--name-only", "-z", tree, f"{commit}^{{tree}}", raw=True)
+        return {name for name in changed.split("\0") if name} <= set(conflicted)
+    except WindowError:
+        return False
+
+
 def _unreadable(why) -> dict:
     return {"reason": UNREADABLE, "message": f"the release window could not be judged: {why}"}
 
@@ -196,14 +225,16 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
         _sha, window = read(repo)
         if window is None:
             return None
-        if not fork and (source == branch_flow(repo, cfg)["releaseBranch"]
-                         or branch_spec(source) in window["members"]):
+        release = branch_flow(repo, cfg)["releaseBranch"]
+        if not fork and (source == release or branch_spec(source) in window["members"]):
             return None
         unit = "files" if "files" in window else "dirs"
         touched = _pr_files(repo, base, source, head, _globs(repo, cfg))
         if unit == "dirs":
             touched = {posixpath.dirname(name) or "." for name in touched}
         held = sorted(touched & set(window[unit]))
+        if held and not fork and _proven_back_merge(repo, base, head, release):
+            return None
     except (WindowError, GitFlowRefusal) as exc:
         return _unreadable(exc)
     if not held:
@@ -213,7 +244,10 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
             "message": f"release {window['spec']} is under test since {window.get('openedAt')} "
                        f"(opened by {window.get('openedBy')}) and this PR touches {len(held)} of "
                        f"its {'files' if unit == 'files' else 'directories'}; the PR stays open "
-                       "until the window closes"}
+                       f"until the window closes. A back-merge of {release} passes when its head "
+                       f"holds the tip of {release} and, beyond {release} and {base}, only the merge "
+                       "that resolves the conflict; one that cannot be proven so goes through by "
+                       f"hand: cq git window close --spec {window['spec']}"}
 
 
 def risk(root: str, at=None) -> dict | None:

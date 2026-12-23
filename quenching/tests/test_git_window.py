@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import time
 import unittest
@@ -628,6 +629,87 @@ class TheCheck(WindowRepo):
         with mock.patch.object(window, "_git_run") as run:
             self.assertEqual(0, self.check("HEAD", base="main")[0])
         run.assert_not_called()
+
+
+class TheBackMerge(WindowRepo):
+    """The recipe's PR (spec 2765): proven by what its head holds, never by the branch name."""
+
+    BRANCH, HELD = "back-merge/2026-01-01", "tables/a/model.sql"
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+        self.flow.hotfix({self.HELD: "hotfix\n", "m.txt": "m\n"})
+
+    def resolve(self, extra: dict[str, str] | None = None) -> str:
+        """The recipe: cut from the primary, merge the integration, resolve, push."""
+        git(self.repo, "checkout", "-q", "--no-track", "-B", self.BRANCH, "origin/main")
+        merged = subprocess.run(["git", "merge", "-q", "--no-ff", "origin/develop"], cwd=self.repo,
+                                capture_output=True, check=False)
+        self.assertEqual(1, merged.returncode, merged.stderr)
+        for path, text in {self.HELD: "both\n", **(extra or {})}.items():
+            self.flow.write(path, text)
+        return self.push(self.flow.commit("Merge develop into the back-merge"))
+
+    def push(self, sha: str) -> str:
+        git(self.repo, "push", "-q", "-f", "origin", self.BRANCH)
+        return sha
+
+    def check(self, head: str, *argv: str) -> tuple[int, dict]:
+        return self.cq("window", "check", "--base", "develop", "--head", head,
+                       "--source", self.BRANCH, *argv)
+
+    def assert_held(self, head: str, *argv: str) -> None:
+        code, result = self.check(head, *argv)
+        self.assertEqual((1, "release-window"), (code, result.get("reason")), result)
+        self.assertIn("cq git window close --spec 90", result["message"])
+
+    github, azure, URL = TheMerge.github, TheMerge.azure, TheMerge.URL
+
+    def test_the_recipe_passes_the_check_and_both_providers(self):
+        head = self.resolve()
+        self.assertEqual((0, {"ok": True, "held": False}), self.check(head))
+        for merge in (self.github, self.azure):
+            code, result = merge(self.BRANCH, head)
+            self.assertEqual(0, code, result)
+
+    def test_it_still_passes_after_the_integration_moves_on(self):
+        head = self.resolve()
+        self.flow.spec("plan/13-c", {"c.txt": "1\n"})
+        self.assertEqual(0, self.check(head)[0])
+
+    def test_a_fork_is_held(self):
+        self.assert_held(self.resolve(), "--fork")
+
+    def test_a_branch_of_the_recipes_name_with_its_own_work_is_held(self):
+        self.assert_held(self.branch(self.BRANCH, {self.HELD: "own\n"}))
+
+    def test_own_work_after_the_merge_is_held(self):
+        self.resolve()
+        self.flow.write("own.txt", "1\n")
+        self.assert_held(self.push(self.flow.commit("own work")))
+
+    def test_work_smuggled_into_the_merge_is_held(self):
+        for path in ("README.md", "m.txt", "tables/a/é.sql", "new.txt"):
+            with self.subTest(path=path):
+                self.assert_held(self.resolve({path: "smuggled\n"}))
+
+    def test_a_head_without_the_tip_of_the_primary_is_held(self):
+        head = self.resolve()
+        self.flow.hotfix({"n.txt": "n\n"})
+        self.assert_held(head)
+
+    def test_what_git_cannot_answer_is_held(self):
+        head = self.resolve()
+        real = window._git_run
+
+        def old_git(repo, *argv, **kwargs):
+            if argv[0] == "merge-tree":
+                return 129, "", "unknown option"
+            return real(repo, *argv, **kwargs)
+
+        with mock.patch.object(window, "_git_run", side_effect=old_git):
+            self.assert_held(head)
 
 
 if __name__ == "__main__":
