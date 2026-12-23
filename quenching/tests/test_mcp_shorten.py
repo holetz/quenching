@@ -151,6 +151,12 @@ class SectionsAreTheStores(unittest.TestCase):
             self.assertEqual(text, rebuilt)
         self.assertGreater(cuts, 100)
 
+    def test_a_repeated_copy_says_that_no_mcp_call_returns_it(self):
+        text = _doc(Problem=3000, Outcome=9000) + f"\n## Outcome\n\n{'y' * 9000}\n"
+        (again,) = shorten.document({"ok": True, "id": 7, "document": text}, None)["unreadable"]
+        self.assertIn("no MCP call", again["note"])
+        self.assertEqual("cq specs show 7 --full", again["cli"])
+
     def test_a_longer_closing_fence_loses_no_text(self):
         text = f"# T\n\n## Problem\n\n```\n## Risks\n````\n\n{'x' * 11000}\n"
         payload = {"ok": True, "id": 1, "document": text}

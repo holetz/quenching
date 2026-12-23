@@ -128,6 +128,8 @@ def document(payload: dict, root: str | None) -> dict:
             unread.add(start)
             unreadable.append({"heading": heading, "chars": end - start,
                                "cli": _cli(root, *words)})
+            if first[heading] != start:
+                unreadable[-1]["note"] = "repeated heading: no MCP call returns this copy, only `cli`"
     kept = text
     for heading, start, end in reversed(gone):
         where = "unreadable" if start in unread else "rest"
