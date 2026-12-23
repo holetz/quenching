@@ -56,7 +56,8 @@ deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` wit
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
 `noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the
-`objectives` of `specStatus`; `1.20.0` with the `by` of `note` and the `news` of `chatContext`).
+`objectives` of `specStatus`; `1.20.0` with the history's range in `effort.agent`; `1.21.0` with the
+`by` of `note` and the `news` of `chatContext`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -686,6 +687,43 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.
+
+**The history's estimate** (spec 2801) covers the agent's minutes only; the attention has no
+measure, so develop classifies it and records it as an `agent` value.
+
+- **Source.** The latest 200 `done` specs with a measured `agentTime.total`, never the spec being
+  read. No model is asked how long.
+- **Method.** Six candidates: the quantiles of all 200 (`median`), of the same task band (`tasks`:
+  1–3, 4–7, 8 or more) or of the same complexity and band (`similar`), each calibrated as a whole or
+  per task band (`-scaled`). A group needs 10 specs; without it the method reads all 200 and the
+  answer warns. With fewer than 10 measured specs in all there is **no basis**: no number.
+- **Chosen on earlier specs, scored on later ones.** Each spec is predicted from the ones that had
+  certainly left before it. On the earlier half of those cases the method that keeps the most task
+  bands with a p85 coverage of 75% to 92% wins, then the smallest distance of the worst band from
+  85%, then the most cases within 2x. A band with fewer than 10 cases there is not judged.
+- **Calibration.** The p50 and the p85 are each multiplied by the error observed on specs that had
+  finished before the one predicted, never on the order of a list: a spec dated to the day has not
+  finished for another of the same day.
+- **Two cuts.** `backtest.departure` predicts as of the day a spec left, `backtest.capture` as of
+  the day it was written, both on the later half alone, each with `p50Coverage`, `p85Coverage`,
+  `within2x` and `bands`. The targets are 75% to 92% of p85 coverage in each band.
+- **Measured on this repository** (2026-12-23, 235 measured specs, 86 scored; method
+  `median-scaled`). Departure: p50 51%, p85 78%, 49% within 2x; by band 81% (1–3, 48 cases), 74%
+  (4–7, 19), 74% (8 or more, 19). Capture: p50 38%, p85 76%, 52% within 2x; by band 83%, 79%, 53%.
+  Two bands at departure and one at capture fall short, and the answer says so. The band of 8 or
+  more had too few earlier cases to take part in the choice.
+- **Warnings.** The answer's `warnings` say when the spec's band has a p85 coverage under 75% in
+  either cut, when its complexity has fewer than 10 measured specs, when the method had no group for
+  it, and when it has no task count.
+- **Answer.** The `effort` read adds `p50`, `p85`, `method`, `group`, `scaledFor`, `samples`, three
+  `examples` with their ids, `warnings` and `backtest` to the agent's view; `minutes` is the p50
+  unless a value is fixed. It is recomputed on every read. A stored time under 0.1 or over 10080
+  minutes is not a measure.
+- **Fixing another value.** An agent's `--agent` cites in `--why`, as `#<id>`, a spec with a
+  measured time; other `#N` beside it are ignored. With none cited it is refused
+  (`sp-effort-no-comparables`) where the history has a base: 10 measured specs, and 10 of the
+  spec's task band where it has one. Without a base the value is recorded with `basis: none`. A
+  person's value needs no id.
 
 ## Forecast and flow
 

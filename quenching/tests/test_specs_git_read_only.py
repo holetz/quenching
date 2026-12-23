@@ -52,7 +52,7 @@ WRITES = {
     ("due",): ["due", "1", "2026-02-01"],
     ("milestone-order",): ["milestone-order", "m1"],
     ("place",): ["place", "--batch", '[{"spec": 1, "project": "p1"}]'],
-    ("effort",): ["effort", "1", "--agent", "5", "--why", "w"],
+    ("effort",): ["effort", "1", "--agent", "5", "--why", "w", "--by", "human-in-context"],
     ("type",): ["type", "1", "incidente"],
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
     ("note",): ["note", "1", "--subject", "risk", "a note"],

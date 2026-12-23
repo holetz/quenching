@@ -1001,6 +1001,19 @@ class GitBackend(SpecBackend):
             out[key] = info
         return out
 
+    def read_archived_marked(self, marker: str) -> list[dict]:
+        """One snapshot and one blob load; a document without `marker` is never parsed."""
+        snapshot = self._view()
+        hits = [(i, path) for i, (phase, path) in self._index(snapshot).items()
+                if phase == "archive"]
+        snapshot._backend._texts([snapshot.blobs[path] for _, path in hits])
+        out = []
+        for spec_id, path in hits:
+            text = snapshot[path][1]
+            if marker in text:
+                out.append(derive_info(self._descriptor(spec_id, "archive", path), text))
+        return out
+
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
 

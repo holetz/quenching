@@ -83,11 +83,11 @@ def bucket(minutes: float) -> str:
     return next(label for limit, label in GAPS if limit is None or minutes < limit)
 
 
-def _claude_file(path: Path, role: str, agent: str, anomalies: list) -> list:
+def _claude_file(path: Path, role: str, agent: str, anomalies: list, attributed: bool = True) -> list:
     out = []
     host = _host(path)
     from quenching.session.spec_sessions import claude_spec    # keep it off the import path
-    spec = claude_spec(path)
+    spec = claude_spec(path) if attributed else ""
     for model, usage, when, _ in _requests(path, anomalies).values():
         if model == SYNTHETIC:
             continue
@@ -185,23 +185,25 @@ def _inside(sid: str, sessions: dict, directory: Path | None) -> bool:
     return False
 
 
-TOKENS = ("json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.cache.read'), "
-          "json_extract(data, '$.tokens.cache.write'), json_extract(data, '$.tokens.output'), "
-          "json_extract(data, '$.tokens.reasoning')")
+# A row that is not JSON reads as an empty one instead of failing the whole query.
+_ROW = "iif(json_valid(data), data, '{}')"
+TOKENS = (f"json_extract({_ROW}, '$.tokens.input'), json_extract({_ROW}, '$.tokens.cache.read'), "
+          f"json_extract({_ROW}, '$.tokens.cache.write'), json_extract({_ROW}, '$.tokens.output'), "
+          f"json_extract({_ROW}, '$.tokens.reasoning')")
 QUERIES = {
     # OpenCode 2 keeps one row per step; a compaction is a request of its own.
-    "session_message": f"SELECT session_id, json_extract(data, '$.time.created'), "
-                       f"json_extract(data, '$.model.id'), {TOKENS} FROM session_message "
+    "session_message": f"SELECT session_id, json_extract({_ROW}, '$.time.created'), "
+                       f"json_extract({_ROW}, '$.model.id'), {TOKENS} FROM session_message "
                        "WHERE type IN ('assistant', 'compaction') "
-                       "AND json_type(data, '$.tokens') = 'object' ORDER BY session_id, seq",
-    "message": f"SELECT session_id, json_extract(data, '$.time.created'), "
-               f"json_extract(data, '$.modelID'), {TOKENS} FROM message "
-               "WHERE json_extract(data, '$.role') = 'assistant' "
-               "AND json_type(data, '$.tokens') = 'object' ORDER BY session_id, time_created",
+                       f"AND json_type({_ROW}, '$.tokens') = 'object' ORDER BY session_id, seq",
+    "message": f"SELECT session_id, json_extract({_ROW}, '$.time.created'), "
+               f"json_extract({_ROW}, '$.modelID'), {TOKENS} FROM message "
+               f"WHERE json_extract({_ROW}, '$.role') = 'assistant' "
+               f"AND json_type({_ROW}, '$.tokens') = 'object' ORDER BY session_id, time_created",
 }
 
 
-def opencode_requests(path: Path, directory: Path | None, anomalies: list) -> tuple:
+def opencode_requests(path: Path, directory: Path | None, anomalies: list, attributed: bool = True) -> tuple:
     """Requests in scope and the skill listing each session in scope was given."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
@@ -214,7 +216,7 @@ def opencode_requests(path: Path, directory: Path | None, anomalies: list) -> tu
             return [], []
         reqs = []
         from quenching.session.spec_sessions import opencode_specs
-        specs = opencode_specs(db, tables, {sid: row[0] for sid, row in sessions.items()})
+        specs = opencode_specs(db, tables, {sid: row[0] for sid, row in sessions.items()}) if attributed else {}
         for table in kept:
             for sid, created, model, inp, read, write, output, reasoning in db.execute(QUERIES[table]):
                 if sid not in sessions or not _inside(sid, sessions, directory):

@@ -444,7 +444,8 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument(f"--{part}", type=int,
                         help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
     sp.add_argument("--why", help="why this value, one line with no e-mail, stored in the spec "
-                                  "and public where the store is")
+                                  "and public where the store is; an agent's --agent cites a "
+                                  "measured spec as #<id> where the history has a base")
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")

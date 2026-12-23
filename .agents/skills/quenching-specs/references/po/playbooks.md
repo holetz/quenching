@@ -69,6 +69,12 @@ conversation and hands the draft to that flow.
   conversation, quoted with the verb that produced it. A block with `status: "insufficient-history"`
   carries no number, and the agent says so in those words, with `departures` against `minSamples`
   when the payload has them, and leaves the gap unfilled (no guess, average or hour estimate).
+- **Effort is the one figure in minutes**, and it is read too: `specs_write(verb="effort", spec=<id>)`
+  with no value answers the agent's `p50` and `p85` with their `method`, `group`, `samples`,
+  `examples` and `warnings`, and the human attention. Quote the range with its `method`, `samples`
+  and every warning: only `method: similar` comes from similar specs; `median` reads all measured
+  ones and `tasks` those of the same task band. A null `p50` is "no basis". An agent is never asked
+  how long, and effort dates nothing: dates come from the forecast.
 - **Write after the human's confirmation in this conversation**, given for this table after it was shown. A declared autonomy
   covers the build flows, and this flow's writes still wait for the OK.
 - **Store no e-mail.** People are named by directory id, handle or name; an e-mail the human

@@ -4,6 +4,7 @@ every point of the sync, and the three verbs. Temporary bare remotes only."""
 import contextlib
 import io
 import json
+import pathlib
 import os
 import subprocess
 import unittest
@@ -154,6 +155,15 @@ class Reading(Store):
         got = self.run_cli(self.a, "notes", "--contract", "management/v1", "--json")[1]
         self.assertEqual([], contract.validate(got))
         self.assertEqual(["1", "m1"], got["notes"][0]["refs"])
+
+
+class EffortNote(unittest.TestCase):
+    def test_the_text_names_the_method_and_never_calls_the_range_similar(self):
+        text = (pathlib.Path(__file__).resolve().parents[1]
+                / "references/specs-develop/notes.md").read_text(encoding="utf-8")
+        self.assertNotIn("similar", text)
+        for needle in ("`method`", "`warnings`", "`samples`"):
+            self.assertIn(needle, text)
 
 
 class Writing(Store):
