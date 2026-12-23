@@ -54,7 +54,8 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
-`workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`).
+`workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with the
+`totals` of `keyResult`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -425,6 +426,43 @@ write no client, person or confidential goal in them.
   milestones; a move to git copies back no entry an element holds.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
+
+### The contribution of a spec
+
+A **contribution** is what one spec gave one key result. Values are recorded by the agent that
+concludes the spec and count at once; a person corrects or retires one at any time.
+
+| `status` | Result kind | What it holds |
+| --- | --- | --- |
+| `planned` | both | `why`: foreseen at develop, so the baseline is measured before the change; counts nowhere |
+| `linked` | `participation` | `why`: the spec takes part |
+| `pending` | `measure` | `why`: the measurement is still to come, and no number |
+| `valued` | `measure` | `value`, `unit`, `basis` (`measured`, `estimated`), `evidence`, `why` |
+
+- **Where it lives.** `{okr, kr, status, value, unit, basis, evidence, why, by, agent, at}` in the
+  spec's `okr.json` artifact, with a `history` row per change, and the counts in its `okr` record
+  (`linked`, `measured`, `estimated`, `pending`, `date`), which only `okr-link` writes. A record
+  holds no list, so the two are the pair `testCost` also uses.
+- **The origin of a number.** A value takes its `evidence` (`sp-okr-no-evidence`), the unit of the
+  result (`sp-okr-unit`: nothing is converted) and a `basis`. Measured and estimated totals are
+  never summed together.
+- **Writing.** `cq specs okr-link <spec> <objective> <result> [--status] [--value --unit --basis
+  --evidence] [--why] [--remove]`; MCP `specs_write(verb="okr_link")`. One contribution per spec and
+  result: a second call corrects it. At most three per spec (`sp-okr-too-many`), since more says the
+  fit is forced. The texts are one line each, pass the leak guard and take no e-mail. The role is
+  the `assign` one. The artifact and the record go in one commit sent at once, re-run over the newer
+  view on a lost push, so two clones writing for one spec keep both rows.
+- **Archived specs take it.** A `pending` spec receives its measurement whenever it exists.
+- **Reading.** `cq specs okrs` answers each key result with `totals`: the `specs`, `planned` and
+  `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
+  is the last one written).
+- **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
+  numbers are read in them. The check runs inside the same commit as the edit, so a contribution
+  arriving from another clone is seen.
+- **In the flows.** `conclude` records contributions before `## Outcome`, only where the store holds
+  an objective, and a missing measurement never holds it; `develop` may stamp `planned` and add the
+  task that measures the baseline. A doubtful fit is a note to the PO, not a record.
+- **What `cq` does not detect:** one gain counted by two specs of an epic. `why` states each share.
 
 ## Projects
 
