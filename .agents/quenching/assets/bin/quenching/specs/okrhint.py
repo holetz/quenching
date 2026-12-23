@@ -70,13 +70,13 @@ def okr_hint(args, backend, root: str, info: dict) -> dict:
                            f'with {link}, remove=true, why="<why>"{where}). Rule: {RULE}.'}
     left = f" ({planned} `planned`)" if planned else ""
     return {"okrHint": f"`## Outcome` is saved, and the contribution of spec {spec} to {active} "
-                       f"active objective{'s' if active > 1 else ''} is NOT settled{left}: now read "
-                       f'specs_read(verb="okrs"{where}), compare each key result\'s `when` with what '
-                       f'the spec delivered, and write {link}, why="<this spec\'s share>"{where}) for '
-                       "each one it serves, with its value and evidence, or "
-                       'status="pending" on a measure when nothing was measured. "None" is a '
-                       "conclusion only after that comparison, and the report says why. Abandoning "
-                       "the spec instead: record nothing, only retire what is `planned` "
+                       f"active objective{'s' if active > 1 else ''} is NOT settled{left}: read "
+                       f'specs_read(verb="okrs"{where}), compare each key result\'s `when` with the '
+                       f'delivery, and write {link}, why="<its share>"{where}) for each one it '
+                       "serves, with its value, unit, basis and evidence, or "
+                       'status="pending" on a measure only when neither the spec\'s own sections '
+                       'nor this run holds a number. "None" only after that comparison, and the '
+                       "report says why. If abandoning it, only retire `planned` ones "
                        f"(remove=true). Rule: {RULE}."}
 
 

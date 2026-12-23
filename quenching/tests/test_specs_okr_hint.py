@@ -55,7 +55,9 @@ class Outcome(okrs_suite.VerbFixture):
         self.assertNotIn("\n", hint)
         for part in ("2 active objective", "NOT settled", 'specs_read(verb="okrs"', "`when`",
                      'specs_write(verb="okr_link", spec="1"', 'status="pending"',
-                     "only after that comparison", "the report says why", "`planned` (remove=true)",
+                     "only after that comparison", "the report says why", "`planned` ones (remove=true)",
+                     "with its value, unit, basis and evidence",
+                     "only when neither the spec's own sections nor this run holds a number",
                      "specs-conclude/contribution.md"):
             self.assertIn(part, hint)
         self.assertNotIn("valid answer", hint)
