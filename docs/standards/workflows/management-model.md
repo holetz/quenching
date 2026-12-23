@@ -314,7 +314,9 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   answer says so: `storeRead` on every JSON object of a `cq specs` verb, a warning on stderr,
   `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until a later
   fetch answers. The portal's background fetch records its refusal too, and `/api/shell` and the
-  panel reads carry `storeRead`.
+  panel reads carry `storeRead`. Every `--json` answer is held until the verb returns
+  or first flushes, so one that serves or streams must flush what it wants read. The message's
+  paths under the repository and the home are rewritten (`normalize_paths`).
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 

@@ -215,13 +215,16 @@ class Reads(store.GitStoreFixture):
         _set(GitBackend(self.clone("b")), due="2027-05-05")
         os.rename(self.remote, self.remote + ".gone")
         # `a` was cloned before the store branch existed: it has no tracking ref to read
-        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold"),
+                                          "HOME": self.tmp, "USERPROFILE": self.tmp}):
             with contextlib.redirect_stdout(io.StringIO()) as out, \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 code = cli.main(["--root", path, "milestones", "--json"])
             said = json.loads(out.getvalue())
             self.assertEqual((0, []), (code, said["milestones"]))
             self.assertEqual("sp-git-fetch-failed", said["storeRead"]["refusal"])
+            self.assertNotIn(self.tmp, said["storeRead"]["message"])
+            self.assertIn("~", said["storeRead"]["message"])
             self.assertIn("warning: the store read was refused", err.getvalue())
             self.assertIn("sp-store-read-refused",
                           [i["code"] for i in load_config(path)["planIssues"]])

@@ -35,7 +35,7 @@ from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal
+from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal, normalize_paths
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact)
@@ -455,7 +455,7 @@ class GitBackend(SpecBackend):
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
                 "message": "the store read was refused, so what the store branch holds "
                            "(configuration, milestones) may be missing or out of date: "
-                           f"{err.get('message')}"}
+                           + normalize_paths(str(err.get("message")), self.repo_root)}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
