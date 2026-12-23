@@ -14,6 +14,9 @@ are settled here, or retired when the work did not deliver them.
 | `measure` | no measurement | `status="pending"` and `why`, no number |
 | `participation` | the delivery meets `when` | `why` alone |
 
+A call without `status` concludes a `planned` contribution: `linked` on a participation, and on a
+measure `valued` with a `value`, else `pending`.
+
 ```text
 specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, value="<number>", unit="<the result's unit>", basis="<measured|estimated>", evidence="<command, report or calculation>", why="<this spec's share, one line>")
 ```

@@ -476,7 +476,8 @@ def _add_okr_link(sub) -> None:
     sp.add_argument("okr", help="objective id")
     sp.add_argument("kr", help="key result id")
     sp.add_argument("--status", choices=("planned", "linked", "pending", "valued"),
-                    help="default: valued with --value, else pending (measure) or linked")
+                    help="default: valued with --value, else pending (measure) or linked; a "
+                         "`planned` one is concluded by any call without this flag")
     sp.add_argument("--value", help="the number, in the unit of the key result")
     sp.add_argument("--unit", help="the unit of the value, as the key result declares it")
     sp.add_argument("--basis", choices=("measured", "estimated"))

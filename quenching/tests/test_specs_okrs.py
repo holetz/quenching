@@ -722,6 +722,28 @@ class Link(VerbFixture):
         self.assertEqual(0, self.cli("okr-set", "o1", "--kr",
                                      json.dumps({"id": "tempo", "unit": "h/mês"}))[0])
 
+    def test_the_documented_call_concludes_what_was_planned(self):
+        for kr, concluded in (("adesao", "linked"), ("tempo", "pending")):
+            self.link("--status", "planned", "--why", "previsto", kr=kr)
+            _, said = self.link("--why", "entregue", kr=kr)
+            self.assertEqual(concluded, said["contribution"]["status"], said)
+        self.assertEqual([int(self.spec)], self.result("adesao")["specs"])
+
+    def test_an_empty_or_null_value_keeps_no_old_number_under_new_evidence(self):
+        self.link(*self.VALUE, "--why", "w")
+        tip = self.remote_tip()
+        for value in ("null", "", "  ", "true", '"7"'):
+            code, said = self.link("--value", value, "--evidence", "outro relatório")
+            self.assertEqual((2, "sp-okr-invalid"), (code, said.get("code")), (value, said))
+        self.assertEqual(tip, self.remote_tip())
+
+    def test_the_reason_of_a_removal_has_the_limit_of_the_other_texts(self):
+        self.link("--why", "w")
+        tip = self.remote_tip()
+        code, said = self.link("--remove", "--why", "x" * 201)
+        self.assertEqual((2, "sp-okr-invalid"), (code, said.get("code")), said)
+        self.assertEqual(tip, self.remote_tip())
+
     def test_a_secret_in_the_evidence_is_refused(self):
         token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
         code, said = self.link(*self.VALUE[:-1], f"curl -H {token}", "--why", "w")

@@ -450,7 +450,8 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   that limit or in another unit is listed (`noEvidence`, `outOfRange`, `otherUnit`) and not counted.
 - **Writing.** `cq specs okr-link <spec> <objective> <result> [--status] [--value --unit --basis
   --evidence] [--why] [--remove]`; MCP `specs_write(verb="okr_link")`. One contribution per spec and
-  result: a second call corrects it. At most three per spec (`sp-okr-too-many`), since more says the
+  result: a second call corrects it, and one without `--status` concludes a `planned` one
+  (`valued` with `--value`, else `pending` or `linked`). At most three per spec (`sp-okr-too-many`), since more says the
   fit is forced. The texts are one line each, pass the leak guard and take no e-mail. The role is
   the `assign` one. The artifact and the record go in one commit sent at once, re-run over the newer
   view on a lost push, so two clones writing for one spec keep both rows.

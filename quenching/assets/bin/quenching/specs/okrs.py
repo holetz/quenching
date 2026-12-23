@@ -266,10 +266,13 @@ def is_contribution(row: dict, okr: str, kr: str) -> bool:
 
 def corrected(row: dict | None, okr: str, kr: str, given: dict, result: dict) -> dict:
     """The contribution `row` (None: a new one) with the fields `given`. A value makes it
-    `valued`; a new one with no value is `pending` on a measure and `linked` on a participation;
-    any status but `valued` drops the number and what backed it."""
+    `valued`; with no value and no status, a new or `planned` one is concluded as `pending` on a
+    measure and `linked` on a participation, and any other keeps its status; any status but
+    `valued` drops the number and what backed it."""
     out = dict(row) if row else {"okr": okr, "kr": kr}
-    status = given.get("status") or ("valued" if "value" in given else out.get("status")) \
+    kept = out.get("status")
+    status = given.get("status") or ("valued" if "value" in given else None) \
+        or (kept if kept != "planned" else None) \
         or ("pending" if result.get("kind") == "measure" else "linked")
     if status != "valued":
         for key in NUMBER_FIELDS:
