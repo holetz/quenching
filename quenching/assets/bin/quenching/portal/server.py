@@ -5,6 +5,9 @@ tests call without a socket; `make_server` only wraps it in a `ThreadingHTTPServ
 read in-process through the module `cq` lends as `portal.store` (`quenching.specs.store_loan`), so
 this pillar never imports `specs`.
 
+A panel write is followed by a push of the store's pending writes, in the background (`send_soon` of
+the loan); `/api/shell` says `unsent` while the remote lacks any, and `POST /api/send` tries again.
+
 Routes: `GET /` (the shell page), `GET /static/<file>` (the shell's assets), `GET /screens/<id>.js`
 (a panel's screen), `GET /brand/logo` and `GET /brand/brand.css` (what `shared.portal.brand` declares,
 `quenching/common/brand.py`), `GET /api/shell` (the project, the sections, every panel with its summary, and
@@ -242,9 +245,10 @@ class Portal:
         route = path[len("/api/"):].strip("/").split("/")
         if method == "GET" and route == ["shell"]:
             return _validated(headers, self.shell())
-        if len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:]):
+        resend = method == "POST" and route == ["send"]
+        if not resend and (len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:])):
             return _error(404, "sp-portal-not-found", f"no such route: {path}")
-        panel_id, name = route[1], route[2]
+        panel_id, name = ("", "") if resend else (route[1], route[2])
         if method == "GET":
             return self._read(panel_id, name, {k: v[-1] for k, v in query.items()}, headers)
         why = self.writes_blocked()
@@ -260,7 +264,15 @@ class Portal:
             return _error(400, "sp-portal-bad-json", "the body is not valid JSON")
         if not isinstance(data, dict):
             return _error(400, "sp-portal-bad-json", "the body must be a JSON object")
+        if route == ["send"]:       # try again: pushes what was written, adds no permission
+            self._send(0)
+            return _json(200, {"ok": True})
         return self._write(panel_id, name, data)
+
+    def _send(self, delay: float | None = None) -> None:
+        send = getattr(self.lender, "send_soon", None)
+        if send is not None:
+            send(self.root, delay)
 
     # ── the shell and the panels ─────────────────────────────────────────────────────────
     def _summary(self, panel: Panel, ctx: PortalContext) -> dict:
@@ -301,7 +313,14 @@ class Portal:
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
                 "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
                 "store": getattr(self.store, "name", "") or "",
-                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read()}
+                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
+                **self._unsent(ctx)}
+
+    def _unsent(self, ctx: PortalContext) -> dict:
+        """`{"unsent": …}` while writes of this clone are not on the remote and this portal may send them."""
+        read = getattr(self.lender, "send_state", None)
+        state = read(self.root) if read and not ctx.read_only else None
+        return {"unsent": state} if state else {}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)
@@ -333,6 +352,8 @@ class Portal:
                 result = action.run(self.context(), data)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
+        finally:
+            self._send()            # a refused write may have written part of it
         payload = result if isinstance(result, dict) else {"result": result}
         return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
 
