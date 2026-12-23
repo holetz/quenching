@@ -154,6 +154,23 @@ class LeanListCache(GitStoreFixture):
             warm = GitBackend(clone).list_specs(lean=True)
         self.assertEqual(cold, warm)
 
+    def test_a_cached_row_missing_a_field_is_derived_again(self):
+        # A process still running older code writes rows without a newer field, under this print.
+        clone = self.clone("a")
+        backend = GitBackend(clone)
+        backend.create_spec("plans", canonical._case_doc())
+        cold = backend.list_specs(lean=True)
+        path = os.path.join(backend._lean_cache_dir(), "quenching-specs-lean-cache.json")
+        for name in git_mod._LEAN_FIELDS:
+            with self.subTest(missing=name):
+                data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+                for row in data["rows"].values():
+                    del row[name]
+                pathlib.Path(path).write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(cold, GitBackend(clone).list_specs(lean=True))
+                saved = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))["rows"]
+                self.assertTrue(all(name in row for row in saved.values()), saved)
+
     def test_an_edited_document_is_derived_again(self):
         backend = GitBackend(self.clone("a"))
         backend.create_spec("plans", canonical._case_doc())
@@ -352,11 +369,13 @@ class CompareAndSwap(GitStoreFixture):
 class Reading(GitStoreFixture):
     def test_a_fresh_fetch_cache_skips_the_fetch_and_an_expired_one_does_not(self):
         a_path = self.clone("a")
+        other = GitBackend(self.clone("b"))
+        other.create_spec("plans", canonical._case_doc())
         GitBackend(a_path).list_specs()
-        GitBackend(self.clone("b")).create_spec("plans", canonical._case_doc())
-        self.assertEqual([], GitBackend(a_path).list_specs())
+        other.create_spec("plans", canonical._case_doc())
+        self.assertEqual([1], [r["id"] for r in GitBackend(a_path).list_specs()])
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0):
-            self.assertEqual([1], [r["id"] for r in GitBackend(a_path).list_specs()])
+            self.assertEqual([1, 2], [r["id"] for r in GitBackend(a_path).list_specs()])
 
     def _fetch_with_failures(self, errors):
         """`_fetch` on a clone whose fetch spawns fail with `errors` in order, then pass. The remote
@@ -426,30 +445,34 @@ class Reading(GitStoreFixture):
                 self.assertEqual([1, 2], sorted(r["id"] for r in backend.list_specs()))
 
     def test_the_portal_etag_moves_after_an_external_commit_to_the_store_ref(self):
-        from quenching.specs import portal as portal_mod
+        from quenching.portal import server as srv
+        from quenching.portal.panels import tarefas
+        from quenching.specs import store_loan
         a_path = self.clone("a")
         writer = self.clone("w")
         GitBackend(writer).create_spec("plans", canonical._case_doc())
         _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t"}
+        board = "/api/panels/tarefas/board"
         with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}), \
-                mock.patch.object(git_mod, "TIP_MEMO_S", 0), \
-                mock.patch.object(portal_mod, "TTL_SECONDS", 0):
+                mock.patch.object(git_mod, "TIP_MEMO_S", 0):
             backends_mod._BACKEND_CACHE[a_path] = GitBackend(a_path)
-            portal = portal_mod.Portal(a_path, "t", True, "127.0.0.1", 4321)
-            status, hdrs, body = portal.handle("GET", "/api/specs", headers)
+            portal = srv.Portal(a_path, "t", read_only=True, port=4321,
+                                panels=[tarefas.Tarefas(loan=store_loan)])
+            status, hdrs, body = portal.handle("GET", board, headers)
             self.assertEqual(200, status, body)
             etag = hdrs["ETag"]
-            self.assertEqual(304, portal.handle("GET", "/api/specs",
-                                                {**headers, "If-None-Match": etag})[0])
+            self.assertEqual(304, portal.handle("GET", board, {**headers, "If-None-Match": etag})[0])
             outside = GitBackend(writer)
             info, _ = outside.read_spec(1)
             outside.write_spec(info, info["text"].replace(
                 "title: Alpha", "title: Renamed outside the portal", 1))
-            outside.push()
+            sent = outside.push()
+            self.assertIsNotNone(sent["commit"], sent)    # the writer's side: the edit left
             _sh(a_path, "fetch", "--quiet", "origin", "+quenching:refs/remotes/origin/quenching")
-            status, hdrs, _ = portal.handle("GET", "/api/specs",
-                                            {**headers, "If-None-Match": etag})
+            self.assertEqual(sent["commit"],              # and reached the portal's clone
+                             _sh(a_path, "rev-parse", "refs/remotes/origin/quenching").strip())
+            status, hdrs, _ = portal.handle("GET", board, {**headers, "If-None-Match": etag})
             self.assertEqual(200, status)
             self.assertNotEqual(etag, hdrs["ETag"])
 
@@ -537,6 +560,66 @@ class PendingWrites(GitStoreFixture):
             two.push()
         self.assertIn("One", self.remote_file("specs/2.md"))
         self.assertIsNotNone(two._pending())
+
+    @staticmethod
+    def _unanswered(backend: GitBackend, *commands: str):
+        """`backend._git` where git gives no answer to `commands` on the pending ref."""
+        real = backend._git
+
+        def git(*argv, **kw):
+            if argv[0] in commands and any(backend.pending_ref in a for a in argv):
+                return git_mod.GIT_NO_ANSWER, b"", "injected: no answer"
+            return real(*argv, **kw)
+        return mock.patch.object(backend, "_git", side_effect=git)
+
+    def test_a_push_that_cannot_read_the_pending_ref_refuses_and_keeps_the_write(self):
+        _, backend = self._seeded(1)
+        backend.push()
+        sent = self.remote_tip()
+        self._append(backend, 1, "unsent")
+        with mock.patch.object(git_mod, "TIP_MEMO_S", -1), self._unanswered(backend, "rev-parse"), \
+                self.assertRaises(BackendRefusal) as caught:
+            backend.push()
+        self.assertEqual("sp-git-pending-unread", caught.exception.err["code"])
+        self.assertIn("cq specs push", caught.exception.err["message"])
+        self.assertEqual(sent, self.remote_tip())
+        self.assertEqual([1], backend.pending_state()["specs"])
+        self.assertEqual(backend.push()["commit"], self.remote_tip())
+        self.assertIn("unsent", GitBackend(self.clone("reader")).read_spec(1)[0]["text"])
+
+    def test_an_unanswered_cleanup_after_a_landed_push_is_not_a_refusal(self):
+        _, backend = self._seeded(1)
+        self._append(backend, 1, "sent")
+        real, pushed = backend._git, []
+
+        def git(*argv, **kw):
+            if argv[0] == "push":
+                pushed.append(True)
+            elif pushed and backend.pending_ref in " ".join(argv):
+                return git_mod.GIT_NO_ANSWER, b"", "injected: no answer"
+            return real(*argv, **kw)
+        with mock.patch.object(backend, "_git", side_effect=git):
+            commit = backend.push()["commit"]
+        self.assertEqual(commit, self.remote_tip())
+        self.assertEqual("unchanged", backend.push()["history"])   # the next sync retires the ref
+        self.assertIsNone(backend.pending_state())
+
+    def test_an_unreachable_or_absent_remote_still_takes_local_writes(self):
+        path = self.clone("a")
+        _sh(path, "remote", "set-url", "origin", os.path.join(self.tmp, "gone.git"))
+        for name in ("unreachable", "absent"):
+            if name == "absent":
+                _sh(path, "remote", "remove", "origin")
+            with self.subTest(name), mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+                backend = GitBackend(path)
+                before = len(backend.list_specs())     # nothing pending is still no refusal
+                backend.create_spec("plans", canonical._case_doc(name), push=False)
+                self.assertEqual(before + 1, len(backend.list_specs()))
+                self.assertIsNotNone(backend.pending_state())
+                with self.assertRaises(BackendRefusal) as caught:
+                    backend.push()
+                self.assertNotEqual("sp-git-pending-unread", caught.exception.err["code"])
+                self.assertIsNotNone(backend.pending_state())
 
     def test_a_deferred_write_leaves_the_remote_untouched(self):
         _, backend = self._seeded()
@@ -1065,6 +1148,33 @@ class Configuration(GitStoreFixture):
         self.assertEqual("local", cfg["subjects"]["s"]["description"])
         self.assertEqual("pt-BR", cfg["artifactLanguage"])
 
+    def test_a_config_edit_is_sent_at_once_over_a_remote_one(self):
+        a, b = self.clone("a"), self.clone("b")
+        for path in (a, b):
+            self._declare(path, {})
+        GitBackend(a).write_config({"milestones": [{"id": "r1", "due": "2027-01-01"}]})
+        backend = GitBackend(a)
+        backend.read_config()
+        GitBackend(b).write_config({"milestones": [{"id": "r1", "due": "2027-02-02"}]})
+        backend.update_config(lambda s: {**s, "milestones": [*s["milestones"], {"id": "mine"}]})
+
+        self.assertIsNone(backend.pending_state())
+        self.assertEqual([("r1", "2027-02-02"), ("mine", None)],
+                         [(m["id"], m.get("due")) for m in
+                          json.loads(self.remote_file("quenching.json"))["specs"]["milestones"]])
+
+    def test_a_config_edit_with_the_remote_unreachable_refuses_and_keeps_nothing(self):
+        a = self.clone("a")
+        self._declare(a, {})
+        GitBackend(a).write_config({"milestones": [{"id": "r1"}]})
+        subprocess.run(["git", "-C", a, "remote", "set-url", "origin", a + "-gone"], check=True)
+        backend = GitBackend(a)
+        with self.assertRaises(BackendRefusal) as caught:
+            backend.update_config(lambda s: {**s, "milestones": [{"id": "mine"}]})
+
+        self.assertIn("nothing was saved", caught.exception.err["message"])
+        self.assertIsNone(backend.pending_state())
+        self.assertEqual([{"id": "r1"}], backend.read_config()["milestones"])
 
 if __name__ == "__main__":
     unittest.main()

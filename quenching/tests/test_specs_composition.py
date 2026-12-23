@@ -139,17 +139,21 @@ class PresentationLevel(unittest.TestCase):
         self.assertEqual("feature", self._level(TASKS.replace("### 2. Delivery", "")))
         self.assertEqual("feature", self._level("## Tasks\n\n- [ ] S1 One — spec: #2\n"))
 
-    def test_two_waves_of_members_are_an_epic(self):
-        self.assertEqual("epic", self._level(TASKS))
+    def test_two_waves_of_members_are_still_a_feature(self):
+        self.assertEqual("feature", self._level(TASKS))
 
-    def test_a_task_only_wave_does_not_make_an_epic(self):
+    def test_only_the_declared_key_makes_an_epic(self):
+        self.assertEqual("epic", self._level(TASKS, "level: epic\n"))
+        self.assertEqual("feature", self._level(TASKS, "workItemType: epic\n"))
+
+    def test_a_task_only_wave_is_a_feature_too(self):
         self.assertEqual("feature", self._level(
             "## Tasks\n\n### 1. One\n- [ ] S1 A — spec: #2\n"
             "### 2. Two\n- [ ] 2.1 work\n"))
 
     def test_the_label_and_the_card_state_carry_the_level(self):
         from quenching.specs import cards
-        info = derive_info({"id": 1, "phase": "plans"}, doc())
+        info = derive_info({"id": 1, "phase": "plans"}, doc(fm="level: epic\n"))
         self.assertIn("spec:epic", derive_labels(info))
         state = cards.card_state(info, [{"id": 2, "label": "S1", "title": "Foundation",
                                          "status": "in-progress"}])
@@ -217,7 +221,7 @@ class CommandSurface(unittest.TestCase):
         # The task/records half survives: a composite is also developed and executed.
         self.assertEqual(1, got["id"])
         self.assertIn("records", got)
-        self.assertEqual("epic", got["level"])
+        self.assertEqual("feature", got["level"])
         self.assertEqual(2, got["composition"]["progress"]["total"])
         self.assertEqual("S1", got["composition"]["items"][0]["label"])
 

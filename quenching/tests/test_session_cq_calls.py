@@ -132,6 +132,12 @@ class OpenCode(unittest.TestCase):
         self.assertEqual(cqcalls.mcp_tools(use_["name"], use_["input"]), ["specs_status"])
         self.assertNotIn("KEEP-OUT", json.dumps(use_))
 
+    def test_code_mode_counts_the_calls_of_an_alias_of_the_server(self):
+        code = ("const q = tools.quenching;\nconst a = await q.specs_read({verb: \"status\", spec: 1});\n"
+                "await q[\"specs_write\"]({verb:'create'}); await tools.quenching.git_read({verb:'state'});\n"
+                "const x = foo.q.specs_read({verb:'list'});")
+        self.assertEqual(cqcalls.code_mode_tools(code), ["specs_status", "specs_create", "git_state"])
+
     def test_a_bridged_grouped_tool_keeps_only_its_verb(self):
         from quenching.session.opencode_transcript import _tool_use
         use_, _ = _tool_use({"type": "tool", "name": "quenching_specs_read",

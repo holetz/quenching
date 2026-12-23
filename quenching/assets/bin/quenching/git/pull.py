@@ -17,7 +17,9 @@ no policy bypass). On GitHub it reads `gh pr checks`
 first and merges only with every check green — a `skipping` check the gate requires is not
 green — and the PR's `mergeStateStatus` clean, pinning the head it read with
 `--match-head-commit`, always with `--merge` — never `--squash`,
-`--rebase`, `--delete-branch`, `--admin` or `--auto`.
+`--rebase`, `--delete-branch`, `--admin` or `--auto`. On both providers a PR into the integration
+branch that touches what an open release window holds is refused before its checks are read
+(`reason: release-window`, `git/window.py`), and the PR stays open.
 
 Exit 0 done · 1 findings (`gh`/`az` refused, or a check red, pending or absent — `reason` names
 which) · 2 refusal (a malformed name or URL)."""
@@ -33,16 +35,19 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
-                                     config_name_for, declared_backend)
+                                     check_flow_branches, config_name_for, declared_backend,
+                                     declared_promotion)
+from quenching.common.config import load_config as load_flow_config
 from quenching.common.output import FINDINGS, OK, emit, refuse
-from quenching.common.remote import without_credentials
+from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import BackendRefusal, stamp_refusal
 from quenching.specs.commands.epic import AZURE_PR_STATE
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
@@ -73,10 +78,10 @@ def _tool(tool: str, *argv: str, stdin: str | None = None) -> tuple[int, str, st
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", input=stdin or "",
                               timeout=GH_TIMEOUT_S, env={**os.environ, "LC_ALL": "C", "LANG": "C"})
     except (OSError, subprocess.SubprocessError) as e:
-        return 127, "", str(e)
+        return 127, "", shown_error(str(e))         # a timeout names every argument
     # A failure is quoted from either stream; an answer is data and stays as the host wrote it.
-    out = without_credentials(done.stdout) if done.returncode else done.stdout
-    return done.returncode, out, without_credentials(done.stderr)
+    out = shown_error(done.stdout) if done.returncode else done.stdout
+    return done.returncode, out, shown_error(done.stderr)
 
 
 def _gh(*argv: str, stdin: str | None = None) -> tuple[int, str, str]:
@@ -147,8 +152,7 @@ def _checks_read(args) -> int:
 
     number = getattr(args, "number", None)
     if (args.url is None) == (number is None):
-        return refuse({"code": "git-pr-target-invalid",
-                       "message": "pass exactly one of `url` or `number`"}, args.json)
+        return refuse(TARGET_INVALID, args.json)
     if number is not None:
         if number < 1:
             return refuse(NUMBER_INVALID, args.json)
@@ -197,14 +201,18 @@ def _required_skipped(url: str, checks: list[dict]) -> set[str]:
     return skipping if required is None else skipping & required
 
 
-def _view(url: str) -> tuple[str, str]:
-    """The PR's head sha and `mergeStateStatus`, `("", "")` when gh cannot say."""
-    _, out, _ = _gh("pr", "view", url, "--json", "headRefOid,mergeStateStatus")
+def _view(url: str) -> tuple[str, str, str, str, bool]:
+    """The PR's head sha, `mergeStateStatus`, base branch, head branch and whether the head lives
+    in a fork; empty strings when gh cannot say."""
+    _, out, _ = _gh("pr", "view", url, "--json",
+                    "headRefOid,mergeStateStatus,baseRefName,headRefName,isCrossRepository")
     try:
         data = json.loads(out)
-        return str(data["headRefOid"]), str(data["mergeStateStatus"])
+        return (str(data["headRefOid"]), str(data["mergeStateStatus"]),
+                str(data.get("baseRefName") or ""), str(data.get("headRefName") or ""),
+                data.get("isCrossRepository") is not False)
     except (json.JSONDecodeError, KeyError, TypeError):
-        return "", ""
+        return "", "", "", "", True
 
 
 def _base_ref(url: str) -> str | None:
@@ -311,6 +319,8 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
 def _merge(args) -> int:
     from quenching.git.azure_pull import AZURE_PR_URL, merge_azure
 
+    if getattr(args, "spec", None) and (locked := stamp_refusal("the `merge` record", "--spec")):
+        return refuse(locked, args.json)
     azure = AZURE_PR_URL.fullmatch(args.url or "")
     match = PR_URL.fullmatch(args.url or "")
     if not match and not azure:
@@ -328,7 +338,15 @@ def _merge(args) -> int:
     if _is_merged(args.url):
         return already_merged()
     deadline = time.monotonic() + args.wait
-    head, _ = _view(args.url)
+    head, _, *refs = _view(args.url)
+    pr_base, source, fork = refs or ("", "", True)
+    from quenching.git.window import merge_refusal
+
+    held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
+    if held is not None:   # before the checks: a held PR spends no CI wait
+        payload = {"ok": False, "url": args.url, "number": int(match.group(1)), **held}
+        emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
+        return FINDINGS
     while True:
         state, checks, message = _checks(args.url)
         if state != "pending" or time.monotonic() + POLL_S > deadline:
@@ -340,7 +358,7 @@ def _merge(args) -> int:
     payload = {"ok": False, "url": args.url, "number": int(match.group(1)), "checks": state,
                "notGreen": names}
     # The base decides only what a non-green state may do; a green PR costs no extra read.
-    base = _base_ref(args.url) if state != "green" else None
+    base = pr_base or (_base_ref(args.url) if state != "green" else None)
     refusal = ci_refusal(args, payload, state, head, base)
     if refusal is not None:
         payload["reason"] = refusal[0] or {"red": "failed", "pending": "pending",
@@ -354,12 +372,25 @@ def _merge(args) -> int:
             payload["message"] = message
         emit(args.json, payload, f"not merged: {payload['reason']} {' '.join(names)}".rstrip())
         return FINDINGS
-    now, merge_state = _view(args.url)
+    now, merge_state, *refs = _view(args.url)
     if not head or now != head or merge_state not in MERGEABLE:
         if _is_merged(args.url):
             return already_merged()
         payload.update(reason="merge-state", message=f"head {head or '?'} -> {now or '?'}, "
                        f"mergeStateStatus {merge_state or 'unreadable'}")
+        emit(args.json, payload, f"not merged: {payload['message']}")
+        return FINDINGS
+    now_base, now_source, now_fork = refs or ("", "", True)
+    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork)
+    if held is not None:   # again: a window may have opened during the CI wait
+        payload.update(held)
+        emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
+        return FINDINGS
+    judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
+    if judged and now_base and now_base != judged:
+        if _is_merged(args.url):
+            return already_merged()
+        payload.update(reason="merge-state", message=f"base {judged} -> {now_base}")
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     code, out, err = _gh("pr", "merge", args.url, "--merge", f"--match-head-commit={head}")
@@ -519,6 +550,8 @@ def _real_head(number: int, url: str) -> tuple[int, str] | str:
 def _record(args) -> int:
     """`pr record`: stamps the `pr` record of a PR opened outside `pr create`, once the PR the
     provider reports under `--number`/`--url` publishes `--head`."""
+    if locked := stamp_refusal("the `pr` record"):
+        return refuse(locked, args.json)
     number, url = args.number, args.url
     if number < 1 or not url.startswith("https://") or "/_apis/" in url:
         return refuse({"code": "git-pr-record-invalid",
@@ -655,7 +688,12 @@ def _is_json(body: str) -> bool:
 
 
 def _create(args) -> int:
+    if args.spec and (locked := stamp_refusal("the `pr` record", "--spec")):
+        return refuse(locked, args.json)
     cwd = os.getcwd()
+    flow_config = load_flow_config(cwd, detect_provider_info=False)
+    check_flow_branches(flow_config)   # `GitFlowRefusal`, the answer every release verb gives
+    declared_promotion(flow_config)
     for label, value in (("base", args.base), ("head", args.head)):
         if value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-pr-ref-invalid",
@@ -757,6 +795,8 @@ def _probe(args) -> int:
 
 
 NUMBER_INVALID = {"code": "git-pr-number-invalid", "message": "--number must be positive"}
+TARGET_INVALID = {"code": "git-pr-target-invalid",
+                  "message": "pass exactly one of `url` or `number`"}
 
 
 def _read_pr(number: int) -> dict:
@@ -790,15 +830,44 @@ def _read_pr(number: int) -> dict:
             "state": state, "base": base, "head": head}
 
 
+def _pr_key(url: str) -> tuple | str:
+    """What makes two PR URLs one PR: an Azure one has an encoded and a legacy-host spelling."""
+    from quenching.git.azure_pull import AZURE_PR_URL
+
+    azure = AZURE_PR_URL.fullmatch(url)
+    if not azure:
+        return url.lower()
+    org = azure["modern"].split("/")[1] if azure["modern"] else azure["legacy"].split(".")[0]
+    return tuple(unquote(part).lower() for part in
+                 (org, azure["project"], azure["repo"], azure["number"]))
+
+
 def _show(args) -> int:
-    """Read-only: what `_read_pr` reads, printed."""
-    if args.number < 1:
+    """Read-only: what `_read_pr` reads, printed. A URL names the PR by its number, and must be
+    the URL the configured repository reports for that number."""
+    from quenching.git.azure_pull import AZURE_PR_URL
+
+    if (args.url is None) == (args.number is None):
+        return refuse(TARGET_INVALID, args.json)
+    number = args.number
+    if args.url is not None:
+        azure = AZURE_PR_URL.fullmatch(args.url)
+        match = azure or PR_URL.fullmatch(args.url)
+        if not match:
+            return refuse({"code": "git-pr-url-invalid",
+                           "message": f"not a pull-request URL: {args.url}"}, args.json)
+        number = int(match["number"] if azure else match.group(1))
+    if number < 1:
         return refuse(NUMBER_INVALID, args.json)
-    pr = _read_pr(args.number)
+    pr = _read_pr(number)
     if not pr["ok"]:
-        emit(args.json, pr, f"PR #{args.number} unreadable: {pr['message']}")
+        emit(args.json, pr, f"PR #{number} unreadable: {pr['message']}")
         return FINDINGS
-    emit(args.json, pr, f"PR #{args.number} {pr['state']}: {pr['head']} -> {pr['base']} "
+    if args.url is not None and _pr_key(args.url) != _pr_key(str(pr["url"])):
+        return refuse({"code": "git-pr-url-invalid",
+                       "message": f"not a pull request of this repository: {args.url} "
+                                  f"(#{number} here is {pr['url']})"}, args.json)
+    emit(args.json, pr, f"PR #{number} {pr['state']}: {pr['head']} -> {pr['base']} "
                         f"{pr['url'] or ''}".rstrip())
     return OK
 

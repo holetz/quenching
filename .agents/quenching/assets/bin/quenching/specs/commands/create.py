@@ -3,6 +3,7 @@
 `backend.create_spec`."""
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import sys
@@ -14,10 +15,12 @@ from quenching.specs.commands.granular import refuse_mojibake
 from quenching.specs.commands.output import Emitter, display_locator
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
-from quenching.specs.config import (azure_workitemtype_retirement, load_config,
+from quenching.specs.config import (azure_workitemtype_retirement, default_type_key, load_config,
                                     resolve_subject, resolve_type_key)
+from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
+                                        stream_heading_names,
                                         upsert_section)
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
@@ -72,6 +75,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     type_key, terr = resolve_type_key(cfg, args.type)
     if terr:
         return out.emit_err(args.json, terr)
+    if args.type is None:
+        type_key = default_type_key(cfg)
     if cfg["backend"] == "azure-boards":
         retirement = azure_workitemtype_retirement(cfg, type_key)
         if retirement and retirement["severity"] == "error":
@@ -113,6 +118,14 @@ def cmd_new(args, root: str, out: Emitter) -> int:
             return 2
         complexity_record = {"complexity": args.complexity}
 
+    level = (getattr(args, "level", None) or "").strip()
+    if level and level not in DECLARED_LEVELS:
+        message = f"'{level}' is not a declarable level — only `epic` is; nothing was written"
+        out.emit(args.json, {"ok": False, "code": "sp-bad-level", "given": level,
+                             "levels": list(DECLARED_LEVELS), "message": message},
+                 f"refused: {message}")
+        return 2
+
     # The stdin stream — read once, decomposed and checked before the document exists at all.
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
     blocks: list[tuple[str | None, str]] = []
@@ -131,14 +144,25 @@ def cmd_new(args, root: str, out: Emitter) -> int:
             return 2
         unresolved = [i for i, (h, _) in enumerate(blocks, 1) if h is None]
         if unresolved:
+            canon = canonical_headings(schema)
+            names = stream_heading_names(content)
+            stray = [names[i - 1] for i in unresolved if i - 1 < len(names)]
+            suggest = {}
+            for n in stray:
+                near = difflib.get_close_matches(n, canon, n=1, cutoff=0.4)
+                suggest[n] = near[0] if near else None
+            detail = "; ".join(
+                f"`{n}` is not canonical" + (f"; the closest is `{suggest[n]}`" if suggest[n] else "")
+                for n in stray)
+            msg = ("the stream carries a `## ` heading that is not one of the thirteen "
+                   f"canonical ones, at block(s) {', '.join(str(i) for i in unresolved)}"
+                   + (f": {detail}" if detail else ""))
             out.emit(args.json,
                      {"ok": False, "code": "sp-stray-heading", "source": "stream",
-                      "unresolvedBlocks": unresolved, "canonical": canonical_headings(schema),
-                      "message": "the stream carries a `## ` heading that is not one of the "
-                                 "thirteen canonical ones, at block(s) "
-                                 f"{', '.join(str(i) for i in unresolved)}"},
-                     f"error: non-canonical `## ` heading at stream block(s) "
-                     f"{', '.join(str(i) for i in unresolved)}")
+                      "unresolvedBlocks": unresolved, "heading": stray[0] if stray else None,
+                      "stray": stray, "suggest": suggest, "canonical": canon,
+                      "message": msg},
+                     f"error: {msg}")
             return 2
         carried = [h for h, _ in blocks]
         if len(set(carried)) != len(carried):
@@ -179,6 +203,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if type_key:
         close = body.index("\n---\n")
         body = body[:close] + f"\nworkItemType: {type_key}" + body[close:]
+    if level:
+        close = body.index("\n---\n")
+        body = body[:close] + f"\nlevel: {level}" + body[close:]
     for key, value in scope_keys:
         close = body.index("\n---\n")
         body = body[:close] + f"\n{key}: {value}" + body[close:]

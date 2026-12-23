@@ -55,6 +55,49 @@ express it in one manifest or several workflow files. The delivery front follows
 equivalent when it can identify the same trigger, job, stage and release relationships; it does
 not invent a `.github/workflows/` directory for a target that uses another provider.
 
+**An Azure pipeline is recognized by its content, in any folder and under any name**, because Azure
+DevOps takes the YAML path from each pipeline definition. `quenching/common/azure_yaml.py` is the
+only recognizer, and its readers lean to opposite sides:
+
+- `cq git audit` reports. A changed YAML file is left out only when it cannot be a pipeline, and one
+  it cannot rule out is listed as `(pipeline not ruled out)`. A file whose only key is `extends:` or
+  `variables:`, holding a plain string or a list of strings (each one certainly a string: a quoted item
+  followed by `:`, a `? ` item or an unclosed quote stays in doubt), is ruled out: Azure takes a mapping under
+  [`extends`](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/extends) and a mapping
+  or a list of mappings under
+  [`variables`](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/variables).
+- `cq delivery` and `cq proof` ask for positive evidence and skip test, fixture, example and
+  dependency folders, since a file taken for CI by mistake would hide a missing one. A template is
+  read as part of the pipeline that includes it, never as a workflow of its own.
+- **A `${{ }}` path removes no file from `cq delivery`.** A file such a path may name, matched by whole
+  segments, stays listed and judged: a file with no `trigger:` is not an orphan, since Azure runs it on
+  every push by default. When the path has text of its own and the file declares no `trigger`, `pr` or
+  `schedules`, its row says it may be only a template (`mayBeTemplateOf`), and only its checkout and
+  trigger findings drop to a warning.
+
+A `dependsOn` is judged with the stage and job names those templates declare. When one cannot be read
+(another repository's, a path with an expression, a missing file), the finding drops to a warning that
+names it, and the workflow lists it in `unreadTemplates`.
+
+What Azure gives by default is not a finding:
+
+- **Checkout.** A job with no `checkout` step checks out its own repository and a `deployment` job does
+  not; `checkout: none` turns it off
+  ([steps.checkout](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/steps-checkout),
+  [deployment jobs](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/deployment-jobs)).
+  The `checkout` steps of a steps template count for the job that includes it. When the file cannot say
+  (a `checkout:` named by an expression, or an ordinary job with a steps template that cannot be read),
+  the finding is a warning that says it is not known, and the job carries `checkoutUnknown`.
+- **Trigger.** An Azure pipeline is never `delivery-trigger-unreachable` for lack of a trigger. `trigger:
+  none` turns off CI only; it still runs by a
+  [branch policy](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/azure-repos-git#pr-triggers)
+  (Azure Repos ignores the YAML `pr:`), a
+  [schedule](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/scheduled-triggers),
+  [another pipeline](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/pipeline-triggers)
+  or [manually](https://learn.microsoft.com/en-us/azure/devops/pipelines/get-started/key-pipelines-concepts),
+  unless it is [disabled in its settings](https://learn.microsoft.com/en-us/azure/devops/pipelines/customize-pipeline),
+  which no file says. A pipeline with no job is still reported.
+
 ## Admission test
 
 The front is admitted only when its pipeline tree has statically verifiable drift and repairable

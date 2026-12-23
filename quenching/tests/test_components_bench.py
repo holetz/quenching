@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import _paths  # noqa: F401
 from quenching.components import bench, bench_cycle
+from quenching.git import slots
 from quenching.components.commands.bench import cmd_bench
 from quenching.components.commands.cli import DISPATCH, build_parser
 
@@ -263,6 +264,10 @@ class Ciclo(unittest.TestCase):
         payload, _ = bench_cycle.measure(REPO, keep=True)
         try:
             self.assertTrue(pathlib.Path(payload["fixture"]).is_dir())
+            released = [s for s in payload["steps"] if s["verb"] == "git worktree release"]
+            self.assertEqual([True], [s["ok"] for s in released], released)
+            repo = pathlib.Path(payload["fixture"], "repo")
+            self.assertEqual(["free"], [s["state"] for s in slots.survey(str(repo))["slots"]])
         finally:
             import shutil
             shutil.rmtree(payload["fixture"], ignore_errors=True)

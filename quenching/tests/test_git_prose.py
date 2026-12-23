@@ -31,6 +31,7 @@ COMMIT_COMMAND = GIT_FLOWS / "commit.md"
 COMMIT_INCREMENTAL_COMMAND = GIT_FLOWS / "commit-incremental.md"
 CLEANUP_COMMAND = GIT_FLOWS / "cleanup.md"
 SYNC_COMMAND = GIT_FLOWS / "sync.md"
+CONCLUDE = PLUGIN_ROOT / "skills" / "quenching-specs" / "references" / "specs-conclude"
 VERIFIER = PLUGIN_ROOT / "agents" / "spec-verifier.md"
 
 
@@ -84,7 +85,7 @@ class VerifierGrants(unittest.TestCase):
             self.assertIn(surface, check)
         audit = (PLUGIN_ROOT / "assets" / "bin" / "quenching" / "git" / "audit.py").read_text(encoding="utf-8")
         for marker in ("(removed or rewritten lines)", "(symlink)", "(no line read)",
-                       "(unparsed frontmatter)", "(deleted)"):
+                       "(unparsed frontmatter)", "(deleted)", "(pipeline not ruled out)"):
             self.assertIn(f'"{marker}"', audit)
             assert_contract(self, check, f"`{marker}`", reader="spec-verifier check 9, quoting the audit's `grants`")
 
@@ -218,6 +219,71 @@ class BranchDirtyCut(unittest.TestCase):
         steps = workflow_steps(self.FLOW)
         self.assertIn("`status`", steps[1]["body"])
         self.assertIn("`origin/<base>`", steps[1]["body"])
+
+
+class HotfixFlow(unittest.TestCase):
+    """The hotfix's path (spec 2699): the calls each flow makes and the fields it reads. That the
+    prefix alone marks the hotfix, that a branch cut from the wrong base is refused and that the
+    preflight is announced and never run by `cq` are behavior left to evals."""
+
+    EXECUTE = PLUGIN_ROOT / "skills" / "quenching-specs" / "references" / "specs-execute"
+
+    def test_the_cut_takes_the_primary_as_base(self):
+        step = workflow_steps(BranchDirtyCut.FLOW)[3]["body"]
+        for name in ("`hotfix/<id>-<handle>`", "`releaseBranch`", "`branch.base`"):
+            self.assertIn(name, step)
+        isolation = (PLUGIN_ROOT / "references" / "git" / "isolation.md").read_text(encoding="utf-8")
+        self.assertIn("`hotfix/<id>-…`", isolation)
+
+    def test_the_adoption_reads_the_verb_that_tells_the_base_apart(self):
+        text = (self.EXECUTE / "step-2-tree-isolation-state.md").read_text(encoding="utf-8")
+        assert_tool_call(self, text, "git_read", verb="hotfix_checks")
+        self.assertIn("`carriesIntegration: true`", text)
+
+    def test_pr_create_takes_the_primary_only_from_the_record(self):
+        step = workflow_steps(PR_CREATE)[1]["body"]
+        self.assertIn("`releaseBranch`", step)
+        self.assertIn("`branch.base`", step)
+
+    def test_the_conclude_reads_the_preflight_before_the_pr(self):
+        text = (CONCLUDE / "step-7-gate.md").read_text(encoding="utf-8")
+        call = assert_tool_call(self, text, "git_read", verb="hotfix_checks")
+        self.assertLess(text.index(call), text.index('Skill("quenching-git", "pr-create <id> autonomous")'))
+
+    def test_the_merged_hotfix_is_stamped_and_then_brought_back(self):
+        text = (CONCLUDE / "step-8-archive.md").read_text(encoding="utf-8")
+        stamp = assert_tool_call(self, text, "specs_write", verb="record", contains=('name="released"',))
+        back = assert_tool_call(self, text, "git_external", verb="back_merge")
+        self.assertLess(text.index(stamp), text.index(back))
+        assert_contract(self, text, "`back-merge-conflict`", reader="the conclude, from the verb's `reason`")
+
+    def test_under_merge_the_executor_enters_by_its_own_pr(self):
+        # Structure: the integration branch only moves by a PR, so the `merge` route of the test stage
+        # opens and merges one, and no push in the step is left without the route it belongs to.
+        text = (GIT_FLOWS / "release-stages" / "step-3-test.md").read_text(encoding="utf-8")
+        routes = {name: body for name, body in
+                  re.findall(r"^- `(selective|merge)` → (.*?)(?=^- |^\S|\Z)", text, re.M | re.S)}
+        self.assertEqual({"selective", "merge"}, set(routes))
+        assert_tool_call(self, routes["merge"], "git_external", verb="pr_create", contains=("base=<base>",))
+        assert_tool_call(self, routes["merge"], "git_external", verb="pr_merge")
+        self.assertNotIn('verb="pr_create"', routes["selective"])
+        self.assertEqual(text.count('verb="push"'),
+                         sum(body.count('verb="push"') for body in routes.values()))
+
+    def test_every_file_tool_the_release_grants_is_used_by_a_stage(self):
+        granted = re.search(r"^allowed-tools: (.*)$",
+                            (GIT_FLOWS / "release.md").read_text(encoding="utf-8"), re.M).group(1)
+        stages = "".join(p.read_text(encoding="utf-8")
+                         for p in sorted((GIT_FLOWS / "release-stages").glob("*.md")))
+        for tool in {"Edit", "Write"} & set(re.split(r",\s*", granted)):
+            self.assertIn(f"`{tool}`", stages, tool)
+
+    def test_the_promote_and_the_release_call_the_verb(self):
+        for flow in ("promote.md", "release-stages/step-6-return.md"):
+            with self.subTest(flow=flow):
+                text = (GIT_FLOWS / flow).read_text(encoding="utf-8")
+                assert_tool_call(self, text, "git_external", verb="back_merge")
+                self.assertNotIn("merge-base --is-ancestor", text)
 
 
 class PullRequestPayload(unittest.TestCase):
@@ -419,6 +485,24 @@ class PullRequestPayload(unittest.TestCase):
         create = workflow_steps(REVERT_COMMAND)[5]["body"]
         self.assertLess(create.index("git revert <target>"), create.index('specs_write(verb="task"'))
         assert_done_when(self, REVERT_COMMAND, 4, 5)
+
+    def test_the_whole_spec_leaves_the_integration_by_a_confirmed_pr(self):
+        # Structure (spec 2700): the merge comes from the inventory, the decision is recorded
+        # before the PR, and neither the cut nor the PR takes over the delivery's records.
+        text = REVERT_COMMAND.read_text(encoding="utf-8")
+        body = text[text.index("### The whole spec"):text.index("## Invariants")]
+        assert_tool_call(self, body, "git_read", verb="inventory", contains=())
+        assert_tool_call(self, body, "git_external", verb="pr_create", contains=("base=<base>",))
+        order = [body.index(s) for s in ('git_read(verb="inventory")', "**List the dependents.**",
+                                         "**Ask once.**", 'git_write(verb="worktree_acquire"',
+                                         "git revert -m 1 <merge> --no-edit",
+                                         'name="integrationDecision"', 'git_external(verb="push"',
+                                         'git_external(verb="pr_create"')]
+        self.assertEqual(sorted(order), order)
+        for call in re.findall(r"^git_(?:write|external)\(.*?\)", body, re.M):
+            self.assertNotIn("spec=<id>", call)
+        self.assertIn("probableDependencies", body)
+        self.assertIn("dependsOn", body)
 
     def test_cleanup_selects_reported_remote_branches_before_deleting(self):
         # Structure: the report field, the guarded calls and the four separate decisions. A remote

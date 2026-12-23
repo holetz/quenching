@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-18
+timestamp: 2026-12-22
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907, 1908, 1909, 1910, 1911, 1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 (2026-11-25) — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744
 maintainer: quenching
 ---
 
@@ -103,7 +103,7 @@ Where a local value lands depends on the key's **scope**, declared once in the k
   `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds`. The
   local value wins over every file.
 - `either` — a preference the team may fix: `shared.autonomy`,
-  the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`, `specs.chat`. The repository wins; the local value fills a leaf the
+  the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
@@ -117,9 +117,10 @@ only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text o
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
 (`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. The one interactive editor is the Configuração page of `cq portal serve`,
-which runs these same two verbs with a preview and a confirmation
-([specs-portal.md](../architecture/specs-portal.md) §The one interface). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
+the blocks it leaves empty. The one interactive editor is the Configuração page of the portal (`cq portal serve`, `#/configuracao`;
+`cq specs serve` keeps its own page until epic 2689 retires it), which runs these same two verbs with a
+preview and a confirmation
+([specs-portal.md](../architecture/specs-portal.md) §The project portal). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
 the file. `cq config schema --values` adds each key's effective value, the source layer and the
 `path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
 page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
@@ -145,7 +146,7 @@ silences `cq specs doctor`'s `sp-config-setup-idempotence`. See
 `cq config init [--write]` creates the configuration file (`.agents/quenching.json` unless the legacy file is the one read) with every adjustable default spelled
 out: `shared.autonomy`, `shared.contextBudgets`,
 `shared.okfValidate`, `shared.workHost` (its leaves with a non-null default; `target`,
-`dockerContext` and `runner` stay absent because the loader warns on a null), `specs.chat`,
+`dockerContext` and `runner` stay absent because the loader warns on a null),
 `specs.estimate.writeOnly` (empty), the
 detected `shared.profiles.installed`, and `backend: git`. Without `--write` it prints the document
 and writes nothing. The document is built from the owning modules' own default constants
@@ -246,7 +247,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
 | `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
-| `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `chat`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
+| `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
 | `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
@@ -255,6 +256,44 @@ The shared loader discovers the home, parses JSON, derives provider metadata, an
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
 namespace. `ops`, `proof`, and `git` consume the common boundary directly; they do not import the
 specs adapter to obtain shared configuration.
+
+## The `specs.workItemTypes` catalogue
+
+The type is the nature of a spec's work, independent of its level: `{"<key>": {description, name,
+classOfService, default, azure, github}}`. Only `description` is required, and an entry without one
+is dropped at the read. Each project declares its own keys; quenching declares none, and treats no
+key name specially.
+
+- `name` is the label the portal shows; the key stands in without it.
+- `classOfService` (`expedite`, `fixed-date`, `standard`, `intangible`) is the class a spec of that
+  type reads when it declares none ([management-model.md](management-model.md) §Classes of service,
+  due dates and the cost of delay). Another value is dropped and `cq specs doctor` warns
+  `sp-type-class-unknown`.
+- `default` marks the entry `cq specs new` records when no `--type` is given.
+- `azure` and `github` name the tracker's own type, applied when the item is created. Changing a
+  spec's type later leaves the item's type as it is.
+
+`cq specs type <id> [type] [--clear]` reads and changes the type of an existing spec (`specs_write
+(verb="type")` over MCP), refusing a key outside the catalogue (`sp-type-unknown`) as `new --type`
+does. `--type` on `cq specs list` and `rank` keeps one type, before any paging, and the portal's
+board filters by it. Specs that carry no type are left without one.
+
+`epic` is a level derived from the document ([spec-composition.md](spec-composition.md)), not a
+type: a catalogue that still declares it keeps specs typed `epic` readable, `new` and `type` refuse
+it (`sp-type-reserved`), and `cq specs doctor` warns `sp-type-epic-reserved`.
+
+A suggested catalogue to copy and adapt:
+
+```json
+"workItemTypes": {
+  "funcionalidade": {"description": "Something the product does not do yet."},
+  "melhoria": {"description": "Something it does, done better.", "default": true},
+  "bug": {"description": "Behavior that contradicts what was specified."},
+  "hotfix": {"description": "A defect hurting users now.", "classOfService": "expedite"},
+  "investigacao": {"name": "investigação", "description": "A question to answer before deciding."},
+  "manutencao": {"name": "manutenção", "description": "Upkeep: dependencies, tooling, debt."}
+}
+```
 
 ## The removed `shared.codex` block
 
@@ -286,7 +325,8 @@ by [security-pillar.md](../architecture/security-pillar.md) §The identity allow
 
 ## The `shared.git` and `shared.ci` blocks
 
-`shared.git` declares the branch flow; both keys are project keys, read by `cq git base` and every
+`shared.git` declares the branch flow and, under the integration flow, how the primary is
+promoted; every key is a project key, read by `cq git base` and every
 caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 
 ```json
@@ -300,6 +340,31 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
 - `shared.git.releaseBranch` — the primary, where a release lands; absent resolves
   `origin/HEAD → init.defaultBranch → main`. Equal to the integration branch refuses
   `git-flow-collision` (exit 2).
+- `shared.git.promotion` — `merge` (default) carries the whole integration branch to the primary;
+  `selective` makes `/quenching-git promote` copy only the chosen specs onto a promotion branch
+  cut from the primary (`cq git inventory`, `cq git promotion-branch`). `selective` without
+  `integrationBranch` refuses `git-promotion-needs-integration` (exit 2); `cq git base` reports it
+  as `promotion` ([branching.md](../git/branching.md) §The selective promotion). A `promotion`
+  other than these two, or an `integrationBranch` or `releaseBranch` that is not text, is never read
+  as the default: the flow reader refuses `git-config-value-invalid` (exit 2), naming the key, the
+  expected type and the file; `null`, absent and empty text are the default. The one exception
+  is the release window, which `cq git pr merge`, `window check` and `specs context` read: an
+  `integrationBranch` of empty text, or with one declared an empty `releaseBranch`, is held as not
+  judgeable, because reading a half-written flow as trunk would let a held PR merge
+  ([branching.md](../git/branching.md) §The release window); remove the key to declare the
+  default.
+- `shared.git.generated` — globs of the files a command regenerates; a selective promotion keeps
+  the branch's version on a conflict there and regenerates them in the same commit. Absent:
+  nothing is regenerated.
+- `shared.git.regenerate` — the command that rewrites them, run without a shell at the repository
+  root with a timeout, only from the repository's own file (a project key: the local layer never
+  supplies it). Absent: nothing runs.
+- `shared.git.hotfix` — `{"preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}`: when a
+  hotfix's diff against the primary touches a `paths` glob (`*` stays inside a path segment, `**`
+  crosses them), `cq git hotfix-checks` lists its `run` and the conclude announces it to the agent
+  before the PR. `cq` never executes it. An entry without `paths` or `run` is named in `malformed`
+  and matches nothing. Absent: nothing is announced ([branching.md](../git/branching.md) §Hotfix and
+  the return to the integration branch).
 - `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
   demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
   PR's head; a red, skipped or unreadable check refuses under every value.
@@ -339,6 +404,21 @@ task's commit that stages a `code` file and no `tests` file. The deploy carries 
 so a change takes effect at the next `cq deploy --write`; `cq git conventions` shows it. A value that
 cannot judge is warned about and judges nothing. What the hook judges is owned by
 [hooks.md](../automation/hooks.md) §The test-beside-code check.
+
+## The `shared.git.branchNaming` key
+
+`shared.git.branchNaming` is `plan` (the default) or `semantic`, a project key. `semantic` declares
+the whole convention at once: `cq git conventions` answers, in `config`, the directives
+`branchName` (`<type>/<id>-<handle>`), `commitSubject` (`<type>(<scope>): <task-id> <task title>`),
+`prTitle` (`<type>(<scope>): <spec title>`) and `mergeSubject` (`<branch>: merge (<strategy>)`) that
+the target did not write itself in `shared.gitConventions`; a directive it wrote wins. The type is
+the spec's main effect, and `hotfix` is chosen only when a human asked for a hotfix, because it
+changes the base ([branching.md](../git/branching.md) §Hotfix and the return to the integration
+branch). A `plan/<id>-…` branch already cut keeps its name and its subjects.
+
+The key widens no hook: `branchPattern` and `subjectPatterns` accept what they declare and nothing
+else. A pattern that would refuse the convention is named in `namingRefusedBy`, and the target edits
+it. An unknown value is reported in `configBad` and reads as `plan`.
 
 ## The `shared.git.branchPattern` key
 
@@ -419,14 +499,11 @@ no second register.
 
 ## Settings read outside the file
 
-Four things configure the plugin without being keys of the configuration file, and none is a
+Three things configure the plugin without being keys of the configuration file, and none is a
 second home for those keys:
 
 - `.claude/hooks/hooks-config.json` and `hooks-config.local.json` carry the checker's `okfValidate`
   block; `shared.okfValidate` wins key by key (`knowledge/config.py`).
-- `~/.config/quenching/projects.json` is the portal's registry of projects (`portal/registry.py`), and
-  `recent.json` beside it orders them: both feed only the project selector of `cq portal serve`, never
-  a configuration key.
 - Constants in code: the `git` and `gh` timeouts and the probe's app-server deadline are not keys.
 - `$QUENCHING_GIT_TIMEOUT_S` (seconds, a positive number) overrides, per process, the 60 s default of the
   `git` commands `cq` runs through `common/git.py` and of every `cq git preflight` probe; absent or
@@ -478,11 +555,32 @@ explicit flag wins over the key.
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
 | `shared.workspace.vscode` | boolean | `false` | `cq deploy` seeds `.vscode/settings.json` (`files.exclude` for the four generated trees, `chat.agent.maxRequests: 100`) and `.vscode/tasks.json` (the zero-token tasks of `common/workspace.py`) when true, and `cq doctor` reports both; read from the repository document only |
-| `specs.chat` | `{model: string, budgetUsd: number > 0, timeoutSeconds: number > 0}` | `sonnet`, `0.50`, `300` | the portal's `--chat`; `--chat-budget-usd` wins over `budgetUsd` |
+| `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
+| `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
+| `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
 | `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` ignores it |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to
 `$QUENCHING_GIT_TIMEOUT_S` (§Settings read outside the file).
+
+## The release block
+
+`specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
+limits above, its keys are **project** keys read from the repository file only, and a
+wrong shape **refuses** rather than falling back: they name commands that run or that the flow
+announces, or dates a typo would silently move.
+
+| Key | Values | Default | Read by |
+| --- | --- | --- | --- |
+| `specs.release.testCost` | `{threshold: number ≥ 0, currency: 3-letter code, estimate: command, actual?: command, timeoutSeconds?: integer ≥ 1}` — an unknown sub-key or a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — no gate (`sp-test-cost-undeclared`); `timeoutSeconds` `600` | `cq specs test-cost`; see [release-flow.md](release-flow.md) |
+| `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
+| `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
+| `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |
+| `specs.release.window` | `{open?: command, close?: command, ignore?: [glob]}` — an unknown sub-key or a blank value refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is announced, and only `shared.git.generated` is left out of the comparison | `cq git window show` (`commands`, `notCompared`); the commands are announced, never run by `cq`: see [release-flow.md](release-flow.md) §The window commands. `ignore` is read by `cq git window open`, `window check` and `cq git pr merge`: see [branching.md](../git/branching.md) §The release window |
+| `specs.release.executorRoot` | a repo-relative path carrying `{id}` (`tests/releases/{id}/`), with no `..` — a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — the flow asks where | `cq git release status` (`settings`); where the flow writes the executor |
+| `specs.release.run` | a command | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
+| `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
+| `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
 
 ## Provider-derived selection
 

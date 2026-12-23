@@ -145,7 +145,8 @@ class SlotsOnAnOldGit(Portability):
         self.assertEqual((code, seen["count"], seen["held"]), (0, 1, 1), seen)
         self.assertEqual(seen["slots"][0]["holder"]["spec"], "plan/1-a")
         self.assertEqual(seen["slots"][0]["holder"]["session"], "s1")
-        code, out = self.cq("worktree", "release", "--path", first["path"], "--base", "main")
+        code, out = self.cq("worktree", "release", "--path", first["path"], "--base", "main",
+                            "--session", "s1")
         self.assertEqual((code, out.get("released")), (0, True), out)
         code, again = self.cq("worktree", "acquire", "--branch", "plan/2-b", "--base", "main",
                               "--session", "s2")
@@ -199,7 +200,8 @@ class SlotsOnAnOldGit(Portability):
         self.assertEqual((code, out["code"]), (2, "git-worktree-slot"), out)
         self.assertEqual(self.cq("audit", "--worktree", paths[0], "--branch", "plan/1-x",
                                  "--base", "main")[1].get("code"), None)
-        self.assertEqual(self.cq("worktree", "release", "--path", paths[1], "--base", "main")[0], 0)
+        self.assertEqual(self.cq("worktree", "release", "--path", paths[1], "--base", "main",
+                                 "--session", "s2")[0], 0)
         code, out = self.cq(*acquire, "plan/4-x", "--session", "s4")
         self.assertEqual((code, out["path"]), (0, paths[1]), out)
         self.assertEqual(sorted(n for n in os.listdir(self.main) if n.startswith("--path")), [])
@@ -213,7 +215,6 @@ class SlotsOnAnOldGit(Portability):
 
     def test_the_shared_readers_find_the_primary_from_a_subfolder_and_from_a_worktree(self):
         from quenching.common import access, links, workarea
-        from quenching.portal import registry
 
         self.fake(GIT_2_30)
         sub = os.path.join(self.main, "a", "b")
@@ -224,7 +225,6 @@ class SlotsOnAnOldGit(Portability):
             with self.subTest(cwd=cwd):
                 self.assertEqual(access.primary(cwd), (self.main, None))
                 self.assertEqual(workarea.primary_checkout(cwd), self.main)
-                self.assertEqual(registry.repo_root(cwd), self.main)
                 self.assertEqual(links._store_names(cwd, ".tmp")[0], self.main + ".tmp")
         self.assertEqual(GitBackend(path)._objects_dir(), os.path.join(self.main, ".git", "objects"))
 
@@ -303,7 +303,7 @@ class NeverAnotherFolder(Portability):
 
         self.fake(GIT_2_30)
         self.assertEqual(handoff.inflight(self.main)["worktrees"], [])
-        got = reconcile._release_slot(self.main, {"work": "side", "base": "main"}, "origin")
+        got = reconcile._release_slot(self.main, {"work": "side", "base": "main"}, "origin", "1")
         self.assertEqual((got["released"], "fim" in got["message"]), (False, True), got)
         self.assertIn("fim", reconcile._release_archived_holders(
             None, self.main, "origin", True)["unreadable"])
@@ -327,7 +327,8 @@ class RetireOnAnOldGit(Portability):
         paths = [self.cq("worktree", "acquire", "--branch", f"plan/{n}-x", "--base", "main",
                          "--session", "s1")[1]["path"] for n in (1, 2)]
         for path in paths:
-            self.assertEqual(self.cq("worktree", "release", "--path", path, "--base", "main")[0], 0)
+            self.assertEqual(self.cq("worktree", "release", "--path", path, "--base", "main",
+                                     "--session", "s1")[0], 0)
         with mock.patch("quenching.git.stale._open_pr_heads", return_value=set()):
             tip = self.git(paths[1], "rev-parse", "HEAD").strip()
             code, out = self.cq("prune", "--worktree", paths[1], "--expect-tip", tip,

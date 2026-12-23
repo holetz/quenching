@@ -5,11 +5,8 @@
       "enforce": "when-present"
     },
     "gitConventions": {
-      "commitSubject": "Spec work: `plan/<id>-<handle>: <task-id> <task title>`, with the same `<id>-<handle>` as the branch, so the commit log reads like the spec's `## Tasks`; the spec's other commits are `plan/<id>-<handle>: merge (<strategy>)`, `…: record <what>` and `…: conclude <kind>: <what>`. Outside a spec: a short imperative, no trailing period and no type prefix — `Regenerate the skill descriptions` (a release and git's own `Merge ` and `Revert \"` subjects aside). The `commit-msg` hook enforces `shared.git.subjectPatterns`.",
-      "branchName": "`plan/<id>-<handle>`, with the spec id leading; the handle is the kebab-case title and is never parsed back.",
-      "prTitle": "The spec title verbatim, as `cq specs status` returns it — never a commit subject and never a rewritten summary.",
-      "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and at the end `Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub (`<n>` is `item.number`, from the GitHub store or the `card` record), else `Spec <id>` with no closing keyword and no bare `#<id>`. Nothing beyond what the spec carries.",
-      "mergeSubject": "`plan/<id>-<handle>: merge (<strategy>)` for a local merge; a PR merged by GitHub keeps the subject the provider writes."
+      "commitSubject": "Spec work: `<type>(<scope>): <task-id> <task title>`, the type of the branch and the area changed as scope, so the commit log reads like the spec's `## Tasks`; the spec's other commits are `<type>(<scope>): record <what>` and `<type>(<scope>): conclude <kind>: <what>`. On a `plan/<id>-<handle>` branch already cut, every subject keeps `<branch>: ` as prefix instead. Outside a spec: a short imperative, no trailing period and no type prefix — `Regenerate the skill descriptions` (a release and git's own `Merge ` and `Revert \"` subjects aside). The `commit-msg` hook enforces `shared.git.subjectPatterns`.",
+      "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and at the end `Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub (`<n>` is `item.number`, from the GitHub store or the `card` record), else `Spec <id>` with no closing keyword and no bare `#<id>`. Nothing beyond what the spec carries."
     },
     "guidance": {
       "autopilot": "Não inflar o projeto com camadas que aumentam o custo de tokens e trazem pouco retorno; tratar a economia de tokens como uma frente de trabalho."
@@ -33,29 +30,7 @@
             "PowerShell(*verify_repo.sh*)",
             "PowerShell(*pytest*)"
           ]
-        }
-      ]
-    },
-    "mcp": {
-      "command": [
-        "python3"
-      ],
-      "mount": "core"
-    },
-    "projections": [
-      "github"
-    ],
-    "hooks": {
-      "after_specs_execute_task": [
-        {
-          "command": "/security-review",
-          "optional": true,
-          "condition": "Run only when the task touches sensitive surface: workflows, release, approval stamps, hooks or scripts."
-        }
-      ]
-    },
-    "dispatch": {
-      "bodies": [
+        },
         {
           "path": "scripts/hooks/pending.py",
           "event": "PostToolUse",
@@ -75,6 +50,28 @@
           "path": "scripts/hooks/pending.py",
           "event": "Stop",
           "matcher": ".*"
+        }
+      ]
+    },
+    "mcp": {
+      "command": [
+        "python3"
+      ],
+      "mount": "core"
+    },
+    "opencodeModels": {
+      "opus": "claude-agent/opus",
+      "sonnet": "claude-agent/sonnet"
+    },
+    "projections": [
+      "github"
+    ],
+    "hooks": {
+      "after_specs_execute_task": [
+        {
+          "command": "/security-review",
+          "optional": true,
+          "condition": "Run only when the task touches sensitive surface: workflows, release, approval stamps, hooks or scripts."
         }
       ]
     },
@@ -98,7 +95,8 @@
       ".ruff_cache",
       ".pytest_cache",
       "__pycache__",
-      ".quenching/coverage"
+      ".quenching/coverage",
+      "quenching/uv.lock"
     ],
     "workspace": {
       "vscode": true
@@ -106,10 +104,13 @@
     "git": {
       "integrationBranch": "develop",
       "releaseBranch": "main",
-      "branchPattern": "^(plan/[0-9]+-[a-z0-9-]+|develop|main)$",
+      "branchNaming": "semantic",
+      "branchPattern": "^((plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/[0-9]+-[a-z0-9-]+|develop|main)$",
       "protectBranches": true,
       "worktreeGuard": true,
       "subjectPatterns": [
+        "^(feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)(\\([^()]+\\))?!?: ([0-9]+(\\.[0-9]+)+ |record |conclude [a-z]+: )\\S",
+        "^(feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/[0-9]+-[a-z0-9-]+: merge \\([a-z-]+\\)$",
         "^plan/[0-9]+(-[a-z0-9-]+)?: [0-9]+(\\.[0-9]+)* \\S",
         "^plan/[0-9]+(-[a-z0-9-]+)?: merge \\([a-z-]+\\)$",
         "^plan/[0-9]+(-[a-z0-9-]+)?: record \\S",

@@ -143,6 +143,25 @@ class Argv(unittest.TestCase):
             with self.assertRaises(server.ToolArgs, msg=repr(bad)):
                 catalog.argv(row, {**base, "max_count": bad}, "/repo")
 
+    def test_an_unknown_argument_suggests_the_only_free_one_and_never_applies_it(self):
+        def refusal(name, args):
+            with self.assertRaises(server.ToolArgs) as raised:
+                catalog.argv(catalog.CATALOG[name], args, "/repo")
+            return str(raised.exception)
+
+        for name, free in (("specs_title", "title"), ("specs_verification", "policy"),
+                           ("specs_tags", "value")):
+            self.assertEqual(refusal(name, {"spec": 1, "wrong": "x"}),
+                             f"unknown argument(s): wrong; did you mean `{free}`?")
+        for name, args in (("specs_title", {"spec": 1, "value": "x", "other": "y"}),
+                           ("specs_title", {"spec": 1, "title": "t", "value": "x"}),
+                           ("specs_milestone", {"spec": 1, "wrong": "x"})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
+        # A boolean or a call missing its required `spec` would get a suggestion worse than none.
+        for name, args in (("config_init", {"dry_run": True}), ("specs_title", {"sepc": 1}),
+                           ("specs_title", {"id": 1})):
+            self.assertNotIn("did you mean", refusal(name, args), (name, args))
+
     def test_options_go_as_flag_equals_value_and_the_server_adds_json(self):
         cmd, as_json = catalog.argv(catalog.CATALOG["components_read"],
                                     {"path": "x.md", "sections": ["A", "B"], "rules_only": True},
@@ -246,6 +265,13 @@ class Argv(unittest.TestCase):
         cmd, _ = catalog.argv(catalog.CATALOG["git_base"], {}, "/repo")
         self.assertEqual(cmd, ["git", "base", "--root=/repo", "--json"])
 
+    def test_pr_view_takes_a_url_or_a_number_and_requires_neither(self):
+        schema = catalog.describe("git_pr_view", catalog.CATALOG["git_pr_view"])["inputSchema"]
+        self.assertIn("url", schema["properties"])
+        self.assertNotIn("number", schema.get("required", []))
+        cmd, _ = catalog.argv(catalog.CATALOG["git_pr_view"], {"url": "u"}, "/r")
+        self.assertIn("--url=u", cmd)
+
     def test_the_verb_path_fills_a_positional_with_choices(self):
         cmd, _ = catalog.argv(catalog.CATALOG["git_worktree_add"], {"branch": "b"}, "/r")
         self.assertEqual(cmd[:3], ["git", "worktree", "add"])
@@ -262,6 +288,61 @@ class Argv(unittest.TestCase):
             catalog.argv(catalog.CATALOG["git_specs"], {"branch": "--add=x"}, "/r")
         with self.assertRaises(server.ToolArgs):
             catalog.argv(catalog.CATALOG["git_specs"], {}, "/r")
+
+
+class Synonyms(unittest.TestCase):
+    def built(self, name, args):
+        return catalog.argv(catalog.CATALOG[name], args, "/r")[0]
+
+    def test_a_synonym_reaches_the_verb_as_its_canonical_name(self):
+        for verb in ("acquire", "renew", "release"):
+            name = f"specs_claim_{verb}"
+            self.assertEqual(self.built(name, {"claim_id": 7}), self.built(name, {"spec": 7}), name)
+        self.assertEqual(self.built("git_history_diff", {"revs": ["a..b"]}),
+                         self.built("git_history_diff", {"range": "a..b"}))
+        self.assertEqual(self.built("git_history_log", {"revs": ["a", "b"]}),
+                         self.built("git_history_log", {"range": ["a", "b"]}))
+
+    def test_both_names_pass_when_equal_and_are_refused_when_they_differ(self):
+        self.assertEqual(self.built("specs_claim_renew", {"claim_id": "7"}),
+                         self.built("specs_claim_renew", {"claim_id": "7", "spec": 7}))
+        with self.assertRaises(server.ToolArgs):
+            self.built("specs_claim_renew", {"claim_id": 7, "spec": 8})
+        with self.assertRaises(server.ToolArgs):
+            self.built("git_history_diff", {"revs": ["a"], "range": "b"})
+
+    def test_the_published_schema_names_only_the_canonical_argument(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        for name, synonyms in catalog.SYNONYMS.items():
+            self.assertFalse(set(synonyms) & set(tools[name]["inputSchema"]["properties"]), name)
+
+    def test_history_log_without_revisions_reads_head_and_the_others_still_require_them(self):
+        self.assertEqual(self.built("git_history_log", {"revs": ["HEAD"]}),
+                         self.built("git_history_log", {}))
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        self.assertNotIn("revs", tools["git_history_log"]["inputSchema"].get("required", []))
+        self.assertIn("revs", tools["git_history_diff"]["inputSchema"]["required"])
+        with self.assertRaises(server.ToolArgs):
+            self.built("git_history_diff", {})
+
+    def test_the_branch_marking_takes_an_integer_id(self):
+        for flag in ("add", "remove"):
+            self.assertEqual(self.built("git_specs", {"branch": "b", flag: "7"}),
+                             self.built("git_specs", {"branch": "b", flag: 7}))
+
+
+# Options every verb may carry: they cost a new verb nothing of its own.
+COMMON_PROPERTIES = ("root", "as_role", "reason")
+VERB_DESCRIPTION_LIMIT = 900
+
+
+def over_the_verb_budget(tools) -> dict[str, int]:
+    """The verbs whose own option descriptions add up to more than the limit, with the sum."""
+    sums = {t["name"]: sum(len(p.get("description", ""))
+                           for k, p in t["inputSchema"]["properties"].items()
+                           if k not in COMMON_PROPERTIES)
+            for t in tools}
+    return {name: total for name, total in sums.items() if total > VERB_DESCRIPTION_LIMIT}
 
 
 class Surface(unittest.TestCase):
@@ -294,7 +375,8 @@ class Surface(unittest.TestCase):
                                             "allow_open_deps", "reason"})
         self.assertEqual(flags["add"], {"path", "branch", "base", "remote", "spec", "no_setup"})
         self.assertEqual(flags["retire"], {"path", "branch", "base", "remote", "discard_ignored"})
-        self.assertEqual(flags["release"], {"path", "branch", "base"})
+        self.assertEqual(flags["release"], {"path", "branch", "base", "spec", "session",
+                                            "force"})
         self.assertEqual(flags["slots"], set())
         self.assertEqual(flags["link"], set())
         described = [t["description"] for t in tools.values()]
@@ -304,6 +386,13 @@ class Surface(unittest.TestCase):
                              if name.endswith(("slots", "link")) else "", name)
             for prop in t["inputSchema"]["properties"].values():
                 self.assertNotRegex(prop.get("description", ""), r"^[a-z]+(/[a-z]+)*(?: --\w+)?: ")
+
+    def test_the_commit_tool_stages_and_ticks_but_never_renews(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        properties = tools["git_commit"]["inputSchema"]["properties"]
+        self.assertTrue({"paths", "spec", "task"} <= set(properties))
+        self.assertNotIn("renew", properties)
+        self.assertEqual(properties["paths"]["type"], "array")
 
     def test_property_descriptions_keep_the_first_clause_and_stay_under_a_ceiling(self):
         self.assertEqual(catalog.first_sentence("a b. c d"), "a b.")
@@ -316,8 +405,17 @@ class Surface(unittest.TestCase):
         self.assertTrue(texts)
         self.assertTrue(all("refused before any write" not in x for x in texts))
         self.assertLessEqual(max(map(len, texts)), 200)
-        # measured 15057 chars after the cut (18276 before): a new long help must be shortened
-        self.assertLessEqual(sum(map(len, texts)), 15500)
+        self.assertEqual({}, over_the_verb_budget(tools))
+
+    def test_the_budget_is_per_verb_and_names_the_one_over_it(self):
+        def verb(name, chars):
+            own = {f"o{i}": {"description": "x" * 100} for i in range(chars // 100)}
+            common = {k: {"description": "x" * 200} for k in COMMON_PROPERTIES}
+            return {"name": name, "inputSchema": {"properties": {**own, **common}}}
+
+        self.assertEqual({}, over_the_verb_budget([verb("specs_a", 400), verb("specs_b", 400)]))
+        self.assertEqual({"specs_fat": 1000},
+                         over_the_verb_budget([verb("specs_a", 400), verb("specs_fat", 1000)]))
 
     def test_tools_list_carries_the_catalog_and_the_specs_tools(self):
         tools = server.handle(rpc(2, "tools/list"), "/x", None,
@@ -424,6 +522,35 @@ class Calls(unittest.TestCase):
         self.assertEqual(os.getcwd(), held)
 
 
+class ErrorRule(unittest.TestCase):
+    """A read's findings and a pending merge are answers; every other `ok: false` is an error."""
+
+    def failed(self, name, code, payload, args=None):
+        answer = (code, json.dumps(payload), "")
+        with mock.patch.object(server, "dispatch", return_value=answer):
+            got, failed = catalog.call(name, args or {}, str(PLUGIN))
+        self.assertEqual(got, payload)
+        return failed
+
+    def test_a_read_is_an_error_only_above_findings(self):
+        self.assertFalse(self.failed("knowledge_validate", 1, {"ok": False, "findings": [1]}))
+        self.assertTrue(self.failed("knowledge_validate", 2, {"ok": False}))
+
+    def test_a_pending_merge_is_an_answer_and_any_other_reason_is_not(self):
+        args = {"url": "https://github.com/o/r/pull/1"}
+        for reason, expected in (("pending", False), ("failed", True), ("base-moved", True),
+                                 ("window-open", True), ("merge-refused", True),
+                                 ("merge-state", True)):
+            with self.subTest(reason):
+                self.assertIs(self.failed("git_pr_merge", 1, {"ok": False, "reason": reason}, args),
+                              expected)
+        self.assertTrue(self.failed("git_pr_merge", 2, {"ok": False, "reason": "pending"}, args))
+
+    def test_a_write_with_findings_stays_an_error(self):
+        self.assertTrue(self.failed("git_commit", 1, {"ok": False, "reason": "pending"},
+                                    {"subject": "x"}))
+
+
 class CallRoot(unittest.TestCase):
     """`root` names the tree one call acts on: the verb's `--root` and the dispatch's cwd."""
 
@@ -520,7 +647,7 @@ class Hostile(unittest.TestCase):
 
     def test_a_missing_required_argument_is_refused_for_every_tool_that_has_one(self):
         for name, row in catalog.CATALOG.items():
-            if catalog.schema(catalog.resolve(row)).get("required"):
+            if catalog.describe(name, row)["inputSchema"].get("required"):
                 payload, failed = catalog.call(name, {}, self.root)
                 self.assertTrue(failed, name)
                 self.assertEqual(payload["code"], "mcp-bad-arguments", name)

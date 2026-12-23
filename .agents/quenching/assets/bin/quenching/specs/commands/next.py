@@ -30,8 +30,8 @@ from quenching.specs.commands import promote
 from quenching.specs.members import read_members
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
-from quenching.specs.parse.epics import (derive_composition, has_links, parse_items,
-                                         task_after_problems)
+from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
+                                         parse_items, task_after_problems)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
@@ -160,7 +160,7 @@ def _candidate(backend: SpecBackend, s: dict, schema: dict, heads: set[str],
     fm, sections, tasks = info["frontmatter"], info["sections"], info["tasks"]
     checked, blocked, total = spec_progress(info)
     stage = derive_stage(s, sections, fm, tasks, schema)
-    ready = ready_report({"sections": sections}, schema)
+    ready = ready_report({"sections": sections, "frontmatter": fm}, schema)
     prank, pwhy = _priority_rank(fm.get("priority"))
     progress = (checked / total) if total else 0.0
     executing = stage == "executing"
@@ -351,6 +351,8 @@ def _next_front(args, root: str, out: Emitter) -> int:
     if flt:
         # The front of one scope (spec 752): the same rule `list --team/--area/...` applies.
         cands = [c for c in cands if scope_matches(spec_scope(c["_info"], cfg), **flt)]
+    # A declared epic is never a build unit, so it is no candidate.
+    cands = [c for c in cands if not is_declared_epic(c["_info"])]
     cands.sort(key=_order_key(getattr(args, "order", "rank")))
     ranked = []
     merged_not_archived = []
@@ -443,6 +445,13 @@ def cmd_next(args, root: str, out: Emitter) -> int:
 
     With `--front` the question is the other one — WHICH spec — and that is answered by
     `_next_front`."""
+    if getattr(args, "milestone", None):
+        if args.front or args.spec or getattr(args, "epic", None):
+            return out.emit_err(args.json, {
+                "code": "sp-milestone-conflict", "exit": 2,
+                "message": "--milestone is its own question; drop --spec/--front/--epic"})
+        from quenching.specs.commands.runset import cmd_next_milestone
+        return cmd_next_milestone(args, root, out)
     if getattr(args, "epic", None):
         if args.front or args.spec:
             return out.emit_err(args.json, {
@@ -451,7 +460,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         return cmd_next_epic(args, root, out)
     if getattr(args, "offset", None) is not None:
         return out.emit_err(args.json, {
-            "code": "sp-bad-offset", "exit": 2, "message": "--offset pages --epic only"})
+            "code": "sp-bad-offset", "exit": 2,
+            "message": "--offset pages --epic and --milestone only"})
     if args.front:
         return _next_front(args, root, out)
     if not args.spec:
@@ -473,8 +483,9 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                         for t in info["tasks"] if t["blocked"]]}
 
     if info["phase"] == "plans":
+        epic = is_declared_epic(info)
         ready = ready_report(info)
-        if not ready["ok"]:
+        if not epic and not ready["ok"]:
             want = (ready["missing"] + ready["malformed"])[0]
             remaining = len(ready["missing"]) + len(ready["malformed"]) - 1
             obj = {"ok": True, "action": "write_section", "heading": want, **base,
@@ -490,7 +501,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         # A composite needs its member states before deciding which tasks are ready: a task
         # may wait `after:` a spec item (`- [ ] 2.1 Wire — after: S2`).
         derived = None
-        if has_links(info):
+        if has_links(info) or epic:
             ids = [i["spec"] for i in parse_items(info) if i["spec"]]
             members, unreadable = read_members(backend, ids, root)
             derived = derive_composition(info, members, pr_states(members, root), unreadable)
@@ -500,6 +511,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         openable = [t for t in info["tasks"]
                     if not t["checked"] and not t["blocked"]
                     and all(d in done for d in t.get("after") or [])]
+        if epic:
+            openable = []                           # an epic's own task is never handed over
         if openable:
             t = openable[0]
             bad = [e for e in t["files"] if _files_bad_annotation(e)]
@@ -550,6 +563,13 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                                   f"open"}
                 out.emit(args.json, obj, obj["message"] + "".join(
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
+                return 0
+            if epic:
+                message = ("epic — every member is done; a person closes it" if derived["items"]
+                           else "epic — no member yet; add one with `cq specs link add`")
+                obj = {"ok": True, "action": "blocked", "members": [], **base,
+                       "message": message}
+                out.emit(args.json, obj, message)
                 return 0
             obj = {"ok": True, "action": "promote", "to": "archive", **base,
                    "message": "every task and every member is done — write ## Outcome and "

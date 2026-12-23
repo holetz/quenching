@@ -82,11 +82,17 @@ is never presented over a red bench. Its fixed cost and the cycle times go in th
 
 **Draft the changelog entry from what accumulated.** With `CHANGELOG.md` holding no `## <version>`
 yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
-prints the entry: the `## Unreleased` body, when there is one, and one line per merged PR with its
-spec id. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
+prints the entry: the `## Unreleased` body, when there is one, the `changelog.d/` fragments new since
+that tag, and one line per merged PR with its spec id. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
 paragraphs of the earlier entries are the model, the PR list the evidence — after step 3b, because
 `cq specs release` accepts a tree dirty with `CHANGELOG.md` alone. The entry is the release's one
 source of notes: the annotated tag and the GitHub Release both read it.
+That `--to origin/<base>` call is the plan's preview. What is written after step 3b comes from the tip
+the tag will carry: run `… git release draft <version> --since <last-tag> --json` in the primary's
+checkout, **without `--to`**, and take the body above `### Pull requests` from it (`## Unreleased` and
+the fragments), keeping the preview's PR list and the human's corrections. A fragment that reached
+`<base>` after the promote belongs to the next release; one that arrived before it is in this one.
+Say which lines differ from the confirmed preview.
 
 Present ONE plan and wait for it: the proposed version, the entry as it will be written, under the integration flow "promote
 `<base>` → `<releaseBranch>` by PR (step 3b)", "bump the version artifacts and tag `<version>` on
@@ -171,15 +177,16 @@ tag, and re-run this same command once the cause is fixed.
 
 ### 5. Back-merge, self-check and report
 Under the integration flow the bump lives only on the primary, and the next promote would conflict
-on the version artifacts without it: run [promote.md](/quenching/skills/quenching-git/references/promote.md)
-step 4 (the back-merge PR `<releaseBranch>` → `<base>`, merged under `integrationEnforce`), then
-prove it after a fresh fetch:
+on the version artifacts without it. The verb `git_external(verb="back_merge")` serves, run here from
+the local source like every other call:
 ```bash
-git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
-git -C <primary checkout from step 1> merge-base --is-ancestor origin/<releaseBranch> origin/<base>
+( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git back-merge --wait <seconds> --json )
 ```
-Exit 0 is the only pass; anything else is reported as **back-merge pending** with the PR's URL —
-the release itself stands, and the next run of `/quenching-git promote` repeats step 4.
+It opens the PR `<releaseBranch>` → `<base>`, merges it under `integrationEnforce` and proves the
+ancestry after a fresh fetch. Exit 0 (`action: none` or `merged`) is the only pass; anything else is
+reported as **back-merge pending** with the payload's `url` and `reason` (on `back-merge-conflict`,
+the `files` and the `recipe`). The release itself stands, and running the same command again retries
+it.
 ```bash
 git -C <primary checkout from step 1> merge-base --is-ancestor <version>^{commit} <primary-branch>
 git -C <primary checkout from step 1> log -1 --format=%s <primary-branch>

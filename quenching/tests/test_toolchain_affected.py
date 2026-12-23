@@ -8,6 +8,7 @@ must never be confused for each other.
 
 from __future__ import annotations
 
+import ast
 import atexit
 import json
 import pathlib
@@ -39,26 +40,24 @@ class Selection(unittest.TestCase):
     def selected(self, *paths: str) -> affected.Selection:
         return affected.select(REPO_ROOT, files=list(paths))
 
-    def test_a_mapped_source_selects_its_tests_alone(self):
-        got = self.selected("quenching/assets/bin/quenching/git/audit.py")
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_git.py", got.tests)
-        self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
-
-    def test_the_portal_static_ui_selects_the_tests_that_read_it_without_failing_open(self):
-        for path in ("quenching/assets/portal/ui/ui.css", "quenching/assets/portal/ui/ui.js"):
+    def test_the_portal_screens_select_the_tests_that_read_them_without_failing_open(self):
+        for path in ("quenching/assets/portal/shell/portal.css",
+                     "quenching/assets/portal/shell/screens/tarefas.js"):
             with self.subTest(path=path):
                 got = self.selected(path)
                 self.assertFalse(got.complete)
-                self.assertIn("quenching/tests/test_portal_ui_next.py", got.tests)
-                self.assertIn("quenching/tests/test_specs_portal.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_tarefas.py", got.tests)
                 self.assertIn("quenching/tests/test_specs_task_marker_readers.py", got.tests)
                 self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
 
-    def test_a_direct_import_adds_a_test_the_rule_does_not_name(self):
-        got = self.selected("quenching/assets/bin/quenching/config/autonomy.py")
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_autonomy_config.py", got.tests)
+    def test_the_project_portal_shell_selects_its_own_tests(self):
+        for path in ("quenching/assets/portal/shell/js/shell.js",
+                     "quenching/assets/portal/shell/vendor/manifest.json"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertIn("quenching/tests/test_portal_shell.py", got.tests)
+                self.assertIn("quenching/tests/test_portal_server.py", got.tests)
 
     def test_each_global_file_runs_the_whole_suite(self):
         for path in ("pyproject.toml", "uv.lock", "scripts/toolchain/tmproot.py",
@@ -77,6 +76,24 @@ class Selection(unittest.TestCase):
         got = self.selected("mystery/thing.txt")
         self.assertTrue(got.complete)
         self.assertIn("no rule covers", got.reasons[0])
+
+    def test_a_changelog_only_diff_selects_every_test_that_reads_the_real_files(self):
+        def reads_the_real_changelog(test: pathlib.Path) -> bool:
+            for node in ast.walk(ast.parse(test.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.BinOp) and isinstance(node.right, ast.Constant)
+                        and str(node.right.value).split("/")[0] in ("CHANGELOG.md", "changelog.d")
+                        and ast.unparse(node.left) in ("ROOT", "REPO_ROOT", "REPO", "REPOSITORY")):
+                    return True
+            return False
+
+        readers = {f"{TESTS}/{test.name}" for test in (REPO_ROOT / TESTS).glob("test_*.py")
+                   if reads_the_real_changelog(test)}
+        self.assertTrue(readers)
+        for path in ("CHANGELOG.md", "changelog.d/1.md", "changelog.d/1-slug.md"):
+            with self.subTest(path=path):
+                got = self.selected(path)
+                self.assertFalse(got.complete)
+                self.assertLessEqual(readers, set(got.tests))
 
     def test_the_harness_config_files_the_deploy_writes_select_the_deploy_tests(self):
         for path in ("opencode.json", ".mcp.json", ".claude/settings.json"):
@@ -213,11 +230,6 @@ class IndirectImports(unittest.TestCase):
     """A module reached by a test only through another module still selects that test."""
 
     PKG = "quenching/assets/bin/quenching"
-
-    def test_a_module_imported_by_another_package_selects_the_tests_of_that_package(self):
-        got = affected.select(REPO_ROOT, files=[f"{self.PKG}/session/worktrees.py"])
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_git.py", got.tests)
 
     def _tree(self, files: dict[str, str]) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
@@ -410,6 +422,43 @@ class PathCitations(unittest.TestCase):
         self.assertTrue(got.complete)
 
 
+class MeasuredHoles(unittest.TestCase):
+    """Each case is a red run the selector let through; the paths are the kind of change that broke it."""
+
+    PKG = IndirectImports.PKG
+
+    def assert_reaches(self, path: str, *names: str) -> None:
+        got = affected.select(REPO_ROOT, files=[path])
+        self.assertFalse(got.complete, got.reasons)
+        for name in names:
+            self.assertIn(f"{TESTS}/{name}.py", got.tests)
+
+    def test_a_specs_or_config_change_reaches_the_golden_outputs(self):
+        for path in (f"{self.PKG}/specs/iterations.py", f"{self.PKG}/config/effective.py"):
+            with self.subTest(path=path):
+                self.assert_reaches(path, "test_golden")
+
+    def test_a_shipped_skill_change_reaches_the_deploy(self):
+        # Assembled so the citation check does not read the fixture paths as claims about this checkout.
+        skills = "quenching/" + "skills"
+        for path in ("specs/references/execute.md", "git/SKILL.md", "knowledge/SKILL.md",
+                     "components/SKILL.md", "align/SKILL.md"):
+            with self.subTest(path=path):
+                self.assert_reaches(f"{skills}/quenching-{path}", "test_deploy")
+
+    def test_a_bin_change_reaches_the_tree_readers_and_the_real_graph_assertions(self):
+        self.assert_reaches(f"{self.PKG}/mcp/cli.py", "test_config_file_named", "test_deploy_advice",
+                            "test_toolchain_affected_tree")
+
+    def test_the_repository_declaration_runs_the_whole_suite(self):
+        got = affected.select(REPO_ROOT, files=[".agents/quenching.json"])
+        self.assertTrue(got.complete)
+        self.assertIn("is global", got.reasons[0])
+        mirror = affected.select(REPO_ROOT, files=[".agents/" + "quenching/assets/bin/cq"])
+        self.assertFalse(mirror.complete)
+        self.assertEqual((), mirror.tests)
+
+
 class GitSide(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -450,6 +499,13 @@ class GitSide(unittest.TestCase):
         self.git("add", "committed.txt")
         self.git("commit", "-q", "-m", "task")
         self.assertEqual(("committed.txt",), affected.changed_paths(self.root, "main"))
+
+    def test_a_non_ascii_name_is_read_as_is_and_still_runs_the_whole_suite(self):
+        name = "/".join(("docs", "a\u00e7\u00e3o.md"))  # joined: not a citation
+        (self.root / "docs").mkdir()
+        (self.root / name).write_text("x\n", encoding="utf-8")
+        self.assertEqual((name,), affected.changed_paths(self.root))
+        self.assertTrue(affected.select(self.root).complete)
 
     def test_an_unresolvable_base_fails_open(self):
         got = affected.select(self.root, base="no-such-ref")

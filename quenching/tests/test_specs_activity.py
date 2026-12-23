@@ -338,7 +338,7 @@ class ABusyPeriod(FeedStore):
 
 
 class TheMcpToolAndThePortal(FeedStore):
-    """`specs_read(verb="activity")` and `GET /api/activity` serve the same payload."""
+    """`specs_read(verb="activity")` and the verb the portal borrows serve the same payload."""
 
     def test_the_mcp_row_is_a_read_and_answers_in_the_contract(self):
         from quenching.mcp import catalog
@@ -356,24 +356,24 @@ class TheMcpToolAndThePortal(FeedStore):
                          (payload["kind"], [e["spec"] for e in payload["events"]]))
         self.assertEqual([], contract.validate(payload))
 
-    def test_the_portal_route_filters_and_envelopes(self):
-        from quenching.specs import portal as portal_mod
-        portal = portal_mod.Portal(self.backend.repo_root, "t0ken", False, "127.0.0.1", 4321)
+    def test_the_verb_the_portal_borrows_filters_and_envelopes(self):
+        # The old portal's `GET /api/activity` left with it (spec 2695); the project portal reads
+        # the store only through the verbs it borrows (`quenching.specs.store_loan.verb`).
+        from quenching.common.output import USAGE
+        from quenching.specs import store_loan
 
-        def get(target):
-            status, _, body = portal.handle(
-                "GET", target, {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken"})
-            return status, json.loads(body)
-        status, body = get("/api/activity?contract=management/v1&spec=2")
-        self.assertEqual(200, status)
+        def get(*argv):
+            code, body = store_loan.verb(self.backend.repo_root, ["activity", *argv])
+            return code, body
+        code, body = get("--contract", "management/v1", "--spec", "2")
+        self.assertEqual(0, code, body)
         self.assertEqual(("activity", ["create", "record"]),
                          (body["kind"], [e["kind"] for e in body["events"]]))
         self.assertEqual([], contract.validate(body))
-        self.assertEqual((400, "sp-activity-bad-date"), (get("/api/activity?since=soon")[0],
-                                                         get("/api/activity?since=soon")[1]["code"]))
-        self.assertEqual(400, get("/api/activity?limit=x")[0])
-        self.assertEqual(400, get("/api/activity?contract=management/v9")[0])
-
+        self.assertEqual((2, "sp-activity-bad-date"), (get("--since", "soon")[0],
+                                                       get("--since", "soon")[1]["code"]))
+        self.assertEqual(USAGE, get("--limit", "x")[0])
+        self.assertEqual(USAGE, get("--contract", "management/v9")[0])
 
 class Bounds(unittest.TestCase):
     def test_relative_days_and_iso_forms(self):

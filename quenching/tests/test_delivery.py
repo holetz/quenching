@@ -151,8 +151,10 @@ class DeliveryResults(unittest.TestCase):
                     self.assertTrue(job["release"])
                     codes = {finding["code"] for finding in payload["findings"]}
                     self.assertIn("delivery-setup-missing", codes)
-                    if provider != "gitlab":
+                    if provider == "github":
                         self.assertIn("delivery-checkout-missing", codes)
+                    else:
+                        self.assertNotIn("delivery-checkout-missing", codes)
 
     def _job_findings(self, steps: str) -> dict[str, str]:
         payload, _ = self._run({
@@ -336,6 +338,137 @@ class DeliveryResults(unittest.TestCase):
         self.assertEqual(["python -m unittest"], job["commands"])
         self.assertEqual([], payload["findings"])
 
+    def test_an_azure_pipeline_in_any_folder_is_a_workflow_and_its_template_is_not(self):
+        payload, code = self._run({
+            "azure_pipelines/release/pipeline.yml": (
+                "trigger: [main]\n"
+                "stages:\n"
+                "- ${{ if true }}:\n"
+                "  - template: build.yml\n"
+                "- stage: ship\n"
+                "  dependsOn: build\n"
+                "  jobs:\n"
+                "  - deployment: ship\n"
+                "    steps:\n"
+                "    - template: notify.yml\n"
+            ),
+            "azure_pipelines/release/build.yml": "stages:\n- stage: build\n",
+            "azure_pipelines/release/notify.yml": "steps:\n- script: ./notify\n",
+        })
+        self.assertEqual("azure", payload["applicability"]["provider"])
+        self.assertEqual([("azure_pipelines/release/pipeline.yml", ["ship", "template:build.yml"])],
+                         [(w["path"], w["jobs"]) for w in payload["inventory"]["workflows"]])
+        self.assertEqual(([], 0), (payload["findings"], code))
+
+    def test_a_file_a_dynamic_path_may_name_stays_listed_and_only_checkout_drops_to_a_warning(self):
+        payload, _code = self._run({
+            "ci/p.yml": "trigger: [main]\njobs:\n- template: jobs/${{ parameters.os }}.yml\n",
+            "ci/jobs/linux.yml": ("jobs:\n- job: a\n  dependsOn: typo\n  steps:\n"
+                                  "  - checkout: none\n  - script: make\n"),
+        })
+        rows = {w["path"]: w.get("mayBeTemplateOf") for w in payload["inventory"]["workflows"]}
+        self.assertEqual({"ci/p.yml": None, "ci/jobs/linux.yml": ["ci/p.yml"]}, rows)
+        severities = {f["code"]: f["severity"] for f in payload["findings"]
+                      if f["path"] == "ci/jobs/linux.yml"}
+        self.assertEqual("warning", severities["delivery-checkout-missing"])
+        self.assertEqual("error", severities["delivery-stage-unreachable"])
+
+    def _azure(self, body, **templates):
+        files = {"ci/p.yml": "trigger: [main]\n" + body}
+        files |= {f"ci/{name}.yml": text for name, text in templates.items()}
+        payload, _code = self._run(files)
+        workflow = next(w for w in payload["inventory"]["workflows"] if w["path"] == "ci/p.yml")
+        return workflow, [(f["code"], f["severity"], f["message"]) for f in payload["findings"]]
+
+    SHIP = "- stage: ship\n  dependsOn: {need}\n  jobs:\n  - deployment: ship\n    steps: []\n"
+
+    def test_a_depends_on_is_judged_with_the_names_the_templates_declare(self):
+        body = "stages:\n- template: a.yml\n" + self.SHIP
+        nested = {"a": "stages:\n- {template: b.yml}\n", "b": "stages:\n- stage: build  # note\n"}
+        workflow, findings = self._azure(body.format(need="build"), **nested)
+        self.assertEqual((["build"], []), (workflow["jobDetails"][0]["needs"], findings))
+        workflow, findings = self._azure(body.format(need="typo"), **nested)
+        self.assertNotIn("unreadTemplates", workflow)
+        self.assertEqual([("delivery-stage-unreachable", "error",
+                           "job `ship` cannot reach its declared predecessor(s): typo")], findings)
+
+    def test_a_template_that_cannot_be_read_relaxes_the_depends_on_and_is_named(self):
+        dynamic = {"a": "stages:\n- stage: ${{ parameters.name }}\n"}
+        for ref, templates in (("a.yml@tools", {}), ("${{ parameters.path }}", {}), ("gone.yml", {}),
+                               ("a.yml", dynamic)):
+            with self.subTest(ref=ref):
+                workflow, findings = self._azure(
+                    f"stages:\n- template: {ref}\n" + self.SHIP.format(need="typo"), **templates)
+                self.assertEqual([ref], workflow["unreadTemplates"])
+                self.assertEqual([("delivery-stage-unreachable", "warning")], [f[:2] for f in findings])
+                self.assertIn(ref, findings[0][2])
+
+    def test_a_steps_template_never_excuses_a_depends_on(self):
+        workflow, findings = self._azure(
+            "jobs:\n- job: a\n  dependsOn: typo\n  steps:\n  - template: gone.yml@tools\n")
+        self.assertEqual([("delivery-stage-unreachable", "error")], [f[:2] for f in findings])
+
+    def test_an_azure_pipeline_made_only_of_templates_has_a_path_to_its_jobs(self):
+        base = {"base": "stages:\n- stage: a\n"}
+        for body in ("extends:\n  template: base.yml\n", "extends: {template: base.yml}\n",
+                     "stages: [{template: base.yml}]\n"):
+            with self.subTest(body=body):
+                workflow, findings = self._azure(body, **base)
+                self.assertEqual((["template:base.yml"], []), (workflow["jobs"], findings))
+        _workflow, findings = self._azure("jobs:\n- template: base.yml@shared\n")
+        self.assertEqual([("delivery-trigger-unreachable", "warning")], [f[:2] for f in findings])
+        _workflow, findings = self._azure("jobs:\n- template: base.yml\n", base="parameters: []\n")
+        self.assertEqual([("delivery-trigger-unreachable", "error")], [f[:2] for f in findings])
+
+    def test_an_azure_pipeline_of_phases_exposes_its_jobs(self):
+        workflow, findings = self._azure("phases:\n- phase: a\n- phase: b\n  dependsOn: a\n")
+        self.assertEqual((["a", "b"], []), (workflow["jobs"], findings))
+
+    def test_an_azure_job_checks_out_by_default_and_a_deployment_does_not(self):
+        job = "jobs:\n- job: a\n  steps:\n"
+        deployment = ("jobs:\n- deployment: a\n  strategy:\n    runOnce:\n      deploy:\n"
+                      "        steps:\n")
+        run = "  - script: make\n"
+        deploy = "        - script: make\n"
+        for name, body, missing in (
+                ("job", job + run, False),
+                ("top-level steps", "steps:\n- script: make\n", False),
+                ("none", job + "  - checkout: none\n" + run, True),
+                ("flow none", job + "  - {checkout: 'none'}\n" + run, True),
+                ("another repository", job + "  - checkout: tools\n" + run, True),
+                ("none in a template", job + "  - template: skip.yml\n" + run, True),
+                ("deployment", deployment + deploy, True),
+                ("deployment with self", deployment + "        - checkout: self\n" + deploy, False),
+                ("deployment with self in a template",
+                 deployment + "        - template: own.yml\n" + deploy, False)):
+            with self.subTest(name):
+                _workflow, findings = self._azure(
+                    body, skip="steps:\n- checkout: none\n", own="steps:\n- checkout: self\n")
+                self.assertEqual(missing, "delivery-checkout-missing" in [f[0] for f in findings])
+
+    def test_an_azure_checkout_the_file_cannot_settle_is_said_not_to_be_known(self):
+        steps = "jobs:\n- job: a\n  steps:\n"
+        run = "  - script: make\n"
+        deployment = "jobs:\n- deployment: a\n  strategy:\n    runOnce:\n      deploy:\n        steps:\n"
+        for name, body, expected in (
+                ("expression", steps + "  - checkout: ${{ parameters.repo }}\n" + run, "warning"),
+                ("value below", steps + "  - checkout:\n      none\n" + run, "error"),
+                ("self below", steps + "  - checkout:\n      self\n" + run, None),
+                ("comment", steps + "  # {checkout: none}\n  - script: make  # - checkout: none\n", None),
+                ("comment in a deployment", deployment + "        # {checkout: self}\n        - script: make\n",
+                 "error"),
+                ("other repository's steps", steps + "  - template: s.yml@tools\n" + run, "warning"),
+                ("missing steps", steps + "  - template: gone.yml\n" + run, "warning"),
+                ("dynamic steps", steps + "  - template: ${{ parameters.s }}\n" + run, "warning"),
+                ("unread after none", steps + "  - checkout: none\n  - template: gone.yml\n" + run, "error"),
+                ("unread variables", "jobs:\n- job: a\n  variables:\n  - template: gone.yml\n  steps:\n"
+                 + run, None),
+                ("unread jobs after", steps + run + "- template: gone.yml\n", None)):
+            with self.subTest(name):
+                _workflow, findings = self._azure(body)
+                found = [f[1] for f in findings if f[0] == "delivery-checkout-missing"]
+                self.assertEqual([expected] if expected else [], found)
+
     def test_azure_named_jobs_prove_dependency_chain(self):
         payload, code = self._run({
             "azure-pipelines.yml": (
@@ -431,7 +564,7 @@ class DeliveryResults(unittest.TestCase):
                 "azure-pipelines.yml": body + "steps:\n- script: echo ok\n",
             })
             self.assertEqual([], payload["inventory"]["workflows"][0]["triggers"])
-            self.assertIn("delivery-trigger-unreachable",
+            self.assertNotIn("delivery-trigger-unreachable",
                           {item["code"] for item in payload["findings"]})
 
     def test_azure_pr_and_schedules_are_triggers_with_trigger_none(self):
@@ -448,13 +581,13 @@ class DeliveryResults(unittest.TestCase):
             self.assertNotIn("delivery-trigger-unreachable",
                              {item["code"] for item in payload["findings"]}, name)
 
-    def test_azure_pr_none_stays_without_trigger(self):
+    def test_azure_pr_none_lists_no_trigger_and_is_not_reported(self):
         for body in ("trigger: none\npr: none\n", "trigger: none\npr:\n- none\n"):
             payload, _ = self._run({
                 "azure-pipelines.yml": body + "steps:\n- script: echo ok\n",
             })
             self.assertEqual([], payload["inventory"]["workflows"][0]["triggers"])
-            self.assertIn("delivery-trigger-unreachable",
+            self.assertNotIn("delivery-trigger-unreachable",
                           {item["code"] for item in payload["findings"]})
 
     def test_github_schedule_in_on_is_a_trigger(self):

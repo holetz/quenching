@@ -8,9 +8,12 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
     git_state(root=X)            ->  git_read(verb="state", root=X)
     specs_section_write(...)     ->  specs_write(verb="section_write", ...)
 
-* List: the tool's schema names `verb` (the enum of its class) and `root`; each verb's own schema is
-  validated by the wrapped table on every call, and returned with a refused argument or on
-  `verb="help"`, so the list stays small while every call is still checked.
+* List: the tool's schema names `verb` (the enum of its class, described by each verb's compact
+  signature) and `root`; each verb's own schema is validated by the wrapped table on every call, and
+  returned with a refused argument or on `verb="help"`, so the list stays small while every call is
+  still checked.
+* Types: the list names no argument's type, so a client may hand any of them over as a string.
+  `decode` reads it back off the verb's schema, only where that schema leaves one reading.
 * Annotations hold for the whole tool: read-only and idempotent only when every verb is, destructive
   and open-world when any verb is.
 * Dispatch: the call goes to the wrapped surface under the logical name, so validation, the
@@ -18,11 +21,83 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
 """
 from __future__ import annotations
 
+import json
+
 from quenching.mcp import catalog, server
 
 CLASSES = catalog.CLASSES
 HELP = "help"
 SUMMARY_CHARS = 60
+# Arguments a signature leaves to `verb="help"`, unless the verb requires one.
+PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "copilot_home",
+                      "usd", "remote", "allow_no_checks", "gate_exit"})
+
+
+_CONTAINERS = {"array": list, "object": dict}
+
+
+def _unique(pairs: list) -> dict:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("a repeated key has two readings")
+    return out
+
+
+def _not_json(constant: str):
+    raise ValueError(f"{constant} is not JSON")
+
+
+def _parse(text: str, kind: str):
+    """`text` read as the schema type `kind`, or `text` itself when it is not exactly one."""
+    if kind == "boolean":
+        return {"true": True, "false": False}.get(text, text)
+    if kind == "integer":
+        return int(text) if catalog._INTEGER_TEXT.fullmatch(text) else text
+    if kind == "number":
+        found = catalog._NUMBER_TEXT.fullmatch(text)
+        return (float(text) if found.group(1) else int(text)) if found else text
+    if kind in _CONTAINERS:
+        try:
+            value = json.loads(text, object_pairs_hook=_unique, parse_constant=_not_json)
+        except (ValueError, RecursionError):
+            return text
+        return value if isinstance(value, _CONTAINERS[kind]) else text
+    return text
+
+
+def decode(value, schema: dict):
+    """`value` with every string the schema types as something else converted, `items` and
+    `properties` included. A string field, a union (`["string", "integer"]`) and an untyped one
+    are never touched; what does not convert stays for the verb's own validation to refuse."""
+    kind = schema.get("type")
+    if not isinstance(kind, str) or kind == "string":
+        return value
+    if isinstance(value, str):
+        value = _parse(value, kind)
+    if isinstance(value, list):
+        return [decode(item, schema.get("items", {})) for item in value]
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        return {key: decode(item, props.get(key, {})) for key, item in value.items()}
+    return value
+
+
+def _accepts(name: str) -> dict:
+    """The `inputSchema` that validates one logical name, without describing the others."""
+    from quenching.specs import mcp as specs_mcp
+    if name in catalog.CATALOG:
+        described = catalog.described({name: catalog.CATALOG[name]})
+        return described[0]["inputSchema"] if described else {}
+    spec = specs_mcp.TOOLS.get(name) or specs_mcp.WRITES.get(name)
+    return spec[1] if spec else {}
+
+
+def _typed(name: str, args: dict) -> dict:
+    """The call's arguments, each decoded by the schema of the name it is read as."""
+    props = _accepts(name).get("properties", {})
+    synonyms = catalog.SYNONYMS.get(name, {})
+    return {key: decode(value, props.get(synonyms.get(key, key), {}))
+            for key, value in args.items()}
 
 
 def logical_class(name: str) -> str | None:
@@ -70,6 +145,14 @@ def _summary(tool: dict) -> str:
     return text if len(text) <= SUMMARY_CHARS else text[:SUMMARY_CHARS - 1].rstrip() + "…"
 
 
+def signature(verb: str, schema: dict) -> str:
+    """`verb(required, optional?)`, read off the schema that validates the call."""
+    required = set(schema.get("required", ()))
+    args = [name if name in required else f"{name}?" for name in schema.get("properties", {})
+            if name in required or name not in PLUMBING]
+    return f"{verb}({', '.join(args)})"
+
+
 def _annotations(tools: list[dict]) -> dict:
     hints = [tool.get("annotations") or {} for tool in tools]
     return {"readOnlyHint": all(h.get("readOnlyHint", False) for h in hints),
@@ -90,7 +173,8 @@ def describe(group: str, verbs: list[tuple[str, dict]]) -> dict:
             "type": "object",
             "properties": {
                 "verb": {"type": "string", "enum": [verb for verb, _ in verbs] + [HELP],
-                         "description": "the verb to run"},
+                         "description": "; ".join(signature(verb, tool["inputSchema"])
+                                                  for verb, tool in verbs)},
                 "of": {"type": "string", "description": "help only: the one verb to describe"},
                 "root": server.ROOT},
             "required": ["verb"],
@@ -178,7 +262,7 @@ class GroupedSurface:
         target = logical(name, verb) if isinstance(verb, str) else None
         if target is None or target not in self.groups()[name]:
             return self._unknown(name, verb)
-        rest = {key: value for key, value in args.items() if key != "verb"}
+        rest = _typed(target, {key: value for key, value in args.items() if key != "verb"})
         payload, failed = self.inner.call_tool(target, rest, root, session)
         if failed and isinstance(payload, dict) and payload.get("code") == "mcp-bad-arguments":
             tool = self._described().get(target)

@@ -30,19 +30,27 @@ AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
 RECORD_ACTIONS = {"priority": "prioritize", "costOfDelay": "prioritize", "approved": "approve"}
 SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
-                  "milestone": "plan", "team": "scope", "area": "scope", "owner": "scope",
-                  "assignees": "assign"}
-PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize"}
+                  "milestone": "plan", "milestone-set": "prioritize", "level": "plan",
+                  "milestone-order": "prioritize",
+                  "team": "scope", "area": "scope", "owner": "scope",
+                  "assignees": "assign", "effort": "assign", "type": "capture",
+                  "okr-set": "prioritize", "project-set": "plan"}
+PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
+                  "rank": "prioritize", "note": "capture",
+                  "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                  "epic-link": "plan",
+                  "child-new": "capture", "epic-new": "capture", "epic-team": "scope"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "portal capture"],
+COVERS = {"capture": ["new", "type", "portal capture", "portal note", "portal child-new", "portal epic-new"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
-                         "portal reorder"],
+                         "milestone-set", "milestone-order", "okr-set",
+                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone"],
-          "scope": ["team", "area", "owner"],
-          "assign": ["assignees"]}
+          "plan": ["milestone", "level", "project-set", "portal milestone-link", "portal epic-link"],
+          "scope": ["team", "area", "owner", "portal epic-team"],
+          "assign": ["assignees", "effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
@@ -107,12 +115,33 @@ def action_of(cmd: str | None, args) -> str | None:
     """The action one `cq specs` invocation takes, or None when it reads or is not guarded."""
     if cmd == "new":
         return "capture"
+    if cmd == "milestone-order":      # its list is no `value`: it always writes
+        return SETTER_ACTIONS[cmd]
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None)
         return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
+    if cmd == "milestone-set":
+        writes = getattr(args, "remove", False) or any(
+            getattr(args, k, None) is not None
+            for k in ("name", "due", "owner", "done_when", "delivered", "motive", "text", "why"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "effort":
+        writes = getattr(args, "clear", False) or any(
+            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "project-set":
+        writes = any(getattr(args, k, None) is not None
+                     for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
+                               "add_milestones", "remove_milestones"))
+        return SETTER_ACTIONS[cmd] if writes else None
+    if cmd == "okr-set":
+        writes = any(getattr(args, k, None) is not None
+                     for k in ("name", "start", "end", "owner", "state", "text", "kr", "why"))
+        return SETTER_ACTIONS[cmd] if writes else None
     if cmd in SETTER_ACTIONS:
         writes = getattr(args, "value", None) is not None or getattr(args, "clear", False) \
-            or getattr(args, "infer", False)
+            or getattr(args, "infer", False) or getattr(args, "add", None) \
+            or getattr(args, "remove", None)
         return SETTER_ACTIONS[cmd] if writes else None
     return None
 
@@ -199,6 +228,8 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
+    if cfg.get("configUnread"):     # an unread policy is not the default one
+        return None, cfg["configUnread"]
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
     if policy["mode"] == "off":
         return None, None

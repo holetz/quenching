@@ -53,7 +53,7 @@ If the current branch is neither the resolved base nor, under `flow: integration
 second branch or worktree. On either of the two — the release branch is never a work ref —
 the form is **Worktree**, unasked, and the worktree is a **slot**: a reusable `../<repo>-slot-<n>`
 that outlives the spec, so its `.venv` and caches are not rebuilt — or rescanned by an on-access
-antivirus — for every spec. State the base branch (from step 1), the branch name that will be
+antivirus — for every spec. State the base branch (from step 1, or the primary for a hotfix, below), the branch name that will be
 cut — `config.branchName` from step 1 governs it where declared, else the target's docs, else
 `plan/<id>-<handle>` with an ID and a kebab-case name derived from `$ARGUMENTS` or asked for without
 one — and the worktree path, with its cost in the same block: a fresh checkout carries only what
@@ -62,9 +62,15 @@ holds them, and only a new slot pays that cost. `worktreeSetup`
 non-null is displayed **verbatim** there and runs as part of the cut; `sharedPaths` non-empty is
 displayed verbatim too. There is no decision sheet on the form.
 
+**A `hotfix/<id>-<handle>` name is cut from the primary.** Under `flow: integration`, when the name
+resolved above starts with `hotfix/`, `<base>` is the `releaseBranch` of step 1 from here on, in
+`base=` below and in the `branch.base` record: a hotfix reaches the primary without what the
+integration branch accumulated. The prefix alone decides; no word of the request and no work item
+type turns another name into a hotfix. Every other name keeps the resolved base.
+
 **A plain branch is the human's override.** When the request says so in its own words — "no
 worktree", "just a branch", "use this checkout" — run `git checkout -b <branch>` in this checkout
-instead (on the release branch, `git checkout -b <branch> --no-track origin/<base>`), and skip the
+instead (on the release branch, or for a hotfix, `git checkout -b <branch> --no-track origin/<base>`), and skip the
 setup. A failed `git worktree add` is reported verbatim and the run stops: a silent branch would
 leave the build in the main checkout. **Done when:** the form is resolved — Worktree by
 default, Branch only on an explicit request — or the run stops on a git error.
@@ -79,9 +85,11 @@ git_write(verb="worktree_acquire", branch=<branch>, base=<base>, spec=<id>, sess
 The MCP server does not inherit the session id: pass `session=` with `$OPENCODE_SESSION_ID` or `$CLAUDE_CODE_SESSION_ID` read from the shell, or the lock names `-` and the payload carries `sessionWarning` (the primary-checkout guard is inert for that slot).
 `acquire` locks a free clean slot (`git worktree lock` is the mutex, its reason naming spec,
 session, host and date), else cuts a new one while fewer than `shared.worktreeSlots.max` (12) exist,
-else frees a held slot whose branch is already merged; any other worktree is never counted and
-never taken. At the ceiling it refuses `git-worktree-slots-full` and names every holder with the
-`release` command that frees it: rerun with `--wait` (it polls every `pollSeconds` up to
+else frees a held slot whose branch is already merged and whose session is not alive (the
+reading `release` uses, so a session still finishing its spec keeps its slot, the caller's own
+included); any other worktree is never counted and never taken. At the ceiling it refuses `git-worktree-slots-full` and names every holder, with a
+`release` command only for one that is dead or unrecorded (a live session's slot is never freed
+for it): rerun with `--wait` (it polls every `pollSeconds` up to
 `waitMinutes`), and on `git-worktree-slots-timeout` (`needsHuman: true`) **stop and tell the human
 the limit was reached** — never fall back to a one-off worktree or a branch. A fetch that fails
 during the wait costs that lap only and a slot is never handed over on an older base; a wait that

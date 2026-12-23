@@ -19,6 +19,7 @@ from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet,
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge
 from quenching.deploy import bootstrap as deploy_bootstrap
+from quenching.deploy import citations as deploy_citations
 from quenching.deploy import mcpfiles
 from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
@@ -41,6 +42,10 @@ GUARD_PAYLOAD = "assets/opencode-guard"
 GUARD_SOURCES = (GUARD_PAYLOAD, "../integrations/opencode-guard")
 GUARD_FILES = ("package.json", "README.md", "src")
 GITHUB_AGENTS = ".github/agents"
+# The installed text a model reads: where a named mount renders tool citations as CLI lines.
+CITATION_PREFIXES = (PAYLOAD + "/references/", PAYLOAD + "/agents/", PAYLOAD + "/assets/templates/",
+                     SKILLS + "/", CLAUDE_SKILLS + "/", CLAUDE_AGENTS + "/",
+                     OPENCODE_AGENTS + "/", GITHUB_AGENTS + "/")
 # What the manifest records for a file in the plugin's own source repository instead of its sha256.
 # There every generated file is a function of a tracked source, so a per-file hash only makes two
 # PRs that change the same file conflict on its manifest line (spec 520).
@@ -542,7 +547,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                projections: list[str] | None = None,
                workspace: bool = False,
                worktree_setup: str | None = None,
-               dispatch: dict | None = None) -> dict:
+               dispatch: dict | None = None,
+               opencode_models: dict[str, str] | None = None) -> dict:
     manifest = load_modules(source)
     selected = _selected_modules(manifest, modules)
     if not selected:
@@ -554,6 +560,12 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # A named mount publishes fewer tools: the grants it writes never name a tool the server does
     # not publish, so `.claude/agents` and `.opencode/agents` do not declare phantom tools.
     from quenching.mcp import catalog as mcp_catalog
+    # The Copilot `execute` is all or nothing, so its criterion is independent of the mount: with
+    # the server registered and no CLI fallback, `narrowed` keeps the shell grant only for the
+    # verbs (or hidden pillars) the published tools do not cover.
+    copilot_narrow = bool(mcp) and not mcp.get("cliFallback")
+    copilot_warnings: list[str] = []
+    unpinned: set[str] = set()
     mount = (None if not mcp or mcp["mount"] == "all"
              else frozenset(mcp_catalog.mount_pillars(mcp["mount"])))
     missing = [package for package in packages
@@ -761,10 +773,20 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         # OpenCode reads `.opencode/agents/`, not `.claude/agents/`; without this copy a target
         # would keep every skill and lose the operator agents.
         for name, path in _agents(source).items():
+            raw = path.read_text(encoding="utf-8")
             _add(tree, f"{OPENCODE_AGENTS}/{translate.agent_name(name)}.md",
-                 translate.opencode_agent_document(path.read_text(encoding="utf-8"), name,
-                                                   narrow, mount).encode(),
+                 translate.opencode_agent_document(raw, name, narrow, mount,
+                                                   opencode_models).encode(),
                  0o644)
+            band = translate.scalar_value(translate.split_frontmatter(raw)[0].get("model", ""))
+            if band and band != "inherit" and not translate.opencode_model(band, opencode_models):
+                unpinned.add(band)
+        if unpinned:
+            copilot_warnings.append(
+                "opencode-model-unpinned: no `shared.opencodeModels` entry for "
+                + ", ".join(f"`{band}`" for band in sorted(unpinned))
+                + "; the .opencode/agents workers inherit the caller's model (declare "
+                "{band: \"providerID/modelID\"})")
         # The plugin is the only thing that refuses in an OpenCode session (the hooks of
         # `.claude/settings.json` do not run there), so it travels with the harness. Rewritten on
         # every deploy, it keeps the version of the rest of the surface and is checked for drift.
@@ -781,15 +803,34 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
         # The GitHub Copilot harness reads the native format, not the Claude one; a repository
         # declares the projection, so a target without Copilot pays no second register.
         for name, path in _agents(source).items():
+            raw = path.read_text(encoding="utf-8")
+            document = translate.copilot_agent_document(raw, name, copilot_narrow, mount)
             _add(tree, f"{GITHUB_AGENTS}/{translate.agent_name(name)}.agent.md",
-                 translate.copilot_agent_document(path.read_text(encoding="utf-8"), name,
-                                                  narrow, mount).encode(),
-                 0o644)
+                 document.encode(), 0o644)
+            fields, _ = translate.split_frontmatter(raw)
+            if "execute" in translate.copilot_tools(fields.get("tools", ""), copilot_narrow, mount):
+                prefixes = translate.copilot_unscoped_prefixes(
+                    fields.get("tools", ""), copilot_narrow, mount)
+                if prefixes:
+                    copilot_warnings.append(
+                        f"copilot-unscoped-shell: {translate.agent_name(name)} gets the whole "
+                        "`execute` in .github/agents; Copilot cannot scope "
+                        + ", ".join(f"`{prefix}`" for prefix in prefixes))
         # The cloud agent's environment: the client's setup workflow, generated from what the
         # target already declares, never from a client branch in the deploy.
         _add(tree, translate.COPILOT_SETUP,
              translate.copilot_setup_document(_python_file(target), worktree_setup,
                                               runtime).encode("utf-8"), 0o644)
+
+    # A named mount publishes fewer tools: the text the model reads cites a hidden pillar's verb as
+    # the CLI line of the same parser, never as a tool the session lacks. `all` rewrites nothing.
+    if mount is not None:
+        for rel, (data, mode) in list(tree.items()):
+            if rel.endswith(".md") and rel.startswith(CITATION_PREFIXES):
+                text = data.decode("utf-8")
+                rendered = deploy_citations.rewrite(text, mount)
+                if rendered is not text:
+                    tree[rel] = (rendered.encode("utf-8"), mode)
 
     seeds = {
         "AGENTS.md": _agents_md(target, dirs),
@@ -854,4 +895,4 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
                                       "permissions": []}
     return {"tree": tree, "seeds": seeds, "manifest": document, "settings": settings,
             "mirrored": sorted(set(mirrored)), "bootstrap": bootstrap_files,
-            "sweep": sorted(set(sweep))}
+            "sweep": sorted(set(sweep)), "warnings": copilot_warnings}

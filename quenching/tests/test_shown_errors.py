@@ -1,0 +1,176 @@
+"""What an error message may show: no whole home path, also when `$HOME` is a symlink."""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.common.leak import normalize_paths, shown_error
+from quenching.components import bench_cycle
+from quenching.git import commit, preflight, promotion, pull
+from quenching.specs.backends import azure, github
+
+
+class LinkedHome(unittest.TestCase):
+    def setUp(self):
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="quenching-home-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.real = os.path.join(tmp, "real", "ana")
+        self.link = os.path.join(tmp, "ana")
+        os.makedirs(self.real)
+        try:
+            os.symlink(self.real, self.link)
+        except OSError:
+            self.skipTest("no symlinks here")
+        patcher = mock.patch.dict(os.environ, {"HOME": self.link, "USERPROFILE": self.link})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_both_spellings_of_the_home_are_rewritten(self):
+        self.assertEqual("'~/r.git' and ~/w", normalize_paths(f"'{self.real}/r.git' and {self.link}/w"))
+
+    def test_a_longer_name_is_another_directory(self):
+        for text in (self.real + "2/x", self.link + "2/x"):
+            self.assertEqual(text, normalize_paths(text))
+
+
+class ThirdPartyErrors(unittest.TestCase):
+    HOME = "/home/quenching-fixture"
+    SAID = "cannot read /home/quenching-fixture/.config/x for https://ana:tok3n@host.invalid/r"
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"HOME": self.HOME, "USERPROFILE": self.HOME})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_clean(self, text):
+        self.assertNotIn(self.HOME, text)
+        self.assertNotIn("tok3n", text)
+        self.assertIn("~/.config/x", text)          # what the person needs to fix it stays
+        self.assertIn("host.invalid/r", text)
+
+    def test_the_first_line_of_a_gh_and_an_az_error(self):
+        self.assert_clean(github.gh_refusal("reading", 1, "", self.SAID)["message"])
+        self.assert_clean(azure.az_refusal("reading", 1, "", "ERROR: " + self.SAID)["message"])
+
+    def test_a_timeout_that_names_its_arguments(self):
+        boom = subprocess.TimeoutExpired(["gh", "pr", "create", "--body-file", self.HOME + "/.config/x",
+                                          "https://ana:tok3n@host.invalid/r"], 1)
+        with mock.patch("subprocess.run", side_effect=boom):
+            code, _, err = pull._tool("gh", "pr", "create")
+            self.assertEqual(127, code)
+            self.assert_clean(err)
+        with mock.patch("subprocess.run", side_effect=OSError(self.SAID)):
+            self.assert_clean(pull._tool("gh", "x")[2])
+            self.assert_clean(preflight._tool(".", "gh", "x")[2])
+
+    def test_the_answer_of_a_successful_call_is_left_as_the_host_wrote_it(self):
+        done = subprocess.CompletedProcess([], 0, self.HOME + "/x", "")
+        with mock.patch("subprocess.run", return_value=done):
+            self.assertEqual(self.HOME + "/x", pull._tool("gh", "api")[1])
+
+
+class BareTokens(unittest.TestCase):
+    # Built here, so no tracked line has the shape of a token.
+    BODY = "a1B2" * 10
+    PAT = "abcd" * 13
+
+    def test_a_token_with_no_url_is_masked_and_the_rest_stays(self):
+        for prefix in ("ghp_", "gho_", "ghs_", "github_pat_"):
+            self.assertEqual("bad token *** here", shown_error(f"bad token {prefix}{self.BODY} here"))
+        for scheme in ("token", "Bearer", "Basic"):
+            self.assertEqual(f"Authorization: {scheme} ***",
+                             shown_error(f"Authorization: {scheme} {self.BODY}"))
+        for named in ("AZURE_DEVOPS_EXT_PAT=", "the PAT ", "token: ", "personal access token is "):
+            self.assertEqual(named + "***", shown_error(named + self.PAT))
+            self.assertEqual(named + "***", shown_error(named + self.PAT + "ab" * 16))
+
+    def test_ordinary_text_is_left_as_it_came(self):
+        for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
+                     "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",
+                     "file " + self.PAT + " is missing",
+                     "cannot read cXVlbmNoaW5nLWEtbG9uZy1maWxlLW5hbWUtaW4tYmFzZTY0.json",
+                     "Authorization: token expired", "set GH_TOKEN or run `gh auth login`"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_a_password_and_an_authorization_with_no_scheme(self):
+        value = "a1B2" * 6
+        self.assertEqual("password=*** rest", shown_error(f"password={value} rest"))
+        self.assertEqual("https://h/?PGPASSWORD='***'", shown_error("https://h/?PGPASSWORD='hunter2'"))
+        self.assertEqual("Authorization: ***", shown_error(f"Authorization: {value}"))
+        self.assertEqual("password:***", shown_error(f"password:{value}"))
+
+    def test_ordinary_words_about_passwords_and_authorization_stay(self):
+        for text in ("set password=<value> and retry", "password=$DB_PASSWORD", "the password = prompt",
+                     "Authorization: AuthorizationFailedForThisUser", "Authorization: required",
+                     "Authorization: see " + "docs" + "/authentication-setup", "invalid password: account locked"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
+        def took(text):
+            best = float("inf")
+            for _ in range(3):
+                start = time.perf_counter()
+                shown_error(text)
+                best = min(best, time.perf_counter() - start)
+            return best
+
+        for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
+                           ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
+                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("", "authorization:"),
+                           ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
+            with self.subTest(head=head, unit=unit):
+                short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
+                # 8 times the text: a linear pass takes about 8 times as long, a quadratic one 64.
+                self.assertLess(long, max(24 * short, 0.05))
+
+    def test_the_local_origin_of_a_failed_repo_view_is_shortened(self):
+        home = "/home/quenching-fixture"
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
+                mock.patch.object(github, "_gh_result", return_value=(1, "", "no repository", 1)), \
+                mock.patch.object(github, "_gh_run"), \
+                mock.patch.object(github, "_git", return_value=home + "/work/origin.git\n"):
+            got = github.resolve_github_repo(".")[2]
+        self.assertEqual(("sp-gh-repo-unresolved", "~/work/origin.git"), (got["code"], got["remote"]))
+        self.assertNotIn(home, got["message"])
+
+
+class OtherQuotedOutput(unittest.TestCase):
+    TOKEN = "ghp_" + "a1B2" * 9
+
+    def failed(self):
+        return subprocess.CompletedProcess([], 1, "", f"hook said {self.TOKEN}")
+
+    def test_the_promotion_refusal_quotes_no_token(self):
+        with mock.patch.object(promotion, "_run", return_value=self.failed()), \
+                self.assertRaises(Exception) as stop:
+            promotion._commit(".", [], "abc", "1")
+        said = repr(vars(stop.exception))
+        self.assertIn("hook said ***", said)
+        self.assertNotIn(self.TOKEN, said)
+
+    def test_a_failed_git_add_quotes_no_token(self):
+        with mock.patch.object(commit, "_git", return_value=self.failed()), \
+                mock.patch.object(commit, "_listed", side_effect=[[], ["x"]]), \
+                mock.patch.object(commit, "_refused", side_effect=lambda _, message, code: message):
+            self.assertEqual("git add failed: hook said ***", commit._stage(".", ["x"], True))
+
+    def test_the_bench_fixture_quotes_no_token(self):
+        cycle = mock.Mock(repo=".", env=None)
+        with mock.patch("subprocess.run", return_value=self.failed()), \
+                self.assertRaisesRegex(RuntimeError, r"hook said \*\*\*"):
+            bench_cycle.Cycle.git(cycle, "status")
+
+
+if __name__ == "__main__":
+    unittest.main()

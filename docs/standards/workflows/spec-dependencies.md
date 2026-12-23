@@ -4,7 +4,7 @@ title: Spec dependencies contract
 description: A spec may declare the specs it depends on with a first-level `dependsOn` key written only by `cq specs depends`; `cq specs schedule` derives start, finish, slip and the critical path from that graph and the existing `start`/`target`, and validate raises four dependency findings
 resource: quenching/assets/bin/quenching/specs/parse/deps.py, quenching/assets/bin/quenching/specs/commands/deps.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, dependencies, schedule]
-timestamp: 2026-11-06
+timestamp: 2026-12-21
 audience: both
 authority: current
 source: spec 2039 (dependencies between any specs and a derived schedule)
@@ -58,12 +58,23 @@ earlier than the spec's own `start`; `earliestFinish` is `earliestStart` plus th
 `start` and `target`, or the spec's `target` when only that is set. A spec that declares `end`
 (`cq specs end <id> YYYY-MM-DD`, a real calendar date, an invalid one reads as absent) finishes on
 `end` instead, never earlier than its own `earliestStart`; the Gantt draws that finish. An unknown stays `null` and
-propagates as unknown, never as zero. A dependency archived `done` finishes at its `end` or `target` when it
+propagates as unknown, never as zero. A spec archived `done` is one with `outcome: done`, or with no
+`outcome` beside a `merge` record (the provider's archive of a merged PR) — the one predicate `is_done`
+every reader shares; `abandoned` never is. A dependency archived `done` finishes at its `end` or `target` when it
 has one (`end` first, then `target`), even when one of its own dependencies is open and undated; else it constrains nothing.
-`slipDays` is `earliestFinish` minus `target` when positive. A dependency archived with an outcome
-other than `done` (dropped) stays in `nodes` but is left out of the critical path. The critical path
+`slipDays` is `earliestFinish` minus `target` when positive. A dependency archived without
+being `done` (dropped) stays in `nodes` but is left out of the critical path. The critical path
 follows, from the latest known `earliestFinish`, the dependency that fixed each `earliestStart`.
 Durations are calendar days.
+
+## The scope of a milestone
+
+A milestone's scope follows the dependencies on its own: every spec in it brings its `dependsOn`
+and, inside a composite, the members its item waits `after:`, transitively. A spec that enters only
+this way is marked `via: dependency` with the spec that asks for it, carries the milestone's due, is
+missing work until it is concluded, and counts in the forecast, even without citing the milestone
+([management-model.md](management-model.md) §Milestones). A dependency nobody declared is missing
+from that answer, so declare it at design time.
 
 ## The findings
 
@@ -74,7 +85,7 @@ Durations are calendar days.
 | `sp-dep-missing` | error | the id names no spec |
 | `sp-dep-self` | error | a spec depends on itself |
 | `sp-dep-cycle` | error | the graph closes a cycle; the message names the path; a narrowed `--spec` sweep reports one cycle through each swept spec, even when it shares an edge with another cycle |
-| `sp-dep-dropped` | warn | depends on a spec archived with an outcome other than `done` |
+| `sp-dep-dropped` | warn | depends on a spec archived without being `done` (an `abandoned`, or no outcome and no `merge`) |
 
 ## What it does not replace
 

@@ -167,7 +167,7 @@ it deliberately did not close, each with the command that closes it.
 
 | Front | Align | Verifier |
 | --- | --- | --- |
-| `/docs/` | `/quenching-align knowledge` | `knowledge_read(verb="validate", bundle=<knowledge-dir>)` — exit 0 **and** no `dir-no-index` / `index-broken-link` / `index-orphan` (they are WARN; read the findings) |
+| `/docs/` | `/quenching-align knowledge` | `.agents/quenching/bin/cq knowledge validate <knowledge-dir>` — exit 0 **and** no `dir-no-index` / `index-broken-link` / `index-orphan` (they are WARN; read the findings) |
 | `.agents/` + bridge | `/quenching-align components` | `components_read(verb="lint")` + `components_read(verb="doctor")`, `components_write(verb="migrate")` reporting `conformant: true` (empty plan) and `components_write(verb="bridge", check=true)` exit 0, plus `components_write(verb="registry_reindex")` reporting `changed: false` for the zone |
 | every other front | `/quenching-align <front>` | the front's `<front>_read(verb="doctor")`, as its `align.md` step 1 names it |
 

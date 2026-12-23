@@ -107,6 +107,20 @@ class TheAction(unittest.TestCase):
             self.assertIsNone(action_of(cmd, ns(value=None, clear=False)), cmd)
         self.assertEqual("scope", action_of("area", ns(value=None, clear=False, infer=True)))
 
+    def test_the_order_verb_always_asks_the_role_of_prioritizing(self):
+        self.assertEqual("prioritize", action_of("milestone-order", ns(ids="b,a")))
+        self.assertIn("milestone-order", roles.OVERRIDE_VERBS)
+
+    def test_effort_is_an_assignment_to_write_or_clear_and_nothing_to_read(self):
+        def effort(**given):
+            return action_of("effort", ns(**{"agent": None, "decide": None, "review": None,
+                                             "act": None, "clear": False, **given}))
+
+        for given in ({"agent": "5"}, {"decide": "5"}, {"review": "0"}, {"act": "5"},
+                      {"clear": True}):
+            self.assertEqual("assign", effort(**given), given)
+        self.assertIsNone(effort())
+
     def test_capture_and_the_unguarded(self):
         self.assertEqual("capture", action_of("new", ns(name="x")))
         for cmd in ("task", "section", "promote", "tags", "assignee", "list", "status", None):
@@ -116,6 +130,15 @@ class TheAction(unittest.TestCase):
         self.assertEqual({"new", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
+
+    def test_every_portal_write_names_an_action_and_the_action_covers_it(self):
+        self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
+        self.assertEqual(("prioritize", "capture"),
+                         (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+        for route, action in roles.PORTAL_ACTIONS.items():
+            with self.subTest(route=route):
+                self.assertIn(action, ACTIONS)
+                self.assertIn(f"portal {route}", roles.COVERS[action])
 
 
 class TheAgentRun(unittest.TestCase):
@@ -275,7 +298,7 @@ class TheFeed(GitStoreFixture):
 
 class TheChokePoint(GitStoreFixture):
     """Every guarded write passes `cli.main`'s one check: the CLI, the MCP that runs it, and
-    the portal's own routes."""
+    the project portal's writes."""
 
     def setUp(self):
         super().setUp()
@@ -320,6 +343,28 @@ class TheChokePoint(GitStoreFixture):
         self.assertEqual((1, None), (code, obj["value"]), obj)    # absent, not refused
         code, obj, _ = self.run_cli("milestone", "1", "--json")
         self.assertEqual(0, code, obj)
+
+    def test_milestone_set_asks_the_role_of_prioritizing_and_writes_to_the_store(self):
+        code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        self.assertEqual((0, True, "2027-01-01"),
+                         (code, obj["created"], obj["milestone"]["due"]), obj)
+        code, obj, _ = self.run_cli("milestones", "--json")
+        self.assertEqual(["v1"], [m["id"] for m in obj["milestones"]])
+
+    def test_milestone_order_is_refused_out_of_role_and_writes_nothing(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            self.run_cli("milestone-set", "v1", "--due", "2027-01-01", "--json")
+        code, obj, _ = self.run_cli("milestone-order", "v1", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "prioritize"),
+                         (code, obj["code"], obj["action"]))
+        self.assertNotIn("order", self.run_cli("milestones", "--json")[1]["milestones"][0])
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("milestone-order", "v1", "--json")
+        self.assertEqual((0, [1]), (code, [r["order"] for r in obj["order"]]), obj)
 
     def test_in_role_writes_without_a_roles_block(self):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
@@ -367,6 +412,35 @@ class TheChokePoint(GitStoreFixture):
         code, obj, _ = self.run_cli("assignees", "1", "bruno", "--json")
         self.assertEqual(0, code, obj)
 
+    def test_effort_asks_the_role_of_assigning_and_reading_asks_none(self):
+        self.configure({"people": [*PEOPLE, {"id": "dora", "name": "Dora Luz",
+                                             "roles": ["reviewer"]}]})
+        fix = ("effort", "1", "--agent", "30", "--why", "w", "--json")
+        clear = ("effort", "1", "--clear", "--why", "redo", "--json")
+        code, obj, _ = self.run_cli(*fix)                               # bruno, a dev
+        self.assertEqual(0, code, obj)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "dora"}):
+            for argv in (fix, clear):
+                code, obj, _ = self.run_cli(*argv)
+                self.assertEqual((2, "sp-role-forbidden", "assign"),
+                                 (code, obj["code"], obj["action"]), obj)
+            code, obj, _ = self.run_cli("effort", "1", "--json")
+            self.assertEqual((0, 30), (code, obj["effort"]["agent"]["minutes"]), obj)
+            self.assertNotIn("roles", obj)
+        code, obj, _ = self.run_cli(*clear)
+        self.assertEqual((0, None), (code, obj["effort"]["agent"]["minutes"]), obj)
+
+    def test_effort_writes_nothing_under_a_policy_that_could_not_be_read(self):
+        from quenching.specs import config as config_mod
+        unread = {"code": "sp-git-config-unread", "exit": 2, "message": "the policy was not read"}
+        real = config_mod.load_config
+        with mock.patch.object(config_mod, "load_config",
+                               lambda root: {**real(root), "configUnread": unread}):
+            code, obj, _ = self.run_cli("effort", "1", "--agent", "30", "--why", "w", "--json")
+        self.assertEqual((2, unread["code"]), (code, obj["code"]), obj)
+        code, obj, _ = self.run_cli("effort", "1", "--json")
+        self.assertIsNone(obj["effort"]["agent"]["minutes"], obj)
+
     def test_the_mcp_carries_the_override(self):
         from quenching.specs import mcp as specs_mcp
         payload, failed = specs_mcp.call_tool("specs_record", {
@@ -384,16 +458,18 @@ class TheChokePoint(GitStoreFixture):
         self.assertTrue({"as_role", "reason"} <= set(props["inputSchema"]["properties"]))
 
     def test_the_portal_refuses_a_reorder_out_of_role(self):
-        from quenching.specs import portal as portal_mod
-        portal = portal_mod.Portal(self.path, "t0ken", False, "127.0.0.1", 4321)
+        from quenching.portal import server as srv
+        from quenching.portal.panels import tarefas
+        from quenching.specs import store_loan
+        portal = srv.Portal(self.path, "t0ken", lender=store_loan, port=4321,
+                            panels=[tarefas.Tarefas(loan=store_loan)])
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
         with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
-            status, _, body = portal.handle("POST", "/api/reorder", headers,
-                                            json.dumps({"order": [1]}).encode())
+            status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers,
+                                            json.dumps({"spec": 1, "before": 1, "version": ""}).encode())
         self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
         self.assertIsNone(self.priority())
-
 
 class TheReadVerb(unittest.TestCase):
     """`cq specs roles`: the policy and what the current actor may do, in the contract."""

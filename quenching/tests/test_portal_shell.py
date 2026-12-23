@@ -1,0 +1,161 @@
+"""The project portal's static shell (`quenching/assets/portal/shell/`, spec 2691): the vendored libraries match
+their pinned sha256, and the page keeps the CSP's promises (no inline script or style, no other origin, no
+`innerHTML`) in pt-BR."""
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common import brand
+from quenching.portal import server as srv
+
+SHELL = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell"
+OWN_JS = sorted(p for p in SHELL.rglob("*.js") if "vendor" not in p.parts)
+
+
+class Vendor(unittest.TestCase):
+    def setUp(self):
+        self.manifest = json.loads((SHELL / "vendor" / "manifest.json").read_text("utf-8"))
+
+    def test_every_vendored_file_matches_its_pinned_sha256(self):
+        for entry in self.manifest["files"]:
+            with self.subTest(file=entry["file"]):
+                data = (SHELL / "vendor" / entry["file"]).read_bytes()
+                self.assertEqual(hashlib.sha256(data).hexdigest(), entry["sha256"])
+
+    def test_the_manifest_names_every_vendored_file_and_its_version(self):
+        on_disk = {p.name for p in (SHELL / "vendor").iterdir()} - {"manifest.json"}
+        self.assertEqual(on_disk, {e["file"] for e in self.manifest["files"]})
+        versions = {e["file"]: e["version"] for e in self.manifest["files"]}
+        self.assertEqual(versions["htm-preact-standalone.module.js"], "3.1.1")
+
+    def test_each_library_ships_its_licence_and_no_echarts(self):
+        self.assertTrue({"htm.LICENSE", "preact.LICENSE"} <= {e["file"] for e in self.manifest["files"]})
+        self.assertFalse(any("echarts" in e["file"] for e in self.manifest["files"]))
+
+
+class Page(unittest.TestCase):
+    def test_the_page_is_pt_br_with_no_inline_script_or_style_and_no_other_origin(self):
+        page = (SHELL / "index.html").read_text("utf-8")
+        self.assertIn('<html lang="pt-BR">', page)
+        self.assertIsNone(re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page))
+        self.assertNotIn("<style", page)
+        self.assertNotIn("style=", page)
+        self.assertIsNone(re.search(r"(src|href)=\"(https?:)?//", page))
+        self.assertNotIn("echarts", page)
+
+    def test_the_modules_build_no_markup_from_strings_and_load_nothing_remote(self):
+        self.assertTrue(OWN_JS)
+        for path in OWN_JS:
+            text = path.read_text("utf-8")
+            with self.subTest(file=path.name):
+                for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "dangerouslySetInnerHTML",
+                               "document.write", "eval(", "new Function"):
+                    self.assertNotIn(banned, text)
+                self.assertIsNone(re.search(r"from \"(https?:)?//", text))
+
+    def test_the_kit_imports_the_pinned_vendor_and_the_screens_import_only_the_kit_and_their_own_folder(self):
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        self.assertIn('from "/static/vendor/htm-preact-standalone.module.js"', kit)
+        for screen in (SHELL / "screens").rglob("*.js"):
+            owner = screen.relative_to(SHELL / "screens").parts[0].removesuffix(".js")
+            with self.subTest(screen=str(screen.relative_to(SHELL))):
+                imports = set(re.findall(r'from "([^"]+)"', screen.read_text("utf-8")))
+                self.assertIn("/static/js/kit.js", imports)
+                for path in imports - {"/static/js/kit.js"}:
+                    self.assertTrue(path.startswith(f"/static/screens/{owner}/"), path)
+
+    def test_the_tarefas_screen_routes_its_views_and_talks_only_to_its_panel(self):
+        text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "tarefas.js",
+                                                     *(SHELL / "screens" / "tarefas").glob("*.js")])
+        self.assertIn('const BASE = "/api/panels/tarefas"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
+        for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
+            self.assertIn(view, text)
+        for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):
+            self.assertIn(f"write({write}", text)
+
+    def test_the_portfolio_screen_talks_only_to_its_panel_and_writes_milestones_and_links(self):
+        text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "portfolio.js",
+                                                     *(SHELL / "screens" / "portfolio").glob("*.js")])
+        self.assertIn('const BASE = "/api/panels/portfolio"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
+        for view in ('"portfolio"', '"gantt"', '"marcos"'):
+            self.assertIn(view, text)
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
+                      '"epic-team"', '"rank"'):
+            self.assertIn(write, text)
+
+    def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
+        texts = {p.name: p.read_text("utf-8") for p in OWN_JS}
+        for name, text in texts.items():
+            with self.subTest(file=name):
+                self.assertIsNone(re.search(r"style=(\"|'|\$\{[`\"'])", text))
+        self.assertIn("style=${{", texts["gantt.js"])
+        self.assertIn("style=${{", texts["kit.js"])
+
+    def test_the_brand_replaces_the_default_tokens_after_the_portals_own_sheet(self):
+        page = (SHELL / "index.html").read_text("utf-8")
+        self.assertLess(page.index('href="/static/portal.css"'), page.index('href="/brand/brand.css"'))
+        tokens = set(re.findall(r"(--[a-z-]+):", (SHELL / "portal.css").read_text("utf-8")))
+        self.assertLessEqual(set(re.findall(r"(--[a-z-]+):", brand.css("#2456d6"))), tokens)
+
+    def test_every_entry_of_the_navigation_has_an_icon_of_the_set(self):
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        icons = set(re.findall(r"^  ([a-z]+): \"M", kit, re.M))
+        for panel in srv.Portal("/tmp", "t").panels:
+            for link in panel.describe()["links"]:
+                self.assertIn(link["icon"], icons, panel.id)
+
+    def test_the_text_of_each_theme_reads_over_its_surfaces(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        light = dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-f]{6});", sheet[:sheet.index(':root[data-theme="dark"]')]))
+        dark = {**light, **dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-f]{6});",
+                                           sheet[sheet.index(':root[data-theme="dark"]'):sheet.index("* {")]))}
+        pairs = [("--text", s) for s in ("--bg", "--surface", "--surface-2", "--sunken")]
+        pairs += [("--muted", s) for s in ("--bg", "--surface", "--surface-2")]
+        pairs += [(f"--{t}-fg", f"--{t}-bg") for t in ("ok", "attention", "critical")]
+        pairs += [("--on-primary", "--primary"), ("--on-accent-soft", "--accent-soft"), ("--accent-ink", "--surface"),
+                  ("--on-pressed", "--pressed"), ("--chrome-text", "--chrome"), ("--chrome-muted", "--chrome-field"),
+                  ("--chrome-faint", "--chrome"), ("--on-accent-chrome", "--accent-chrome")]
+        for theme, tokens in (("light", light), ("dark", dark)):
+            for ink, under in pairs:
+                with self.subTest(theme=theme, ink=ink, under=under):
+                    self.assertGreaterEqual(brand.contrast(tokens[ink], tokens[under]), 4.5)
+
+    def test_the_markdown_renderer_keeps_only_safe_links(self):
+        text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
+        self.assertIn("export function safeHref", text)
+        self.assertIn("same-origin.invalid", text)
+
+    def test_every_shipped_panel_has_its_screen(self):
+        portal = srv.Portal("/tmp", "t")
+        for panel in portal.panels:
+            if panel.screen:
+                with self.subTest(panel=panel.id):
+                    self.assertTrue((SHELL / "screens" / f"{panel.id}.js").is_file())
+
+    def test_the_shipped_assets_resolve_beside_bin(self):
+        self.assertEqual(srv.assets_dir().resolve(), SHELL.resolve())
+
+    def test_the_shell_drops_the_assistant_and_names_the_sections_in_pt_br(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertNotIn("assistant", shell.lower())
+        for title in ("Início", "Specs", "Suporte"):
+            self.assertIn(title, shell)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_every_module_parses(self):
+        for path in OWN_JS:
+            with self.subTest(file=path.name):
+                run = subprocess.run(["node", "--input-type=module", "--check"], input=path.read_text("utf-8"),
+                                     capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(run.returncode, 0, run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

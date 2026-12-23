@@ -327,6 +327,14 @@ describe("a sessão", () => {
     expect(entries.get(POINTER_KEY)).toContain("cq specs status 7")
   })
 
+  it("lê a spec de uma branch tipada", async () => {
+    const root = repo("typed-pointer")
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feat/12-x\n")
+    const { host, entries } = recorder()
+    await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
+    expect(entries.get(POINTER_KEY)).toContain("spec 12 (branch feat/12-…)")
+  })
+
   it("não grava ponteiro fora de uma branch de spec", async () => {
     const root = repo("no-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")
@@ -431,6 +439,35 @@ describe("o registro", () => {
     }
     await register(ctx, environment())
     expect(seen).toEqual(["permission.evaluate", "shell.create.before", "tool.execute.before", "session.compaction"])
+  })
+})
+
+describe("a promoção seletiva", () => {
+  // sob `selective` o guard do OpenCode não roda git: o PR para a primária pelo shell segue negado
+  const flow = { integrationBranch: "develop", releaseBranch: "main" }
+  const judged = (git: Record<string, unknown>, command: string) =>
+    verdict(judgeShell(environment(), command, repo(`selective-${Object.keys(git).length}-${command.length}`, { git })))
+
+  it("nega o PR para a primária pelo shell e aponta o cq", () => {
+    for (const command of ["gh pr create --base main --title t", "az repos pr create --target-branch refs/heads/main"]) {
+      const out = judged({ ...flow, promotion: "selective" }, command)
+      expect(out.decision, command).toBe("deny")
+      expect(out.text).toContain("cq git promotion-branch")
+      expect(out.text).toContain("cq git pr create")
+    }
+  })
+
+  it("sem a chave a mensagem é a de hoje, e o PR para a integração passa", () => {
+    expect(judged(flow, "gh pr create --base main").text).toContain("only `/quenching-git promote`")
+    expect(judged({ ...flow, promotion: "selective" }, "gh pr create --base develop").decision).toBe("allow")
+  })
+
+  it("nomeia a head declarada no comando, não o checkout", () => {
+    for (const command of ["gh pr create --base main --head develop", "az repos pr create -t main --source-branch=refs/heads/develop"]) {
+      const out = judged({ ...flow, promotion: "selective" }, command)
+      expect(out.decision, command).toBe("deny")
+      expect(out.text).toContain("a PR from `develop`")
+    }
   })
 })
 

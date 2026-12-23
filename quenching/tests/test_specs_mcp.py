@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import
@@ -133,6 +134,22 @@ class Arguments(unittest.TestCase):
         self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": ["Problem", "Tasks"]}),
                          ["section", "1", "Problem,Tasks"])
 
+    def test_section_headings_json_string_is_read_as_the_list(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": '["Problem", "Tasks"]'}),
+                         ["section", "1", "Problem,Tasks"])
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": '["Problem"]'}),
+                         ["section", "1", "Problem"])
+
+    def test_section_headings_json_string_keeps_the_list_refusals(self):
+        for headings in ('["A,B"]', '["Problem", "--write"]', '[1.5]', '[]'):
+            payload, failed = mcp.call_tool("specs_section", {"spec": 1, "headings": headings}, "/x")
+            self.assertTrue(failed, headings)
+            self.assertEqual(payload["code"], "mcp-bad-arguments", headings)
+
+    def test_section_headings_non_list_bracket_string_stays_a_single_heading(self):
+        self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "headings": "[abc"}),
+                         ["section", "1", "[abc"])
+
     def test_section_heading_singular_is_the_headings_string(self):
         self.assertEqual(TOOLS_BUILD("specs_section", {"spec": 1, "heading": "Problem"}),
                          ["section", "1", "Problem"])
@@ -163,6 +180,14 @@ class Tools(unittest.TestCase):
         payload, failed = mcp.call_tool(name, args or {}, self.tmp)
         return payload, failed
 
+    def test_a_read_is_an_error_only_above_findings(self):
+        for code, expected in ((1, False), (2, True)):
+            answer = (code, {"ok": False, "findings": []}, "")
+            with self.subTest(code), mock.patch.object(mcp, "run_core", return_value=answer):
+                payload, failed = self.call("specs_status", {"spec": 1})
+                self.assertIs(failed, expected)
+                self.assertFalse(payload["ok"])
+
     def test_list_pages_with_a_next_offset(self):
         payload, failed = self.call("specs_list", {"limit": 3})
         self.assertFalse(failed)
@@ -175,6 +200,28 @@ class Tools(unittest.TestCase):
         self.assertFalse(failed)
         self.assertEqual(payload["id"], 1)
         self.assertNotIn("Something.", json.dumps(payload))
+
+    def test_status_fields_returns_only_the_asked_paths(self):
+        payload, failed = self.call("specs_status", {"spec": 1, "fields": ["tasks.checked"]})
+        self.assertFalse(failed, payload)
+        self.assertEqual(payload, {"id": 1, "tasks.checked": 1})
+        payload, failed = self.call("specs_status", {"specs": [1, 42], "fields": ["stage"]})
+        self.assertFalse(failed, payload)
+        self.assertEqual([sorted(row) for row in payload["specs"]],
+                         [["id", "stage"], ["found", "id"]])
+        for bad in ("stage", [], ["--help"]):
+            payload, failed = self.call("specs_status", {"spec": 1, "fields": bad})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), bad)
+
+    def test_show_refuses_a_section_argument_with_the_section_call_ready(self):
+        for key in ("section", "sections", "heading", "headings"):
+            payload, failed = self.call("specs_show", {"spec": 1, key: "Design"})
+            self.assertTrue(failed, key)
+            self.assertEqual("mcp-bad-arguments", payload["code"])
+            self.assertIn('specs_read(verb="section", spec=1, headings=["Design"])',
+                          payload["message"], key)
+        payload, _ = self.call("specs_show", {"spec": 1, "sections": ["Design", "Tasks"]})
+        self.assertIn('headings=["Design", "Tasks"]', payload["message"])
 
     def test_show_returns_the_map_or_only_the_named_task(self):
         payload, _ = self.call("specs_show", {"spec": 1})
@@ -288,6 +335,17 @@ class Writes(unittest.TestCase):
         shown, _ = mcp.call_tool("specs_show", {"spec": 1, "tasks": ["1.2"]}, self.tmp)
         self.assertTrue(shown["tasks"][0]["checked"])
 
+    def test_task_reads_sha_as_commit_and_refuses_the_two_when_they_differ(self):
+        check = {"spec": 1, "action": "check", "task": "1.2"}
+        payload, failed, _ = self.call("specs_task", {**check, "sha": "abc1234", "commit": "def5678"})
+        self.assertTrue(failed)
+        self.assertEqual("mcp-bad-arguments", payload["code"])
+        payload, failed, _ = self.call("specs_task", {**check, "sha": "abc1234"})
+        self.assertFalse(failed, payload)
+        status, _ = mcp.call_tool("specs_status", {"spec": 1}, self.tmp)
+        self.assertIn("abc1234", json.dumps(status["tasks"]))
+        self.assertNotIn("sha", mcp.WRITES["specs_task"][1]["properties"])
+
     def test_sections_write_several_headings_in_one_call(self):
         payload, failed, _ = self.call("specs_section_write", {"spec": 1, "sections": [
             {"heading": "Proposal", "body": "Do the thing."},
@@ -297,6 +355,39 @@ class Writes(unittest.TestCase):
                                 self.tmp)
         self.assertIn("Do the thing.", json.dumps(read))
         self.assertIn("nothing risky", json.dumps(read))
+
+    def test_link_add_members_links_several_in_one_call_and_resolves_after(self):
+        for title in ("Beta", "Gamma", "Delta"):
+            self.backend.create_spec("plans", DOC.format(title=title, problem="x"))
+        payload, failed, _ = self.call("specs_link_add", {"epic": 1, "members": [
+            {"spec": 2, "group": "Wave 1"}, {"spec": 3, "group": "Wave 1"},
+            {"spec": 4, "group": "Wave 2", "after": ["2", "S2"]}]})
+        self.assertFalse(failed, payload)
+        self.assertEqual([(m["spec"], m["label"]) for m in payload["members"]],
+                         [("2", "S1"), ("3", "S2"), ("4", "S3")])
+        text = self.backend.read_spec(1)[0]["text"]
+        self.assertIn("spec: #4 — after: S1,S2", text)
+
+    def test_link_add_members_refuses_whole_and_excludes_spec(self):
+        self.backend.create_spec("plans", DOC.format(title="Beta", problem="x"))
+        before = self.backend.read_spec(1)[0]["text"]
+        payload, failed, _ = self.call("specs_link_add", {"epic": 1, "members": [
+            {"spec": 2}, {"spec": 99}]})
+        self.assertTrue(failed, payload)
+        self.assertEqual(before, self.backend.read_spec(1)[0]["text"])
+        payload, failed, _ = self.call("specs_link_add", {"epic": 1, "spec": 2,
+                                                          "members": [{"spec": 2}]})
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+
+    def test_status_specs_returns_one_brief_row_per_spec(self):
+        payload, failed = mcp.call_tool("specs_status", {"specs": [1, 42]}, self.tmp)
+        self.assertFalse(failed, payload)
+        first, missing = payload["specs"]
+        self.assertEqual((first["id"], first["stage"], missing), (1, first["stage"],
+                                                                  {"id": "42", "found": False}))
+        self.assertNotIn("sections", first)
+        payload, failed = mcp.call_tool("specs_status", {"specs": [1], "spec": 1}, self.tmp)
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
 
     def test_a_repeated_heading_in_sections_writes_none_of_them(self):
         payload, failed, _ = self.call("specs_section_write", {"spec": 1, "sections": [

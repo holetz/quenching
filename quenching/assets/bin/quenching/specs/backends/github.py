@@ -3,6 +3,7 @@
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -15,7 +16,7 @@ from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.remote import github_slug, is_github, normalize_remote, remote_host, without_credentials
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
-from quenching.common.leak import guard_store_write
+from quenching.common.leak import guard_store_write, shown_error
 from quenching.specs.backends.azure import azure_predecessor_ids
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            read_only_refusal, transport_read_only)
@@ -233,7 +234,7 @@ def _gh_said(stdout: str, stderr: str) -> str:
         detail = ""
     if detail and detail.lower() not in head.lower():
         head = f"{head} — {detail}" if head else detail
-    return without_credentials(head) or "gh failed without saying why"
+    return shown_error(head) or "gh failed without saying why"
 
 
 def gh_refusal(action: str, code: int, stdout: str, stderr: str, attempts: int = 1) -> dict:
@@ -335,7 +336,22 @@ def empty_listing_refusal(action: str, pages, open_issues: int | None = None) ->
     }
 
 
-def short_listing_refusal(action: str, pages, open_issues: int | None) -> dict | None:
+def _closed_recently(issue: dict, now: float) -> bool:
+    """A closed non-PR issue whose `closed_at` lies within `GH_CACHE_TTL_S` of `now`."""
+    if issue.get("state") != "closed":
+        return False
+    stamp = issue.get("closed_at")
+    if not isinstance(stamp, str):
+        return False
+    try:
+        closed = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return False
+    return 0 <= now - closed <= GH_CACHE_TTL_S
+
+
+def short_listing_refusal(action: str, pages, open_issues: int | None,
+                          now: float | None = None) -> dict | None:
     """The exit-2 refusal for a full listing that holds FEWER open issues than the repository
     reports open — proof of truncation, where zero specs is only suspicion.
 
@@ -350,6 +366,14 @@ def short_listing_refusal(action: str, pages, open_issues: int | None) -> dict |
                if isinstance(issue, dict) and "pull_request" not in issue
                and issue.get("state") == "open")
     if seen >= open_issues:
+        return None
+    # The counter lags a close by minutes while the REST listing already shows the issue
+    # closed: issues closed within the cache window explain that much of the shortfall.
+    now = time.time() if now is None else now
+    recent = sum(1 for page in pages for issue in (page or [])
+                 if isinstance(issue, dict) and "pull_request" not in issue
+                 and _closed_recently(issue, now))
+    if seen + recent >= open_issues:
         return None
     return {
         "code": "sp-gh-short-listing", "exit": 2, "action": action, "observed": seen,
@@ -483,7 +507,7 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
     if "github" in declared:
         return declared["github"]["repository"], None, {}
     remote = _git(cwd, "remote", "get-url", "origin").strip()
-    shown = without_credentials(remote)
+    shown = shown_error(remote)     # a local origin under the home is shortened too
     normalized_remote = normalize_github_remote(remote)
     unproven = bool(remote) and not is_github(remote)
     cached = {} if unproven else github_cache_read(normalized_remote)
@@ -641,7 +665,7 @@ class GitHubBackend(SpecBackend):
                  milestones: dict[str, int] | None = None) -> None:
         self.repo = repo
         # `{milestone id: milestone number}` of `specs.milestones[].handles.github` (spec 753):
-        # a spec's `milestone:` that maps here rides every write's PATCH. Affirmation only — an
+        # a spec's declared milestone that maps here rides every write's PATCH. Affirmation only — an
         # unmapped or absent key sends nothing, so a milestone set on the issue by hand stays.
         self.milestones = milestones or {}
         self.cwd = cwd

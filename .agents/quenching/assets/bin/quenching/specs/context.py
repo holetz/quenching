@@ -17,25 +17,26 @@ import json
 
 CHARS_PER_TOKEN = 4
 DEFAULT_BUDGET, MIN_BUDGET, MAX_BUDGET = 2000, 500, 20000
-CAPS = {"demand": 10, "dues": 5, "aging": 5, "recent": 5}
+CAPS = {"demand": 10, "dues": 5, "aging": 5, "overAge": 5, "recent": 5}
 # The lists the cut shortens, least needed first: a path into the payload, then a label.
 CUT_ORDER = (("activity", "recent"), ("demand", "items"), ("risks", "aging", "items"),
-             ("risks", "dues", "items"), ("teams", "items"))
+             ("risks", "overAge", "items"), ("risks", "dues", "items"), ("teams", "items"))
 CONFIRM = "propose-then-confirm"
 # What a chat may call through the grouped MCP tools: reads at will, writes only after the human
 # confirmed the proposal. Every write goes through the role guard of `cli.main`.
 CHAT_TOOLS = {
     "read": ["context", "status", "list", "rank", "flow", "forecast", "activity",
-             "milestones", "areas", "people", "teams", "whoami", "roles",
+             "milestones", "okrs", "projects", "areas", "people", "teams", "whoami", "roles",
              "epic_progress", "section"],
     "write": ["create", "record", "team", "area", "owner", "assignees",
-              "milestone", "service", "due", "discover"],
+              "milestone", "milestone_order", "project_set", "service", "due", "effort", "discover"],
     "confirm": CONFIRM,
 }
 DEMAND_KEYS = ("rank", "tier", "id", "title", "stage", "classOfService", "due", "wsjf", "team",
                "reason")
 DUE_KEYS = ("id", "title", "due", "p85", "probabilityByDue", "risk")
 AGING_KEYS = ("id", "title", "ageDays", "sleDays", "flag")
+OVER_AGE_KEYS = ("id", "title", "waitDays", "decision", "decided")
 RECENT_KEYS = ("at", "spec", "kind", "actor")
 AGING_FLAGS = ("over-sle", "near-sle")
 SAFE_RISKS = ("on-track",)
@@ -135,6 +136,17 @@ def aging_alerts(rows: list[dict], sle_status: str, cap: int = CAPS["aging"]) ->
     """The aging WIP rows flagged over or near the SLE, oldest first."""
     flagged = [pick(r, AGING_KEYS) for r in rows if r.get("flag") in AGING_FLAGS]
     return listed(flagged, cap, status=sle_status)
+
+
+def integration_risks(alert: dict, cap: int = CAPS["overAge"]) -> dict:
+    """`forecast.integration_alert` as risks: `overAge` listed oldest first, `nextRelease` and
+    `releaseDue` as they are; nothing when `specs.release` declares neither key."""
+    out = dict(alert)
+    if "overAge" in alert:
+        over = alert["overAge"]
+        out["overAge"] = listed([pick(r, OVER_AGE_KEYS) for r in over["specs"]], cap,
+                                maxAgeDays=over["maxAgeDays"])
+    return out
 
 
 def expedite_wip(services: list[tuple], limit: int) -> dict:

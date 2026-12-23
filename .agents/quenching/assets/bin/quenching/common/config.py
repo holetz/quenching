@@ -14,7 +14,7 @@ from quenching.common.git import _git, remember_remote_url, remembered_remote_ur
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import read_text, write_text
+from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
 from quenching.common.paths import native_path
 
 
@@ -106,7 +106,8 @@ class ConfigProvider(Protocol):
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
-    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read.
+    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read,
+    plus `duplicateKeys` where the provider can tell a key was declared twice.
     A provider only changes the origin of the document; the merge with the user layer, the legacy
     refusal and the meaning of every namespace stay in `load_config` and in each front.
     """
@@ -129,7 +130,7 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj = json.loads(read_text(path) or "")
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
         except json.JSONDecodeError as exc:
             info["unparseable"] = str(exc)
             return None, info
@@ -289,6 +290,27 @@ class GitFlowRefusal(Exception):
         self.err = err
 
 
+def _declaring_file(cfg: dict) -> str:
+    """The file that declares `shared.git`: the repository's, else the user layer's."""
+    path = cfg.get("path") or CONFIG_FILE
+    user = cfg.get("userConfig") or {}
+    if "git" not in (user.get("keys") or {}).get("shared", ()):
+        return path
+    try:
+        own = "git" in json.loads(read_text(path) or "")["shared"]
+    except (ValueError, KeyError, TypeError):
+        own = False
+    return path if own else user["path"]
+
+
+def _invalid_value(cfg: dict, key: str, expected: str, value) -> GitFlowRefusal:
+    key, path = f"shared.git.{key}", _declaring_file(cfg)
+    return GitFlowRefusal({
+        "code": "git-config-value-invalid", "exit": 2, "key": key, "expected": expected,
+        "config": path, "message": f"{path}: `{key}` must be {expected}, not {json.dumps(value)}",
+        "remedy": f"fix `{key}` in {path}, or remove it for the default"})
+
+
 def declared_flow(cfg: dict) -> tuple[str | None, str | None]:
     """`(integrationBranch, releaseBranch)` declared under `shared.git`, each `None` when absent."""
     shared = cfg.get("shared") if isinstance(cfg, dict) else None
@@ -301,6 +323,82 @@ def declared_flow(cfg: dict) -> tuple[str | None, str | None]:
         return value.strip() if isinstance(value, str) and value.strip() else None
 
     return pick("integrationBranch"), pick("releaseBranch")
+
+
+PROMOTIONS = ("merge", "selective")
+
+
+def _git_block(cfg: dict) -> dict:
+    shared = cfg.get("shared") if isinstance(cfg, dict) else None
+    block = shared.get("git") if isinstance(shared, dict) else None
+    return block if isinstance(block, dict) else {}
+
+
+def declared_promotion(cfg: dict) -> str:
+    """`shared.git.promotion`, `merge` when absent, null or blank; any other value outside
+    `PROMOTIONS` raises `GitFlowRefusal` (`git-config-value-invalid`)."""
+    value = _git_block(cfg).get("promotion")
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "merge"
+    if not isinstance(value, str) or value.strip() not in PROMOTIONS:
+        raise _invalid_value(cfg, "promotion", "the text `merge` or `selective`", value)
+    return value.strip()
+
+
+def check_flow_branches(cfg: dict) -> None:
+    """Raise `GitFlowRefusal` (`git-config-value-invalid`) on a `shared.git.integrationBranch` or
+    `releaseBranch` that is not text; `declared_flow` would read it as undeclared."""
+    for key in ("integrationBranch", "releaseBranch"):
+        value = _git_block(cfg).get(key)
+        if value is not None and not isinstance(value, str):
+            raise _invalid_value(cfg, key, "a branch name (text)", value)
+
+
+def declared_generated(cfg: dict) -> tuple[list[str], str | None]:
+    """`(shared.git.generated globs, shared.git.regenerate command or None)`."""
+    block = _git_block(cfg)
+    globs = block.get("generated")
+    globs = [g.strip() for g in globs if isinstance(g, str) and g.strip()] \
+        if isinstance(globs, list) else []
+    command = block.get("regenerate")
+    return globs, (command.strip() if isinstance(command, str) and command.strip() else None)
+
+
+def declared_hotfix_preflight(cfg: dict) -> tuple[list[dict], list[str]]:
+    """`shared.git.hotfix.preflight` as `([{paths, run}], malformed)`: an entry that cannot judge
+    is named in `malformed`, never dropped in silence."""
+    key = "shared.git.hotfix"
+    block = _git_block(cfg).get("hotfix")
+    if block is None:
+        return [], []
+    listed = block.get("preflight", []) if isinstance(block, dict) else None
+    if not isinstance(listed, list):
+        return [], [f"{key} is not an object with a `preflight` list"]
+    entries, malformed = [], []
+    for index, item in enumerate(listed):
+        paths = item.get("paths") if isinstance(item, dict) else None
+        run = item.get("run") if isinstance(item, dict) else None
+        if (isinstance(paths, list) and paths and all(isinstance(g, str) and g.strip() for g in paths)
+                and isinstance(run, str) and run.strip()):
+            entries.append({"paths": [g.strip() for g in paths], "run": run.strip()})
+        else:
+            malformed.append(f"{key}.preflight[{index}] needs `paths` (globs) and `run` (a command)")
+    return entries, malformed
+
+
+def resolve_promotion(cfg: dict, flow: dict) -> str:
+    """The promotion mode under the resolved `flow`; `selective` under trunk raises
+    `GitFlowRefusal` (`git-promotion-needs-integration`)."""
+    promotion = declared_promotion(cfg)
+    if promotion == "selective" and flow.get("flow") != "integration":
+        raise GitFlowRefusal({
+            "code": "git-promotion-needs-integration", "exit": 2,
+            "base": flow.get("base"), "releaseBranch": flow.get("releaseBranch"),
+            "message": "shared.git.promotion is `selective`, which needs the integration flow; "
+                       "shared.git.integrationBranch is not declared",
+            "remedy": "declare shared.git.integrationBranch, or drop shared.git.promotion "
+                      "(the trunk flow has nothing to promote)"})
+    return promotion
 
 
 def _branch_chain(origin_head: str | None, init_default: str | None) -> str:
@@ -316,8 +414,10 @@ def resolve_flow(cfg: dict, origin_head: str | None, init_default: str | None,
     Integration: the base is the declared integration branch and the primary is `releaseBranch`,
     else the same chain. A primary equal to the integration branch, or an integration branch
     `origin` does not carry (`integration_exists is False`), raises `GitFlowRefusal`;
-    `None` means the caller could not tell and refuses nothing.
+    `None` means the caller could not tell and refuses nothing. A branch key that is not text
+    raises it too.
     """
+    check_flow_branches(cfg)
     integration, release = declared_flow(cfg)
     primary = release or _branch_chain(origin_head, init_default)
     if not integration:
@@ -396,7 +496,7 @@ def _load_user_layer() -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out
@@ -424,7 +524,7 @@ def _load_local_layer(repo_root: str) -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out
@@ -433,6 +533,19 @@ def _load_local_layer(repo_root: str) -> dict:
         return out
     out["namespaces"] = {k: v for k, v in obj.items() if k in NAMESPACES and isinstance(v, dict)}
     out["ignoredKeys"] = sorted(k for k in obj if k not in out["namespaces"])
+    return out
+
+
+def layer_warnings(repo_root: str) -> list[str]:
+    """One warning for each of the user and local layer files that cannot be read or declares a
+    key twice."""
+    out = []
+    for layer in (_load_user_layer(), _load_local_layer(repo_root)):
+        if layer["unparseable"]:
+            out.append(f"{layer['path']} cannot be read, so nothing in it applies: "
+                       f"{layer['unparseable']}")
+        elif layer.get("duplicateKeys"):
+            out.append(duplicate_keys_message(layer["path"], layer["duplicateKeys"]))
     return out
 
 

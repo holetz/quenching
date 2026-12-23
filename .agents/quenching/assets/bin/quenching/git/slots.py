@@ -28,8 +28,10 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
+from quenching.common.links import _linked_part
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
+from quenching.git import liveness
 from quenching.git.audit import SAFE, _branch_ok, _commit, _reflog, _run, _strip_remote
 from quenching.git.ignored import (_is_link, classify, declared_regenerable, ignored_entries,
                                    undeclared)
@@ -306,15 +308,16 @@ def _lock_of(cwd: str, path: str) -> tuple[bool, str | None]:
     return tree is not None, tree["locked"] if tree else None
 
 
-def _claim(cwd: str, path: str, locked: str | None, reason: str) -> bool:
+def _claim(cwd: str, path: str, locked: str | None, reason: str, keep=None) -> bool:
     """Swap the lock `locked` the caller saw on `path` for `reason`, or lock a legacy unlocked
     slot. The unlock-then-lock pair is not atomic in git, so it runs under the pool's file mutex
     and only while the lock is still the one seen: a taker with a stale view never unlocks the
-    lock another taker just put there. The reason is read back after the lock."""
+    lock another taker just put there. The reason is read back after the lock. `keep`, asked
+    under the mutex, leaves the lock where it is when it answers true."""
     try:
         with _creation_lock(cwd):
             registered, current = _lock_of(cwd, path)
-            if not registered or current != locked:
+            if not registered or current != locked or (keep and keep()):
                 return False
             if current is not None and not _unlock(cwd, path):
                 return False
@@ -368,12 +371,16 @@ def _merged_holder(cwd: str, slot: dict, base_sha: str | None) -> bool:
     return _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0
 
 
+BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and it could not be regenerated: "
+                     "run `cq deploy --write` in the slot before anything that needs the bootstrap")
+
+
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller: a free clean one, else a new one under the cap, else a held
-    one whose branch is merged, whose tree is clean, which holds no ignored content `release`
-    would refuse on, and where no process runs (released first; without `/proc` the process check
-    is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
+    one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
+    merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
+    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
     (`slot["handoff"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
@@ -422,8 +429,10 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 and _ignored_left(slot["path"], view["primary"]) == [] \
                 and not processes_in(slot["path"]):
             # Swap the merged holder's lock for the caller's only while it is still the one seen;
-            # a second session racing here loses at `_claim`, never both win.
-            if _claim(cwd, slot["path"], slot["locked"], reason):
+            # a second session racing here loses at `_claim`, never both win. A live session still
+            # finishing its spec keeps the slot: its next commit would land on the new branch.
+            if _claim(cwd, slot["path"], slot["locked"], reason,
+                      keep=lambda: holder_state(slot["holder"]) == liveness.LIVE):
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
                 # The previous spec's handoff goes to the primary checkout, never left for the
@@ -436,11 +445,66 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     return None, False, failure
 
 
+def holder_state(holder: dict | None) -> str | None:
+    """`liveness.judge` of the session a lock records; None when it records none."""
+    if not holder or holder.get("session") in (None, "", NONE):
+        return None
+    return liveness.judge(holder, RECENT_LOCK_MINUTES, _lock_is_recent)
+
+
 def _holders(view: dict) -> list[dict]:
-    return [{"slot": s["n"], "path": s["path"], "branch": s["branch"],
-             **(s["holder"] or {"lock": s["locked"]}),
-             "release": shell_line(["cq", "git", "worktree", "release", "--path", s["path"]])}
-            for s in view["slots"] if s["state"] == "held"]
+    """The held slots, as a full pool reports them. A live session's carries no `release`: a
+    command ready to paste is one somebody pastes."""
+    rows = []
+    for slot in view["slots"]:
+        if slot["state"] != "held":
+            continue
+        row = {"slot": slot["n"], "path": slot["path"], "branch": slot["branch"],
+               **(slot["holder"] or {"lock": slot["locked"]})}
+        if holder_state(slot["holder"]) != liveness.LIVE:
+            row["release"] = shell_line(["cq", "git", "worktree", "release", "--path",
+                                         slot["path"]])
+        rows.append(row)
+    return rows
+
+
+def holder_specs(cwd: str, ids: list[str]) -> dict[str, dict]:
+    """`{id: info}` of the holder specs the store gives; empty when it does not open or read."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import find_repo_root
+
+    try:
+        backend, err = open_backend(find_repo_root(cwd))
+        return {} if err or not ids else dict(backend.read_specs(ids))
+    except Exception:  # the hint is extra: a store that fails never changes the refusal
+        return {}
+
+
+def _merged_slots(cwd: str, view: dict, base_sha: str | None) -> list[int]:
+    """The held slots, no live session among them, whose spec is merged as far as this clone can
+    tell without asking the code host: archived, carrying a `merge` record, or its branch already
+    in the base. `reconcile` is what closes them."""
+    held = [s for s in view["slots"] if s["state"] == "held" and s["holder"]
+            and str(s["holder"].get("spec") or "").isdigit()
+            and holder_state(s["holder"]) != liveness.LIVE]
+    infos = holder_specs(cwd, [s["holder"]["spec"] for s in held]) if held else {}
+    found = []
+    for slot in held:
+        info = infos.get(slot["holder"]["spec"]) or {}
+        if info.get("phase") == "archive" or (info.get("frontmatter") or {}).get("merge") \
+                or _merged_holder(cwd, slot, base_sha):
+            found.append(slot["n"])
+    return found
+
+
+def _holder_lines(rows: list[dict]) -> list[str]:
+    """One text line per held slot of a full pool: who holds it and, unless live, the command."""
+    lines = []
+    for row in rows:
+        who = (f"spec {row['spec']}, session {row['session'] or NONE} since "
+               f"{row['date'] or 'an unknown time'}" if "spec" in row else f"lock {row['lock']}")
+        lines.append(f"slot {row['slot']}: {who} — {row.get('release') or 'a live session'}")
+    return lines
 
 
 PRIMARY_MARKER = "quenching-primary"
@@ -490,9 +554,12 @@ def open_dependencies(cwd: str, spec: str) -> list[dict]:
 
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
-    from quenching.git.worktree import _link, _link_lines, _setup, _stamp_branch
+    from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
     from quenching.git.pull import _spec_vs_head
+    from quenching.specs.backends.base import stamp_refusal
 
+    if args.spec and (locked := stamp_refusal("the `branch` record", "--spec")):
+        return refuse(locked, args.json)
     cwd = os.getcwd()
     missing = [f"--{k}" for k in ("branch", "base") if not getattr(args, k)]
     if missing:
@@ -535,6 +602,9 @@ def acquire(args) -> int:
     if refusal or base_sha is None:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
+    # after the fetch, so a clone that had not seen the integration branch yet is not refused
+    if args.spec and (unstampable := _record_refusal(cwd, args.branch)):
+        return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))
     wait = getattr(args, "wait", False)
@@ -585,13 +655,20 @@ def acquire(args) -> int:
                                   + last_error["message"]}, args.json)
     if slot is None:
         code = "git-worktree-slots-timeout" if wait else "git-worktree-slots-full"
-        holders = _holders(survey(cwd))
+        view = survey(cwd)
+        holders = _holders(view)
+        merged = _merged_slots(cwd, view, base_sha)
+        hint = (f"; a merged spec holds slot {', '.join(map(str, merged))}: `cq specs reconcile "
+                "--write` archives it and gives the slot back, and says why for one it keeps"
+                if merged else "")
         return refuse({"code": code, "max": cap["max"], "holders": holders,
                        "needsHuman": wait,
                        "message": f"all {cap['max']} slots are held"
                                   + ("; the wait timed out" if wait else "")
-                                  + " — tell the human the limit was reached; a stale lock is "
-                                    "released with the command each holder names"}, args.json)
+                                  + " — tell the human the limit was reached; a holder that "
+                                    "carries `release` is dead or unrecorded and that command "
+                                    "frees it, one without it is a live session's" + hint},
+                      args.json, details=_holder_lines(holders))
     path = slot["path"]
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:
         switch = ("switch", args.branch)
@@ -605,6 +682,7 @@ def acquire(args) -> int:
         return refuse({"code": "git-worktree-switch-failed", "path": path,
                        "message": f"git switch failed in {path}: {err.strip()}"}, args.json)
     results, link_refusal = _link(path)
+    regenerated, bootstrap_error = _regenerate_bootstrap(path) if slot.get("bootstrap") else ([], None)
     stamp = _stamp_branch(args.spec, args.base, args.branch) if args.spec else None
     setup = None if link_refusal or args.no_setup else _setup(path)
     drift = eol_drift(path)
@@ -616,9 +694,12 @@ def acquire(args) -> int:
                "lock": reason, "freed": freed,
                "handoff": slot.get("handoff", []),
                "bootstrapCleared": slot.get("bootstrap", []),
+               "bootstrapRegenerated": regenerated,
                "paths": results or [],
                "linkRefusal": link_refusal, "setup": setup, "eolDrift": drift,
                "markerRefusal": marker_refusal}
+    if bootstrap_error:
+        payload["bootstrapWarning"] = f"{BOOTSTRAP_WARNING} ({bootstrap_error})"
     if stamp:
         payload["branchRecord"] = stamp
     if (parse_reason(reason) or {}).get("session") == NONE:
@@ -630,7 +711,9 @@ def acquire(args) -> int:
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]
     human += [f"handoff moved: {h['from']} -> {h['to']}" for h in slot.get("handoff", [])]
-    human += [f"bootstrap cleared: {rel}" for rel in slot.get("bootstrap", [])]
+    human += [f"bootstrap regenerated: {rel}" for rel in regenerated]
+    if bootstrap_error:
+        human.append(f"warning: {payload['bootstrapWarning']}")
     human += _link_lines(results or [])
     if marker_refusal:
         human.append(f"primary marker not written: {marker_refusal}")
@@ -737,7 +820,7 @@ def _clear_bootstrap(path: str) -> list[str]:
     cleared = []
     for rel in FILES:
         target = os.path.join(path, *rel.split("/"))
-        if os.path.isfile(target) and not _is_link(target):
+        if os.path.isfile(target) and not _linked_part(path, rel):
             os.remove(target)
             cleared.append(rel)
     folder = os.path.join(path, *DIR.split("/"))
@@ -746,12 +829,28 @@ def _clear_bootstrap(path: str) -> list[str]:
     return cleared
 
 
+def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
+    """`(written, error)`: a fresh bootstrap for the branch now checked out in the slot, in place
+    of the one `_clear_bootstrap` removed. Runs nothing the branch declares, and any failure is
+    returned, never raised: the slot is already locked and switched."""
+    from pathlib import Path
+
+    from quenching.deploy.cli import write_bootstrap
+
+    written: list[str] = []
+    try:
+        write_bootstrap(Path(path), written)
+    except Exception as exc:  # whatever the branch's files hold, the payload is still printed
+        return written, f"{type(exc).__name__}: {exc}"
+    return written, None
+
+
 def _move_handoffs(path: str, primary: str) -> list[dict]:
     """Move every file under the slot's `.quenching/handoff/` to the same relative place in the
     primary checkout. A name already taken there gets `-<slot>-<n>` before its extension: a
     handoff is never overwritten and never discarded."""
     source = os.path.join(path, ".quenching", "handoff")
-    if not os.path.isdir(source) or _is_link(source):
+    if not os.path.isdir(source) or _linked_part(path, ".quenching/handoff"):
         return []
     target_root = os.path.join(primary, ".quenching", "handoff")
     moved = []
@@ -892,8 +991,8 @@ def reclaim_evidence(cwd: str, slot: dict, remote: str, base: str, rules: list[s
 
 def _holder_changed(cwd: str, seen: dict, args) -> str | None:
     """Why the slot no longer is the one this release was asked to give back, read fresh under
-    the pool mutex: its lock or branch moved since `seen`, or it does not match the `--branch` /
-    `--spec` the caller expects. None when it still is."""
+    the pool mutex: its lock or branch moved since `seen`, or it does not hold the `--branch`
+    the caller expects. None when it still is."""
     want = os.path.realpath(seen["path"])
     now = next((s for s in survey(cwd)["slots"] if os.path.realpath(s["path"]) == want), None)
     if now is None:
@@ -902,16 +1001,76 @@ def _holder_changed(cwd: str, seen: dict, args) -> str | None:
         return f"its lock or branch changed since it was read (now {now['branch'] or 'detached'})"
     if args.path and args.branch and now["branch"] != args.branch:
         return f"it holds {now['branch'] or 'no branch'}, not the expected {args.branch}"
-    expected = getattr(args, "spec", None)
-    holder = now["holder"]
-    if expected and holder and holder["spec"] != str(expected):
-        return f"its lock names {holder['spec']}, not the expected {expected}"
     return None
+
+
+def _judge_release(slot: dict, args) -> tuple[dict | None, bool]:
+    """`(refusal, silent)`: the refusal for a slot the caller has shown no claim to, else None;
+    `silent` when the slot goes only because its holder stopped answering.
+
+    `--spec` must be what the lock names. Without it, `--branch` matching the slot is the proof;
+    with neither, only a live session other than the caller's keeps the slot. A lock naming no
+    session protects nothing, and `--force` passes every check."""
+    holder = slot.get("holder")
+    if getattr(args, "force", False) or not holder:
+        return None, False
+    expected = getattr(args, "spec", None)
+    who = (f"spec {holder['spec']}, session {holder['session'] or NONE} on "
+           f"{holder['host'] or 'an unnamed host'} since {holder['date'] or 'an unknown time'}")
+    refusal = {"path": slot["path"], "slot": slot["n"], "holder": holder}
+    if expected:
+        # `--branch` beside it also admits the lock a rebase took under the branch's name.
+        if holder["spec"] == str(expected) \
+                or (holder["spec"] == slot["branch"] == args.branch):
+            return None, False
+        return {**refusal, "code": "git-worktree-release-holder-changed",
+                "message": f"{slot['path']} is held by {who}, not by the expected spec "
+                           f"{expected}; it is left as it is"}, False
+    if args.branch and slot["branch"] == args.branch:
+        return None, False
+    if holder.get("session") == current_session(getattr(args, "session", None)):
+        return None, False
+    state = holder_state(holder)
+    if state != liveness.LIVE:
+        return None, state == liveness.SILENT
+    return {**refusal, "code": "git-worktree-release-held",
+            "message": f"{slot['path']} is held by {who}, a live session; it is left as it is. "
+                       "The slot is that session's to give back: check with its owner"}, False
+
+
+def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
+    """How many commits of `branch` neither the base nor any head `remote` has now holds; None
+    when the remote does not answer. A tracking ref outlives the branch deleted on the remote, so
+    only the heads `ls-remote` lists count: the live sha when this clone holds it, else the
+    tracking ref of that same head."""
+    has_remote = remote_probe(cwd, remote)
+    if has_remote is None:
+        return None
+    held = [base_sha]
+    if has_remote:
+        code, out, _err = _git_run(cwd, *SAFE, "ls-remote", "--heads", "--", remote)
+        if code != 0:
+            return None
+        prefix = f"refs/remotes/{remote}/"
+        tracked = _git_run(cwd, *SAFE, "for-each-ref",
+                           "--format=%(objectname) %(refname)", prefix)[1]
+        tracking = {ref[len(prefix):]: sha for sha, ref in
+                    (line.split(" ", 1) for line in tracked.splitlines())}
+        for line in out.splitlines():
+            sha, ref = line.split("\t", 1)
+            known = tracking.get(ref[len("refs/heads/"):])
+            tip = sha if sha == known else _commit(cwd, sha) or known
+            if tip:
+                held.append(tip)
+    code, out, _err = _git_run(cwd, *SAFE, "rev-list", "--count", f"refs/heads/{branch}",
+                               "--not", *sorted(set(held)))
+    return int(out.strip()) if code == 0 else None
 
 
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
-    when merged.
+    when merged. A slot the caller shows no claim to is refused (`_judge_release`);
+    the branch of a holder that only went silent is kept and reported (`branchKept`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
     held (exit 1): nothing of one spec may leak into the next, and nothing is committed or
@@ -930,6 +1089,9 @@ def release(args) -> int:
                       args.json)
     slot = match[0]
     path, branch = slot["path"], slot["branch"]
+    held, _silent = _judge_release(slot, args)
+    if held:
+        return refuse(held, args.json)
     base = _strip_remote(args.base, args.remote) if args.base else _default_base(cwd, args.remote)
     if not _branch_ok(cwd, base) or not _branch_ok(cwd, args.remote):
         return refuse({"code": "git-worktree-ref-invalid",
@@ -964,6 +1126,11 @@ def release(args) -> int:
                 return refuse({"code": "git-worktree-release-holder-changed", "path": path,
                                "slot": slot["n"], "message": f"{path}: {changed}; the slot "
                                "belongs to another holder now and is left as it is"}, args.json)
+            # Judged again under the mutex every taker locks through, on the lock just
+            # proved unchanged: no `acquire` lands between this check and the release.
+            held, silent = _judge_release(slot, args)
+            if held:
+                return refuse(held, args.json)
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))
@@ -979,12 +1146,21 @@ def release(args) -> int:
                        "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
-    if tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
+    if tip and silent:
+        payload["branchKept"] = {"branch": branch,
+                                 "unpushed": _unpushed(cwd, branch, base_sha, args.remote)}
+    elif tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
     moved = payload.get("workarea") or []
-    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}"
-         + (f"; branch {branch} deleted" if payload["branchDeleted"] else
-            (f"; branch {branch} kept (not merged)" if branch else ""))
+    kept = payload.get("branchKept")
+    if kept:
+        where = args.remote if remote_probe(cwd, args.remote) else start
+        count = ("an unknown number of" if kept["unpushed"] is None else kept["unpushed"])
+    fate = (f"; branch {branch} deleted" if payload["branchDeleted"] else
+            f"; branch {branch} kept, {count} commit(s) not on {where}: its "
+            "holder was judged dead by silence" if kept else
+            f"; branch {branch} kept (not merged)" if branch else "")
+    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}" + fate
          + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
     return 0
 

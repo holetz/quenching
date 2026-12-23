@@ -89,10 +89,10 @@ run with the map as its only output.
 ### 6. Materialize the composite
 Composition is a property of the document, not a type: create the composite with the ordinary type, and the target's `workItemTypes` carries no `epic` entry.
 
-1. **Composite.** Create it with `specs_write(verb="create", name=<title>)`. Fill its `## Problem` (the goal),
+1. **Composite.** Create it and fill it in ONE call, `specs_write(verb="create", name=<title>,
+   sections=[{"heading": …, "body": …}, …])`: its `## Problem` (the goal),
    `## Proposal`, `## Out of Scope`, `## Risks`, `## Validation` (done criteria per wave) and
-   `## Design` (the recorded decisions, **including the autonomy policy chosen in step 5, dated, in the canonical text of that choice**) with
-   `specs_write(verb="section_write", spec=<id>, heading="<Heading>", body=<body>)`, one call per heading.
+   `## Design` (the recorded decisions, **including the autonomy policy chosen in step 5, dated, in the canonical text of that choice**).
 2. **Members.** For each approved candidate, in wave order:
    - Search the lean listing by title first, so a retry never duplicates.
    - Create it with `.agents/quenching/bin/cq specs new "<title>"` with the suggested `--type`, `--subject`, `--tags` and <!-- cli: flag -->
@@ -101,8 +101,8 @@ Composition is a property of the document, not a type: create the composite with
    - Run `specs_write(verb="link_add", epic=<composite>, spec=<spec>, after=<labels>, group=<wave>)`.
 
 Write members one at a time. Every write is checked with `specs_read(verb="status")` and `validate`. The
-level is derived: one wave of members is a `feature`, two or more waves are an `epic` — there is
-nothing to declare.
+composite reads as a `feature` in any number of waves; an epic is only the one declared, with
+`specs_write(verb="level", spec=<id>, value="epic")`.
 **Done when:** `specs_read(verb="epic_progress", epic=<id>)` lists every approved item with its wave and
 dependencies, and `specs_read(verb="validate")` raises no `sp-link-*` finding.
 

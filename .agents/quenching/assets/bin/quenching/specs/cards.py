@@ -16,7 +16,6 @@ accept a PAT, never `az rest`, which only accepts an Entra token.
 """
 from __future__ import annotations
 
-import html
 import json
 import re
 import sys
@@ -49,8 +48,12 @@ def card_refusal(spec_id, verb: str, cause: dict) -> BackendRefusal:
 
 
 # -- what a card says ----------------------------------------------------------------- #
-def _tags(info: dict) -> list[str]:
-    return declared_tags(list((info.get("frontmatter") or {}).get("tags") or []))
+def spec_tags(info: dict) -> list[str]:
+    """The tags the spec declares. A scalar `tags: a, b` is split on commas, never into letters."""
+    tags = (info.get("frontmatter") or {}).get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    return declared_tags(list(tags))
 
 
 def summary_of(info: dict) -> str:
@@ -76,7 +79,7 @@ def lifecycle_key(info: dict, members: list[dict] | None = None) -> tuple:
     plain document answer, which is what every non-composite caller passes."""
     fm = info.get("frontmatter") or {}
     return (str(fm.get("title") or ""), board_state_of(info, members), info["phase"],
-            tuple(sorted(derive_labels(info))), tuple(sorted(_tags(info))),
+            tuple(sorted(derive_labels(info))), tuple(sorted(spec_tags(info))),
             presentation_level(info),
             tuple((str(m.get("id")), str(m.get("status"))) for m in (members or [])))
 
@@ -90,7 +93,7 @@ def card_state(info: dict, members: list[dict] | None = None) -> dict:
             "malformed": len(info.get("malformed") or []),
             "phase": info["phase"], "stage": info.get("stage") or "",
             "board": board_state_of(info, rows), "closed": info["phase"] == "archive",
-            "labels": reconcile_label_set(_tags(info), derive_labels(info)),
+            "labels": reconcile_label_set(spec_tags(info), derive_labels(info)),
             "typeKey": fm.get("workItemType"),
             "level": presentation_level(info), "members": rows,
             "specs": {"done": sum(1 for m in rows if m.get("status") == "done"),
@@ -127,11 +130,12 @@ def render_card_body(state: dict, link: str | None, link_text: str, fmt: str = "
     if state["summary"]:
         lines += ["", state["summary"]]
     lines += ["", f"{progress} · phase {state['phase']} · stage {state['stage']}"]
-    if level in ("feature", "epic"):
+    if level in ("feature", "release", "epic"):
         lines += ["", f"Level: {level.title()}"]
         lines += [f"- {m.get('label') or ''} spec {m.get('id')} — {m.get('status')}: "
                   f"{m.get('title') or ''}".rstrip() for m in members]
     if fmt == "html":
+        import html                                # deferred: only a card body needs it
         paras = [html.escape(p) for p in "\n".join(lines).split("\n\n")]
         where = html.escape(link_text)
         paras.append(f"File: {where}")
@@ -355,6 +359,7 @@ class AzureCard(CardClient):
         if not fields:
             raise BackendRefusal({"code": "sp-card-not-found", "exit": 2,
                                   "message": f"work item {number} was not found"})
+        import html                                    # deferred, as in `render_card_body`
         body = re.sub(r"<br\s*/?>|</p>|</div>", "\n", str(fields.get("System.Description") or ""))
         return {"title": str(fields.get("System.Title") or ""),
                 "body": html.unescape(re.sub(r"<[^>]+>", "", body)).strip(), "closed": False}

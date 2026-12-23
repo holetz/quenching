@@ -209,6 +209,30 @@ class KnowledgeAlignmentContract(unittest.TestCase):
                 encoding="utf-8",
             )
 
+    #: A section address that resolves: half 2 is inconclusive over a fixture with none.
+    ADDRESSED = {f"{FIXTURE_REFERENCES}/reference.md": "# Reference\n\n## Existing\n\n§Existing\n"}
+
+    def test_citation_check_skips_retired_commands_in_changelog_fragments(self):
+        retired = "/" + "-".join(("quenching", "specs", "continue"))
+        result = self._citation_check({
+            **self.ADDRESSED,
+            "changelog.d/1.md": f"- `{retired}` retired (1).\n",
+        })
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_citation_check_measures_paths_in_changelog_fragments(self):
+        retired = "/" + "-".join(("quenching", "specs", "continue"))
+        missing_path = f"{FIXTURE_REFERENCES}/" + "missing.md"
+        result = self._citation_check({
+            **self.ADDRESSED,
+            "changelog.d/1.md": f"- `{retired}` moved to `{missing_path}` (1).\n",
+        })
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("missing.md", result.stdout)
+        self.assertNotIn("is no skill", result.stdout)
+
     def test_citation_check_rejects_unknown_section_addresses(self):
         result = self._citation_check({
             "quenching/skills/quenching-knowledge/references/status.md": (

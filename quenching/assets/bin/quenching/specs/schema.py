@@ -27,6 +27,15 @@ ASSET_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "..", "specs"))
 VERIFICATION_POLICIES = ("per-task", "per-section", "end-of-plan")
 DEFAULT_VERIFICATION = "per-section"
 OUTCOMES = ("done", "abandoned")
+
+
+def is_done(fm: dict) -> bool:
+    """Whether an archived spec delivered: `outcome: done`, or no outcome beside a `merge`
+    record (a PR the provider closed archives the spec that way). `abandoned` never is."""
+    outcome = str(fm.get("outcome") or "").strip()
+    return outcome == "done" or (not outcome and bool(fm.get("merge")))
+
+
 # The four strategies `/quenching-specs conclude` offers. Two of them create no merge commit, so the
 # record has no subject to name and carries an explicit none instead — a fact about the
 # strategy, not a gap in the record.
@@ -52,7 +61,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "outcome", "workItemType", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "classOfService", "due", "costOfDelay"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -84,6 +93,20 @@ DEFAULT_SCHEMA: dict = {
             "buildCost": {"fields": ["status", "date", "source", "measurements", "reason"],
                           "status": {"levels": ["measured", "unavailable"]},
                           "writtenBy": "conclude", "writeOnce": False},
+            "agentTime": {"fields": ["total", "elapsed", "sessions", "runtime", "scope", "date",
+                                     "permissionWait", "bySession"],
+                          "permissionWait": {"levels": ["none", "not-discounted"]},
+                          "scope": {"levels": ["build"]},
+                          "writtenBy": "conclude", "writeOnce": False},
+            "agentEffort": {"fields": ["minutes", "via", "by", "why", "date"],
+                            "via": {"levels": ["human", "agent"]},
+                            "writtenBy": "effort", "writeOnce": False, "verb": "effort"},
+            "humanEffort": {"fields": ["decide", "review", "act", "via", "by", "why", "date"],
+                            "decide": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "review": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "act": {"levels": ["0", "5", "15", "30", "60", "120"]},
+                            "via": {"levels": ["human", "agent"]},
+                            "writtenBy": "effort", "writeOnce": False, "verb": "effort"},
             "run": {"fields": ["state", "verifier", "by", "date"],
                     "state": {"levels": ["done", "continue", "blocked", "failed", "interrupted"]},
                     "verifier": {"levels": ["pass", "fail", "not-run"]},
@@ -93,6 +116,15 @@ DEFAULT_SCHEMA: dict = {
                       "writtenBy": "conclude", "writeOnce": False},
             "released": {"fields": ["date", "version"],
                          "writtenBy": "git:promote", "writeOnce": False},
+            "testCost": {"fields": ["currency", "threshold", "estimated", "actual", "cuts",
+                                    "verdict", "by", "date"],
+                         "verdict": {"levels": ["pass", "stop", "unknown"]},
+                         "by": {"levels": ["human", "human-in-context", "session"]},
+                         "writtenBy": "git:release", "writeOnce": False},
+            "integrationDecision": {"fields": ["decision", "until", "by", "date"],
+                                    "decision": {"levels": ["include", "revert", "defer"]},
+                                    "by": {"levels": ["human", "human-in-context", "session"]},
+                                    "writtenBy": "po, or git:revert", "writeOnce": False},
             "costOfDelay": {"fields": ["business", "time", "risk", "size", "date"],
                             "writtenBy": "triage", "writeOnce": False,
                             "business": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
@@ -161,8 +193,8 @@ DEFAULT_SCHEMA: dict = {
 
 
 def _behavioral(node):
-    """A schema with the prose stripped. `note`/`why` exist for a human reading
-    schema.json; the embedded fallback has never carried them, and they are not what the
+    """A schema with the prose stripped. A `note`/`why` holding TEXT exists for a human reading
+    schema.json; an object under either name is a record FIELD's constraint and stays. the embedded fallback has never carried them, and they are not what the
     tool branches on.
 
     Moved verbatim out of the pre-refactor specs script. Left behind when `DEFAULT_SCHEMA` moved
@@ -170,7 +202,8 @@ def _behavioral(node):
     carries `note`/`why`) and `DEFAULT_SCHEMA` (which never has), a comparison that is `False`
     by construction and reports drift on every conformant pair."""
     if isinstance(node, dict):
-        return {k: _behavioral(v) for k, v in node.items() if k not in ("note", "why")}
+        return {k: _behavioral(v) for k, v in node.items()
+                if not (k in ("note", "why") and isinstance(v, str))}
     if isinstance(node, list):
         return [_behavioral(v) for v in node]
     return node
@@ -360,7 +393,8 @@ verification: <VERIFICATION>
        - [ ] S2 Migration — spec: #2139 — after: S1
 
      A spec with at least one spec item is a COMPOSITE and needs no `workItemType: epic`.
-     `### N.` headings are waves: one wave is a feature, more than one is an epic. A
+     `### N.` headings are waves and take no part in the level: a composite is a feature, and
+     only `level: epic` declares an epic. A
      composite may be a member of another, and a spec may belong to several. Its items'
      state is derived from the members and never ticked here (`.agents/quenching/bin/cq specs link add|remove`).
 

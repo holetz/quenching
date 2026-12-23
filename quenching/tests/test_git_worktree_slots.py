@@ -7,18 +7,23 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
+import shutil
+import socket
+import sqlite3
 import subprocess
 import tempfile
+import time
 import pathlib
 import sys
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.git import slots
+from quenching.git import slots, worktree
 
 CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
 
@@ -28,11 +33,27 @@ def _git(cwd, *args):
                           check=True, capture_output=True, text=True).stdout
 
 
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _args(**kw):
     base = dict(json=True, path=None, branch=None, base="main", remote="origin", spec=None,
                 no_setup=True, wait=False, timeout_minutes=None, session="s1")
     base.update(kw)
     return argparse.Namespace(**base)
+
+
+def _relock(main, path, session, date="2020-01-01T00:00:00Z", spec="7"):
+    reason = f"quenching: {spec} · {session} · {socket.gethostname()} · {date}"
+    _git(main, "worktree", "unlock", path)
+    _git(main, "worktree", "lock", "--reason", reason, path)
+
+
+def _age_locks(main):
+    """Every holder becomes one whose session cannot be asked and whose lock is old: dead."""
+    for slot in slots.survey(main)["slots"]:
+        _relock(main, slot["path"], "s1")
 
 
 class SlotRepo(unittest.TestCase):
@@ -275,10 +296,348 @@ class AcquireAndRelease(SlotRepo):
         self.assertEqual(out["code"], "git-worktree-release-not-a-slot")
 
 
+class ReleaseOfAnotherSessionsSlot(SlotRepo):
+    """The holder is session `s1`; the caller is `s2`, or nobody."""
+
+    CLAUDE = "0d9b6c1e-0000-4000-8000-000000000001"
+
+    def setUp(self):
+        super().setUp()
+        self.claude = os.path.join(self.base, "claude")
+        self.db = os.path.join(self.base, "opencode.db")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.claude,
+                                           "QUENCHING_OPENCODE_DB": self.db})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+
+    def take(self, session="s1", spec_branch="plan/1-a"):
+        code, got = self.run_verb("acquire", branch=spec_branch, session=session)
+        self.assertEqual(code, 0, got)
+        return got
+
+    def give_back(self, got, **kw):
+        kw.setdefault("session", "s2")
+        return self.run_verb("release", path=got["path"], **kw)
+
+    def assert_kept(self, got, code, out, refusal="git-worktree-release-held"):
+        self.assertEqual((2, refusal), (code, out.get("code")), out)
+        self.assertEqual(got["lock"], slots.survey(self.main)["slots"][0]["locked"])
+        self.assertEqual("plan/1-a", _git(got["path"], "branch", "--show-current").strip())
+
+    def relock(self, got, spec, session, date="2020-01-01T00:00:00Z", host=None):
+        reason = f"quenching: {spec} · {session} · {host or socket.gethostname()} · {date}"
+        _git(self.main, "worktree", "unlock", got["path"])
+        _git(self.main, "worktree", "lock", "--reason", reason, got["path"])
+
+    def test_a_live_holder_keeps_its_slot_and_is_named(self):
+        got = self.take()
+        for session in ("s2", None):
+            code, out = self.give_back(got, session=session)
+            self.assert_kept(got, code, out)
+            self.assertEqual("s1", out["holder"]["session"])
+            self.assertIn("session s1", out["message"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_the_holder_the_spec_the_branch_or_force_release_it(self):
+        for kw in ({"session": "s1"}, {"spec": "7"}, {"branch": "plan/1-a"}, {"force": True}):
+            with self.subTest(kw):
+                got = self.take()
+                self.relock(got, "7", "s1", date=_now())
+                code, out = self.give_back(got, **kw)
+                self.assertEqual((0, True), (code, out["released"]), out)
+
+    def test_another_specs_slot_is_refused_even_to_its_own_session(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        code, out = self.give_back(got, session="s1", spec="8", branch="plan/1-a")
+        self.assert_kept(got, code, out, "git-worktree-release-holder-changed")
+        self.assertEqual("7", out["holder"]["spec"])
+
+    def test_a_slot_with_no_recorded_session_or_holder_is_released(self):
+        got = self.take(session=None)
+        self.assertEqual(0, self.give_back(got, session=None)[0])
+        got = self.take()
+        _git(self.main, "worktree", "unlock", got["path"])
+        _git(self.main, "worktree", "lock", "--reason", "someone's own note", got["path"])
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_an_unknown_session_with_an_old_lock_is_dead(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_live_holder_is_handed_no_command_and_a_dead_or_unrecorded_one_is(self):
+        got = self.take()
+        for spec, session, date, ready in (("7", "s1", _now(), False),
+                                           ("7", "s1", "2020-01-01T00:00:00Z", True),
+                                           ("7", "-", _now(), True)):
+            with self.subTest(session=session, date=date):
+                self.relock(got, spec, session, date=date)
+                row = slots._holders(slots.survey(self.main))[0]
+                self.assertEqual((spec, session, ready),
+                                 (row["spec"], row["session"], "release" in row), row)
+                self.assertNotIn("--spec", row.get("release", ""))
+                self.assertNotIn("--force", row.get("release", ""))
+
+    def test_no_refusal_hands_out_the_way_past_it(self):
+        got = self.take()
+        for kw in ({}, {"spec": "8"}):
+            message = self.give_back(got, **kw)[1]["message"]
+            self.assertNotIn("--spec", message)
+            self.assertNotIn("--force", message)
+
+    def test_a_uuid_claude_code_does_not_list_is_judged_by_the_locks_age(self):
+        os.makedirs(os.path.join(self.claude, "sessions"))
+        got = self.take(session=self.CLAUDE)
+        self.assert_kept(got, *self.give_back(got))
+        self.relock(got, "7", self.CLAUDE)
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_holder_judged_dead_by_silence_keeps_its_branch_and_is_told_apart(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD~1:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        code, out = self.give_back(got)
+        self.assertEqual((0, False), (code, out["branchDeleted"]), out)
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 1}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_a_silent_holders_branch_is_kept_even_with_no_commit(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        out = self.give_back(got)[1]
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 0}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def _silent_with_two_commits(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        return got
+
+    def test_a_branch_deleted_on_the_remote_leaves_its_commits_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        self.assertIsNotNone(slots._commit(self.main, "refs/remotes/origin/plan/1-a"))
+        self.assertEqual(2, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_commits_another_remote_head_holds_are_not_unsent(self):
+        got = self._silent_with_two_commits()
+        _git(self.origin, "update-ref", "refs/heads/other", "refs/heads/plan/1-a")
+        _git(self.origin, "update-ref", "-d", "refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.assertEqual(0, self.give_back(got)[1]["branchKept"]["unpushed"])
+
+    def test_with_no_remote_the_message_names_the_base(self):
+        got = self.take()
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        _git(self.main, "remote", "remove", "origin")
+        out = self.give_back(got)[1]
+        self.assertEqual(1, out["branchKept"]["unpushed"], out)
+        buf = io.StringIO()
+        got = self.take(spec_branch="plan/2-b")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        self.relock(got, "7", "s1")
+        with contextlib.redirect_stdout(buf):
+            slots.release(_args(path=got["path"], session="s2", json=False))
+        self.assertIn("1 commit(s) not on main:", buf.getvalue())
+        self.assertNotIn("origin", buf.getvalue().split("kept")[1])
+
+    def test_claude_code_answers_by_its_session_registry(self):
+        sessions = os.path.join(self.claude, "sessions")
+        os.makedirs(sessions)
+        got = self.take(session=self.CLAUDE)
+        entry = os.path.join(sessions, "1.json")
+        with open(entry, "w") as fh:
+            json.dump({"pid": os.getpid(), "sessionId": self.CLAUDE}, fh)
+        self.relock(got, "7", self.CLAUDE)
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        self.assert_kept(got, *self.give_back(got))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        with open(entry, "w") as fh:
+            json.dump({"pid": gone.pid, "sessionId": self.CLAUDE}, fh)
+        self.relock(got, "7", self.CLAUDE, date=_now())
+        code, out = self.give_back(got)
+        self.assertEqual((0, True), (code, out["branchDeleted"]), out)
+
+    def test_opencode_answers_by_the_sessions_last_write(self):
+        got = self.take(session="ses_a")
+        now = int(time.time() * 1000)
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE session_v2 (id TEXT, time_updated INTEGER)")
+        db.execute("INSERT INTO session_v2 VALUES ('ses_a', ?)", (now,))
+        db.commit()
+        self.relock(got, "7", "ses_a")
+        got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
+        self.assert_kept(got, *self.give_back(got))
+        db.execute("UPDATE session_v2 SET time_updated = ?", (now - 2 * 3600 * 1000,))
+        db.commit()
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_slot_taken_between_the_check_and_the_release_stays_with_its_new_holder(self):
+        _code, first = self.run_verb("acquire", branch="plan/1-a", session="s2")
+        fetch = slots._fetch_base
+        taken = {}
+
+        def takeover(*args):
+            # Another session takes the slot after the first look and before the mutex.
+            slots._fetch_base = fetch
+            self.assertEqual(0, self.run_verb("release", path=first["path"], force=True)[0])
+            taken.update(self.run_verb("acquire", branch="plan/2-b", session="s1")[1])
+            return fetch(*args)
+
+        with mock.patch.object(slots, "_fetch_base", takeover):
+            code, out = self.give_back(first)
+        self.assertEqual((2, "git-worktree-release-holder-changed"), (code, out["code"]), out)
+        self.assertEqual(taken["lock"], slots.survey(self.main)["slots"][0]["locked"])
+        self.assertEqual("plan/2-b", _git(taken["path"], "branch", "--show-current").strip())
+
+
+class AtTheCeilingALiveSessionKeepsItsSlot(SlotRepo):
+    """Every slot is merged and clean; only the session each lock names tells them apart."""
+
+    def setUp(self):
+        super().setUp()
+        self.config({"min": 1, "max": 1, "waitMinutes": 1, "pollSeconds": 1})
+        self.db = os.path.join(self.base, "opencode.db")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.base, "claude"),
+                                           "QUENCHING_OPENCODE_DB": self.db})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+        code, got = self.run_verb("acquire", branch="plan/1-a", session="ses_a")
+        self.assertEqual(code, 0, got)
+        self.path = got["path"]
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "push", "-q", "origin", "plan/1-a:main")
+
+    def wrote(self, age_s):
+        with contextlib.closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT, time_updated INTEGER)")
+            db.execute("DELETE FROM session_v2")
+            db.execute("INSERT INTO session_v2 VALUES ('ses_a', ?)",
+                       (int((time.time() - age_s) * 1000),))
+
+    def take(self, **kw):
+        return self.run_verb("acquire", branch="plan/9-new", session="s2", **kw)
+
+    def assert_kept(self, code, out, refusal="git-worktree-slots-full"):
+        self.assertEqual((2, refusal), (code, out.get("code")), out)
+        self.assertEqual("plan/1-a", _git(self.path, "branch", "--show-current").strip())
+
+    def assert_taken(self, code, out):
+        self.assertEqual((0, self.path), (code, out.get("path")), out)
+        self.assertEqual("plan/9-new", _git(self.path, "branch", "--show-current").strip())
+
+    def test_a_live_holder_keeps_it_and_the_refusal_names_it(self):
+        self.wrote(0)
+        _relock(self.main, self.path, "ses_a")
+        code, out = self.take()
+        self.assert_kept(code, out)
+        self.assertEqual("ses_a", out["holders"][0]["session"])
+        self.assertNotIn("release", out["holders"][0])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            slots.acquire(_args(branch="plan/9-new", session="s2", json=False))
+        self.assertIn("session ses_a", err.getvalue())
+        self.assertIn("a live session", err.getvalue())
+        self.assertNotIn("worktree release --path", err.getvalue())
+
+    def test_the_callers_own_live_session_keeps_it_too(self):
+        self.wrote(0)
+        self.assert_kept(*self.run_verb("acquire", branch="plan/9-new", session="ses_a"))
+
+    def test_a_dead_holder_gives_it_up(self):
+        self.wrote(2 * 3600)
+        self.assert_taken(*self.take())
+
+    def test_an_unrecorded_holder_gives_it_up(self):
+        _relock(self.main, self.path, "-", date=_now())
+        self.assert_taken(*self.take())
+
+    def test_an_unknown_holder_is_judged_by_the_locks_age(self):
+        _relock(self.main, self.path, "s1", date=_now())
+        self.assert_kept(*self.take())
+        _relock(self.main, self.path, "s1")
+        self.assert_taken(*self.take())
+
+    def test_a_dead_holder_left_unmerged_is_listed_with_its_command_in_the_text(self):
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "more")
+        _relock(self.main, self.path, "s1")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(2, slots.acquire(_args(branch="plan/9-new", json=False)))
+        self.assertIn(slots._holders(slots.survey(self.main))[0]["release"], err.getvalue())
+
+    def test_the_session_is_asked_under_the_pool_mutex(self):
+        _relock(self.main, self.path, "s1")
+        lock = os.path.join(self.main, ".git", "quenching-slots.lock")
+        seen = []
+
+        def judged(holder):
+            seen.append(os.path.exists(lock))
+            return slots.liveness.LIVE
+
+        with mock.patch.object(slots, "holder_state", judged):
+            self.take()
+        self.assertTrue(seen and seen[0], seen)
+
+    def test_two_takers_of_one_dead_slot_never_both_win(self):
+        _relock(self.main, self.path, "s1")
+        procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
+                                   f"plan/{n}-new", "--base", "main", "--session", f"s{n}",
+                                   "--no-setup", "--json"],
+                                  cwd=self.main, stdout=subprocess.PIPE, text=True)
+                 for n in (8, 9)]
+        outs = [json.loads(p.communicate(timeout=60)[0]) for p in procs]
+        self.assertEqual([0, 2], sorted(p.returncode for p in procs), outs)
+        won = next(o for o in outs if o["ok"])
+        self.assertEqual(won["branch"], _git(self.path, "branch", "--show-current").strip())
+
+    def waiting(self, on_first_sleep):
+        now = [0]
+
+        def sleep(seconds):
+            if now[0] == 0:
+                on_first_sleep(seconds)
+            now[0] += 40  # a slot still held on the next lap ends the wait after it
+
+        clock = mock.Mock(wraps=slots.time, sleep=sleep, monotonic=lambda: now[0])
+        with mock.patch.object(slots, "time", clock):
+            return self.take(wait=True, timeout_minutes=1)
+
+    def test_wait_takes_the_slot_when_the_session_ends(self):
+        self.wrote(0)
+        self.assert_taken(*self.waiting(lambda _s: self.wrote(2 * 3600)))
+
+    def test_wait_takes_the_slot_that_reconcile_frees(self):
+        self.wrote(0)
+
+        def reconcile(_seconds):
+            # What `reconcile` runs for a merged spec: a release naming the holder.
+            self.assertEqual(0, self.run_verb("release", path=self.path, spec="plan/1-a")[0])
+
+        self.assert_taken(*self.waiting(reconcile))
+
+
 class TheCeiling(SlotRepo):
     def test_concurrent_takers_get_distinct_slots_and_the_extra_one_is_refused(self):
         procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
-                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json"],
+                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json",
+                                   "--session", f"s{n}"],
                                   cwd=self.main, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
                  for n in range(1, 5)]
@@ -292,7 +651,9 @@ class TheCeiling(SlotRepo):
         self.assertEqual(len(lost), 1)
         self.assertEqual(lost[0]["code"], "git-worktree-slots-full")
         self.assertEqual(len(lost[0]["holders"]), 3)
-        self.assertTrue(all("release" in h for h in lost[0]["holders"]))
+        # The takers have just run: their sessions are live, so no command is handed out.
+        self.assertEqual([], [h for h in lost[0]["holders"] if "release" in h])
+        self.assertTrue(all(h["spec"] and h["session"] for h in lost[0]["holders"]))
 
     def test_a_stale_view_of_a_free_slot_never_takes_it_from_its_new_holder(self):
         _code, first = self.run_verb("acquire", branch="plan/1-a")
@@ -397,6 +758,7 @@ class TheCeiling(SlotRepo):
             if n == 1:
                 _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual([f["branch"] for f in out["freed"]], ["plan/1-x"])
@@ -417,6 +779,7 @@ class TheCeiling(SlotRepo):
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         self._leave_handoff(first, "next.md", "from spec 1\n")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], first)
@@ -455,8 +818,16 @@ class TheCeiling(SlotRepo):
         code, out = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["bootstrapCleared"], [])
+        self.assertNotIn("bootstrapWarning", out)
 
-    def test_a_reused_free_slot_drops_the_stale_generated_bootstrap(self):
+    def assertRegenerated(self, folder, out):
+        self.assertEqual(sorted(out["bootstrapRegenerated"]),
+                         sorted(out["bootstrapCleared"]))
+        for name in ("bootstrap.py", "bootstrap.sh", "bootstrap.cmd"):
+            self.assertNotEqual((folder / name).read_text(encoding="utf-8"), "stale\n")
+        self.assertNotIn("bootstrapWarning", out)
+
+    def test_a_reused_free_slot_replaces_the_stale_generated_bootstrap(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         folder = self._leave_bootstrap(got["path"])
@@ -466,19 +837,184 @@ class TheCeiling(SlotRepo):
         self.assertEqual(sorted(out["bootstrapCleared"]),
                          [".quenching/bootstrap/bootstrap.cmd", ".quenching/bootstrap/bootstrap.py",
                           ".quenching/bootstrap/bootstrap.sh"])
-        self.assertFalse(folder.exists())
+        self.assertRegenerated(folder, out)
 
-    def test_only_the_generated_bootstrap_files_are_dropped(self):
+    def _branch_carrying(self, branch, rel, document):
+        """A released slot with a stale bootstrap, and `branch` committing `document` at `rel`."""
+        _code, got = self.run_verb("acquire", branch=branch)
+        target = pathlib.Path(got["path"], rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(document), encoding="utf-8")
+        _git(got["path"], "add", rel)
+        _git(got["path"], "commit", "-q", "-m", "declare")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        return self._leave_bootstrap(got["path"])
+
+    def test_the_regeneration_executes_nothing_the_branch_declares(self):
+        marker = pathlib.Path(self.base, "executed")
+        command = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
+        uv = ["uv", "run", "--no-project", "python"]  # sends the deploy to `claudeSettings`
+        for n, (rel, document) in enumerate((
+                (".agents/quenching.json", {"shared": {"mcp": {"command": command}}}),
+                (".agents/.quenching-deploy.json", {"mcp": {"command": command}}),
+                (".agents/.quenching-deploy.json",
+                 {"mcp": {"command": uv}, "claudeSettings": {"command": command}}))):
+            for no_setup in (True, False):
+                with self.subTest(rel=rel, no_setup=no_setup):
+                    branch = f"plan/{n}{int(no_setup)}-x"
+                    folder = self._branch_carrying(branch, rel, document)
+                    marker.unlink(missing_ok=True)
+                    code, out = self.run_verb("acquire", branch=branch, no_setup=no_setup)
+                    self.assertEqual(code, 0, out)
+                    self.assertFalse(marker.exists())
+                    self.assertRegenerated(folder, out)
+                    self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "a committed symlink needs a privilege on Windows")
+    def test_the_regeneration_never_writes_through_a_link_the_branch_committed(self):
+        names = ("bootstrap.cmd", "bootstrap.py", "bootstrap.sh")
+        for n, name in enumerate(names):
+            for exists in (True, False):
+                with self.subTest(name=name, exists=exists):
+                    branch = f"plan/{n}{int(exists)}-x"
+                    outside = pathlib.Path(self.base, f"outside-{n}{int(exists)}")
+                    if exists:
+                        outside.write_text("keep\n", encoding="utf-8")
+                        outside.chmod(0o600)
+                    rel = f".quenching/bootstrap/{name}"
+                    _code, got = self.run_verb("acquire", branch=branch)
+                    link = pathlib.Path(got["path"], rel)
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    link.unlink(missing_ok=True)
+                    link.symlink_to(outside)
+                    _git(got["path"], "add", "-f", rel)
+                    _git(got["path"], "commit", "-q", "-m", "link")
+                    self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+                    self._leave_bootstrap(got["path"])
+                    code, out = self.run_verb("acquire", branch=branch)
+                    self.assertEqual(code, 0, out)
+                    if exists:
+                        self.assertEqual(outside.read_text(encoding="utf-8"), "keep\n")
+                        self.assertEqual(outside.stat().st_mode & 0o777, 0o600)
+                    else:
+                        self.assertFalse(outside.exists())
+                    self.assertIn(rel, out["bootstrapWarning"])
+                    written = [f".quenching/bootstrap/{other}" for other in names[:n]]
+                    self.assertEqual(out["bootstrapRegenerated"], written)
+                    self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
+
+    def _outside_bootstrap(self):
+        outside = pathlib.Path(self.base, "outside")
+        (outside / "bootstrap").mkdir(parents=True)
+        (outside / "handoff").mkdir()
+        for name in ("bootstrap/bootstrap.sh", "handoff/next.md"):
+            (outside / name).write_text("keep\n", encoding="utf-8")
+        return outside
+
+    def assertUntouched(self, outside):
+        self.assertEqual(sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")),
+                         ["bootstrap", "bootstrap/bootstrap.sh", "handoff", "handoff/next.md"])
+        self.assertEqual((outside / "bootstrap/bootstrap.sh").read_text(encoding="utf-8"), "keep\n")
+
+    def _commit_link(self, path, rel, target):
+        link = pathlib.Path(path, rel)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        _git(path, "add", "-f", rel)
+        _git(path, "commit", "-q", "-m", "link")
+
+    @unittest.skipIf(os.name == "nt", "a committed symlink needs a privilege on Windows")
+    def test_a_merged_holder_that_committed_a_linked_parent_reaches_nothing_outside(self):
+        outside = self._outside_bootstrap()
+        for n in range(1, 4):
+            _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")
+            if n == 1:
+                first = got["path"]
+                shutil.rmtree(pathlib.Path(first, ".quenching"), ignore_errors=True)
+                self._commit_link(first, ".quenching", outside)
+        _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
+        code, out = self.run_verb("acquire", branch="plan/9-new")
+        self.assertEqual(out["path"], first, out)
+        self.assertUntouched(outside)
+        self.assertEqual((out["handoff"], out["bootstrapCleared"]), ([], []))
+
+    @unittest.skipIf(os.name == "nt", "a committed symlink needs a privilege on Windows")
+    def test_the_regeneration_never_writes_under_a_linked_parent(self):
+        outside = self._outside_bootstrap()
+        for n, rel in enumerate((".quenching", ".quenching/bootstrap")):
+            with self.subTest(rel=rel):
+                branch = f"plan/{n}-x"
+                _code, got = self.run_verb("acquire", branch=branch)
+                shutil.rmtree(pathlib.Path(got["path"], ".quenching"), ignore_errors=True)
+                # inside the target too: a link is refused, wherever it resolves
+                self._commit_link(got["path"], rel, "elsewhere" if rel == ".quenching" else outside)
+                self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+                shutil.rmtree(pathlib.Path(got["path"], ".quenching"), ignore_errors=True)
+                self._leave_bootstrap(got["path"])
+                code, out = self.run_verb("acquire", branch=branch)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out["bootstrapRegenerated"], [])
+                self.assertIn("bootstrapWarning", out)
+                self.assertFalse(pathlib.Path(got["path"], "elsewhere").exists())
+                self.assertUntouched(outside)
+                self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "a committed symlink needs a privilege on Windows")
+    def test_a_shared_path_under_a_committed_link_is_refused(self):
+        outside = pathlib.Path(self.base, "outside")
+        outside.mkdir()
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        config = pathlib.Path(got["path"], ".agents", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"shared": {"sharedPaths": ["way/shared"]}}), encoding="utf-8")
+        _git(got["path"], "add", "-f", ".agents/quenching.json")
+        self._commit_link(got["path"], "way", outside)
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        code, out = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(out["linkRefusal"]["code"], "git-worktree-link-through-link", out)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_branch_manifest_of_the_wrong_shape_leaves_the_slot_usable(self):
+        folder = self._branch_carrying("plan/1-x", ".agents/.quenching-deploy.json",
+                                       {"mcp": {"command": 5}, "harnesses": 5})
+        code, out = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(code, 0, out)
+        self.assertRegenerated(folder, out)
+
+    def test_any_failure_of_the_regeneration_is_a_warning_on_a_held_slot(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        self._leave_bootstrap(got["path"])
+        with mock.patch("quenching.deploy.bootstrap.files", side_effect=TypeError("boom")):
+            code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertIn("boom", out["bootstrapWarning"])
+        self.assertEqual(_git(got["path"], "branch", "--show-current").strip(), "plan/2-y")
+        slot = slots.survey(self.main)["slots"][0]
+        self.assertEqual((slot["state"], slot["holder"]["spec"]), ("held", "plan/2-y"))
+
+    def test_a_bootstrap_that_cannot_be_regenerated_is_cleared_and_warned(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        folder = self._leave_bootstrap(got["path"])
+        with mock.patch("quenching.deploy.cli.write_bootstrap", side_effect=ValueError("boom")):
+            code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(folder.exists())
+        self.assertIn("cq deploy --write", out["bootstrapWarning"])
+
+    def test_only_the_generated_bootstrap_files_are_replaced(self):
         _code, got = self.run_verb("acquire", branch="plan/1-x")
         self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
         folder = self._leave_bootstrap(got["path"])
         (folder / "notes.txt").write_text("mine\n", encoding="utf-8")
         code, out = self.run_verb("acquire", branch="plan/2-y")
         self.assertEqual(code, 0, out)
-        self.assertEqual(len(out["bootstrapCleared"]), 3)
-        self.assertEqual([p.name for p in folder.iterdir()], ["notes.txt"])
+        self.assertRegenerated(folder, out)
+        self.assertEqual((folder / "notes.txt").read_text(encoding="utf-8"), "mine\n")
 
-    def test_a_reused_merged_holder_drops_the_stale_generated_bootstrap(self):
+    def test_a_reused_merged_holder_replaces_the_stale_generated_bootstrap(self):
         for n in range(1, 4):
             _code, got = self.run_verb("acquire", branch=f"plan/{n}-x")
             if n == 1:
@@ -486,11 +1022,12 @@ class TheCeiling(SlotRepo):
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         folder = self._leave_bootstrap(first)
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         code, out = self.run_verb("acquire", branch="plan/9-new")
         self.assertEqual(code, 0, out)
         self.assertEqual(out["path"], first)
         self.assertEqual(len(out["bootstrapCleared"]), 3)
-        self.assertFalse(folder.exists())
+        self.assertRegenerated(folder, out)
 
     def _fill_with_merged_first(self):
         for n in range(1, 4):
@@ -499,6 +1036,7 @@ class TheCeiling(SlotRepo):
                 first = got["path"]
                 _git(first, "commit", "-q", "--allow-empty", "-m", "work")
         _git(self.main, "push", "-q", "origin", "plan/1-x:main")
+        _age_locks(self.main)
         return first
 
     def test_a_merged_holder_with_unrecognized_ignored_content_is_never_taken(self):
@@ -550,6 +1088,41 @@ class TheCeiling(SlotRepo):
         self.assertEqual(fetch.call_count, 4)
         self.assertEqual([c.args[4] for c in take.call_args_list],
                          ["sha0", "sha1", "sha2", "sha3"])
+
+
+class FullPoolNamesReconcile(SlotRepo):
+    """A full pool points at `reconcile` only when a merged spec is what holds a slot."""
+
+    def setUp(self):
+        super().setUp()
+        self.config({"min": 1, "max": 1})
+        env = mock.patch.dict(os.environ)              # no session: the holder is not a live one
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"):
+            os.environ.pop(name, None)
+        _code, got = self.run_verb("acquire", branch="plan/7-x")
+        self.path = got["path"]
+        _git(self.path, "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "worktree", "unlock", self.path)
+        _git(self.main, "worktree", "lock", "--reason", slots.lock_reason("7", None), self.path)
+
+    def full(self, info=None):
+        with mock.patch.object(slots, "holder_specs", return_value={"7": info} if info else {}), \
+                mock.patch.object(slots, "processes_in", return_value=[1]):
+            code, out = self.run_verb("acquire", branch="plan/9-new")
+        self.assertEqual((2, "git-worktree-slots-full"), (code, out.get("code")), out)
+        return out["message"]
+
+    def test_an_unmerged_holder_gets_no_reconcile(self):
+        self.assertNotIn("reconcile", self.full())
+
+    def test_a_merge_record_an_archived_spec_or_a_merged_branch_name_it(self):
+        for info in ({"phase": "plans", "frontmatter": {"merge": {"strategy": "squash"}}},
+                     {"phase": "archive", "frontmatter": {}}):
+            self.assertIn("`cq specs reconcile --write`", self.full(info))
+        _git(self.main, "push", "-q", "origin", "plan/7-x:main")
+        self.assertIn("`cq specs reconcile --write`", self.full())
 
 
 class WaitSurvivesNetworkLoss(SlotRepo):
@@ -818,6 +1391,39 @@ class EolDrift(SlotRepo):
             code = slots.acquire(_args(branch="plan/1-x"))
         self.assertEqual(code, 0)
         self.assertIsNone(json.loads(out.getvalue())["eolDrift"])
+
+
+class AFlowTheRecordCannotReadRefusesBeforeCutting(SlotRepo):
+    """`--spec` stamps `branch:` after the cut, so what would refuse the stamp refuses first."""
+
+    BROKEN = {
+        "git-flow-collision": {"integrationBranch": "main"},
+        "git-flow-branch-missing": {"integrationBranch": "develop"},
+        "git-config-value-invalid": {"releaseBranch": ["main"]},
+    }
+
+    def refusals(self, verb, **kw):
+        for code, block in self.BROKEN.items():
+            with self.subTest(verb=verb.__name__, code=code):
+                with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
+                    json.dump({"shared": {"git": block}}, fh)
+                buf = io.StringIO()
+                with mock.patch("quenching.git.pull._spec_vs_head", return_value=None), \
+                        mock.patch("quenching.git.slots.open_dependencies", return_value=[]), \
+                        mock.patch("quenching.git.worktree._spec_vs_head", return_value=None), \
+                        contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    exit_code = verb(_args(spec="7", branch="plan/7-x", **kw))
+                out = json.loads(buf.getvalue())
+                self.assertEqual((2, code), (exit_code, out["code"]), out)
+                self.assertTrue(out["remedy"])
+                self.assertEqual(1, _git(self.main, "worktree", "list").count("\n"))
+                self.assertEqual("", _git(self.main, "branch", "--list", "plan/7-x"))
+
+    def test_acquire(self):
+        self.refusals(slots.acquire)
+
+    def test_add(self):
+        self.refusals(worktree._add, path=os.path.join(self.base, "one-off"))
 
 
 if __name__ == "__main__":

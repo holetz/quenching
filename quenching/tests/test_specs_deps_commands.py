@@ -266,9 +266,9 @@ class DependencyCommands(unittest.TestCase):
         self.seed_composite(3, ["- [ ] A Fourth — spec: #4"])
         payload = self.call("schedule", "--all")[1]
         self.assertEqual({
-            "1": [{"epic": "4", "label": "S1", "group": 0}],
-            "2": [{"epic": "4", "label": "S2", "group": 0}],
-            "4": [{"epic": "3", "label": "A", "group": 0}],
+            "1": [{"epic": "4", "level": "feature", "label": "S1", "group": 0}],
+            "2": [{"epic": "4", "level": "feature", "label": "S2", "group": 0}],
+            "4": [{"epic": "3", "level": "feature", "label": "A", "group": 0}],
         }, payload["composites"])
         # A member of two composites lists both; the index is a list, never a single parent.
         self.seed_composite(2, ["- [ ] A First too — spec: #1"])

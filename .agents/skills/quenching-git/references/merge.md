@@ -28,8 +28,11 @@ to merge and `branch.base` the target (falling back to `git_read(verb="base")`'s
 branch name → merge it into `git_read(verb="base")`'s answer. No checkout in the worktree list holds the base
 → **stop without merging**, naming the base and the fix (provide a checkout or add a worktree of it
 outside this command).
-**Done when:** the branch, the base, and the checkout that holds it are all resolved, or the run has
-stopped for lack of one.
+Base = the integration branch (`flow: integration`) → `git_read(verb="window_check", base=<base>, head=<branch>,
+source=<branch>)`, the same answer `git_external(verb="pr_merge")` gives. Exit 1 → stop: `release-window` is a
+**wait**, named with `window.spec` and `window.openedAt`; `release-window-unreadable` is reported with its message.
+**Done when:** the branch, the base, and the checkout that holds it are all resolved and no window holds
+the branch, or the run has stopped on one of them.
 
 ### 2. Offer the strategy, and the branch's fate under squash
 Show the trade in one line each, from §Merge strategies, and put it on ONE decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1) that ends the turn; the options
@@ -95,6 +98,9 @@ never `git_write(verb="worktree_retire")`, which removes worktrees and refuses a
 ```text
 git_write(verb="worktree_release", path=<the slot path>, branch=<the merged branch>)
 ```
+`branch` is the proof of which slot is meant, so it is never dropped: without it, another live
+session's slot is refused `git-worktree-release-held`, and a slot that moved to another branch is
+refused either way.
 Any other worktree:
 ```bash
 git -C <the base's checkout> worktree remove <the worktree path>

@@ -171,6 +171,24 @@ class Scenarios:
         _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
         self.assertEqual(["dropped"], [x["status"] for x in got["blocked"]])
 
+    def test_an_archived_member_with_a_merge_record_and_no_outcome_is_not_dropped(self):
+        from quenching.specs.parse.epics import member_state
+        base = {"phase": "archive", "tasks": "", "frontmatter": {"merge": {"strategy": "squash"}}}
+        self.assertEqual("done", member_state(base))
+        self.assertEqual("dropped", member_state({**base, "frontmatter": {}}))
+        self.assertEqual("dropped", member_state(
+            {**base, "frontmatter": {"merge": {"strategy": "squash"}, "outcome": "abandoned"}}))
+
+    def test_is_done_is_the_one_delivery_predicate(self):
+        from quenching.specs.schema import is_done
+        merge = {"strategy": "squash"}
+        cases = (({"outcome": " done "}, True), ({"merge": merge}, True),
+                 ({"merge": merge, "outcome": ""}, True), ({"outcome": None}, False),
+                 ({"merge": merge, "outcome": "abandoned"}, False), ({"outcome": "DONE"}, False))
+        for fm, expected in cases:
+            with self.subTest(fm=fm):
+                self.assertIs(expected, is_done(fm))
+
     def archive_with_pr(self, spec_id, state):
         b = self.backend
         info, _ = b.read_spec(spec_id)
@@ -241,16 +259,16 @@ class Scenarios:
         self.assertTrue(all(r["needsDevelop"] for r in got["ready"]))
         self.assertEqual(2, got["readyTotal"])
 
-    def test_next_orders_by_priority_and_honours_limit(self):
+    def test_a_feature_runs_in_item_order_and_honours_limit(self):
         b = self.backend
         b.create_spec("plans", epic_doc())
         for n, level in ((1, 3), (2, 1), (3, 2)):
             b.create_spec("plans", doc(f"M{n}", "approved: yes\n"
                                        f"priority: {{level: {level}, criticality: high}}\n"))
             add(b, n + 1)
-        self.assertEqual(["S2", "S3", "S1"], ready_labels(b))
+        self.assertEqual(["S1", "S2", "S3"], ready_labels(b))
         _, got = run(next_cmd.cmd_next, b, epic=EPIC_ID, spec=None, front=False, limit=2)
-        self.assertEqual(["S2", "S3"], [r["label"] for r in got["ready"]])
+        self.assertEqual(["S1", "S2"], [r["label"] for r in got["ready"]])
         self.assertEqual(3, got["readyTotal"])
 
     def test_add_refuses_a_bad_target(self):

@@ -18,7 +18,7 @@ VERSION = 1
 PATH = ".agents/quenching/assets/hooks/rules.json"
 CONFIGS = (".claude/quenching.json", ".agents/quenching.json")
 GIT_KEYS = ("subjectPatterns", "branchPattern", "protectBranches", "integrationBranch",
-            "releaseBranch", "worktreeGuard", "testRequired")
+            "releaseBranch", "worktreeGuard", "testRequired", "promotion")
 
 # What the hook bodies carried as module constants.
 CONSTANTS = {
@@ -73,6 +73,23 @@ def _git_block(document) -> dict:
     shared = document.get("shared") if isinstance(document, dict) else None
     git = shared.get("git") if isinstance(shared, dict) else None
     return git if isinstance(git, dict) else {}
+
+
+def config_error(target: Path) -> tuple[str, str] | None:
+    """`(file, why)` when the configuration the rules are built from exists and cannot be read,
+    which would empty every rule built from it; None when it reads or there is none."""
+    for name in CONFIGS:
+        path = target / name
+        if not path.is_file():
+            continue
+        try:
+            document = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            return name, f"not valid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+        except (OSError, UnicodeError) as exc:
+            return name, f"cannot be read: {exc}"
+        return None if isinstance(document, dict) else (name, "the root must be an object")
+    return None
 
 
 def git_settings(target: Path, seed: str | None = None) -> dict:

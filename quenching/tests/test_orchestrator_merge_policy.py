@@ -15,10 +15,13 @@ from pathlib import Path
 
 import _paths  # noqa: F401 — must precede the `quenching` import in _surface
 from _surface import assert_contract, assert_tool_call
+from quenching.git import window
 
 ROOT = Path(__file__).resolve().parents[2]
 ORCHESTRATOR = ROOT / "quenching/agents/spec-orchestrator.md"
 IMPROVE = ROOT / "quenching/skills/quenching-specs/references/improve.md"
+AUTOPILOT = ROOT / "quenching/skills/quenching-specs/references/autopilot.md"
+MERGE = ROOT / "quenching/skills/quenching-git/references/merge.md"
 MERGE_VERB = ROOT / "quenching/assets/bin/quenching/git/pull.py"
 CANONICAL = "forced execution, push, PR and merge of every member"
 NO_MERGE = "no forced execution, no push, no merge"
@@ -50,6 +53,14 @@ class MergePolicyTests(unittest.TestCase):
         for reason in ("stamp-failed", "checks-unreadable", "merge-state"):
             self.assertIn(f"`{reason}`", body)
             self.assertIn(f'"{reason}"', verb)
+
+    def test_the_release_window_is_mapped_as_a_wait_wherever_the_merge_is_run(self):
+        """Spec 2698: each reader of the `pr_merge` reasons names this one, as the verb writes it."""
+        self.assertEqual("release-window", window.REASON)
+        for path in (ORCHESTRATOR, MERGE, AUTOPILOT):
+            self.assertIn(window.REASON, flat(path), path)
+        assert_contract(self, flat(ORCHESTRATOR), "waiting release-window: release", reader=READER)
+        self.assertIn(f"`{window.UNREADABLE}`", flat(ORCHESTRATOR))
 
     def test_improve_records_the_canonical_texts(self):
         body = flat(IMPROVE)

@@ -29,6 +29,12 @@ session is standing on the repository's base branch:
 receives the promote, and `record branch` refuses it as `work`
 (`sp-record-branch-release`).
 
+**A `hotfix/<id>-…` branch has the primary as its base** under that flow: it is cut from
+`<remote>/<releaseBranch>`, and `branch.base` records the primary whether the branch is cut or
+adopted. The record then carries the base through the gate, the PR, the merge and the reconcile. A
+`hotfix/` branch that holds commits only the integration branch has was cut from the wrong base and
+is refused, never adopted: cut it again from the primary.
+
 **The build runs in a worktree, the default.** On the base the answer is fixed: a worktree cut from
 the remote base, with no question in front of it. Anywhere but the base, the human already answered
 at checkout.
@@ -40,8 +46,8 @@ silent branch would leave the build in the main checkout.
 
 **Isolated means "this checkout is on the work ref", never "the ref exists".** With the base checked
 out and `plan/<id>-<handle>` alive one branch over, the loop cuts a worktree over it instead of
-building on the base. The work ref is the `branch` record's `work` when stamped, else
-`plan/<id>-<handle>`; a live ref held by another worktree is a **stop**, because two checkouts
+building on the base. The work ref is the `branch` record's `work` when stamped, else the live
+`<prefix>/<id>-…`; a live ref held by another worktree is a **stop**, because two checkouts
 building one spec fork it.
 
 `/quenching-specs create` and `/quenching-specs develop` take no branch: they write into `plans/` and
@@ -75,7 +81,9 @@ command resolves can only be judged against the new worktree's path, which `cq s
 plan/<id>-<handle>
 ```
 
-The **default** when the isolation cuts the worktree. The **ID leads and
+The **default** when the isolation cuts the worktree; under `shared.git.branchNaming: semantic` it is
+`<type>/<id>-<handle>` ([conventions.md](.agents/quenching/references/git/conventions.md) §The
+declared-directive layer). The **ID leads and
 is the whole identity** — `plan/974` resolves the spec on its own; the `<handle>`, kebab-case from
 the title, rides along so `git branch` reads as names rather than as numbers and is never parsed
 back. `specs_read(verb="next")` ranks on whether `plan/<id>-<handle>`, or a semantic
@@ -113,6 +121,8 @@ after the merge — detached at the remote base and re-locked as free under `que
   accepts that passes `--allow-open-deps --reason <text>`; the payload's `openDependencies` carries
   the reason, `--allow-open-deps` without a reason is refused, and the orchestrator never passes
   it. Without `--spec`, or with no `dependsOn`, nothing changes.
+- **A live session keeps its slot.** At the ceiling a merged, clean slot is reused only when the
+  session its lock names is not alive, the reading `release`, `stale` and `prune` use.
 - `shared.worktreeSlots.max` (default 12) is a **ceiling**: at it, `acquire` refuses, or with
   `--wait` waits, and a timed-out wait is reported to the human. No worktree is cut past it.
 - At the ceiling, `acquire` takes a held slot only when its branch has a commit of its own in its
@@ -120,18 +130,36 @@ after the merge — detached at the remote base and re-locked as free under `que
   no ignored content `release` would refuse on, and no process has its cwd inside it. A branch that
   only fast-forwarded to the base is never taken. The taken slot's `.quenching/handoff/` is moved
   to the primary checkout, as `release` does.
-- A reused slot, free or taken from a merged holder, loses the per-user bootstrap files `cq deploy`
-  generated in `.quenching/bootstrap/` (`bootstrapCleared` in the payload): a previous branch's
-  copy reads as drift to `cq deploy --check`, an absent one does not, and `cq deploy --write`
-  regenerates it.
+- A reused slot, free or taken from a merged holder, gets its per-user bootstrap anew: the files
+  `cq deploy` generated in `.quenching/bootstrap/` are removed (`bootstrapCleared` in the payload),
+  since a previous branch's copy reads as drift to `cq deploy --check`, and after the switch they
+  are written again from the running `cq`'s template (`bootstrapRegenerated`), and nothing else;
+  nothing the branch declares is executed. Only when that generation fails does the payload carry `bootstrapWarning` (and the human
+  output a `warning:` line): run `cq deploy --write` in the slot. No file cleared, nothing written.
+- Nothing is written through a link. A bootstrap file, or a folder above it, that is a symlink is
+  neither removed nor written (`bootstrapRegenerated` lists only what was written; `cq deploy` reports
+  it as a conflict), a `.quenching/handoff/` reached through one is left where it is, and a shared path
+  under a committed symlink is refused (`git-worktree-link-through-link`).
 - `shared.worktreeSlots.min` (default 4) is a **floor**: `/quenching-git cleanup` never offers
   the lowest-numbered free slots up to it (`slot-floor`); free slots above it are candidates.
 - A slot is released only clean: a dirty tree, or ignored content no `shared.regenerablePaths`
   entry covers, keeps it held — nothing of one spec leaks into the next, and nothing is committed or
   discarded to free it.
-- A release names what it gives back: `branch` and `spec` are what the slot must still hold, and
-  the check and the detach run under the same pool mutex `acquire` claims under. A slot another
-  session took meanwhile is refused `git-worktree-release-holder-changed` and left as it is.
+- A release names what it gives back: `spec` must be what the slot's lock names, and `branch` what
+  the slot carries. A `spec` the lock does not name, or a slot that changed while the release ran, is
+  refused `git-worktree-release-holder-changed`; the check and the detach run under the same pool
+  mutex `acquire` claims under.
+- With neither `spec` nor `branch`, a slot another live session holds is refused
+  `git-worktree-release-held`, naming the holder. The caller's own session (`session`), a dead one, a
+  lock naming no session and a lock quenching did not write are released as asked. A session ended
+  when the process Claude Code lists for it is gone. It is dead by silence when OpenCode wrote
+  nothing for it in an hour or, where neither answers, when its lock is older than an hour; its
+  branch is then kept and reported (`branchKept`, with the commits no remote holds). `force`
+  (`--force`) releases whoever holds the slot. Claude Code sub-agents share their parent's session
+  id, so a flow always passes `spec` or `branch`.
+- No message hands out a command that would free a live session's slot: a full pool gives
+  `release` only for a holder that is dead or unrecorded, and `git_read(verb="stale")` preserves a live
+  holder's slot (`holder-live`).
 - Only slots count. A worktree under any other name — cut before slots, or by the harness — is
   listed and never counted, never taken; a merged one is removed with `retire`.
 

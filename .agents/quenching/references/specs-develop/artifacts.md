@@ -184,7 +184,7 @@ with the source:
 | changes code a test covers | that test: every test whose diff the task produces |
 | cites a new `cq` verb in a skill, reference or agent body | `quenching/assets/bin/quenching/mcp/catalog.py` |
 | adds a verb to a pillar's parser | `quenching/assets/bin/quenching/mcp/coverage.py` and `quenching/tests/test_quenching_mcp_coverage.py` |
-| creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or changes the proof layers or the cost contract | `quenching/README.md`, regenerated in the task with `proof_write(verb="readme", write=true, root="<worktree>")` |
+| creates, moves, renames or deletes a module under `quenching/tests/fixtures/`, or changes the proof layers or the cost contract | `quenching/README.md`, regenerated in the task with `.agents/quenching/bin/cq --root <worktree> proof readme --write` |
 | is the last of a spec in a repository with one changelog fragment per change | the fragment's path (`changelog.d/<id>-*.md`) |
 | produces a derived file the deploy does not regenerate (a golden, a hand-written `plugin.json`) | that file |
 | adds, removes or renames a flow in a router (a row of the flow table in `quenching/skills/<router>/SKILL.md`) | `quenching/README.md` (the command table row), `docs/project/commands.md` (the derived catalog) and `quenching/tests/test_surface_listings.py` (the per-namespace count) |
@@ -197,15 +197,26 @@ the deploy **deletes** it, or `validate` warns `sp-deploy-mirror-undeclared` (th
 ### Tasks without a commit
 
 **An operational task declares `files: (operational)`**: a redeploy, a `systemctl is-active`, the
-repository gate. Its `verify:` is its only proof (`sp-operational-no-verify` warns when absent), and a
-path beside the marker is refused (`sp-files-operational`). Readers return `operational: true`, which
+repository gate. The gate task is written like this:
+
+```markdown
+- [ ] 4.2 Run the closing gate
+      files: (operational)
+      verify: <the repository's declared gate>
+```
+
+Globs such as `tests/**` there leave a task with no commit that the verifier FAILs
+(`sp-gate-task-files` warns before `approved`; `sp-task-no-commit` at the tick). Its `verify:` is its
+only proof (`sp-operational-no-verify` warns when absent), and a path beside the marker is refused
+(`sp-files-operational`). Readers return `operational: true`, which
 is what excuses the commit sha; a task that simply has no `files:` line returns the same empty list
 without the flag.
 
 **An abandoned task replaced by another is marked `(dropped → <id>)`** in its line
-(`- [x] 1.3 Root por chamada (dropped → 1.6)`), written by `descope` with `replaced_by`. The target
-must be a live task of this spec (`sp-dropped-target`). The verifier excuses the missing sha when the
-replacement is checked and has its own sha, or is checked and `(operational)`. A checked task that
+(`- [x] 1.3 Root por chamada (dropped → 1.6)`), written by `descope` with `replaced_by`. A
+replacement may itself be replaced: the chain of markers must end at a live task of this spec
+(`sp-dropped-target`). The verifier excuses the missing sha when the task at the end of the chain is
+checked and has its own sha, or is checked and `(operational)`. A checked task that
 wrote no file is settled the same way: append an operational task and descope the old one to it. A
 task descoped with no replacement (`"descoped": true`) owes no sha; its reason goes in `## Outcome`.
 

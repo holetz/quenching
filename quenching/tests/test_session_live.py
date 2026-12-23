@@ -15,8 +15,9 @@ from pathlib import Path
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.session.commands.cli import build_parser
 from quenching.session.commands.live import cmd_live
-from quenching.session import live, portal
+from quenching.session import live
 from quenching.session.live import read_live
+from quenching.session.worktrees import list_worktrees
 from quenching.session.transcript import encode_cwd
 
 NOW = datetime(2026, 10, 16, 12, 0, 0, tzinfo=timezone.utc)
@@ -32,6 +33,13 @@ def _ts(minutes_ago):
 def _write(path, lines):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(row if isinstance(row, str) else json.dumps(row) for row in lines) + "\n")
+
+
+def _worktree_read(claude_root: Path, projects: Path, root: str) -> tuple[dict, list[dict]]:
+    """The live rows over every worktree of `root`, asked from `root`: what the old portal's
+    borrowed reader (`session/portal.py`, removed by spec 2695) composed."""
+    trees = list_worktrees(root) or [{"path": root, "branch": None, "main": True}]
+    return read_live(claude_root, projects=projects, cwds=[w["path"] for w in trees], asked=root), trees
 
 
 class LiveTest(unittest.TestCase):
@@ -291,15 +299,15 @@ class ForeignQuestionTest(unittest.TestCase):
             self.assertEqual((row["pendingQuestion"], row["questionOmitted"]),
                              (f"{SECRET} {sid}?", False))
 
-    def test_the_portal_reader_omits_the_question_of_a_nested_repository(self):
+    def test_the_worktree_read_omits_the_question_of_a_nested_repository(self):
         for here in (self.repo, self.tree):
             with self.subTest(here=here):
-                live_rows, _ = portal.reader(self.root, self.root / "projects")(str(here))
+                live_rows, _ = _worktree_read(self.root, self.root / "projects", str(here))
                 self._assert_nested_omitted({r["sessionId"]: r for r in live_rows["sessions"]})
 
     def test_a_worktree_that_lost_its_git_file_does_not_lift_the_omission(self):
         (self.tree / ".git").unlink()
-        live_rows, trees = portal.reader(self.root, self.root / "projects")(str(self.repo))
+        live_rows, trees = _worktree_read(self.root, self.root / "projects", str(self.repo))
         self.assertIn(str(self.tree), [w["path"] for w in trees])
         rows = {r["sessionId"]: r for r in live_rows["sessions"]}
         self.assertEqual(rows["own"]["pendingQuestion"], f"{SECRET} own?")
@@ -326,9 +334,9 @@ class ForeignQuestionTest(unittest.TestCase):
         self.assertEqual(out.count("question omitted: outside this repository"), 2)
         self.assertIn("5 live session(s)", out)
 
-    def test_the_portal_reader_keeps_its_rows(self):
+    def test_the_worktree_read_keeps_its_rows(self):
         os.chdir(self.other)
-        live_rows, _ = portal.reader(self.root, self.root / "projects")(str(self.repo))
+        live_rows, _ = _worktree_read(self.root, self.root / "projects", str(self.repo))
         rows = {r["sessionId"]: r for r in live_rows["sessions"]}
         self.assertEqual(rows["own"]["pendingQuestion"], f"{SECRET} own?")
         self.assertEqual(set(rows["own"]), FIELDS)
@@ -340,8 +348,8 @@ class ForeignQuestionTest(unittest.TestCase):
         return {sid for sid, row in rows.items() if row["pendingQuestion"]}
 
     def _everywhere(self, asked):
-        """The rows of `asked` by the portal reader and by the command, which must agree."""
-        live_rows, _ = portal.reader(self.root, self.root / "projects")(str(asked))
+        """The rows of `asked` by the worktree read and by the command, which must agree."""
+        live_rows, _ = _worktree_read(self.root, self.root / "projects", str(asked))
         rows = {r["sessionId"]: r for r in live_rows["sessions"]}
         command = self._rows(self.other, "--cwd", str(asked))
         self.assertEqual((set(command), self._shown(command)), (set(rows), self._shown(rows)))

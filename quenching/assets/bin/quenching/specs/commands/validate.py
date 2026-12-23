@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 
+from quenching.common.config import load_config, namespace
 from quenching.common.frontmatter import frontmatter_anomalies
 from quenching.common.output import exit_for, shell_line
 from quenching.common.paths import repo_path
@@ -21,7 +22,8 @@ from quenching.specs.members import origin_url, own_repo, read_members
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle, find_cycle_through
 from quenching.specs.parse.epics import (composition_cycle, composition_findings,
                                          deprecation_findings, has_links, is_remote,
-                                         parse_items, task_after_problems)
+                                         level_findings, parse_items, shared_feature_findings,
+                                         task_after_problems)
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.edit import unclosed_fence_at
 from quenching.specs.parse.text import body_after_frontmatter
@@ -32,7 +34,7 @@ from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks
                                          operational_entries, verify_pipe_masked)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
-                                    canonical_headings, load_schema)
+                                    canonical_headings, is_done, load_schema)
 
 DESCOPED_RE = re.compile(r"—\s*descoped\s*:", re.IGNORECASE)
 
@@ -288,6 +290,38 @@ def verify_unittest_dotted_findings(tasks: list[dict], repo: str, where: str,
     return out
 
 
+def gate_task_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -> list[dict]:
+    """`sp-gate-task-files`: an open task whose `verify:` is the repository's declared closing or
+    CI gate and whose `files:` are all globs. It commits nothing, so the runner ticks it with no
+    sha, the verifier FAILs it, and `## Tasks` is frozen by then. A warning, never an error."""
+    globbed = [t for t in tasks
+               if not t["checked"] and t["verify"] and t["files"]
+               and all("*" in f for f in t["files"])]
+    if not globbed:
+        return []
+    try:  # quenching-proof is optional: a core deploy does not carry it
+        from quenching.proof.config import load_proof_config
+    except ModuleNotFoundError as error:
+        if error.name not in ("quenching.proof", "quenching.proof.config"):
+            raise
+        if not namespace(load_config(repo, detect_provider_info=False), "proof"):
+            return []
+        return [_finding("sp-gate-task-unchecked", "warn",
+                         f"{where}: the repository declares a proof configuration but module "
+                         f"quenching-proof is not deployed, so whether an open task only runs the "
+                         f"repository gate was not checked", spec=spec_id, path=where,
+                         remedy="deploy module quenching-proof to run this check")]
+    config, _ = load_proof_config(repo)
+    scopes = ((config or {}).get("cost") or {}).get("scopes") or {}
+    gates = {" ".join(scopes[k].split()) for k in ("close", "ci") if k in scopes}
+    return [_finding("sp-gate-task-files", "warn",
+                     f"{where}: task {t['id'] or t['index']} only runs the repository gate but "
+                     f"declares `files: {', '.join(t['files'])}` — with no commit the verifier "
+                     f"FAILs it", spec=spec_id, path=where, task=t["id"] or t["index"],
+                     remedy="declare `files: (operational)` before `approved`")
+            for t in globbed if " ".join(t["verify"].split()) in gates]
+
+
 def validate_spec(backend: SpecBackend, s: dict,
                   emitter: Emitter | None = None, sink: dict | None = None,
                   repo: str | None = None) -> list[dict]:
@@ -419,7 +453,7 @@ def validate_spec(backend: SpecBackend, s: dict,
                             + "  (the rewrite drops the later copies)"))
     # `Handoff` is warned on by the derived ready gate: a spec that is buildable but has
     # no executor context is incomplete for the next command.
-    ready = ready_report({"sections": sections}, schema) if s["phase"] == "plans" else None
+    ready = ready_report({"sections": sections, "frontmatter": fm}, schema) if s["phase"] == "plans" else None
     if ready and ready["ok"]:
         for h in ready["warn"]:
             out.append(_finding("sp-handoff-empty", "warn",
@@ -509,26 +543,35 @@ def validate_spec(backend: SpecBackend, s: dict,
                                 remedy="keep `(operational)` as the whole `files:`, or "
                                        "declare only the paths the task writes"))
 
-    # `(dropped → <id>)` must name ANOTHER task of this document that is not itself dropped:
-    # the verifier excuses the abandoned task's missing sha only because the replacement
-    # carries one, so a dangling or circular target would excuse a task nobody delivered.
+    # `(dropped → <id>)` chains from replacement to replacement and must end at a LIVE task: the
+    # verifier excuses the abandoned task's missing sha only because the one at the end carries
+    # one, so a dangling or circular chain would excuse a task nobody delivered.
     by_id = {t["id"]: t for t in tasks if t["id"]}
     for t in tasks:
         target = t.get("dropped")
         if not target:
             continue
         ident = t["id"] or t["index"]
-        if target == t["id"] or target not in by_id:
-            why = "itself" if target == t["id"] else "no task of this document"
-        elif by_id[target].get("dropped"):
-            why = "a task that is itself dropped"
-        else:
+        seen, hop, why = {t["id"]}, target, None
+        while why is None:
+            if hop in seen:
+                why = "a chain that loops and never reaches a live task"
+            elif hop not in by_id:
+                why = "a chain that ends at no task of this document"
+            elif by_id[hop].get("dropped"):
+                seen.add(hop)
+                hop = by_id[hop]["dropped"]
+            else:
+                break
+        if why is None and by_id[hop].get("descoped"):
+            why = "a chain that ends at a task descoped with no replacement"
+        if why is None:
             continue
         out.append(_finding("sp-dropped-target", "error",
-                            f"{where}: task {ident} is `(dropped → {target})` but {target} "
-                            f"is {why}", spec=spec_id, path=where, task=ident, target=target,
-                            remedy="point `(dropped → <id>)` at the live task that "
-                                   "delivered the work"))
+                            f"{where}: task {ident} is `(dropped → {target})`, {why}",
+                            spec=spec_id, path=where, task=ident, target=target,
+                            remedy="replace the task at the end of the chain with a live one "
+                                   "(`task --descope <id> --replaced-by <new-id>`)"))
 
     # The archive is never rewritten, so there the line is named and blocks nothing.
     for t in malformed_tasks(text):
@@ -587,6 +630,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.extend(deploy_mirror_findings(tasks, repo, where, spec_id))
         out.extend(verify_path_findings(tasks, repo, where, spec_id))
         out.extend(verify_unittest_dotted_findings(tasks, repo, where, spec_id))
+        out.extend(gate_task_findings(tasks, repo, where, spec_id))
 
     # `next` opens a task only once every `after:` label is done, so a label nothing carries or
     # a loop between tasks leaves the spec waiting forever with no line named.
@@ -611,11 +655,15 @@ def validate_spec(backend: SpecBackend, s: dict,
                             f"{where}: ready to build, but nobody has interrogated it",
                             spec=spec_id, path=where,
                             remedy="run a refinement pass, or build as-is (never gated)"))
-    if s["phase"] == "archive" and not fm.get("outcome"):
+    if s["phase"] == "archive" and not fm.get("outcome") and not is_done(fm):
         out.append(_finding("sp-no-outcome", "warn",
                             f"{where}: archived with no `outcome:` — done and abandoned "
                             f"read alike", spec=spec_id, path=where,
-                            remedy="stamp `outcome: done` or `outcome: abandoned`"))
+                            remedy=f"`cq specs promote {spec_id} --outcome abandoned`; for "
+                                   f"delivered work, record its merge (`cq specs record "
+                                   f"{spec_id} merge --set strategy=<strategy> --set "
+                                   f"subject=<subject>`), then `cq specs promote {spec_id} "
+                                   f"--outcome done`"))
     merge_finding = merge_record_finding(fm, where, spec_id)
     if merge_finding:
         out.append(merge_finding)
@@ -693,6 +741,8 @@ def epic_sweep(backend: SpecBackend, read: dict, root: str | None = None) -> lis
         if has_links(info):
             out.extend(composition_findings(info, known, unreadable, self_repo))
         out.extend(deprecation_findings(info))
+        out.extend(level_findings(info))
+    out.extend(shared_feature_findings(known, self_repo))
     cycle = composition_cycle(known)
     if cycle:
         out.append({"code": "sp-link-member-cycle", "severity": "error",

@@ -19,6 +19,7 @@ import datetime as _dt
 import random
 
 from quenching.specs.iterations import _day
+from quenching.specs.schema import is_done
 
 FLOW = {"minSamples": 10, "historyDays": 90, "cycleStart": "commitment", "slePercentile": 85,
         "trials": 2000}
@@ -170,7 +171,7 @@ def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
     rows, counts = [], {"abandoned": 0, "undated": 0}
     for info in archived:
         fm = info.get("frontmatter") or {}
-        if str(fm.get("outcome", "")).strip() != "done":
+        if not is_done(fm):
             counts["abandoned"] += 1
             continue
         mine = evs.get(str(info["id"]), [])
@@ -183,7 +184,7 @@ def departures(archived: list[dict], evs: dict[str, list[dict]], cfg: dict,
         scope = _scope(info, cfg)
         rows.append({"spec": info["id"], "title": fm.get("title", ""), "day": day, "via": via,
                      "team": scope["team"], "area": scope["area"],
-                     "classOfService": class_of(fm)[0], "jobSize": job_size(fm)["jobSize"],
+                     "classOfService": class_of(fm, cfg)[0], "jobSize": job_size(fm)["jobSize"],
                      "start": start, "startVia": start_via if cycle else None,
                      "cycleDays": cycle})
     rows.sort(key=lambda r: (r["day"], str(r["spec"])))
@@ -351,7 +352,7 @@ def sle(hist: dict, policy: dict) -> dict:
 
 
 def aging(open_infos: list[dict], evs: dict[str, list[dict]], sle_block: dict, policy: dict,
-          day: str) -> list[dict]:
+          day: str, cfg: dict | None = None) -> list[dict]:
     """Every open spec with a start signal, oldest first: `{id, title, stage, start, startVia,
     ageDays, sleDays, flag, classOfService}` — `flag` is `over-sle` (older than the SLE at
     `slePercentile`), `near-sle` (older than its p50), `ok`, or `insufficient-history`."""
@@ -375,7 +376,7 @@ def aging(open_infos: list[dict], evs: dict[str, list[dict]], sle_block: dict, p
         rows.append({"id": info["id"], "title": fm.get("title", ""), "stage": info.get("stage"),
                      "start": start, "startVia": via, "ageDays": age,
                      "sleDays": sle_block.get("sleDays"), "flag": flag,
-                     "classOfService": class_of(fm)[0]})
+                     "classOfService": class_of(fm, cfg)[0]})
     rows.sort(key=lambda r: (-r["ageDays"], str(r["id"])))
     return rows
 
@@ -400,7 +401,7 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
     done_rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
-        if str(fm.get("outcome", "")).strip() != "done":
+        if not is_done(fm):
             continue
         mine = evs.get(str(info["id"]), [])
         departed, _ = departure_of(info, mine)
@@ -435,6 +436,56 @@ def production(archived: list[dict], evs: dict[str, list[dict]], policy: dict, d
             "unreleased": sum(1 for r in done_rows if not r["released"]) - len(waiting),
             "awaiting": {"count": len(specs), "maxWaitDays": specs[0]["waitDays"] if specs else 0,
                          "specs": specs}}
+
+
+# -- the age on the integration branch and the release cadence (spec 2700) ---------- #
+def _over_age(waiting: list[dict], infos: list[dict], max_age: int, day: str) -> dict:
+    """The `awaiting` rows older than `max_age` days, less the ones decided `revert` and the ones
+    a `defer` still covers (through its `until`, that day included); each carries its decision."""
+    decisions = {str(i["id"]): (i.get("frontmatter") or {}).get("integrationDecision")
+                 for i in infos}
+    rows = []
+    for row in waiting:
+        if row["waitDays"] <= max_age:
+            continue
+        rec = decisions.get(str(row["id"]))
+        rec = rec if isinstance(rec, dict) else {}
+        decision, until = rec.get("decision"), _day(rec.get("until"))
+        if decision == "revert" or (decision == "defer" and until and until >= day):
+            continue
+        rows.append({**row, "decision": decision, "decided": _day(rec.get("date"))})
+    return {"maxAgeDays": max_age, "count": len(rows), "specs": rows}
+
+
+def _release_dates(cadence: dict, infos: list[dict], day: str) -> dict:
+    """`{nextRelease, releaseDue}` of the dates `anchor + k·days`: the first one from `day` on,
+    and whether the last one up to `day` is later than the newest `released` of the store."""
+    past = days_between(cadence["anchor"], day)
+    if past < 0:
+        return {"nextRelease": cadence["anchor"], "releaseDue": False}
+    last = add_days(day, -(past % cadence["days"]))
+    newest = max((d for i in infos if (d := _record_day(i.get("frontmatter") or {}, "released"))),
+                 default=None)
+    return {"nextRelease": last if last == day else add_days(last, cadence["days"]),
+            "releaseDue": newest is None or last > newest}
+
+
+def integration_alert(calendar: dict, archived: list[dict], store: dict, policy: dict,
+                      day: str) -> dict:
+    """What `specs.release` adds to `production`: `overAge` over the `archived` in scope when
+    `maxAgeDays` is declared, `nextRelease` and `releaseDue` over the whole store when `cadence`
+    is. Empty when neither is, so nothing changes for a target that declares none. The first
+    `released` that starts the count is the store's, never the scope's: a team or a person with
+    nothing released yet still has specs waiting."""
+    out: dict = {}
+    if calendar["maxAgeDays"] is not None:
+        scope = {str(i["id"]) for i in archived}
+        block = production(store["archived"], store["events"], policy, day)
+        waiting = [r for r in block["awaiting"]["specs"] if str(r["id"]) in scope]
+        out["overAge"] = _over_age(waiting, archived, calendar["maxAgeDays"], day)
+    if calendar["cadence"] is not None:
+        out.update(_release_dates(calendar["cadence"], store["archived"], day))
+    return out
 
 
 # -- reading the store once -------------------------------------------------------- #

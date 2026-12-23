@@ -18,6 +18,8 @@ Read [proof-align/layer-contract.md](.agents/quenching/references/proof-align/la
 and the two templates under `.agents/quenching/assets/templates/proof/` before writing. Resolve
 `cq` per [tool-resolution.md](.agents/quenching/references/align/tool-resolution.md),
 and branch on exit code and JSON: `0` is clean, `1` carries findings, and `2` is a refusal.
+Without the `quenching-proof` module the `proof-align` files and templates are absent: do not read
+them, step 1 stops the run.
 
 ## Workflow
 
@@ -31,7 +33,7 @@ with the remedy: *this flow mints a piece of the proof front, and its `cq` packa
 Set `TARGET_ROOT` to the supplied root, or `.` when it is omitted. Read the current state first:
 
 ```text
-proof_read(verb="inventory", root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" proof inventory
 ```
 
 When `layers` is not empty, step 2's proposal needs every module path, which the payload only counts.
@@ -39,7 +41,7 @@ Read them, adding the number already read to `offset` until `omitted` is empty; 
 same way if `omitted` names it.
 
 ```text
-proof_read(verb="inventory", detail="testModules", offset=<modules already read>, root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" proof inventory --detail testModules --offset "<modules already read>"
 ```
 
 Refuse if the proof root is missing, the layer name already exists, the name is empty or unsafe as
@@ -83,7 +85,7 @@ Present one plan for the five coupled structural edits:
 4. add the recognizable path-to-marker block to `tests/conftest.py`, installing the collection
    hook template when no hook exists;
 5. create `tests/fixtures/<layer>.py` when the reach requires shared setup, then run
-   `proof_write(verb="readme", write=true)` to regenerate the layer README.
+   `.agents/quenching/bin/cq proof readme --write` to regenerate the layer README.
 
 Ask once for authorization of this structural batch. Present the proposed existing-test moves as a
 second, separately confirmed item with the count and every path. A declined migration leaves every
@@ -106,7 +108,7 @@ tests, invent another layer, retire an existing layer, install CI, or run the ta
 Regenerate the README:
 
 ```text
-proof_write(verb="readme", write=true, root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" proof readme --write
 ```
 
 The operation must either leave all five declarations complete or leave a state the doctor names
@@ -126,7 +128,7 @@ unconfirmed test move or target-suite execution occurred.
 Run the static verifier:
 
 ```text
-proof_read(verb="doctor", root="$TARGET_ROOT")
+.agents/quenching/bin/cq --root "$TARGET_ROOT" proof doctor
 ```
 
 Report the layer name, purpose, reach, budget, required state, marker, fixture module, test paths

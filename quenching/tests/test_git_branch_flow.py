@@ -19,8 +19,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.common.config import (GitFlowRefusal, declared_flow, infer_base_branch,
-                                     infer_release_branch, resolve_flow)
+from quenching.common.config import (GitFlowRefusal, declared_flow, declared_generated,
+                                     declared_promotion, infer_base_branch,
+                                     infer_release_branch, resolve_flow, resolve_promotion)
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import fields
 from quenching.specs.commands.output import Emitter
@@ -80,6 +81,31 @@ class ResolveFlow(unittest.TestCase):
         self.assertEqual(infer_base_branch(cfg, None, None), "develop")
         self.assertEqual(infer_release_branch(cfg, None, None), "main")
         self.assertEqual(infer_release_branch({}, "master", None), "master")
+
+
+class ResolvePromotion(unittest.TestCase):
+    """`shared.git.promotion`: `merge` unless declared `selective`, which needs the integration flow."""
+
+    def test_absent_or_null_is_merge(self):
+        for cfg in ({}, _cfg(), _cfg(promotion=None), _cfg(promotion=" merge ")):
+            with self.subTest(cfg=cfg):
+                self.assertEqual(declared_promotion(cfg), "merge")
+
+    def test_selective_under_integration_resolves(self):
+        cfg = _cfg(integrationBranch="develop", releaseBranch="main", promotion="selective")
+        self.assertEqual(resolve_promotion(cfg, resolve_flow(cfg, None, None)), "selective")
+
+    def test_selective_under_trunk_refuses(self):
+        cfg = _cfg(promotion="selective")
+        with self.assertRaises(GitFlowRefusal) as ctx:
+            resolve_promotion(cfg, resolve_flow(cfg, "main", None))
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-needs-integration")
+        self.assertEqual(ctx.exception.err["exit"], 2)
+
+    def test_generated_and_regenerate(self):
+        self.assertEqual(declared_generated({}), ([], None))
+        self.assertEqual(declared_generated(_cfg(generated=["a/**", " ", 4], regenerate=" make ")),
+                         (["a/**"], "make"))
 
 
 CQ = str(pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq")
@@ -145,6 +171,23 @@ class GitBaseCommand(unittest.TestCase):
         code, out = self._base()
         self.assertEqual(code, 2)
         self.assertEqual(out["code"], "git-flow-collision")
+
+    def test_promotion_is_reported_merge_by_default(self):
+        code, out = self._base()
+        self.assertEqual((code, out["promotion"]), (0, "merge"))
+
+    def test_selective_under_integration_is_reported(self):
+        _git(self.repo, "push", "-q", "origin", "main:develop")
+        _git(self.repo, "fetch", "-q", "origin")
+        self._declare(integrationBranch="develop", releaseBranch="main", promotion="selective")
+        code, out = self._base()
+        self.assertEqual((code, out["promotion"]), (0, "selective"))
+
+    def test_selective_under_trunk_is_exit_2(self):
+        self._declare(promotion="selective")
+        code, out = self._base()
+        self.assertEqual(code, 2)
+        self.assertEqual(out["code"], "git-promotion-needs-integration")
 
     def _record_work(self, work: str) -> tuple[int, dict]:
         backend = MemoryBackend()

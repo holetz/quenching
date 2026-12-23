@@ -15,14 +15,17 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.specs import backends as backends_mod
 from quenching.specs import contract
 from quenching.specs import mcp
-from quenching.specs import portal as portal_mod
+from quenching.common.output import USAGE
+from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import read as read_module
 from quenching.specs.commands.cli import DISPATCH, build_parser
 from quenching.specs.commands.output import Emitter
 
 ENTITIES = ("specList", "specRow", "specStatus", "epic", "person", "team", "area", "iteration",
-            "milestone", "event")
+            "milestone", "event",
+            "keyResult", "okr", "okrList", "okrDetail",
+            "project", "projectList", "projectDetail")
 
 
 class PublishedSchema(unittest.TestCase):
@@ -37,7 +40,7 @@ class PublishedSchema(unittest.TestCase):
     def test_the_iterations_stay_declared_and_marked_deprecated(self):
         """Spec 2613: nothing emits them any more, and v1 keeps them optional and says so."""
         schema = contract.load_contract()
-        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 10, 0))
+        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 11, 0))
         defs = schema["$defs"]
         for name in ("iteration", "iterationList", "iterationDetail", "capacity"):
             self.assertIn("DEPRECATED in spec 2613", defs[name]["description"], name)
@@ -189,29 +192,25 @@ class McpServesTheContract(StoreCase):
 
 
 class PortalServesTheContract(StoreCase):
-    def setUp(self):
-        super().setUp()
-        self.portal = portal_mod.Portal(self.tmp, "t0ken", False, "127.0.0.1", 4321)
+    """The project portal reads the store through the verbs it borrows (`store_loan.verb`,
+    spec 2695): the list it reads carries the envelope only when asked."""
 
-    def get(self, target):
-        status, _, body = self.portal.handle(
-            "GET", target, {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken"})
-        return status, json.loads(body)
+    def get(self, *argv):
+        return store_loan.verb(self.tmp, ["list", *argv])
 
-    def test_api_specs_carries_the_envelope_only_when_asked(self):
-        status, plain = self.get("/api/specs")
-        self.assertEqual(200, status)
+    def test_the_list_carries_the_envelope_only_when_asked(self):
+        code, plain = self.get()
+        self.assertEqual(0, code, plain)
         self.assertNotIn("schema", plain)
-        status, contracted = self.get("/api/specs?contract=management/v1")
-        self.assertEqual(200, status)
+        code, contracted = self.get("--contract", "management/v1")
+        self.assertEqual(0, code, contracted)
         self.assertEqual(("management/v1", "specList"), (contracted["schema"], contracted["kind"]))
         self.assertEqual(plain["specs"], contracted["specs"])
         self.assertEqual([], contract.validate(contracted))
 
     def test_another_contract_is_refused(self):
-        status, body = self.get("/api/specs?contract=management/v9")
-        self.assertEqual((400, "sp-portal-unknown-contract"), (status, body["code"]))
-
+        code, body = self.get("--contract", "management/v9")
+        self.assertEqual((USAGE, False), (code, body["ok"]))
 
 if __name__ == "__main__":
     unittest.main()

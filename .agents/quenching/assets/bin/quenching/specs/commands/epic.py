@@ -10,18 +10,25 @@ import json
 import re
 import os
 import subprocess
+import sys
+import threading
+import time
+from queue import Queue
 
 from quenching.common.config import azure_detect, declared_alias_provider, detect_provider
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
+from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (composition_edges, derive_epic, group_titles, is_remote,
                                          local_key, member_key, next_label, parse_items,
-                                         presentation_level, pr_number, render_item, split_ref)
+                                         is_declared_epic, presentation_level, pr_number,
+                                         render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
@@ -48,6 +55,80 @@ def remember_merged() -> None:
     global _MERGED
     if _MERGED is None:
         _MERGED = {}
+
+
+class DeferredLookups:
+    """PR lookups answered from memory and asked on background threads, for a server whose pages
+    never wait on the provider. `MERGED` is final; an open or failed answer is asked again after
+    `RETRY_S`, the last one standing meanwhile. `answers` counts the answers that arrived, so a
+    caller that caches a read knows when to redo it."""
+
+    RETRY_S = 600.0
+
+    def __init__(self) -> None:
+        self.answers = 0
+        self._known: dict = {}      # key -> (answer or None, monotonic instant)
+        self._asking: set = set()
+        self._queue: Queue = Queue()
+        self._lock = threading.Lock()
+        self._workers = 0
+
+    def get(self, key, ask):
+        """The answer held for `key`, or None; `ask` is queued when there is none worth keeping."""
+        with self._lock:
+            held = self._known.get(key)
+            if held is not None:
+                got, at = held
+                if (got and got[0] == "MERGED") or time.monotonic() - at < self.RETRY_S:
+                    return got
+            if key not in self._asking:
+                self._asking.add(key)
+                self._queue.put((key, ask))
+                if self._workers < PR_LOOKUPS:
+                    self._workers += 1
+                    threading.Thread(target=self._work, daemon=True,
+                                     name="quenching-pr-lookup").start()
+            return held[0] if held is not None else None
+
+    def unanswered(self) -> int:
+        """How many PRs are being asked for the first time: what still reads as unverified."""
+        with self._lock:
+            return len(self._asking - set(self._known))
+
+    def _work(self) -> None:
+        while True:
+            key, ask = self._queue.get()
+            try:
+                got = ask()
+            except Exception:  # noqa: BLE001 — a failed lookup is an answer to retry later
+                got = None
+            with self._lock:
+                self._known[key] = (got, time.monotonic())
+                self._asking.discard(key)
+                self.answers += 1
+
+
+# None keeps every lookup inline, as the CLI and the MCP server read.
+_DEFERRED: DeferredLookups | None = None
+
+
+def defer_lookups() -> DeferredLookups:
+    """Answer PR states from memory and ask the provider in the background from now on: only the
+    portal turns it on."""
+    global _DEFERRED
+    if _DEFERRED is None:
+        _DEFERRED = DeferredLookups()
+    return _DEFERRED
+
+
+def deferred_lookups() -> DeferredLookups | None:
+    return _DEFERRED
+
+
+def _merge_record_names_the_pr(member: dict) -> bool:
+    rec = member["frontmatter"].get("merge")
+    named = str(rec.get("pr", "")).strip() if isinstance(rec, dict) else ""
+    return bool(named) and named == pr_number(member)
 
 
 def _refuse(out: Emitter, args, code: str, message: str, **extra) -> int:
@@ -121,26 +202,35 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict
     member's `merge:` record names that same merged PR, which is what a branch renamed after the
     write-once `branch:` stamp looks like. A member with no `branch.work` has nothing to
     contradict. The lookups run concurrently (each is one network round trip), so a composite
-    pays the slowest of them rather than their sum; the answer keeps the members' order."""
+    pays the slowest of them rather than their sum; the answer keeps the members' order.
+
+    Under `defer_lookups` nothing waits: a member whose `merge:` record names its PR is `MERGED`
+    with no lookup, and the rest answer from memory, unverified until the background answers."""
     wanted = [(str(sid), m, split_ref(sid)[0]) for sid, m in members.items()
               if m and m["phase"] == "archive" and pr_number(m)]
+    deferred = _DEFERRED
+    recorded = {sid for sid, m, _ in wanted
+                if deferred is not None and _merge_record_names_the_pr(m)}
+    out: dict[str, str] = dict.fromkeys(recorded, "MERGED")
+    wanted = [w for w in wanted if w[0] not in recorded]
     provider = (_provider(root) or "github") if any(r is None for _, _, r in wanted) else None
 
     def key(w):
         return (None if w[2] else provider, w[2], root, _pr_target(w[1]))
 
     def view(w):
+        if deferred is not None:
+            return deferred.get(key(w), lambda: _pr_view(w[1], key(w)[0], root, timeout, w[2]))
         if _MERGED is not None and key(w) in _MERGED:
             return _MERGED[key(w)]
         return _pr_view(w[1], key(w)[0], root, timeout, w[2])
 
-    if len(wanted) > 1:
+    if deferred is None and len(wanted) > 1:
         from concurrent.futures import ThreadPoolExecutor   # lazy: a leaf status never pays it
         with ThreadPoolExecutor(max_workers=min(PR_LOOKUPS, len(wanted))) as pool:
             views = list(pool.map(view, wanted))
     else:
         views = [view(w) for w in wanted]
-    out: dict[str, str] = {}
     for w, got in zip(wanted, views):
         sid, m = w[0], w[1]
         if got is None:
@@ -251,6 +341,10 @@ def cmd_epic(args, root: str, out: Emitter) -> int:
                        "choose a link command: add or remove")
     if action == "remove":
         return _link_remove(args, root, out)
+    if getattr(args, "batch", False):
+        return _link_add_batch(args, root, out)
+    if not getattr(args, "spec", None):
+        return _refuse(out, args, "sp-no-target", "name the member spec, or pass --batch")
     return _link_add(args, root, out)
 
 
@@ -334,6 +428,129 @@ def _link_add(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "composite": composite_id, "spec": spec_id,
                          "label": label, "changed": True},
              f"spec {composite_id}: {label} -> spec {spec_id}")
+    return 0
+
+
+MAX_BATCH = 50
+BATCH_KEYS = {"spec", "group", "after", "label"}
+
+
+def _batch_entries(args, out: Emitter):
+    """`(entries, None)` read off stdin — a JSON list of `{spec, group?, after?, label?}` — or
+    `(None, exit_code)` after a refusal. `after` is a list or a comma-separated string."""
+    try:
+        raw = json.loads(sys.stdin.read() or "null")
+    except ValueError as exc:
+        return None, _refuse(out, args, "sp-link-batch-bad", f"--batch reads a JSON list: {exc}")
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BATCH:
+        return None, _refuse(out, args, "sp-link-batch-bad",
+                             f"--batch takes a JSON list of 1 to {MAX_BATCH} members")
+    entries = []
+    for n, item in enumerate(raw, 1):
+        if not isinstance(item, dict) or "spec" not in item or set(item) - BATCH_KEYS:
+            return None, _refuse(out, args, "sp-link-batch-bad",
+                                 f"member {n} is an object with `spec` and optional "
+                                 "`group`, `after`, `label`", index=n)
+        after = item.get("after") or []
+        if isinstance(after, str):
+            after = after.split(",")
+        if not isinstance(after, list) or not all(isinstance(a, (str, int)) for a in after):
+            return None, _refuse(out, args, "sp-link-batch-bad",
+                                 f"member {n}: `after` is a list of labels or specs", index=n)
+        group, label = item.get("group"), item.get("label")
+        for key, value in (("group", group), ("label", label)):
+            if value is not None and not isinstance(value, str):
+                return None, _refuse(out, args, "sp-link-batch-bad",
+                                     f"member {n}: `{key}` is a string", index=n)
+        bad = scalar_break(group or "")
+        if bad:
+            return None, _refuse(out, args, "sp-bad-scalar",
+                                 f"member {n}: group is one line with no control character — "
+                                 f"got {bad}", field="group", char=bad, index=n)
+        entries.append({"spec": str(item["spec"]).strip().lstrip("#"),
+                        "group": group or None, "label": label or None,
+                        "after": [str(a).strip() for a in after if str(a).strip()]})
+    return entries, None
+
+
+def _link_add_batch(args, root: str, out: Emitter) -> int:
+    """`link add <composite> --batch` — N members from a JSON list on stdin, in ONE write.
+
+    Each member is placed as `link add` places it, in list order, over the document the
+    previous one left, so a fresh `S<n>` follows the last and `after` may name a label or a
+    member spec id — one already listed or earlier in the same list. Any refusal refuses the
+    whole list and writes nothing."""
+    if any(getattr(args, key, None) for key in ("spec", "after", "group", "label")):
+        return _refuse(out, args, "sp-link-batch-bad",
+                       "--batch carries every member on stdin: give no spec, --after, --group "
+                       "or --label beside it")
+    entries, code = _batch_entries(args, out)
+    if code is not None:
+        return code
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    composite_id, mine = str(args.epic), own_repo(origin_url(root))
+    ids = []
+    for entry in entries:
+        spec_id = member_key(entry["spec"])
+        if split_ref(spec_id)[0]:
+            spec_id = local_key(spec_id, mine)
+        if spec_id == composite_id:
+            return _refuse(out, args, "sp-link-self", "a spec cannot be its own member")
+        if spec_id in ids:
+            return _refuse(out, args, "sp-link-batch-duplicate",
+                           f"spec {spec_id} appears twice in the list", id=spec_id)
+        ids.append(spec_id)
+    composite, _, code = load_epic(backend, composite_id, args, out, root)
+    if code is not None:
+        return code
+    if composite.get("malformed"):
+        return out.emit_err(args.json, malformed_tasks_error(
+            composite, f"nothing was added to '{composite_id}'"))
+    got, unreadable = read_members(backend, ids, root)
+    if unreadable:
+        first = sorted(unreadable)[0]
+        return _refuse(out, args, "sp-link-member-unreadable",
+                       f"the store holding {first} could not be read", id=first)
+    descriptor = {k: composite[k] for k in ("id", "phase", "folder", "legacy", "path")
+                  if k in composite}
+    working, rows = composite, []
+    for entry, spec_id in zip(entries, ids):
+        member = got.get(spec_id)
+        if member is None:
+            return _refuse(out, args, "sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
+        items = parse_items(working)
+        by_spec = {local_key(i["spec"], mine): i["label"] for i in items if i["spec"]}
+        if spec_id in by_spec:
+            rows.append({"spec": spec_id, "label": by_spec[spec_id], "changed": False})
+            continue
+        known = {i["label"] for i in items}
+        after = [a if a in known else by_spec.get(member_key(a), a) for a in entry["after"]]
+        unknown = [a for a in after if a not in known]
+        if unknown:
+            return _refuse(out, args, "sp-link-unknown-dependency",
+                           f"spec {spec_id}: `after` names no item of spec {composite_id}: "
+                           f"{', '.join(unknown)}", unknown=unknown, id=spec_id)
+        label = entry["label"] or next_label(items)
+        if not LABEL_RE.match(label) or label in known:
+            return _refuse(out, args, "sp-link-bad-label",
+                           f"label '{label}' is used or not a plain token", id=spec_id)
+        cycle = _closing_cycle(backend, composite_id, spec_id, member, mine)
+        if cycle:
+            return _refuse(out, args, "sp-link-member-cycle",
+                           f"composition cycle {' -> '.join(cycle)}", cycle=cycle)
+        title = str(member["frontmatter"].get("title") or "").strip() or f"Spec {spec_id}"
+        text = insert_item(working, render_item(label, title, spec_id, after), entry["group"])
+        working = derive_info(descriptor, text)
+        rows.append({"spec": spec_id, "label": label, "changed": True})
+    changed = any(row["changed"] for row in rows)
+    if changed:
+        backend.write_spec(composite, working["text"])
+    out.emit(args.json, {"ok": True, "composite": composite_id, "members": rows,
+                         "changed": changed},
+             "\n".join(f"spec {composite_id}: {row['label']} -> spec {row['spec']}"
+                       + ("" if row["changed"] else " (already linked)") for row in rows))
     return 0
 
 
@@ -430,11 +647,17 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
     return 0
 
 
+# Why a feature's member that cannot run now was left out.
+LEFT_OUT = {"not-ready": "needs-design", "waiting": "waiting", "unmerged": "waiting"}
+
+
 def cmd_next_epic(args, root: str, out: Emitter) -> int:
-    """`next --epic <id> [--limit N] [--offset N]` — the ready set: dependencies done, member approved or
-    ready, not blocked. In-flight members first, then the human's priority, then wave order."""
-    from quenching.specs.commands.next import _priority_rank   # next and read import this module
-    from quenching.specs.commands.read import _window
+    """`next --epic <id> [--limit N] [--offset N]` — the ready set of a composite.
+
+    A feature (any composite that declares no level): dependencies done, member approved or ready,
+    not blocked; in-flight members first, then item order (wave, position). A declared epic
+    answers the run set of `runset` instead. Both name what they left out and why."""
+    from quenching.specs.commands.read import _window   # next and read import this module
     limit = getattr(args, "limit", None)
     if limit is not None and limit < 1:
         return _refuse(out, args, "sp-bad-limit", "--limit takes a positive number")
@@ -444,13 +667,23 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     info, d, code = load_epic(backend, args.epic, args, out, root)
     if code is not None:
         return code
+    if is_declared_epic(info):
+        from quenching.specs.commands import runset
+        built = runset.epic_set(backend, str(info["id"]), load_config(root), root,
+                                getattr(args, "autonomous", False))
+        return runset.emit(args, out, {"spec": info["id"], "level": "epic"}, built,
+                           bool(d["items"]))
     order = {i["label"]: n for n, i in enumerate(d["items"])}
     # Under declared autonomy a member the worker will develop first is eligible too.
-    develop = [i for i in d["items"] if i["status"] == "not-ready"] \
+    develop = [i for i in d["items"]
+               if i["status"] == "not-ready" and not is_declared_epic(i["member"])] \
         if getattr(args, "autonomous", False) else []
     ready = sorted(d["ready"] + develop, key=lambda i: (
-        i["status"] != "in-progress", _priority_rank(i["member"]["frontmatter"].get("priority"))[0],
-        i["group"], order[i["label"]]))
+        i["status"] != "in-progress", i["group"], order[i["label"]]))
+    taken = {i["label"] for i in ready}
+    left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
+                 "reason": LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"]}
+                for i in d["items"] if i["status"] != "done" and i["label"] not in taken]
     shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
@@ -460,10 +693,12 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     obj = {"ok": True, "spec": info["id"], "level": presentation_level(info),
            "count": len(rows), "readyTotal": len(ready), **page,
            "remaining": left, "finished": not left and bool(d["items"]),
-           "cycle": d["cycle"], "ready": rows, **malformed_field(info)}
+           "cycle": d["cycle"], "ready": rows, "leftOut": left_out, **malformed_field(info)}
     if args.json:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
+    for row in left_out:
+        print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}")
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")

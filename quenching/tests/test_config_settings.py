@@ -16,9 +16,9 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common.config import setting
+from quenching.config import main as config_main
 from quenching.knowledge import config as okf
 from quenching.session.commands.context import BUDGETS, effective_budgets
-from quenching.specs import portal as portal_mod
 from quenching.specs.commands import estimate as estimate_mod
 
 POSITIVE = lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0  # noqa: E731
@@ -100,14 +100,25 @@ class EstimateWriteOnlyTests(unittest.TestCase):
 
 
 class ChatTests(unittest.TestCase):
-    def test_defaults_valid_invalid(self):
-        self.assertEqual({"model": "sonnet", "budgetUsd": 0.5, "timeoutSeconds": 300.0},
-                         portal_mod.chat_settings(repo()))
-        root = repo({"specs": {"chat": {"model": "opus", "budgetUsd": 1.25, "timeoutSeconds": 0}}})
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            got = portal_mod.chat_settings(root)
-        self.assertEqual({"model": "opus", "budgetUsd": 1.25, "timeoutSeconds": 300.0}, got)
-        self.assertIn("chat.timeoutSeconds", err.getvalue())
+    """`specs.chat` left with the old portal's chat (spec 2695): a leaf an older file still
+    carries is reported as unknown and breaks no read."""
+
+    def test_a_leftover_chat_leaf_is_unknown_and_harmless(self):
+        root = repo({"specs": {"chat": {"model": "opus", "budgetUsd": 1.25, "timeoutSeconds": 0},
+                               "estimate": {"writeOnly": ["a/*.json"]}}})
+        self.assertEqual((["a/*.json"], None),
+                         setting(root, "specs", "estimate.writeOnly", [], estimate_mod._valid_paths))
+
+        def run(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = config_main(["--root", root, *argv, "--json"])
+            return code, json.loads(out.getvalue())
+        self.assertEqual(0, run("show")[0])
+        code, checked = run("check")
+        self.assertEqual(1, code)
+        self.assertEqual(["specs.chat.budgetUsd", "specs.chat.model", "specs.chat.timeoutSeconds"],
+                         checked["unknown"])
 
 
 if __name__ == "__main__":
