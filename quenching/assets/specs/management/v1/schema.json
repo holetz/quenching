@@ -729,7 +729,7 @@
         "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
         "baseline": {"type": "number"},
         "target": {"type": "number", "description": "of a participation: a number of specs"},
-        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and `otherUnit` when a stored value is in another unit"}
+        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`"}
       },
       "additionalProperties": true
     },

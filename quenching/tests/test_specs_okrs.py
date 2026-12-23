@@ -159,6 +159,40 @@ class Racing(store.GitStoreFixture):
                          [r["kr"] for r in okrs.contributions(held[ident])["contributions"]])
 
 
+class Bounds(unittest.TestCase):
+    OK = {"status": "valued", "unit": "min/mês", "basis": "measured", "evidence": "e"}
+
+    def test_a_value_past_the_limit_is_refused(self):
+        for value in (10**308, 1e308, -(10**16)):
+            row = _row(value=value, unit="min/mês", basis="measured", evidence="e")
+            self.assertEqual("sp-okr-invalid",
+                             (okrs.contribution_problem(row, MEASURE) or ("",))[0], value)
+
+    def test_stored_data_past_the_limit_never_breaks_a_total(self):
+        stored = [10**308, 10**308, 1.5, 1e308, 1e308, float("inf"), float("nan")]
+        held = {i: {**self.OK, "value": v} for i, v in enumerate(stored, 1)}
+        for how in ("sum", "average", "latest"):
+            out = okrs.totals({**MEASURE, "combine": how}, held)
+            self.assertEqual(1.5, out["measured"], how)
+            json.dumps(out, allow_nan=False)
+        self.assertEqual([1, 2, 4, 5, 6, 7], out["outOfRange"])
+
+    def test_a_non_json_number_in_the_artifact_is_read_as_text(self):
+        doc = okrs.contributions('{"contributions": [{"value": Infinity}, {"value": 1e999},'
+                                 ' {"value": NaN}]}')
+        json.dumps(doc, allow_nan=False)
+        self.assertEqual(["Infinity", "1e999", "NaN"],
+                         [r["value"] for r in doc["contributions"]])
+
+    def test_a_value_with_no_evidence_is_not_counted(self):
+        held = {1: {**self.OK, "value": 999, "evidence": " "},
+                2: {k: v for k, v in {**self.OK, "value": 999}.items() if k != "evidence"},
+                3: {**self.OK, "value": 2}}
+        out = okrs.totals(MEASURE, held)
+        self.assertEqual((2, [1, 2]), (out["measured"], out["noEvidence"]))
+        self.assertEqual(1, okrs.summary(list(held.values()))["measured"])
+
+
 class Join(unittest.TestCase):
     BASE = {"id": "o1", "keyResults": [{"id": "a", "target": 1}, {"id": "b", "target": 1}]}
 

@@ -446,7 +446,8 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   holds no list, so the two are the pair `testCost` also uses.
 - **The origin of a number.** A value takes its `evidence` (`sp-okr-no-evidence`), the unit of the
   result (`sp-okr-unit`: nothing is converted) and a `basis`. Measured and estimated totals are
-  never summed together.
+  never summed together. A value is at most 10^15 in size; a stored one with no evidence, past
+  that limit or in another unit is listed (`noEvidence`, `outOfRange`, `otherUnit`) and not counted.
 - **Writing.** `cq specs okr-link <spec> <objective> <result> [--status] [--value --unit --basis
   --evidence] [--why] [--remove]`; MCP `specs_write(verb="okr_link")`. One contribution per spec and
   result: a second call corrects it. At most three per spec (`sp-okr-too-many`), since more says the
