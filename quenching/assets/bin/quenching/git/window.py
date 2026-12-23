@@ -276,8 +276,13 @@ def _open(args, repo: str) -> int:
     if not _swap(repo, _make(repo, window), None):
         return _finding(args, "lost", "another release opened the window first",
                         window=read(repo)[1])
-    emit(args.json, {"ok": True, "opened": True, "window": window},
-         f"release window open for {release}: {len(window['files'])} files")
+    # accepted here, refused later by `promotion-branch`: say so now
+    doubts = {i: [d["sha"] for d in listed[i]["doubts"]] for i in ids if listed[i]["doubts"]}
+    note = (f"in doubt on the primary: {', '.join(doubts)}; a person decides before the promotion, "
+            "`cq git inventory --doubts` lists every sha") if doubts else ""
+    emit(args.json, {"ok": True, "opened": True, "window": window,
+                     **({"doubts": doubts, "note": note} if doubts else {})},
+         f"release window open for {release}: {len(window['files'])} files" + (f"\n{note}" if note else ""))
     return OK
 
 
