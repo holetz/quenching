@@ -154,6 +154,14 @@ class TheRef(WindowRepo):
         self.assertEqual((2, "git-window-trunk"), (lambda c, r: (c, r["code"]))(*self.open()))
         self.assertEqual("", self.remote_ref())
 
+    def test_open_accepts_a_member_the_primary_matches_by_patch_alone(self):
+        self.declare({**DOC, "shared": {"git": {**GIT, "promotion": "selective"}}})
+        sha = git(self.repo, "rev-parse", "origin/develop^^2").strip()   # the commit of 11
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(sha, trailer=False)
+        code, result = self.open(specs="11")
+        self.assertEqual((0, ["11"]), (code, result["window"]["members"]), result)
+
     def test_close_belongs_to_the_release_that_opened(self):
         self.open()
         code, result = self.cq("window", "close", "--spec", "91")

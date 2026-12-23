@@ -256,7 +256,8 @@ def _open(args, repo: str) -> int:
     if flow["flow"] != "integration":
         return _refuse(args, "git-window-trunk", "a release window needs "
                        "shared.git.integrationBranch: the trunk flow has no merge to hold")
-    listed = {row["spec"]: row for row in build_inventory(repo, cfg, flow, REMOTE)["specs"]}
+    inventory = build_inventory(repo, cfg, flow, REMOTE)
+    listed = {row["spec"]: row for row in inventory["specs"] + inventory["doubtful"]}
     missing = [i for i in ids if i not in listed]
     if missing:
         return _refuse(args, "git-window-not-in-inventory", "not waiting on the integration "
