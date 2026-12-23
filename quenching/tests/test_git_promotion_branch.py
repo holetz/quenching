@@ -4,7 +4,11 @@ conflict stopping for the person promoting, and `--resume` by the trailer. Real 
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import re
+import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -77,6 +81,167 @@ class PromotionBranch(unittest.TestCase):
         with self.assertRaises(PromotionStop) as ctx:
             self.promote(["101"], name="promo/2")
         self.assertEqual(ctx.exception.err["code"], "git-promotion-dirty")
+
+    def test_the_cli_refuses_an_absent_spec_and_a_branch_with_nothing_to_open(self):
+        self.flow.declare(SELECTIVE)
+        git(self.repo, "add", ".agents")
+        self.flow.commit("config")
+        self.flow.push()
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.spec("plan/102-b", {"b.txt": "b\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"], trailer=False)
+        self.flow.hotfix({"b.txt": "b\n", "o.txt": "o\n"})   # 102's content, in another patch
+        self.flow.back_merge()
+        cases = [("101", "git-promotion-doubtful-spec", "restore what"),
+                 ("102", "git-promotion-nothing-to-apply", "no PR")]
+        for spec, code, said in cases:
+            with self.subTest(code=code):
+                proc = subprocess.run(
+                    [sys.executable, CQ, "git", "promotion-branch", "--specs", spec,
+                     "--name", f"promo/{spec}", "--json"],
+                    cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+                out = json.loads(proc.stdout)
+                self.assertEqual((proc.returncode, out["code"]), (2, code), out)
+                self.assertIn(said, out["remedy"])
+
+    def test_a_partial_doubt_goes_on_only_when_it_changes_nothing_on_the_primary(self):
+        for undone in (False, True):
+            with self.subTest(undone=undone):
+                self.flow = Flow(self)
+                self.repo = self.flow.repo
+                git(self.repo, "checkout", "-q", "-b", "plan/101-a", "develop")
+                self.flow.write("a.txt", "a\n")
+                first = self.flow.commit("plan/101-a: 1.1 work")
+                self.flow.write("b.txt", "b\n")
+                second = self.flow.commit("plan/101-a: 1.2 work")
+                git(self.repo, "checkout", "-q", "develop")
+                git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+                    "Merge pull request #1 from o/plan/101-a", "plan/101-a")
+                self.flow.hotfix({"m.txt": "m\n"})
+                self.flow.copy(first, trailer=False)
+                if undone:
+                    git(self.repo, "rm", "-q", "a.txt")
+                    self.flow.commit("fix: remove a")
+                    self.flow.push()
+                self.flow.back_merge()
+                if undone:
+                    with self.assertRaises(PromotionStop) as ctx:
+                        self.promote(["101"])
+                    err = ctx.exception.err
+                    self.assertEqual(err["code"], "git-promotion-doubtful-spec")
+                    self.assertIn(first[:9], err["remedy"])
+                    self.assertEqual(git(self.repo, "branch", "--list", "promo/1"), "")
+                else:
+                    out = self.promote(["101"])
+                    self.assertEqual([d["sha"] for d in out["doubts"]], [first])
+                    self.assertEqual([x["source"] for x in out["applied"]], [second])
+                    self.assertEqual([(x["source"], x["reason"]) for x in out["skipped"]],
+                                     [(first, "empty")])
+
+    def two_commits(self) -> tuple[str, str]:
+        git(self.repo, "checkout", "-q", "-b", "plan/101-a", "develop")
+        self.flow.write("a.txt", "a\n")
+        first = self.flow.commit("plan/101-a: 1.1 work")
+        self.flow.write("b.txt", "b\n")
+        second = self.flow.commit("plan/101-a: 1.2 work")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #1 from o/plan/101-a", "plan/101-a")
+        self.flow.hotfix({"m.txt": "m\n"})
+        return first, second
+
+    def follow(self, remedy: str, verb: str) -> None:
+        """Run the `git <verb>` command the remedy prints, to the letter, on a branch cut from the
+        primary, and merge it there."""
+        command = next(c for c in re.findall(r"`([^`]+)`", remedy) if c.startswith(f"git {verb}"))
+        git(self.repo, "checkout", "-q", "-B", "out", "origin/main")
+        git(self.repo, *shlex.split(command)[1:])
+        git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge pull request #9 from o/out", "out")
+        self.flow.push()
+
+    def test_the_printed_remedy_followed_to_the_letter_loses_nothing(self):
+        for partial in (True, False):
+            for verb in ("commit", "cherry-pick"):
+                with self.subTest(partial=partial, verb=verb):
+                    self.flow = Flow(self)
+                    self.repo = self.flow.repo
+                    first, second = self.two_commits()
+                    self.flow.copy(first, trailer=False)
+                    if not partial:
+                        self.flow.copy(second, trailer=False)
+                    out = self.flow.inventory()
+                    row = (out["specs"] + out["doubtful"])[0]
+                    self.follow(row["remedy"], verb)
+                    after = self.flow.inventory()
+                    left = [c["sha"] for r in after["specs"] + after["doubtful"] for c in r["commits"]]
+                    self.assertEqual(left, [second] if partial and verb == "commit" else [])
+                    there = git(self.repo, "ls-tree", "--name-only", "origin/main").split()
+                    self.assertEqual("b.txt" in there, not partial or verb == "cherry-pick")
+
+    @unittest.skipIf(os.name == "nt", "the wrapper is a shell script")
+    def test_a_git_without_the_newer_options_keeps_the_doubt_and_never_prints_usage(self):
+        for undone in (False, True):
+            with self.subTest(undone=undone):
+                self.flow = Flow(self)
+                self.repo = self.flow.repo
+                self.flow.declare(SELECTIVE)
+                git(self.repo, "add", ".agents")
+                self.flow.commit("config")
+                self.flow.push()
+                first, _ = self.two_commits()
+                self.flow.copy(first, trailer=False)
+                if undone:
+                    git(self.repo, "rm", "-q", "a.txt")
+                    self.flow.commit("fix: remove a")
+                    self.flow.push()
+                shim = pathlib.Path(self.flow.root, "shim", "git")
+                shim.parent.mkdir()
+                shim.write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in --verbatim|--write-tree|'
+                                '--merge-base=*) echo "usage: git wrapper" >&2; exit 129;; esac; done\n'
+                                f'exec {shlex.quote(shutil.which("git"))} "$@"\n', encoding="utf-8")
+                shim.chmod(0o755)
+                env = {**os.environ, "PATH": f"{shim.parent}{os.pathsep}{os.environ['PATH']}"}
+
+                def cq(*argv: str) -> tuple[int, str]:
+                    proc = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                                          capture_output=True, text=True, encoding="utf-8", env=env)
+                    self.assertNotIn("usage:", proc.stdout + proc.stderr)
+                    return proc.returncode, proc.stdout
+
+                code, out = cq("inventory")
+                self.assertEqual((code, [d["sha"] for d in json.loads(out)["specs"][0]["doubts"]]),
+                                 (0, [first]), out)
+                code, out = cq("promotion-branch", "--specs", "101", "--name", "promo/1")
+                if undone:
+                    self.assertEqual((code, json.loads(out)["code"]), (2, "git-promotion-doubtful-spec"))
+                    self.assertIn("git 2.40", json.loads(out)["remedy"])
+                else:
+                    self.assertEqual((code, [d["sha"] for d in json.loads(out)["doubts"]]), (0, [first]), out)
+
+    def test_the_two_ways_out_of_a_doubt(self):
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"m.txt": "m\n"})
+        self.flow.copy(a["commit"], trailer=False)
+        git(self.repo, "rm", "-q", "a.txt")
+        self.flow.commit("fix: remove a")
+        self.flow.push()
+        self.flow.back_merge()
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"])
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-doubtful-spec")
+        # on purpose, by hand
+        git(self.repo, "checkout", "-q", "-b", "byhand", "origin/main")
+        git(self.repo, "cherry-pick", "-x", "--allow-empty", "--keep-redundant-commits", a["commit"])
+        self.assertEqual(trailers(self.repo, "origin/main..byhand"), [a["commit"]])
+        # declared as already promoted
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "commit", "-q", "--allow-empty", "--no-verify", "-m",
+            f"declare 101\n\n(cherry picked from commit {a['commit']})")
+        self.flow.push()
+        out = self.flow.inventory()
+        self.assertEqual((out["specs"], out["doubtful"]), ([], []))
 
     def test_a_source_conflict_stops_and_resume_keeps_the_hotfix(self):
         a = self.flow.spec("plan/101-a", {"app.txt": "one\nfeature\n"})

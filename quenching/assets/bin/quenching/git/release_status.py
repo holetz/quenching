@@ -187,9 +187,10 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
     holder = opened["spec"] if opened else None
     members = conductor["members"] if conductor else []
     ids = [row["spec"] for row in members]
-    inventory = build_inventory(repo, cfg, flow, remote) if members else {"specs": [], "reverted": []}
-    pending = {row["spec"]: {c["sha"] for c in row["commits"]}
-               for row in inventory["specs"] + inventory["reverted"] if row["spec"] in ids}
+    inventory = (build_inventory(repo, cfg, flow, remote) if members
+                 else {"specs": [], "doubtful": [], "reverted": []})
+    rows = inventory["specs"] + inventory["doubtful"] + inventory["reverted"]
+    pending = {row["spec"]: {c["sha"] for c in row["commits"]} for row in rows if row["spec"] in ids}
     branch, missing = _promotion_branch(repo, remote, flow, heads, pending)
 
     signals = {"select": (bool(members), {"members": ids})}
@@ -197,12 +198,19 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
         promoted = not pending and all(row["date"] for row in members)
         seen = {"branch": branch, "missing": missing, "waiting": sorted(pending),
                 "reverted": [row["spec"] for row in inventory["reverted"] if row["spec"] in pending],
+                "doubtful": [row["spec"] for row in rows if row.get("doubts") and row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
     else:
         same = _ask(repo, "diff", "--quiet", release, base, "--", answers=(0, 1))[0] == 0
         promoted = not conductor and (same or _contained(repo, base, release))
-        seen = {"ahead": not promoted}
+        doubtful = []
+        if promoted and not conductor and resolve_promotion(cfg, flow) == "selective":
+            left = build_inventory(repo, cfg, flow, remote)
+            doubtful = [r["spec"] for r in left["specs"] + left["doubtful"] if r["doubts"]]
+            doubtful += [r["sha"] for r in left["unownedDoubtful"]]
+            promoted = not doubtful
+        seen = {"ahead": not promoted, **({"doubtful": doubtful} if doubtful else {})}
     signals["promote"] = (promoted, seen)
 
     if conductor:
