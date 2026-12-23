@@ -91,7 +91,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
 const COUNTS = [
   ["waits", (n) => (n === 1 ? "1 decisão espera por você" : `${n} decisões esperam por você`), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", (n) => plural(n, "reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
-  ["blocked", (n) => plural(n, "story bloqueada", "stories bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
+  ["blocked", (n) => plural(n, "spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
   ["build", (n) => `${n} em execução`, (c) => c.lane === "build", "specs em execução"],
 ];
 
@@ -110,8 +110,9 @@ function grouped(group, cards, data) {
     } else if (group === "feature") {
       const features = c.feature_titles || [];
       if (c.level === "feature") return; // a feature é o cabeçalho da coluna, não um cartão dela
-      if (!features.length) put("-", "Sem feature", c);
-      features.forEach((f) => put(f.id, f.title, c));
+      if (c.level === "release") put("release", "Releases", c);
+      else if (!features.length) put("-", "Sem feature", c);
+      if (c.level !== "release") features.forEach((f) => put(f.id, f.title, c));
     } else put(c.team || "-", c.team_name || "Sem time", c);
   });
   return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-"));

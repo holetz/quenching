@@ -4,7 +4,8 @@ drafted from them — and the one order `cq specs rank` applies to the open fron
 A spec carries two frontmatter keys and a record: `classOfService` (`expedite`, `fixed-date`,
 `standard`, `intangible`), `due` (the committed `YYYY-MM-DD` day) and `costOfDelay: {business,
 time, risk, size?, date}` — relative values on a modified Fibonacci scale and an optional
-relative t-shirt `size`. No hours anywhere: the size only divides the WSJF.
+relative t-shirt `size`. No hours or minutes here: the size only divides the WSJF, and the minutes a
+spec asks for are `effort`'s.
 
 The policy per class lives in `specs.classesOfService` (`{expedite: {wipLimit}, fixed-date:
 {leadDays}, intangible: {promoteAfterDays}}`); `read_policy` completes it with the defaults and

@@ -37,6 +37,16 @@ def partial(error: Refused, written: str) -> Refused:
                    f"{error.message} — já gravado: {written}. Confira antes de tentar de novo.", error.extra)
 
 
+def delivered(row: Mapping[str, Any]) -> bool:
+    """Archived as `done` (or with no `outcome`) right now: an abandoned spec is no delivery."""
+    return row.get("phase") == "archive" and row.get("outcome") in (None, "done")
+
+
+def abandoned(row: Mapping[str, Any]) -> bool:
+    """Archived and not delivered: it leaves every total, of what is done and of what there is to do."""
+    return row.get("phase") == "archive" and not delivered(row)
+
+
 def marked(records: object) -> set[str]:
     """The names of the records a row carries, whichever shape the listing uses (`{name: value}` or
     `["spec:<name>"]`)."""
