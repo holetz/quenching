@@ -68,7 +68,7 @@ def _wait(item: Mapping[str, Any]) -> dict:
     if item.get("note"):
         asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
         reason = f"{asked}: {item['reason']}"
-        target["note"] = str(item["note"])
+        target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = "pronta e sem aprovação"
     elif item.get("malformed"):
@@ -944,7 +944,7 @@ class Tarefas(Panel):
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows."""
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
+                  "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx)]
         return {"items": items, "cli": f"{CQ} rank --json", **self._rights(ctx)}
 

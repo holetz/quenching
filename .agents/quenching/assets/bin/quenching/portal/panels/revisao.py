@@ -66,15 +66,26 @@ class Revisao(Panel):
     def _unread(self, ctx: PortalContext) -> list[dict]:
         return self._verb(ctx, "notes", "--unread")["notes"]
 
+    def _counted_elsewhere(self, ctx: PortalContext, unread: list[dict]) -> set[str]:
+        """The unread notes Decidir already lists: an open question or decision is one thing to count."""
+        if not unread:
+            return set()
+        listed = {i.get("note") for g in self._verb(ctx, "waiting")["groups"] for i in g["items"]}
+        return {n["id"] for n in unread} & listed
+
     def summary(self, ctx: PortalContext) -> Summary:
-        count = len(self._unread(ctx))
+        unread = self._unread(ctx)
+        count = len(unread)
         text = f"{count} nota não lida" if count == 1 else f"{count} notas não lidas"
         return Summary("attention" if count else "ok", waiting=count, text=text, source=self.source,
                        metrics=(Metric("Notas não lidas", str(count), href="#/revisao", waits=bool(count),
-                                       source=self.source),))
+                                       source=self.source),),
+                       overlap=len(self._counted_elsewhere(ctx, unread)))
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         unread = self._unread(ctx)
+        counted = self._counted_elsewhere(ctx, unread)
+        unread = [n for n in unread if n["id"] not in counted]
         if not unread:
             return []
         count = len(unread)
@@ -261,6 +272,9 @@ class Revisao(Panel):
         if reply:
             flags.append(f"--reply={reply}")
         note = self._verb(ctx, "note", *flags, "--", f"{kind}:{ident}", text)["note"]
+        if reply and not note["agent"]:
+            # who answers has read it: the item leaves "Para ler" too. No person to mark for is no failure.
+            self.loan().verb(ctx.root, ["note-read", str(reply)], None)
         return {"note": note["id"], "agent": note["agent"]}
 
     def read(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

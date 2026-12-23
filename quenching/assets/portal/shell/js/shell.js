@@ -282,7 +282,6 @@ function useRouteFocus(route, title, main) {
 // não aparece, só o que falhou ou ficou para trás.
 function Unsent({ state, stamp, main }) {
   const [error, setError] = useState("");
-  const box = useRef(null);
   const sending = Boolean(state && state.sending);
   const shown = Boolean(state && (!state.sending || state.code));
   useEffect(() => {
@@ -290,18 +289,21 @@ function Unsent({ state, stamp, main }) {
     const timer = setTimeout(changed, 1000);
     return () => clearTimeout(timer);
   }, [sending, stamp]);
-  // o aviso some com o botão focado: o foco vai para o conteúdo, não para o `body`
-  useLayoutEffect(() => {
-    const node = box.current;
-    return () => { if (node && node.contains(document.activeElement) && main.current) main.current.focus({ preventScroll: true }); };
+  // o aviso some depois de "Tentar enviar": o foco vai para o conteúdo, não para o `body`
+  const asked = useRef(false);
+  useEffect(() => {
+    if (shown || !asked.current) return;
+    asked.current = false;
+    if (main.current && document.activeElement === document.body) main.current.focus({ preventScroll: true });
   }, [shown]);
   if (!shown) return null;
   const retry = async () => {
     if (sending) return;
+    asked.current = true;
     setError("");
     try { await api("/api/send", { method: "POST", body: {} }); } catch (e) { setError(e.message); }
   };
-  return html`<div class="notice notice-unsent" role="status" data-test="unsent" ref=${box}>
+  return html`<div class="notice notice-unsent" role="status" data-test="unsent">
     <p><strong>Escritas só neste clone:</strong> ainda não chegaram ao remoto. <span data-test="unsent-why">${error
       || (state.code ? refusalText(state.code, state.message) : "O envio não foi feito.")}</span></p>
     <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"
