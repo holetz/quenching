@@ -336,6 +336,35 @@ class DeliveryResults(unittest.TestCase):
         self.assertEqual(["python -m unittest"], job["commands"])
         self.assertEqual([], payload["findings"])
 
+    def test_an_azure_pipeline_in_any_folder_is_a_workflow_and_its_template_is_not(self):
+        payload, code = self._run({
+            "azure_pipelines/release/pipeline.yml": (
+                "trigger: [main]\n"
+                "stages:\n"
+                "- ${{ if true }}:\n"
+                "  - template: build.yml\n"
+                "- stage: ship\n"
+                "  dependsOn: build\n"
+                "  jobs:\n"
+                "  - deployment: ship\n"
+                "    steps:\n"
+                "    - template: notify.yml\n"
+            ),
+            "azure_pipelines/release/build.yml": "stages:\n- stage: build\n",
+            "azure_pipelines/release/notify.yml": "steps:\n- script: ./notify\n",
+        })
+        self.assertEqual("azure", payload["applicability"]["provider"])
+        self.assertEqual([("azure_pipelines/release/pipeline.yml", ["ship", "template:build.yml"])],
+                         [(w["path"], w["jobs"]) for w in payload["inventory"]["workflows"]])
+        self.assertEqual(([], 0), (payload["findings"], code))
+
+    def test_an_azure_pipeline_made_only_of_templates_has_a_path_to_its_jobs(self):
+        for body in ("extends:\n  template: base.yml\n", "jobs:\n- template: base.yml@shared\n"):
+            with self.subTest(body=body):
+                payload, _code = self._run({"ci/pipeline.yml": "trigger: [main]\n" + body})
+                self.assertEqual(["ci/pipeline.yml"], payload["applicability"]["artifacts"])
+                self.assertEqual([], payload["findings"])
+
     def test_azure_named_jobs_prove_dependency_chain(self):
         payload, code = self._run({
             "azure-pipelines.yml": (

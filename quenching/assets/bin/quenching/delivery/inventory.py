@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from quenching.delivery.model import DeliveryInventory, Job, Workflow
@@ -120,6 +121,29 @@ def _azure_stage_job_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
                            [f"  needs: [{', '.join(sorted(set(needs)))}]"]
                            if needs else job_lines))
     return result
+
+
+def _azure_templates(lines: list[str]) -> list[str]:
+    """The `template:` entries that stand for stages or jobs of this pipeline: the ones listed under
+    `stages:`, `jobs:` or `extends:`, through any `${{ if }}:` between them."""
+    found: list[str] = []
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\s*)(-\s+)?template:\s*(\S+)", line)
+        if not match:
+            continue
+        width, item = len(match.group(1)), bool(match.group(2))
+        for above in reversed(lines[:index]):
+            parent = re.match(r"^(\s*)(-\s+)?(\$\{\{.*\}\}|[A-Za-z]+):\s*(?:#.*)?$", above)
+            if not parent or len(parent.group(1)) > width or (
+                    len(parent.group(1)) == width and (parent.group(2) or not item)):
+                continue
+            if parent.group(3).startswith("${{"):
+                width, item = len(parent.group(1)), bool(parent.group(2))
+                continue
+            if parent.group(3) in ("stages", "jobs", "extends"):
+                found.append(match.group(3).strip("'\""))
+            break
+    return found
 
 
 def _azure_runtime_values(lines: list[str]) -> list[str]:
@@ -418,7 +442,13 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
     assert text is not None
     lines = text.splitlines()
     job_blocks = _provider_job_blocks(lines, kind)
-    jobs = tuple(sorted(name for name, _ in job_blocks))
+    details = tuple(_job(block, name, kind) for name, block in job_blocks)
+    templates = _azure_templates(lines) if kind == "azure-pipelines" else []
+    if templates:   # their jobs are not read: name the template, and judge only the needs it cannot hold
+        own = {name for name, _ in job_blocks}
+        details = tuple(replace(job, needs=tuple(need for need in job.needs if need in own))
+                        for job in details)
+    jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
     return Workflow(
         relative,
         provider,
@@ -427,7 +457,7 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         triggers=_triggers(lines, kind),
         jobs=jobs,
         stages=_list_values(lines, "stages"),
-        job_details=tuple(_job(block, name, kind) for name, block in job_blocks),
+        job_details=details,
         permissions=_values_after(lines, "permissions"),
         permission_grants=_permission_grants(lines),
     )
