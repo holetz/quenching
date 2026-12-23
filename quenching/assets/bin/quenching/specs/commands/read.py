@@ -325,7 +325,7 @@ def _brief_row(info: dict) -> dict:
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
-                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "path", "pending",
+                 "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
                  "claim", "composition")
 
 
