@@ -114,7 +114,7 @@ function Nav({ data, active, status }) {
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
         <span>${SECTION_TITLES[g.id] || g.id}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false) : null}
         <${Icon} name="chevron" size=${12} width=${2.4} /></span></button>`}
-      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new"><${Icon} name="plus" width=${2.4} />Nova spec</a>` : null}
+      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new"><${Icon} name="plus" width=${2.4} />Nova story</a>` : null}
         <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${link(i.panel, i.view)} data-panel=${i.panel} data-view=${i.view}
           aria-current=${i.key === active ? "page" : undefined} title=${i.down ? "Indisponível: " + i.down : undefined}>
           <${Icon} name=${i.icon} /><span class="nav-title">${i.title}</span>${i.down ? html`<span class="nav-down" role="img" aria-label="indisponível">!</span>` : null}

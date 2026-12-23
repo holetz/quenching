@@ -211,13 +211,20 @@ def build_parser() -> argparse.ArgumentParser:
                          "<primary>/.vscode/quenching-slots.code-workspace)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
-    sp = sub.add_parser("commit", help="commit the existing index with the given subject — "
-                                        "never stages, amends or skips hooks")
+    sp = sub.add_parser("commit", help="commit with the given subject, staging only --path and "
+                                        "ticking --spec/--task — never amends or skips hooks")
     sp.add_argument("--subject", required=True, metavar="SUBJECT",
                     help="the commit subject, resolved by the caller")
     sp.add_argument("--body-file", metavar="PATH",
                     help="a file holding the commit body, put after a blank line "
                          "(provenance, co-authors); the subject check stays")
+    sp.add_argument("--path", action="append", dest="paths", metavar="PATH",
+                    help="stage exactly this path first; repeat for each")
+    sp.add_argument("--spec", metavar="ID",
+                    help="the spec whose --task is ticked once the commit exists")
+    sp.add_argument("--task", metavar="TASK", help="the task to tick; goes with --spec")
+    sp.add_argument("--renew", action="store_true",
+                    help="after the tick, renew the spec's reservation on the origin")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "

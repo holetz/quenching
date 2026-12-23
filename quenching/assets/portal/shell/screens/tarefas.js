@@ -4,9 +4,10 @@
 // em /screens/tarefas.js, então os imports são absolutos). Um movimento muda só o rank, depois de confirmar; um board
 // que mudou desde a carga responde 409, mostrado e recarregado.
 import {
-  html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, Progress, SearchField, Select, ago, plural,
+  html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
+  Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 
 const PLACE = { before: "antes da", after: "depois da" };
@@ -19,27 +20,28 @@ function Marker({ card }) {
   return null;
 }
 
-function Card({ card, index, count, writable, onMove, drag }) {
-  const movable = Boolean(writable && card.lane !== "done");
+function Card({ card, index, count, writable, onMove, drag, step }) {
+  const movable = Boolean(writable && card.lane !== "done" && !step);
   const keys = (event) => {
     if (!movable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     onMove(card, event.key === "ArrowUp" ? -1 : 1);
   };
-  const who = [card.team ? html`<strong>${card.team}</strong>` : null, card.assignee].filter(Boolean);
+  const who = [card.team ? html`<strong>${card.team_name}</strong>` : null, card.person_name].filter(Boolean);
   return html`<li class=${"task-card" + (card.waits ? " waits" : "")} data-test="card" data-id=${card.id} draggable=${movable}
       onDragStart=${(e) => { e.dataTransfer.setData("text/plain", card.id); e.dataTransfer.effectAllowed = "move"; drag.start(card); }}
       onDragEnd=${() => drag.end()}
       onDragOver=${(e) => { if (drag.accepts(card)) e.preventDefault(); }}
       onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
-    <span class="card-top"><code>${card.id}</code>${card.level ? html`<${Tag} data-test="level">${LEVEL_WORD[card.level] || card.level}<//>` : null}${card.type ? html`<${Tag} data-test="type" title="tipo">${card.type}<//>` : null}${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
+    <span class="card-top"><code>${card.id}</code><${LevelTag} level=${card.level === "story" ? "" : card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
     <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
-    ${(card.features || []).map((id) => html`<span class="card-epic" data-test="feature">Feature · #${id}</span>`)}
+    ${(card.feature_titles || []).map((f) => html`<span class="card-epic" data-test="feature">Feature · ${f.title}</span>`)}
+    ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.epic ? html`<span class="card-epic">Épico · ${card.epic.title}${card.epic.wave ? ` · onda ${card.epic.wave}` : ""}</span>`
       : card.loose ? null : (card.epics || []).map((id) => html`<span class="card-epic">Épico · #${id}</span>`)}
-    ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.malformed && card.malformed.length ? html`<${Tag} tone="critical" data-test="malformed"
       title=${card.malformed.map((m) => `linha ${m.line}: ${m.text}`).join("\n")}>${plural(card.malformed.length, "linha", "linhas")} fora da gramática<//>` : null}
+    ${step || (card.milestones || []).length ? html`<span class="card-marcos">${step ? html`<${Pill}>${STEP_WORD[card.lane] || "Sem etapa"}<//>` : null}${(card.milestones || []).map((m) => html`<${MilestoneChip} milestone=${m} />`)}</span>` : null}
     <${Progress} ...${card.tasks} tone=${card.lane === "done" ? "done" : card.blocked && !card.waiting_on.length ? "blocked" : "build"} />
     <span class="card-bottom"><span class="who">${who.length ? who.map((w, i) => html`${i ? " · " : ""}${w}`) : "Sem responsável"}</span>
       <span class="age" title=${card.lane === "done" ? "desde a conclusão" : "desde a captura"}>${ago(card.age_days)}</span></span>
@@ -69,7 +71,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
       setBusy(false);
     }
   };
-  return html`<${Dialog} title="Nova spec" onClose=${onClose} test="capture">
+  return html`<${Dialog} title="Nova story" onClose=${onClose} test="capture">
     <form onSubmit=${save} class="form">
       <label>Título<input value=${title} maxlength="200" required data-test="capture-title"
         onInput=${(e) => setTitle(e.target.value)} /></label>
@@ -89,12 +91,35 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
 const COUNTS = [
   ["waits", (n) => (n === 1 ? "1 decisão espera por você" : `${n} decisões esperam por você`), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", (n) => plural(n, "reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
-  ["blocked", (n) => plural(n, "spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
+  ["blocked", (n) => plural(n, "story bloqueada", "stories bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
   ["build", (n) => `${n} em execução`, (c) => c.lane === "build", "specs em execução"],
 ];
 
+const GROUPS = [["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"]];
+
+// Colunas por feature, marco ou time: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
+function grouped(group, cards, data) {
+  const columns = new Map();
+  const put = (key, title, card) => columns.set(key, { key, title, cards: [...((columns.get(key) || {}).cards || []), card] });
+  if (group === "milestone") data.milestones.forEach((m) => columns.set(m.id, { key: m.id, title: milestoneText(m), cards: [] }));
+  cards.forEach((c) => {
+    if (group === "milestone") {
+      const serves = c.milestones || [];
+      if (!serves.length) put("-", "Sem marco", c);
+      serves.forEach((m) => put(m.id, milestoneText(m), c));
+    } else if (group === "feature") {
+      const features = c.feature_titles || [];
+      if (c.level === "feature") return; // a feature é o cabeçalho da coluna, não um cartão dela
+      if (!features.length) put("-", "Sem feature", c);
+      features.forEach((f) => put(f.id, f.title, c));
+    } else put(c.team || "-", c.team_name || "Sem time", c);
+  });
+  return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-"));
+}
+
 function Board({ tick, project, capture }) {
-  const [filters, setFilters] = useState({ epic: "", tag: "", type: "", team: "", person: "" });
+  const [group, setGroup] = useState("step");
+  const [filters, setFilters] = useState({ epic: "", tag: "", type: "", milestone: "", team: "", person: "" });
   const [text, setText] = useState("");
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
@@ -146,29 +171,35 @@ function Board({ tick, project, capture }) {
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
 
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: project }, { text: "Board" }]} title="Board"
-      aside="Specs deste repositório por etapa. Feature e épico são opcionais; sem nenhum dos dois, a spec aparece como Avulsa.">
+      aside="Stories deste repositório por etapa, feature, marco ou time. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.">
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
       <div class="toolbar" data-test="filters">
+        <${Segmented} label="Agrupar por" options=${GROUPS} value=${group} onPick=${setGroup} test="board-group" />
+        ${d.types.length ? html`<${Select} label="Tipo" value=${filters.type} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
         <${Select} label="Épico" value=${filters.epic} all="Todos" options=${d.epics.map((e) => [e.id, e.title])} onPick=${pick("epic")} test="filter-epic" />
         ${d.tags.length ? html`<${Select} label="Tag" value=${filters.tag} all="Todas" options=${d.tags.map((t) => [t, t])} onPick=${pick("tag")} test="filter-tag" />` : null}
-        ${d.types.length ? html`<${Select} label="Tipo" value=${filters.type} all="Todos" options=${d.types.map((t) => [t.id, t.name])} onPick=${pick("type")} test="filter-type" />` : null}
-        ${d.teams.length ? html`<${Select} label="Time" value=${filters.team} all="Todos" options=${d.teams.map((t) => [t, t])} onPick=${pick("team")} test="filter-team" />` : null}
-        ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, p])} onPick=${pick("person")} test="filter-person" />` : null}
+        ${d.milestones.length ? html`<${Select} label="Marco" value=${filters.milestone} all="Todos" options=${d.milestones.map((m) => [m.id, m.name])} onPick=${pick("milestone")} test="filter-milestone" />` : null}
+        ${d.teams.length ? html`<${Select} label="Time" value=${filters.team} all="Todos" options=${d.teams.map((t) => [t, d.team_names[t] || t])} onPick=${pick("team")} test="filter-team" />` : null}
+        ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}
         <${SearchField} label="Filtrar por título ou #id" value=${text} onInput=${setText} test="filter-text" />
-        ${d.writable ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>Nova spec</button>` : null}
+        ${d.writable ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>Nova story</button>` : null}
         <span class="note end" data-test="shown">${open} de ${d.total} specs abertas</span>
       </div>
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
-      <div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
+      ${group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
+          aria-label=${`${col.title}: ${col.cards.length} specs`}>
+        <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${col.cards.length}</span></div>
+        <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
+      : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
           aria-label=${`${lane.title}: ${lane.shown.length} specs`}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
           <span class="note num">${lane.count !== undefined && !q && !count ? lane.count : lane.shown.length}</span>
           ${lane.days ? html`<span class="end" title=${`concluídas nos últimos ${lane.days} dias; aparecem as ${lane.shown.length} mais novas`}>${lane.days} dias</span>` : null}</div>
         ${lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
             writable=${d.writable} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">Nenhuma spec nesta etapa.</p>`}
-      </section>`)}</div>`}<//>
+      </section>`)}</div>`}`}<//>
     ${asking ? html`<${Confirm} action="Mover" onClose=${() => setAsking(null)} onConfirm=${confirmMove}
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; a etapa segue a mesma.`} />` : null}
     ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}

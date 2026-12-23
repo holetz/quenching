@@ -30,6 +30,26 @@
             "PowerShell(*verify_repo.sh*)",
             "PowerShell(*pytest*)"
           ]
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell"
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "PostToolUse",
+          "matcher": "Bash",
+          "if": [
+            "Bash(*cq*deploy*--write*)",
+            "Bash(*scripts.toolchain.test*)",
+            "Bash(*verify_repo.sh*)"
+          ]
+        },
+        {
+          "path": "scripts/hooks/pending.py",
+          "event": "Stop",
+          "matcher": ".*"
         }
       ]
     },
@@ -52,30 +72,6 @@
           "command": "/security-review",
           "optional": true,
           "condition": "Run only when the task touches sensitive surface: workflows, release, approval stamps, hooks or scripts."
-        }
-      ]
-    },
-    "dispatch": {
-      "bodies": [
-        {
-          "path": "scripts/hooks/pending.py",
-          "event": "PostToolUse",
-          "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell"
-        },
-        {
-          "path": "scripts/hooks/pending.py",
-          "event": "PostToolUse",
-          "matcher": "Bash",
-          "if": [
-            "Bash(*cq*deploy*--write*)",
-            "Bash(*scripts.toolchain.test*)",
-            "Bash(*verify_repo.sh*)"
-          ]
-        },
-        {
-          "path": "scripts/hooks/pending.py",
-          "event": "Stop",
-          "matcher": ".*"
         }
       ]
     },

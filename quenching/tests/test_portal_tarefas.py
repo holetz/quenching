@@ -335,7 +335,7 @@ class Reads(StoreCase):
                 return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
 
         panel = tarefas.Tarefas(loan=Feed())
-        self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "bug")])
+        self.assertEqual([(c["id"], c["type"]) for c in panel.board(self.ctx, {})["done"]], [(delta, "Bug")])
         self.assertEqual(panel.board(self.ctx, {"type": "bug"})["done"], [])
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
@@ -514,9 +514,9 @@ class Writes(StoreCase):
             self.assertEqual(caught.exception.status, 422)
 
     def test_plain_and_cross_repository_spec_ids_pass_the_check(self):
-        self.assertEqual(tarefas._spec_ref("#12"), "12")
-        self.assertEqual(tarefas._spec_ref(12), "12")
-        self.assertEqual(tarefas._spec_ref("holetz/forge#9"), "holetz/forge#9")
+        self.assertEqual(tarefas.spec_ref("#12"), "12")
+        self.assertEqual(tarefas.spec_ref(12), "12")
+        self.assertEqual(tarefas.spec_ref("holetz/forge#9"), "holetz/forge#9")
 
 
 class Routes(StoreCase):

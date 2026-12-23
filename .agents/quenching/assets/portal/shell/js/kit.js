@@ -14,6 +14,7 @@ export const ICONS = {
   portfolio: "M3 8h18v12H3zM9 8V4h6v4M3 13h18",
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
+  marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
@@ -110,6 +111,13 @@ export function shortDate(iso) {
   const year = Number(found[1]) === new Date().getFullYear() ? "" : `.${found[1]}`;
   return `${found[3]}.${found[2]}${year}`;
 }
+// "18.12" de uma data a menos de um ano de hoje (a data de um marco), com o ano quando está mais longe.
+export function dayMonth(iso) {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  if (!found) return iso || "";
+  const far = Math.abs(new Date(+found[1], found[2] - 1, +found[3]) - Date.now()) > 300 * 86_400_000;
+  return `${found[3]}.${found[2]}${far ? "." + found[1] : ""}`;
+}
 export function longDate(when) { return `${two(when.getDate())}.${two(when.getMonth() + 1)}.${when.getFullYear()}`; }
 export function clock(iso) {
   const when = new Date(iso);
@@ -192,6 +200,49 @@ export function Pill({ tone = "neutral", children, ...rest }) {
 }
 export function Tag({ tone = "neutral", children, ...rest }) {
   return html`<span class=${"tag tone-" + tone} ...${rest}>${children}</span>`;
+}
+
+// O selo do tipo: hotfix cheio, defeito contornado em vermelho, os outros neutros. O nome é sempre escrito.
+export function TypeTag({ id, name }) {
+  if (!name) return null;
+  const tone = id === "hotfix" ? "hotfix" : id === "defect" || id === "bug" ? "bug" : "outline";
+  return html`<span class=${"tag type-" + tone} data-test="type" title="tipo">${name}</span>`;
+}
+
+export const LEVEL_WORD = { story: "Story", feature: "Feature", release: "Release", epic: "Épico" };
+export function LevelTag({ level }) {
+  if (!LEVEL_WORD[level]) return null;
+  return html`<span class=${"tag level-" + level} data-test="level">${LEVEL_WORD[level]}</span>`;
+}
+
+export const milestoneText = (m) => (m.due ? `${m.name} · ${dayMonth(m.due)}` : m.name);
+export function MilestoneChip({ milestone }) {
+  return html`<span class="chip-marco" data-test="milestone">${milestoneText(milestone)}</span>`;
+}
+
+// Um modal; Escape ou clique fora fecha sem escrever e o foco fica preso nele.
+export function Dialog({ title, children, onClose, test = "dialog" }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    const first = box.current && box.current.querySelector("input, textarea, select, button.primary");
+    if (first) first.focus();
+    const keys = (event) => {
+      if (event.key === "Escape") { onClose(); return; }
+      if (event.key !== "Tab" || !box.current) return;
+      const stops = [...box.current.querySelectorAll("input, textarea, select, button")].filter((el) => !el.disabled);
+      const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (document.activeElement === edge) { event.preventDefault(); stops[event.shiftKey ? stops.length - 1 : 0].focus(); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      if (before && before.isConnected && typeof before.focus === "function") before.focus();
+    };
+  }, []);
+  return html`<div class="dialog-backdrop" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label=${title} data-test=${test} ref=${box}>
+      <h2>${title}</h2>${children}</div></div>`;
 }
 
 // Alternar entre poucas opções: `[[valor, texto, contagem?]]`.

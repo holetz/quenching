@@ -554,7 +554,7 @@ def open_dependencies(cwd: str, spec: str) -> list[dict]:
 
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
-    from quenching.git.worktree import _link, _link_lines, _setup, _stamp_branch
+    from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
     from quenching.git.pull import _spec_vs_head
     from quenching.specs.backends.base import stamp_refusal
 
@@ -602,6 +602,9 @@ def acquire(args) -> int:
     if refusal or base_sha is None:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
+    # after the fetch, so a clone that had not seen the integration branch yet is not refused
+    if args.spec and (unstampable := _record_refusal(cwd, args.branch)):
+        return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))
     wait = getattr(args, "wait", False)

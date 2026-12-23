@@ -28,7 +28,7 @@ from quenching.git.push import remote_probe
 from quenching.git.pull import _Quiet, _spec_vs_head
 from quenching.common.worktree_list import worktree_list
 from quenching.specs.backends.base import stamp_refusal
-from quenching.specs.commands.fields import cmd_record
+from quenching.specs.commands.fields import _release_work_refusal, cmd_record
 from quenching.specs.config import find_repo_root
 
 def _repo_root(cwd: str) -> str:
@@ -151,6 +151,16 @@ def _stamp_branch(spec: str, base: str, work: str) -> dict:
     if code != 0:
         return {"ok": False, "message": quiet.seen.get("message", f"record exited {code}")}
     return {"ok": True, "value": quiet.seen.get("value")}
+
+
+def _record_refusal(cwd: str, work: str) -> dict | None:
+    """What stamping `branch` for `work` would refuse once the worktree existed, asked before it
+    is cut: a flow that cannot be read, or `work` naming the release branch."""
+    refusal = _release_work_refusal(find_repo_root(cwd), work)
+    if refusal is None:
+        return None
+    return {**refusal, "message": f"{refusal['message']}; the `branch` record would be refused, "
+                                  "so no worktree was taken"}
 
 
 def _setup(path: str) -> dict | None:
@@ -382,6 +392,8 @@ def _add(args) -> int:
     if sha is None:
         return refuse({"code": "git-worktree-ref-invalid",
                        "message": f"the base does not resolve to a commit: {start_ref}"}, args.json)
+    if args.spec and (unstampable := _record_refusal(cwd, args.branch)):
+        return refuse(unstampable, args.json)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--no-track", "-b", args.branch,
                                "--", path, sha)
     if code != 0:

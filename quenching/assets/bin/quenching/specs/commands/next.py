@@ -445,6 +445,13 @@ def cmd_next(args, root: str, out: Emitter) -> int:
 
     With `--front` the question is the other one — WHICH spec — and that is answered by
     `_next_front`."""
+    if getattr(args, "milestone", None):
+        if args.front or args.spec or getattr(args, "epic", None):
+            return out.emit_err(args.json, {
+                "code": "sp-milestone-conflict", "exit": 2,
+                "message": "--milestone is its own question; drop --spec/--front/--epic"})
+        from quenching.specs.commands.runset import cmd_next_milestone
+        return cmd_next_milestone(args, root, out)
     if getattr(args, "epic", None):
         if args.front or args.spec:
             return out.emit_err(args.json, {
@@ -453,7 +460,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         return cmd_next_epic(args, root, out)
     if getattr(args, "offset", None) is not None:
         return out.emit_err(args.json, {
-            "code": "sp-bad-offset", "exit": 2, "message": "--offset pages --epic only"})
+            "code": "sp-bad-offset", "exit": 2,
+            "message": "--offset pages --epic and --milestone only"})
     if args.front:
         return _next_front(args, root, out)
     if not args.spec:

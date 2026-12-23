@@ -387,6 +387,13 @@ class Surface(unittest.TestCase):
             for prop in t["inputSchema"]["properties"].values():
                 self.assertNotRegex(prop.get("description", ""), r"^[a-z]+(/[a-z]+)*(?: --\w+)?: ")
 
+    def test_the_commit_tool_stages_and_ticks_but_never_renews(self):
+        tools = {t["name"]: t for t in catalog.surface(present=lambda name: True).list_tools()}
+        properties = tools["git_commit"]["inputSchema"]["properties"]
+        self.assertTrue({"paths", "spec", "task"} <= set(properties))
+        self.assertNotIn("renew", properties)
+        self.assertEqual(properties["paths"]["type"], "array")
+
     def test_property_descriptions_keep_the_first_clause_and_stay_under_a_ceiling(self):
         self.assertEqual(catalog.first_sentence("a b. c d"), "a b.")
         self.assertEqual(catalog.first_sentence("keep e.g. this; drop that"), "keep e.g. this")

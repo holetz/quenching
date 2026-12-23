@@ -20,12 +20,14 @@ from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, repository_document
+from quenching.common.io import duplicate_keys_message
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.components.commands import bridge as bridge_cmd
 from quenching.components.commands import migrate as migrate_cmd
 from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import mcpfiles
+from quenching.deploy import rules as deploy_rules
 from quenching.deploy import settings as claude_settings
 from quenching.deploy import tree as deploy_tree
 from quenching.deploy.keep import keep_json, keep_lines
@@ -127,6 +129,14 @@ def _dispatch_refusal(message: str, **extra) -> dict:
 
 def _timeout(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= DISPATCH_MIN_TIMEOUT
+
+
+def _duplicate_key_warnings(target: Path) -> list[str]:
+    """A warning, never a refusal: a target that carried the repetition before this check must
+    keep deploying, and the last declaration is read as it always was."""
+    _document, info, _refusal = repository_document(str(target))
+    keys = info.get("duplicateKeys")
+    return [duplicate_keys_message(config_name_for(str(target)), keys)] if keys else []
 
 
 def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]:
@@ -1145,6 +1155,13 @@ def _parser() -> argparse.ArgumentParser:
 
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
     """What `cq deploy` would do for `args`, without writing: `(refusal, None)` or `(None, state)`."""
+    unreadable = deploy_rules.config_error(target)
+    if unreadable:
+        name, why = unreadable
+        return {"code": "ct-deploy-config", "path": name,
+                "message": f"{target / name}: {why}; nothing was written and the installed rules "
+                           "stand",
+                "remedy": f"fix {name}, or remove it for the defaults, and run the deploy again"}, None
     # An explicit flag, then what the manifest recorded, then every harness.
     harnesses = (_split(args.harness) or recorded(previous, "harnesses")
                  or list(HARNESSES))
@@ -1235,6 +1252,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         built["manifest"]["opencodeConfig"] = built["mcpMerge"]["opencode"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
+                          *_duplicate_key_warnings(target),
                           *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
                           # The plugin this very deploy writes is no absence to warn about.

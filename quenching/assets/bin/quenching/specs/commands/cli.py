@@ -482,13 +482,16 @@ def _add_next_and_epic(sub) -> None:
                     help="with --front: also list specs another machine holds a live lease on "
                          "(left out by default)")
     sp.add_argument("--epic", help="a spec ID: its member specs ready to run now — "
-                                   "dependencies done, approved or ready, not blocked")
-    sp.add_argument("--limit", type=int, help="with --epic: at most N ready specs")
+                                   "dependencies done, approved or ready, not blocked; a "
+                                   "declared epic answers its approved stories in rank order")
+    sp.add_argument("--milestone", help="a milestone ID: what is left for its date, "
+                                        "dependencies first")
+    sp.add_argument("--limit", type=int, help="with --epic/--milestone: at most N ready specs")
     sp.add_argument("--offset", type=_bounded(0, 10**9), metavar="N",
-                    help="with --epic: ready specs to skip")
+                    help="with --epic/--milestone: ready specs to skip")
     sp.add_argument("--autonomous", action="store_true",
-                    help="with --epic: also list the members below approved whose dependencies "
-                         "are done, as needsDevelop")
+                    help="with --epic/--milestone: also list the specs below approved, those "
+                         "below the ready gate as needsDevelop")
 
     sp = sub.add_parser("epic", help="the historical alias of `link add`")
     esub = sp.add_subparsers(dest="epic_cmd")

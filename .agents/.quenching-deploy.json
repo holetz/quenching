@@ -354,6 +354,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
@@ -521,6 +523,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/scope.py": "source",
 
@@ -746,7 +750,11 @@
 
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
@@ -1378,6 +1386,7 @@
       "report-check",
       "warn-git-add-all",
       "guard-shell",
+      "scripts/hooks/guard-test-scope.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py",
       "scripts/hooks/pending.py"
