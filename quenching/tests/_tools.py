@@ -20,8 +20,10 @@ Not named `test*.py`, therefore never collected as a test.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
+from unittest import mock
 import shutil
 import sys
 
@@ -101,3 +103,11 @@ def link_tool(bin_dir: str | os.PathLike, name: str, target: str | None = None) 
     link = bin_dir / name
     link.symlink_to(real)
     return link
+
+
+@contextlib.contextmanager
+def fake_sleep(module, **kwargs):
+    """`module`'s own `time.sleep` replaced: the global one also paces `subprocess` and threads."""
+    sleep = mock.Mock(**kwargs)
+    with mock.patch.object(module, "time", mock.Mock(wraps=module.time, sleep=sleep)):
+        yield sleep
