@@ -5,7 +5,7 @@
 what asks for it, the `rank` order among free ones, a feature's stories in its own item order —
 split into `ready` (startable now) and `leftOut`, each with why: `needs-design`, `needs-approval`,
 `blocked` or `waiting`. Only an approved (or already executing) story runs, unless the caller
-declares autonomy. Nothing here writes: an epic is never closed and a milestone never delivered."""
+declares autonomy. Nothing here writes: it closes no epic and delivers no milestone."""
 from __future__ import annotations
 
 import json

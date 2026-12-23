@@ -42,7 +42,9 @@ def _read(argv: list[str], kind: type):
     return data, ""
 
 
-def _checks(number: int, org: str) -> tuple[str, list[str], str]:
+def _checks(number: int, org: str,
+            results: list | None = None) -> tuple[str, list[str], str]:
+    """The merge's verdict; `results`, when given, takes each counted policy's own result."""
     policies, message = _read(["repos", "pr", "policy", "list", f"--id={number}",
                                f"--org={org}", "--output=json"], list)
     if policies is None:
@@ -69,6 +71,12 @@ def _checks(number: int, org: str) -> tuple[str, list[str], str]:
             context = {}
         if not isinstance(context, dict):
             return "checks-unreadable", [], "malformed policy context"
+        if results is not None:
+            result = {"approved": "pass", "rejected": "fail", "queued": "pending",
+                      "running": "pending", "notApplicable": "skipped"}.get(status, "unknown")
+            if result == "pass" and build and context.get("isExpired") is True:
+                result = "pending"
+            results.append({"name": name, "result": result})
         if status == "approved" and build and context.get("isExpired") is True:
             pending.append(name)
         elif status == "approved":
@@ -99,9 +107,10 @@ CHECKS_STATE = {"green": "green", "failed": "red", "skipped-required": "skipped"
 def checks_azure(args, match: re.Match) -> int:
     """Read-only `pr checks` for an Azure web URL: the build and blocking policies, by `az`."""
     org = "https://" + (match["modern"] or match["legacy"])
-    state, names, message = _checks(int(match["number"]), org)
+    results: list = []
+    state, names, message = _checks(int(match["number"]), org, results)
     payload = {"ok": True, "url": args.url, "provider": "azure", "state": CHECKS_STATE[state],
-               "checks": names}
+               "checks": names, "results": results}
     if state == "no-checks":
         payload.update(reason="no-policy", message="no build policy evaluates this PR: the "
                                                    "target branch has no build validation")
@@ -121,6 +130,8 @@ def merge_azure(args, match: re.Match) -> int:
              f"repositoryId={unquote(match['repo'])}", f"pullRequestId={number}",
              "--api-version=7.1", "--output=json"]
     payload = {"ok": False, "provider": "azure-boards", "url": args.url, "number": number}
+
+    from quenching.git.window import merge_refusal, proven_note
 
     def finish(reason: str | None = None, message: str = "", **extra) -> int:
         payload.update(extra)
@@ -146,7 +157,8 @@ def merge_azure(args, match: re.Match) -> int:
                     return FINDINGS
             payload["specs"] = sync_store(find_repo_root(os.getcwd()))
         emit(args.json, payload, f"not merged: {reason} {message}".rstrip() if reason
-             else f"merged {args.url} (noFastForward)" + _specs_note(payload["specs"]))
+             else f"merged {args.url} (noFastForward)" + proven_note(payload)
+             + _specs_note(payload["specs"]))
         return FINDINGS if reason else OK
 
     pr, message = _read(route + ["--http-method=GET"], dict)
@@ -163,8 +175,6 @@ def merge_azure(args, match: re.Match) -> int:
     if not all(isinstance(pr.get(key), str) and pr[key].startswith("refs/heads/")
                for key in ("sourceRefName", "targetRefName")):
         return finish("merge-state", "source or target branch unreadable")
-    from quenching.git.window import merge_refusal
-
     held = merge_refusal(os.getcwd(), pr["targetRefName"][len("refs/heads/"):],
                          pr["sourceRefName"][len("refs/heads/"):], head,
                          bool(pr.get("forkSource")))
@@ -197,7 +207,8 @@ def merge_azure(args, match: re.Match) -> int:
         return finish("merge-state", "head, target, draft or merge status changed or is unclean")
     held = merge_refusal(os.getcwd(), now["targetRefName"][len("refs/heads/"):],
                          now["sourceRefName"][len("refs/heads/"):],
-                         now["lastMergeSourceCommit"]["commitId"], bool(now.get("forkSource")))
+                         now["lastMergeSourceCommit"]["commitId"], bool(now.get("forkSource")),
+                         payload)
     if held is not None:   # again: a window may have opened during the CI wait
         return finish(**held)
     body = {"status": "completed", "lastMergeSourceCommit": {"commitId": head},

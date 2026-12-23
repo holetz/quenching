@@ -19,7 +19,7 @@ from typing import Any, Mapping
 from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos
+from quenching.portal.panels import marcos, projetos
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
@@ -58,6 +58,32 @@ def _version(rows: list[dict]) -> str:
     """A short hash of the open specs' `(id, rank)` pairs: what a rank write must still find."""
     pairs = sorted((str(r["id"]), r["rank"] if r.get("rank") is not None else -1) for r in rows)
     return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
+
+
+def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
+    """Why the ranking put a spec where it is, in words, from the fields of its `rank` row."""
+    service = placed.get("service") or {}
+    tier, held = placed.get("tier"), service.get("direction") or {}
+    due = str(service.get("due") or "")
+    day = f"{due[8:10]}.{due[5:7]}.{due[:4]}" if due else ""
+    worth = f"WSJF {service['wsjf']}" if service.get("wsjf") is not None else "sem custo de atraso"
+    if tier == 0:
+        return "Urgente" + (f", prazo {day}" if day else "")
+    if tier == 1:
+        return f"Prazo fixo {day}"
+    if tier == 4:
+        return f"Intangível · {worth}"
+    if tier == 2 and held:
+        ident = str(held.get("milestone"))
+        said = f"Marco {names.get(ident, ident)} ({held.get('position')}º na fila)"
+        motive = " ".join(str(held.get("motive") or "").split())
+        if motive:
+            said += f": {motive}"
+        if held.get("via") not in (None, "direct"):
+            via = {"dependency": "é preciso para a", "feature": "pela feature", "epic": "pelo épico"}
+            said += f" · {via.get(held['via'], held['via'])} #{held.get('because')}"
+        return f"{said} · {worth}"
+    return f"Sem marco · {worth}"
 
 
 def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
@@ -267,6 +293,7 @@ class Tarefas(Panel):
             records = marked(row.get("records"))
             rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
+                         "placed": {k: ranked.get(k) for k in ("tier", "service")},
                          "is_epic": row.get("level") == "epic",
                          "records": records, "lane": lane(derived, records)})
         return rows
@@ -394,8 +421,8 @@ class Tarefas(Panel):
                 "decide": self.decide}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs as stage columns and as steps, in rank order, filtered by `epic`, `tag`, `type`, `team`,
-        `person` and `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
+        """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
+        `team`, `person` and `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
         everything = self._open(ctx)
         comps = compositions(partial(self._verb, ctx), everything)
         epics = membership(comps, everything)
@@ -414,6 +441,10 @@ class Tarefas(Panel):
             inside = set(waiting_on) | {member for member, listed in (composites or {}).items()
                                         if any(c["epic"] in waiting_on and c["level"] == "feature" for c in listed)}
             specs = [s for s in specs if s["id"] in inside]
+        project = query.get("project", "")
+        within = projetos.scope(self._verb, ctx, project)
+        if within is not None:
+            specs = [s for s in specs if s["id"] in within]
         if tag:
             specs = [s for s in specs if tag in _tags(s)]
         if kind:
@@ -436,12 +467,14 @@ class Tarefas(Panel):
         titles = {s["id"]: str(s.get("title") or "") for s in everything}
         waits = {w["spec"] for w in self._waiting(ctx, everything)}
         cards = [self._card(s, waiting_on, epics, waits, composites, labels) for s in ordered]
-        for card in cards:
+        names = {m["id"]: m["name"] for m in milestones.list}
+        for card, row in zip(cards, ordered):
             self._name(card, titles, team_of, people, milestones)
+            card["reason"] = _why(row["placed"], names)
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
-        filtered = bool(epic or tag or kind or wanted or team or person or text)
+        filtered = bool(project or epic or tag or kind or wanted or team or person or text)
         closed = None if filtered else self._delivered_since(ctx, DONE_DAYS)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         for card in done:
@@ -464,7 +497,8 @@ class Tarefas(Panel):
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
             "tags": sorted({t for s in everything for t in _tags(s)}),
             "types": sorted(({"id": k, "name": marcos.type_label(labels, k)} for k in offered), key=lambda t: t["name"].lower()),
-            "filters": {"epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
+            "projects": projetos.listing(self._verb, ctx),
+            "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
             "version": _version(everything),
             "cli": f"{CQ} rank --json",

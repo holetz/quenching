@@ -109,8 +109,9 @@ class Contract(StoreCase):
     def test_the_panel_writes_only_milestones_and_links_each_under_its_role_action(self):
         self.assertEqual({k: a.action for k, a in self.panel.writes().items()},
                          {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                          "milestone-order": "prioritize",
                           "epic-link": "plan", "epic-new": "capture", "epic-team": "scope", "rank": "prioritize"})
-        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos"})
+        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))

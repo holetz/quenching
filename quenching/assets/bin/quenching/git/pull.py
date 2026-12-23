@@ -60,6 +60,9 @@ PR_URL = re.compile(r"https://[A-Za-z0-9.-]+/[\w.-]+/[\w.-]+/pull/(\d+)")
 GREEN = {"pass", "skipping"}
 MERGEABLE = {"CLEAN", "HAS_HOOKS"}
 RED = {"fail", "cancel"}
+#: `gh`'s bucket as `pr checks` publishes it per check; NEUTRAL is in gh's `skipping`.
+RESULT = {"pass": "pass", "fail": "fail", "pending": "pending", "skipping": "skipped",
+          "cancel": "cancelled"}
 POLL_S = 20
 WAIT_MAX_S = 540
 GH_TIMEOUT_S = 120
@@ -170,7 +173,11 @@ def _checks_read(args) -> int:
         return checks_azure(args, azure)
     state, checks, err = _checks(args.url)
     names = sorted(str(c.get("name")) for c in checks if isinstance(c, dict))
-    payload = {"ok": True, "url": args.url, "provider": "github", "state": state, "checks": names}
+    results = sorted(({"name": str(c.get("name")),
+                       "result": RESULT.get(c.get("bucket"), "unknown")}
+                      for c in checks if isinstance(c, dict)), key=lambda r: r["name"])
+    payload = {"ok": True, "url": args.url, "provider": "github", "state": state, "checks": names,
+               "results": results}
     if state == "error":
         reason, message = explain_none(err)
         if reason == "no-workflow":
@@ -277,8 +284,10 @@ def _merged(args, payload: dict, human: str) -> int:
             payload.update(ok=False, reason="stamp-failed", message=stamp["message"])
             emit(args.json, payload, f"{human}; `merge` record not stamped: {stamp['message']}")
             return FINDINGS
+    from quenching.git.window import proven_note
+
     payload["specs"] = specs = sync_store(find_repo_root(os.getcwd()))
-    emit(args.json, payload, human + _specs_note(specs))
+    emit(args.json, payload, human + proven_note(payload) + _specs_note(specs))
     return OK
 
 
@@ -381,7 +390,7 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     now_base, now_source, now_fork = refs or ("", "", True)
-    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork)
+    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork, payload)
     if held is not None:   # again: a window may have opened during the CI wait
         payload.update(held)
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
@@ -800,7 +809,7 @@ TARGET_INVALID = {"code": "git-pr-target-invalid",
 
 
 def _read_pr(number: int) -> dict:
-    """One PR's `url`, `state` (`MERGED`/`OPEN`/`CLOSED`), `base` and `head` on its provider;
+    """One PR's `url`, `state` (`MERGED`/`OPEN`/`CLOSED`), `base`, `head` and `headSha` on its provider;
     `ok: false` with the provider's message when it cannot be read."""
     provider = _provider()
     if provider == "azure-boards":
@@ -809,7 +818,7 @@ def _read_pr(number: int) -> dict:
     else:
         provider = "github"
         code, out, err = _gh("pr", "view", str(number), "--json",
-                             "number,state,baseRefName,headRefName,url")
+                             "number,state,baseRefName,headRefName,url,headRefOid")
     try:
         data = json.loads(out) if code == 0 else None
     except json.JSONDecodeError:
@@ -821,13 +830,16 @@ def _read_pr(number: int) -> dict:
         state = AZURE_PR_STATE.get(str(data.get("status") or "").lower(), "")
         base, head = data.get("targetRefName"), data.get("sourceRefName")
         url = normalize_azure_pull_request(data)["webUrl"]
+        source = data.get("lastMergeSourceCommit")
+        sha = source.get("commitId") if isinstance(source, dict) else None
     else:
         state, base, head = str(data.get("state") or ""), data.get("baseRefName"), \
             data.get("headRefName")
         url = data.get("url")
+        sha = data.get("headRefOid")
     base, head = (str(ref or "").removeprefix("refs/heads/") for ref in (base, head))
     return {"ok": True, "provider": provider, "number": number, "url": url,
-            "state": state, "base": base, "head": head}
+            "state": state, "base": base, "head": head, "headSha": sha}
 
 
 def _pr_key(url: str) -> tuple | str:

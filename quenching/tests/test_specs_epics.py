@@ -394,6 +394,16 @@ class Scenarios:
         self.assertEqual((2, "sp-open-tasks"), (code, got.get("code")))
         self.assertEqual(4, got["open"])
 
+    def test_a_declared_epic_with_no_member_is_not_archived_as_done(self):
+        b = self.backend
+        b.create_spec("plans", epic_doc("## Problem\n\nThe program.\n\n").replace("---\n", "---\nlevel: epic\n", 1))
+        info, _ = b.read_spec(EPIC_ID)
+        b.write_spec(info, info["text"] + "## Proposal\n\nx\n\n## Out of Scope\n\n- none — x\n"
+                     "## Validation\n\nx\n\n## Design\n\nx\n\n## Outcome\n\nx\n")
+        kw = dict(spec=EPIC_ID, to=None, outcome="done", force=True, dry_run=True)
+        code, got = run(promote_cmd.cmd_promote, b, **kw)
+        self.assertEqual((2, "sp-epic-empty"), (code, got.get("code")), got)
+
     def _promote_dry_with_members(self, abandoned_outcome):
         b = self.backend
         b.create_spec("plans", epic_doc())

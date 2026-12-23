@@ -293,7 +293,7 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 .kpis-large .kpi-value { font-size: 30px; }
 .kpis-large .kpi-waits .kpi-value { color: var(--accent-ink); }
 .kpi-marked { padding: 11px 13px; border: 2px solid var(--primary); }
-.scroll-x { max-width: 100%; overflow-x: auto; }
+.scroll-x { position: relative; max-width: 100%; overflow-x: auto; }   /* contains the `.sr-only` of its cells */
 .table { width: 100%; border-collapse: collapse; }
 .table th { padding: 8px 12px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; text-align: left; white-space: nowrap; }
 .table td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: middle; overflow-wrap: break-word; }
@@ -416,6 +416,9 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 
 /* ---- Board ---- */
 .lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; align-items: start; min-width: 0; padding-bottom: 4px; overflow-x: auto; }
+.fila { max-width: 760px; min-width: 0; }
+.fila ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.card-why { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .lanes-few { grid-auto-columns: minmax(200px, 340px); }
 .lane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lane-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px; border-bottom: 2px solid var(--border); }
@@ -644,6 +647,14 @@ details.card[open] > summary { margin-bottom: 10px; }
 .tag.level-story, .tag.level-release, .tag.level-epic { background: var(--sunken); color: var(--text); }
 .chip-marco { display: inline-block; padding: 2px 6px; border-radius: 3px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 10px; font-weight: 600; }
 .marco-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.marco-slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.marco-slot[draggable="true"] { cursor: grab; }
+.marco-slot > .marco-card { flex: 1; }
+.marco-moves { display: flex; gap: 6px; justify-content: flex-end; }
+.marco-motive { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; color: var(--muted); }
+.marco-impede, .marco-history { flex: 1 1 300px; min-width: 0; }
+.marco-history li { display: flex; flex-direction: column; gap: 2px; }
+.marco-blocks li { overflow-wrap: anywhere; }
 .marco-card {
   display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); text-align: left; cursor: pointer;
@@ -727,3 +738,6 @@ details.card[open] > summary { margin-bottom: 10px; }
   .trail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none; transition: none; } }
+
+/* A tela Projeto e o Gantt numa tela estreita: a coluna de nomes encolhe (o mesmo corte do `gantt.js`). */
+@media (max-width: 600px) { .gantt-left { width: 190px; padding-left: 12px; } }

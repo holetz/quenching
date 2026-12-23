@@ -15,15 +15,18 @@ bash scripts/verify_repo.sh
 ```
 
 The gate is zero errors. Surface-load checks live at
-`quenching/assets/checks/functional-checks.sh`; exit 2 is inconclusive, not green. The spec
-store is the git branch `quenching` (`cq specs config` prints `backend: git`), so there is no local
-`/.specs/` workspace and the GitHub issues are a pre-migration copy `cq` does not read.
+`quenching/assets/checks/functional-checks.sh`; exit 2 is inconclusive, not green. The only
+spec store is the git branch `quenching` (`cq specs config` prints `backend: git`), so there is no
+local `/.specs/` workspace.
 
 Three tiers, one gate — pick the narrowest that answers the question:
 
 - building a task: `python3 -m scripts.toolchain.test --affected` runs the diff's tests and defers
   the `integration` layer;
-- closing a spec: `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` runs the whole gate on
+- closing a spec: the `Gate light` check on the PR head is the gate (it runs on the tree merged with
+  develop), with only the tasks' tests, Ruff, `cq deploy --check` and the citation check run locally
+  ([task-execution.md](/docs/standards/workflows/task-execution.md) §The closing gate may be the PR's CI);
+  without it, `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` runs the whole gate on
   that selection, the coverage floor reporting `SKIPPED`, and the opencode-guard
   typecheck and tests reporting `SKIPPED` unless the diff touches `integrations/` or the hooks corpus; every spec PR targets `develop` and merges on the light CI
   (`ci-develop.yml`: Ruff, this affected gate against `origin/develop`, the static guard);
