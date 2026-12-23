@@ -121,6 +121,8 @@ after the merge — detached at the remote base and re-locked as free under `que
   accepts that passes `--allow-open-deps --reason <text>`; the payload's `openDependencies` carries
   the reason, `--allow-open-deps` without a reason is refused, and the orchestrator never passes
   it. Without `--spec`, or with no `dependsOn`, nothing changes.
+- **A live session keeps its slot.** At the ceiling a merged, clean slot is reused only when the
+  session its lock names is not alive, the reading `release`, `stale` and `prune` use.
 - `shared.worktreeSlots.max` (default 12) is a **ceiling**: at it, `acquire` refuses, or with
   `--wait` waits, and a timed-out wait is reported to the human. No worktree is cut past it.
 - At the ceiling, `acquire` takes a held slot only when its branch has a commit of its own in its

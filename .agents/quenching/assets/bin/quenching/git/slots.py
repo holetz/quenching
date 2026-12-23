@@ -308,15 +308,16 @@ def _lock_of(cwd: str, path: str) -> tuple[bool, str | None]:
     return tree is not None, tree["locked"] if tree else None
 
 
-def _claim(cwd: str, path: str, locked: str | None, reason: str) -> bool:
+def _claim(cwd: str, path: str, locked: str | None, reason: str, keep=None) -> bool:
     """Swap the lock `locked` the caller saw on `path` for `reason`, or lock a legacy unlocked
     slot. The unlock-then-lock pair is not atomic in git, so it runs under the pool's file mutex
     and only while the lock is still the one seen: a taker with a stale view never unlocks the
-    lock another taker just put there. The reason is read back after the lock."""
+    lock another taker just put there. The reason is read back after the lock. `keep`, asked
+    under the mutex, leaves the lock where it is when it answers true."""
     try:
         with _creation_lock(cwd):
             registered, current = _lock_of(cwd, path)
-            if not registered or current != locked:
+            if not registered or current != locked or (keep and keep()):
                 return False
             if current is not None and not _unlock(cwd, path):
                 return False
@@ -377,9 +378,9 @@ BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and it could
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller: a free clean one, else a new one under the cap, else a held
-    one whose branch is merged, whose tree is clean, which holds no ignored content `release`
-    would refuse on, and where no process runs (released first; without `/proc` the process check
-    is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
+    one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
+    merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
+    where no process runs (released first; without `/proc` the process check is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
     (`slot["handoff"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
@@ -428,8 +429,10 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
                 and _ignored_left(slot["path"], view["primary"]) == [] \
                 and not processes_in(slot["path"]):
             # Swap the merged holder's lock for the caller's only while it is still the one seen;
-            # a second session racing here loses at `_claim`, never both win.
-            if _claim(cwd, slot["path"], slot["locked"], reason):
+            # a second session racing here loses at `_claim`, never both win. A live session still
+            # finishing its spec keeps the slot: its next commit would land on the new branch.
+            if _claim(cwd, slot["path"], slot["locked"], reason,
+                      keep=lambda: holder_state(slot["holder"]) == liveness.LIVE):
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
                 # The previous spec's handoff goes to the primary checkout, never left for the
@@ -463,6 +466,16 @@ def _holders(view: dict) -> list[dict]:
                                          slot["path"]])
         rows.append(row)
     return rows
+
+
+def _holder_lines(rows: list[dict]) -> list[str]:
+    """One text line per held slot of a full pool: who holds it and, unless live, the command."""
+    lines = []
+    for row in rows:
+        who = (f"spec {row['spec']}, session {row['session'] or NONE} since "
+               f"{row['date'] or 'an unknown time'}" if "spec" in row else f"lock {row['lock']}")
+        lines.append(f"slot {row['slot']}: {who} — {row.get('release') or 'a live session'}")
+    return lines
 
 
 PRIMARY_MARKER = "quenching-primary"
@@ -617,7 +630,8 @@ def acquire(args) -> int:
                                   + ("; the wait timed out" if wait else "")
                                   + " — tell the human the limit was reached; a holder that "
                                     "carries `release` is dead or unrecorded and that command "
-                                    "frees it, one without it is a live session's"}, args.json)
+                                    "frees it, one without it is a live session's"},
+                      args.json, details=_holder_lines(holders))
     path = slot["path"]
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:
         switch = ("switch", args.branch)
