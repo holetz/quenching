@@ -15,6 +15,7 @@ from quenching.specs.commands.output import Emitter, display_locator, read_one, 
 from quenching.specs.commands.task import _find_task, add_files_refusal
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
+from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
                                         mojibake_words, new_mojibake_words,
@@ -124,10 +125,11 @@ def _fold_stray(args, backend, info: dict, root: str, out: Emitter) -> int:
         return 2
 
     backend.write_spec(info, new_text)
+    okr = okr_hint(args, backend, load_config(root), info) if host == "Outcome" else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "heading": hit, "action": "folded",
-              "host": host, "path": display_locator(info["path"], root)},
-             f"folded ## {hit} into ## {host} in {info['id']}")
+              "host": host, "path": display_locator(info["path"], root), **okr},
+             f"folded ## {hit} into ## {host} in {info['id']}" + okr_line(okr))
     return 0
 
 
@@ -484,6 +486,9 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         and any(t["id"] not in before for t in parse_tasks(new_text))
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"]) \
         if grew else {}
+    closing = any(r["heading"] == "Outcome" for r in results) \
+        and section_state(derive_info(info, new_text)["sections"], "Outcome") == "filled"
+    okr = okr_hint(args, backend, load_config(root), info) if closing else {}
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.
@@ -492,10 +497,10 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "id": info["id"], **shape,
               **versions_answer(args, info, new_text, headings[0], root),
-              "scope": scope, "path": display_locator(info["path"], root), **hint},
+              "scope": scope, "path": display_locator(info["path"], root), **hint, **okr},
              "\n".join(f"{r['action']} ## {r['heading']}"
                        f"{f' ({scope})' if scope else ''} in "
-                       f"{info['id']}" for r in results) + hint_line(hint))
+                       f"{info['id']}" for r in results) + hint_line(hint) + okr_line(okr))
     return 0
 
 

@@ -18,6 +18,7 @@ from quenching.specs.commands.scope import check_value
 from quenching.specs.config import (azure_workitemtype_retirement, default_type_key, load_config,
                                     resolve_subject, resolve_type_key)
 from quenching.specs.notehint import hint_line, note_hint
+from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
@@ -268,7 +269,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     id_note = f"  id: {spec_id}" if spec_id is not None else ""
     # The hint follows the document that was actually written: a `## Problem` that arrived on
     # stdin (or by `--card`) is already there, so only a bare capture is told to write one.
-    wrote = section_state(derive_info({"phase": "plans"}, body)["sections"], "Problem") == "filled"
+    sections = derive_info({"phase": "plans"}, body)["sections"]
+    wrote = section_state(sections, "Problem") == "filled"
     target = f"--spec {spec_id}" if spec_id is not None else "--spec <id>"
     next_step = (f"cq specs validate {target}" if wrote
                  else "write ## Problem, then continue with the provider-native spec ID")
@@ -279,12 +281,15 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
+    okr = okr_hint(args, backend, cfg, {"id": spec_id}) \
+        if spec_id is not None and section_state(sections, "Outcome") == "filled" else {}
     out.emit(args.json,
              {"ok": True, "id": spec_id, "title": title, "verification": policy,
               "workItemType": type_key,
               "phase": "plans", "stage": "captured",
               "path": display_locator(path, root),
-              **({"cardFailures": failures} if failures else {}), **hint},
+              **({"cardFailures": failures} if failures else {}), **hint, **okr},
              f"created '{title}'  (verification: {policy}){id_note}\n"
-             f"next: {next_step}" + card_warnings(failures) + hint_line(hint))
+             f"next: {next_step}" + card_warnings(failures) + hint_line(hint)
+             + okr_line(okr))
     return 0

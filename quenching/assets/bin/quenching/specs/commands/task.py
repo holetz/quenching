@@ -15,6 +15,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
+from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
@@ -402,13 +403,15 @@ def cmd_task(args, root: str, out: Emitter) -> int:
                     or ([] if args.commit or args.subject else _no_commit_warning(t, ident)))
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"],
                      subject="risk") if args.block else {}
+    okr = okr_hint(args, backend, load_config(root), info) if args.descope else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "task": ident, "action": verb,
               "state": mark, "text": body, "subject": subject, "commit": commit,
               "reason": args.reason.strip() if args.block or args.descope or args.uncheck else None,
-              "warnings": warnings, **hint},
+              "warnings": warnings, **hint, **okr},
              f"task {ident} {verb}: {body}" + anchor_lines +
-             "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in warnings) + hint_line(hint))
+             "".join(f"\nwarning: {w['message']} — {w['remedy']}" for w in warnings) + hint_line(hint)
+             + okr_line(okr))
     return 0
 
 
