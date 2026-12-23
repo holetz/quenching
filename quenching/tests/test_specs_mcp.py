@@ -346,6 +346,12 @@ class Tools(unittest.TestCase):
         payload, _ = self.call("specs_status", {"spec": 999})
         self.assertEqual((payload["ok"], payload["code"]), (False, "sp-unknown-id"))
 
+    def test_epic_progress_totals_the_effort_only_when_asked(self):
+        payload, failed = self.call("specs_epic_progress", {"epic": 1})
+        self.assertEqual((False, False), (failed, "effort" in payload))
+        payload, failed = self.call("specs_epic_progress", {"epic": 1, "effort": True})
+        self.assertEqual((False, 1), (failed, payload["effort"]["specs"]), payload)
+
     def test_a_core_exit_two_is_flagged_is_error(self):
         backends_mod._BACKEND_CACHE.clear()
         payload, failed = mcp.call_tool("specs_list", {}, self.tmp)
