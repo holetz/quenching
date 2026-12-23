@@ -136,7 +136,7 @@ The one home of this rule; other surfaces cite it. It holds only when all of:
 
 - the target's harness (`AGENTS.md`) or the spec's `## Validation` names the PR check that runs the repository gate on the head merged into its base;
 - this step opens the PR itself (`autonomous`, or the `low` chain);
-- the spec is not a hotfix (§A spec whose `branch.base` is the primary, above).
+- the spec is not a hotfix, whose full-scope gate above stays local.
 
 Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>)` leaves `pending` (`none` right after a push is re-read for a few minutes).
 

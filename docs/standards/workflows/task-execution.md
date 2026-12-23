@@ -4,7 +4,7 @@ title: Task execution contract
 description: How a spec's task is executed — the verification policies, `verify:` scoped at authoring, the three causes of a check that can never pass (one of them invisible to the falsification run), `files:` naming the derived artifacts an edit invalidates, the failure budget, one commit per task retained across section boundaries, the two-level review split, the four-event Handoff refresh cadence, the decision-and-real-block contract after approval, and the delegation and [P] disjunction rules
 resource: quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/references/specs-execute/execution.md, quenching/references/specs-develop/artifacts.md, quenching/references/git/commit.md, quenching/assets/bin/quenching/specs/**, quenching/assets/specs/templates/spec.md
 tags: [workflows, specs, execution, verification, commits, delegation, handoff]
-timestamp: 2026-12-12
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: refine-and-execute-specs-flow, cut-specs-execute-turns; history in ADR 0002; spec 2160 (install only by deploy); spec 2345 (the residual sheet); spec 2421 (delivery through the question tool)
@@ -294,6 +294,15 @@ the portal stylesheet `app.css` (retired by member M12 of epic 732, spec 747), w
 commands, which rewrote 29 generated files — 13 `app.css` copies, 13 `app.js` copies carrying each
 provider's command form, and 3 manifests — committed with the task and in no task's `files:` and in
 no `## Impact` line.
+
+## The closing gate may be the PR's CI
+
+Where the repository's CI certifies the PR head on the merged tree, its check is the spec's closing
+gate and no local gate runs; otherwise the local gate stands. The rule, with its conditions, is owned
+by `quenching/skills/quenching-specs/references/specs-conclude/step-7-gate.md` §The CI as the closing
+gate. Measured 2026-12-22 with up to eight specs closing on one machine: a 219–364 s suite took
+2354–2395 s waiting for slots, while the same affected gate ran in CI on the merged tree in 6–11
+minutes, in parallel between PRs.
 
 ## A blocked task is a visible marker, not a hidden counter
 
