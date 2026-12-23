@@ -29,7 +29,7 @@ text of a flow, and a flow only reads it.
 | Asked for | What runs, in what order | What never happens |
 | --- | --- | --- |
 | feature (`next --epic`) | every member from start to end: among the ready ones, the item order (wave, then position), in-flight first; `priority` does not reorder it | — |
-| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | the epic is never closed: it stays open for new items |
+| epic (`level: epic`, `next --epic`) | the approved (or already executing) stories the composition reaches: a dependency before what asks for it, the `rank` order among free ones; a feature inside it fills the places its stories earned in its own item order | the run closes no epic |
 | milestone (`next --milestone`) | what is left of the milestone's scope for that date, same eligibility and order; a `dependsOn` or `after:` dependency that does not cite it is in the set | the milestone is never marked delivered |
 
 - **The answer.** An epic and a milestone answer `order`, `ready` (startable now, paged), `rows` (each
