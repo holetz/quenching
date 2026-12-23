@@ -133,6 +133,21 @@ def resolve_window(raw: Any) -> tuple[dict | None, dict]:
             "ignore": [glob.strip() for glob in ignore]}, {}
 
 
+def release_commands(declared: dict[str, str | None],
+                     release: str | None) -> tuple[dict[str, str | None], dict[str, str]]:
+    """`(ready, templates)` of the commands a release announces. The literal `{id}` becomes
+    `release`, only when that is digits; otherwise a command carrying it is None in `ready` and
+    goes to `templates` as declared, so it is never read as ready to run."""
+    known = release if release and re.fullmatch(r"[0-9]+", release) else None
+    ready, templates = dict(declared), {}
+    for key, command in declared.items():
+        if command and "{id}" in command:
+            ready[key] = command.replace("{id}", known) if known else None
+            if not known:
+                templates[key] = command
+    return ready, templates
+
+
 def resolve_executor_root(raw: Any) -> tuple[str | None, dict]:
     """`(path, {})` for a path inside the repository carrying `{id}`, else None or a refusal."""
     if raw is None:
