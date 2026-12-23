@@ -9,10 +9,10 @@ import shlex
 import shutil
 import subprocess
 
+from quenching.common.config import load_config, namespace
 from quenching.common.frontmatter import frontmatter_anomalies
 from quenching.common.output import exit_for, shell_line
 from quenching.common.paths import repo_path
-from quenching.proof.config import load_proof_config
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.commands.output import Emitter, front_fields, read_one
@@ -299,6 +299,18 @@ def gate_task_findings(tasks: list[dict], repo: str, where: str, spec_id: str) -
                and all("*" in f for f in t["files"])]
     if not globbed:
         return []
+    try:  # quenching-proof is optional: a core deploy does not carry it
+        from quenching.proof.config import load_proof_config
+    except ModuleNotFoundError as error:
+        if error.name not in ("quenching.proof", "quenching.proof.config"):
+            raise
+        if not namespace(load_config(repo, detect_provider_info=False), "proof"):
+            return []
+        return [_finding("sp-gate-task-unchecked", "warn",
+                         f"{where}: the repository declares a proof configuration but module "
+                         f"quenching-proof is not deployed, so whether an open task only runs the "
+                         f"repository gate was not checked", spec=spec_id, path=where,
+                         remedy="deploy module quenching-proof to run this check")]
     config, _ = load_proof_config(repo)
     scopes = ((config or {}).get("cost") or {}).get("scopes") or {}
     gates = {" ".join(scopes[k].split()) for k in ("close", "ci") if k in scopes}

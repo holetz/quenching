@@ -276,36 +276,28 @@ def _exercise(root: pathlib.Path, modules: str) -> dict:
 class DeployedTreeImportsOnlyWhatItShips(unittest.TestCase):
     """The source tree has every module, so only a deploy shows an import of one it lacks."""
 
-    @classmethod
-    def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(tmp.cleanup)
-        roots = {modules: pathlib.Path(tmp.name, modules.replace(",", "-"))
-                 for modules in COMBINATIONS}
-        for root in roots.values():
-            root.mkdir()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-            futures = {m: pool.submit(_exercise, root, m) for m, root in roots.items()}
-            cls.reports = {m: future.result() for m, future in futures.items()}
-
     def test_every_optional_module_has_a_combination(self):
         manifest = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text("utf-8"))
         core = {"specs", "git", "knowledge", "components"}
         self.assertEqual({m["name"].removeprefix("quenching-") for m in manifest["modules"]}
                          - core, set(OPTIONAL))
 
-    def test_every_module_verb_and_call_answers(self):
-        for modules, report in self.reports.items():
-            with self.subTest(modules=modules):
-                self.assertEqual(report["failures"], [])
-                self.assertIn("specs validate", report["verbs"])
-
-    def test_every_import_of_an_unshipped_module_is_guarded_or_explained(self):
+    def test_every_deployed_combination_answers_and_explains_its_unshipped_imports(self):
+        # One test on purpose: xdist would repeat a class-level deploy in every worker it reached.
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = {m: pathlib.Path(tmp, m.replace(",", "-")) for m in COMBINATIONS}
+            for root in roots.values():
+                root.mkdir()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                futures = {m: pool.submit(_exercise, root, m) for m, root in roots.items()}
+                reports = {m: future.result() for m, future in futures.items()}
         seen = set()
-        for modules, report in self.reports.items():
+        for modules, report in reports.items():
             found = report.get("unshipped", set())
             seen.update((file, name) for file, name, _ in found)
             with self.subTest(modules=modules):
+                self.assertEqual(report["failures"], [])
+                self.assertIn("specs validate", report["verbs"])
                 self.assertEqual(sorted((f, n) for f, n, guarded in found
                                         if not guarded and (f, n) not in UNSHIPPED_OK), [])
         self.assertEqual(sorted(set(UNSHIPPED_OK) - seen), [], "stale UNSHIPPED_OK entry")
