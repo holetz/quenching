@@ -2,19 +2,29 @@
 (spec 2845)."""
 from __future__ import annotations
 
+import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.mcp import cli as mcp_cli
 from quenching.specs import okrs, roles
+from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import task as task_mod
 
 ADDRESS = "ana.souza@example.test"
 REMOTE = "git@github.com:acme/site.git"
+SPEC = ("---\ntitle: One\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n\n## Tasks\n\n### 1. A\n\n"
+        "- [ ] 1.1 Do it\n      files: a.py\n- [x] 1.2 Done\n      files: b.py\n")
+
 
 class TheSharedCheck(unittest.TestCase):
     def test_a_git_remote_is_no_e_mail(self):
@@ -31,6 +41,54 @@ class TheSharedCheck(unittest.TestCase):
                      "x.git@example.test:path"):
             with self.subTest(text=text):
                 self.assertTrue(okrs.has_email(text))
+
+
+class TheVerbs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        os.makedirs(os.path.join(self.root, ".agents"))
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"specs": {}}, fh)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", SPEC)
+        patcher = mock.patch.object(task_mod, "open_backend", return_value=(self.backend, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def call(self, verb: str, **args):
+        return mcp_cli.surface().call_tool(
+            "specs_write", {"verb": verb, "spec": "1", **args}, self.root, None)
+
+    def text(self) -> str:
+        return self.backend.read_specs(["1"])["1"]["text"]
+
+    def assert_refused(self, payload, failed):
+        self.assertEqual((True, "sp-email-in-text"), (failed, payload["code"]))
+        self.assertNotIn("ana", json.dumps(payload))
+        self.assertEqual(SPEC, self.text())
+
+    def test_task_reason_with_an_e_mail_writes_nothing_and_is_not_repeated(self):
+        for action, task in (("block", "1.1"), ("descope", "1.1"), ("uncheck", "1.2"),
+                             ("check", "1.1")):
+            with self.subTest(action=action):
+                self.assert_refused(*self.call("task", action=action, task=task,
+                                               reason=f"ask {ADDRESS}"))
+
+    def test_discover_with_an_e_mail_writes_nothing_and_is_not_repeated(self):
+        for text in (f"ask {ADDRESS}", f"## owner {ADDRESS}"):
+            with self.subTest(text=text):
+                self.assert_refused(*self.call("discover", text=text))
+
+    def test_a_git_remote_goes_through_both(self):
+        payload, failed = self.call("discover", text=f"mirror at {REMOTE}")
+        self.assertFalse(failed, payload)
+        payload, failed = self.call("task", action="block", task="1.1",
+                                    reason=f"no access to {REMOTE}")
+        self.assertFalse(failed, payload)
+        self.assertEqual(2, self.text().count(REMOTE))
 
 
 if __name__ == "__main__":
