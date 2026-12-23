@@ -260,3 +260,7 @@ class TheGateIsolatesTheOperator(unittest.TestCase):
         for name in ("OPENCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "COPILOT_HOME",
                      "QUENCHING_COPILOT_HOME"):
             self.assertIn(name, lines)
+
+
+if __name__ == "__main__":
+    unittest.main()

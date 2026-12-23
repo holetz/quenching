@@ -142,10 +142,6 @@ class Reconcile(unittest.TestCase):
         self.assertIn("merged but ## Outcome is not written", human)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ReconcileReleasesTheSlot(Reconcile):
     def test_an_archived_spec_gives_its_slot_back(self):
         from quenching.git import slots
@@ -316,3 +312,7 @@ class ReconcileDeletesTerminalClaims(Reconcile):
         for write in (False, True, True):
             self.run_reconcile(write=write)
             self.assertEqual(before, snapshot())
+
+
+if __name__ == "__main__":
+    unittest.main()

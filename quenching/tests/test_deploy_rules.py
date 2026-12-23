@@ -191,3 +191,7 @@ class Translation(unittest.TestCase):
     def test_an_empty_paths_list_refuses(self):
         with self.assertRaises(ValueError):
             translate.rule_documents("---\npaths:\n---\n\nBody.\n", "guard")
+
+
+if __name__ == "__main__":
+    unittest.main()

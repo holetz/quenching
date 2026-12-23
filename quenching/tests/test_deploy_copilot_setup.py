@@ -155,3 +155,7 @@ class Projection(unittest.TestCase):
                                                worktree_setup="uv sync")
             self.assertIn(SETUP, projected["tree"])
             self.assertIn(b'run: "uv sync"', projected["tree"][SETUP][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

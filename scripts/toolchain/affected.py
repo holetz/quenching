@@ -159,6 +159,10 @@ SWEEPS: tuple[Rule, ...] = (
           "test_deploy_advice",
           # Its assertions read the real import graph, which any shipped module can change.
           "test_toolchain_affected_tree")),
+    # The scan of suggested commands walks every shipped module and imports only a few of them.
+    Rule(("quenching/assets/bin/", "quenching/assets/hooks/"), ("test_suggested_commands",)),
+    # The guard of the test files reads each one by path.
+    Rule((TESTS_DIR + "/",), ("test_run_as_script",)),
 )
 
 
@@ -558,6 +562,20 @@ def _resolve_tests(root: pathlib.Path, stems: tuple[str, ...]) -> tuple[list[str
     return tests, None
 
 
+def _sweep(root: pathlib.Path, path: str) -> tuple[list[str], list[str], str | None]:
+    """The tests `SWEEPS` adds for `path`, a reason per match, or the name of a missing test."""
+    found: list[str] = []
+    reasons: list[str] = []
+    for sweep in SWEEPS:
+        if any(_covers(path, prefix) for prefix in sweep.prefixes):
+            tests, problem = _resolve_tests(root, sweep.tests)
+            if problem:
+                return [], [], problem
+            found.extend(tests)
+            reasons.append(f"{path} -> sweep {sweep.prefixes[0]}")
+    return found, reasons, None
+
+
 def _reduce(tests: list[str]) -> tuple[str, ...]:
     """Sort and drop a path already covered by a selected directory."""
     reduced: list[str] = []
@@ -604,8 +622,11 @@ def select(root: pathlib.Path, base: str | None = None,
             name = pathlib.PurePosixPath(path).name
             if not (name.startswith("test_") and name.endswith(".py")):
                 return Selection(base, changed, (), (f"fail-open: {path} sustains the whole suite",), True)
-            selected.add(path)
-            reasons.append(f"{path} -> itself")
+            swept, why, problem = _sweep(root, path)
+            if problem:
+                return Selection(base, changed, (), (f"fail-open: {problem}",), True)
+            selected.update([path, *swept])
+            reasons.extend([f"{path} -> itself", *why])
             modules.add(name[:-3])
             covered += 1
             continue
@@ -617,15 +638,11 @@ def select(root: pathlib.Path, base: str | None = None,
         tests, problem = _resolve_tests(root, rule.tests)
         if problem:
             return Selection(base, changed, (), (f"fail-open: {problem}",), True)
-        selected.update(tests)
-        reasons.append(f"{path} -> {rule.prefixes[0]}")
-        for sweep in SWEEPS:
-            if any(_covers(path, prefix) for prefix in sweep.prefixes):
-                tests, problem = _resolve_tests(root, sweep.tests)
-                if problem:
-                    return Selection(base, changed, (), (f"fail-open: {problem}",), True)
-                selected.update(tests)
-                reasons.append(f"{path} -> sweep {sweep.prefixes[0]}")
+        swept, why, problem = _sweep(root, path)
+        if problem:
+            return Selection(base, changed, (), (f"fail-open: {problem}",), True)
+        selected.update(tests + swept)
+        reasons.extend([f"{path} -> {rule.prefixes[0]}", *why])
         module = _module_of(path)
         if module:
             modules.add(module)
