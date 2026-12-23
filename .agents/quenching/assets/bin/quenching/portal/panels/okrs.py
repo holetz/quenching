@@ -254,7 +254,9 @@ class Okrs(Panel):
         if body.get("remove"):
             flags.append("--remove")
         else:
-            for field in ("status", "value", "unit", "basis", "evidence", "why"):
+            # A status other than `valued` drops the number: what backed it is not sent.
+            numbers = ("value", "unit", "basis", "evidence") if _text(body, "status") in ("", "valued") else ()
+            for field in ("status", *numbers, "why"):
                 if text := _text(body, field):
                     flags.append(f"--{field}={text.replace(',', '.') if field == 'value' else text}")
         self._verb(ctx, "okr-link", spec, okr, kr, *flags)

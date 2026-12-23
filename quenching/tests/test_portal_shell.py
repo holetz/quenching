@@ -90,6 +90,16 @@ class Page(unittest.TestCase):
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
 
+    def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
+        text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/okrs"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"okrs"})
+        for write in ('"objective"', '"result"', '"contribution"'):
+            self.assertIn(f"run({write}", text)
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn("repeating-linear-gradient", re.search(r"^\.okr-estimated \{([^}]*)\}", sheet, re.M).group(1))
+        self.assertIn("export function FormDialog", (SHELL / "js" / "kit.js").read_text("utf-8"))
+
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)

@@ -772,6 +772,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/okrs.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
