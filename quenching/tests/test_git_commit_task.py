@@ -1,0 +1,251 @@
+"""`cq git commit --path --spec --task --renew`: one call stages the named paths, commits, ticks
+the task and renews the reservation; each failure leaves a state the payload names."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git import main as git_main
+from quenching.specs import claims
+from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.memory import MemoryBackend
+
+SPEC = """---
+title: S
+date: 2026-10-25
+---
+## Problem
+x
+
+## Tasks
+
+- [ ] 1.1 First
+      files: a.txt
+      verify: true
+- [x] 1.2 Done
+      files: b.txt
+- [ ] 1.3 Piped
+      files: c.txt
+      verify: false | tail
+"""
+SUBJECT = "plan/1-x: 1.1 First"
+
+
+def git(cwd, *argv) -> str:
+    return subprocess.run(["git", *argv], cwd=cwd, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+class CommitCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="quenching-commit-task-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(os.chdir, os.getcwd())
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(self.repo)
+        git(self.repo, "init", "-q", "-b", "plan/1-x")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "t"),
+                           ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            git(self.repo, "config", key, value)
+        self.write("seed.txt")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "seed")
+        os.chdir(self.repo)
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", SPEC)
+        opened = lambda *a, **k: (self.backend, {})  # noqa: E731
+        for target in ("quenching.specs.backends.open_backend",
+                       "quenching.specs.commands.task.open_backend",
+                       "quenching.git.pull.open_backend"):
+            patcher = mock.patch(target, side_effect=opened)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write(self, name, text="x\n"):
+        with open(os.path.join(self.repo, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def hook(self, name, body):
+        path = os.path.join(self.repo, ".git", "hooks", name)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def commit(self, *argv, subject=SUBJECT):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                code = git_main(["commit", "--subject", subject, *argv, "--json"])
+            except SystemExit as exc:      # argparse's usage error
+                code = exc.code
+        text = out.getvalue()
+        return code, json.loads(text) if text else {"usage": err.getvalue()}
+
+    def head(self):
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def index(self):
+        return git(self.repo, "ls-files", "-s")
+
+    def task(self, ident="1.1"):
+        return next(t for t in self.backend.read_spec(1)[0]["tasks"] if t["id"] == ident)
+
+
+class Paths(CommitCase):
+    def test_only_the_named_paths_are_staged_and_listed(self):
+        self.write("a.txt")
+        self.write("stray.txt")
+        self.write("seed.txt", "changed\n")
+        code, out = self.commit("--path", "a.txt")
+        self.assertEqual((0, ["a.txt"]), (code, out["paths"]))
+        self.assertEqual("M seed.txt\n?? stray.txt",
+                         git(self.repo, "status", "--porcelain").strip())
+
+    def test_a_glob_is_a_file_name_and_a_removal_is_named_too(self):
+        self.write("a.txt")
+        code, out = self.commit("--path", "*.txt")
+        self.assertEqual((2, "git-commit-path"), (code, out["code"]))
+        os.remove("seed.txt")
+        code, out = self.commit("--path", "seed.txt")
+        self.assertEqual((0, ["seed.txt"]), (code, out["paths"]))
+
+    def test_a_removal_already_staged_is_committed(self):
+        git(self.repo, "rm", "-q", "seed.txt")
+        code, out = self.commit("--path", "seed.txt")
+        self.assertEqual((0, ["seed.txt"]), (code, out.get("paths")))
+
+    def test_what_another_session_left_staged_refuses_and_stays(self):
+        self.write("theirs.txt")
+        git(self.repo, "add", "theirs.txt")
+        self.write("a.txt")
+        before = (self.head(), self.index())
+        code, out = self.commit("--path", "a.txt")
+        self.assertEqual((2, "git-commit-staged-outside", ["theirs.txt"]),
+                         (code, out["code"], out["paths"]))
+        self.assertEqual(before, (self.head(), self.index()))
+
+    def test_the_root_a_blank_and_an_outside_path_are_refused(self):
+        self.write("a.txt")
+        before = self.index()
+        for value in (".", "", self.repo, "../elsewhere", ".git/.."):
+            code, _ = self.commit("--path", value)
+            self.assertEqual(2, code, value)
+        self.assertEqual(before, self.index())
+
+    def test_a_forgotten_value_is_refused(self):
+        self.write("a.txt")
+        before = (self.head(), self.index())
+        for argv in (("--path",), ("--path", "--spec", "1"), ("--spec",), ("--spec", "--task", "1.1"),
+                     ("--spec", "1", "--task"), ("--spec", "1"), ("--task", "1.1"),
+                     ("--spec", "", "--task", "1.1"), ("--renew",)):
+            code, _ = self.commit(*argv)
+            self.assertEqual(2, code, argv)
+        self.assertEqual(before, (self.head(), self.index()))
+
+    def test_a_refusing_hook_puts_the_index_back_and_ticks_nothing(self):
+        self.write("a.txt")
+        self.write("b.txt")
+        git(self.repo, "add", "b.txt")
+        self.write("b.txt", "unstaged edit\n")
+        self.hook("pre-commit", "echo no >&2; exit 1")
+        before = (self.head(), self.index())
+        code, out = self.commit("--path", "a.txt", "--path", "b.txt", "--spec", "1",
+                                "--task", "1.1")
+        self.assertEqual(1, code, out)
+        self.assertEqual(before, (self.head(), self.index()))
+        self.assertEqual(" ", self.task()["state"])
+
+
+class Tick(CommitCase):
+    ARGS = ("--path", "a.txt", "--spec", "1", "--task", "1.1")
+
+    def setUp(self):
+        super().setUp()
+        self.write("a.txt")
+
+    def test_one_call_commits_and_ticks_with_gits_own_subject_and_sha(self):
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, True, []), (code, out["ticked"], out["warnings"]), out)
+        task = self.task()
+        self.assertEqual(("x", SUBJECT, self.head()),
+                         (task["state"], task["subject"], task["commit"]))
+        self.assertEqual("", git(self.repo, "status", "--porcelain"))
+
+    def test_what_the_tick_would_refuse_is_refused_before_anything(self):
+        before = (self.head(), self.index())
+        for spec, task, code_name in (("1", "9.9", "sp-unknown-task"),
+                                      ("1", "1.2", "sp-task-already-checked"),
+                                      ("1", "1.3", "sp-verify-pipe-masked"),
+                                      ("7", "1.1", "git-pr-spec-unknown")):
+            code, out = self.commit("--path", "a.txt", "--spec", spec, "--task", task)
+            self.assertEqual((2, code_name), (code, out["code"]))
+        git(self.repo, "checkout", "-qb", "other")
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((2, "git-pr-spec-head-mismatch"), (code, out["code"]))
+        self.assertEqual(before, (self.head(), self.index()))
+
+    def test_a_tick_that_fails_says_so_with_the_sha_and_never_commits_twice(self):
+        stale = BackendRefusal({"code": "sp-gh-api", "message": "the store is down"})
+        with mock.patch.object(self.backend, "write_spec", side_effect=stale):
+            code, out = self.commit(*self.ARGS)
+        sha = self.head()
+        self.assertEqual((1, "tick-failed", sha, SUBJECT),
+                         (code, out["reason"], out["sha"], out["subject"]))
+        self.assertEqual(f"cq specs task 1 --check 1.1 --subject '{SUBJECT}' --commit {sha}",
+                         out["retry"])
+        code, _ = self.commit(*self.ARGS)
+        self.assertEqual((2, sha), (code, self.head()))
+
+    def test_a_subject_a_hook_replaced_is_not_ticked(self):
+        self.hook("commit-msg", 'echo replaced > "$1"')
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "subject-replaced", self.head()), (code, out["reason"], out["sha"]))
+        self.assertEqual(" ", self.task()["state"])
+
+    def test_a_prefix_a_hook_adds_is_ticked_as_recorded(self):
+        self.hook("commit-msg", 'sed -i.bak "1s/^/T-1 /" "$1"')
+        code, _ = self.commit(*self.ARGS)
+        self.assertEqual((0, f"T-1 {SUBJECT}"), (code, self.task()["subject"]))
+
+
+class Renew(CommitCase):
+    ARGS = ("--path", "a.txt", "--spec", "1", "--task", "1.1", "--renew")
+
+    def setUp(self):
+        super().setUp()
+        remote = os.path.join(self.tmp, "origin.git")
+        git(self.tmp, "init", "-q", "--bare", remote)
+        git(self.repo, "remote", "add", "origin", remote)
+        self.write("a.txt")
+
+    def reserve(self, holder):
+        store = claims.Store(self.repo, "origin")
+        lease = claims.new_lease("1", holder, None, 45, claims.now())
+        self.assertTrue(store.swap("1", store.make(lease), None))
+
+    def test_no_reservation_is_not_an_error(self):
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, {"ok": True, "renewed": False}), (code, out["claim"]))
+
+    def test_this_machines_reservation_is_renewed(self):
+        self.reserve(claims.holder_of(claims.machine_id(self.repo), claims.session_id(None)))
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((0, True), (code, out["claim"]["renewed"]), out)
+
+    def test_another_machines_reservation_stops_after_commit_and_tick(self):
+        self.reserve("elsewhere:-")
+        code, out = self.commit(*self.ARGS)
+        self.assertEqual((1, "not-holder", self.head()), (code, out["reason"], out["sha"]))
+        self.assertEqual("x", self.task()["state"])
+
+
+if __name__ == "__main__":
+    unittest.main()
