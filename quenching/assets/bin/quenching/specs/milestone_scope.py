@@ -98,6 +98,41 @@ class ScopeIndex:
                 queue.extend(sorted(set(scope) - before, key=_order))
         return scope
 
+    def impediments(self, milestone: str) -> dict[str, tuple[str, list[str]]]:
+        """`{story: (why, who waits)}` for what holds `milestone` back: each story of its scope
+        not done that is `blocked`, or that another one not done asks for (`dependency`), whatever
+        other milestone it belongs to."""
+        scope = self.of(milestone)
+        waiting: dict[str, set[str]] = {}
+        for key in scope:
+            if self.done(key):
+                continue
+            for dep in self.edges.get(key, []):
+                for story in self._stories_of(dep):
+                    if story in scope and story != key and not self.done(story):
+                        waiting.setdefault(story, set()).add(key)
+        held = {}
+        for key in self.stories(milestone):
+            if self.done(key):
+                continue
+            why = "blocked" if self.blocked(key) else "dependency" if key in waiting else None
+            if why:
+                held[key] = (why, sorted(waiting.get(key, ()), key=_order))
+        return held
+
+    def _stories_of(self, spec: str) -> list[str]:
+        """`spec` when it is a story, else every story its composition reaches."""
+        seen, queue, stories = {spec}, [spec], []
+        while queue:
+            key = queue.pop(0)
+            if self.is_story(key):
+                stories.append(key)
+            for member in self.members.get(key, []):
+                if member not in seen:
+                    seen.add(member)
+                    queue.append(member)
+        return stories
+
     def of(self, milestone: str) -> dict[str, dict]:
         return self._scopes.get(milestone, {})
 

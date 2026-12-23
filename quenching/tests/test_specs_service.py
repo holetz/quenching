@@ -31,8 +31,9 @@ from quenching.specs.commands import service as service_mod
 from quenching.specs import contract
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
+from quenching.specs.milestone_scope import ScopeIndex
 from quenching.specs.service import (POLICY, cost_of_delay, due_state, effective_due,
-                                     job_size, rank_key, rank_reason, read_policy,
+                                     job_size, order_front, rank_key, rank_reason, read_policy,
                                      spec_service, tier_of)
 
 TODAY = "2026-11-29"
@@ -140,6 +141,50 @@ class TheDue(unittest.TestCase):
         self.assertEqual((None, None), due_state(None, TODAY, 14))
 
 
+class TheDirection(unittest.TestCase):
+    """The order of the milestones in the queue."""
+
+    def order(self, milestones: list[dict], specs: dict[str, dict], scope=None) -> list[str]:
+        infos = [{**info(fm), "id": key} for key, fm in specs.items()]
+        cfg = {"milestones": milestones, "classesOfService": POLICY}
+        return [i["id"] for _, i, _ in order_front(infos, cfg, TODAY, scope)]
+
+    def test_the_milestone_order_beats_wsjf_and_the_first_one_served_counts(self):
+        ms = [{"id": "a", "order": 2}, {"id": "b", "order": 1}]
+        self.assertEqual(["both", "in-b", "in-a", "none"], self.order(ms, {
+            "none": {"costOfDelay": COD},
+            "in-a": {"milestone": "a", "costOfDelay": COD},
+            "in-b": {"milestone": "b"},
+            "both": {"milestones": ["a", "b"], "costOfDelay": COD}}))
+
+    def test_ordered_first_then_the_date_then_the_id_and_a_tie_goes_by_date(self):
+        ms = [{"id": "undated"}, {"id": "late", "due": "2027-03-01"},
+              {"id": "soon", "due": "2027-01-01"}, {"id": "tied-late", "order": 1,
+                                                     "due": "2027-02-01"},
+              {"id": "tied-soon", "order": 1, "due": "2027-01-01"},
+              {"id": "done", "order": 1, "delivered": "2026-11-01"}]
+        specs = {m["id"]: {"milestone": m["id"]} for m in ms}
+        self.assertEqual(["tied-soon", "tied-late", "soon", "late", "undated", "done"],
+                         self.order(ms, specs))
+
+    def test_a_dependency_takes_the_place_and_says_through_whom(self):
+        ms = [{"id": "a", "order": 2}, {"id": "b", "order": 1, "motive": "regulatory\nrule"}]
+        specs = {"1": {"milestones": ["b"], "dependsOn": ["2"]}, "2": {},
+                 "3": {"milestones": ["a"], "costOfDelay": COD}}
+        docs = {k: {**info(fm), "id": k, "phase": "plans", "stage": "captured", "tasks": [],
+                    "sections": {}} for k, fm in specs.items()}
+        cfg = {"milestones": ms, "classesOfService": POLICY}
+        scope = ScopeIndex(docs, cfg)
+        self.assertEqual(["1", "2", "3"], self.order(ms, specs, scope))
+        reason = rank_reason(spec_service(docs["2"], cfg, TODAY, scope), POLICY)
+        self.assertTrue(reason.startswith(
+            "milestone b (#1: regulatory rule) through dependency of 1; standard"), reason)
+
+    def test_without_milestones_the_queue_is_by_wsjf_level_date_and_id(self):
+        specs = {"b": {}, "a": {}, "high": {"costOfDelay": COD}, "level": {"priority": {"level": 1}}}
+        self.assertEqual(["high", "level", "a", "b"], self.order([], specs))
+
+
 class TheCostOfDelay(unittest.TestCase):
     def test_the_three_components_and_their_sum(self):
         self.assertEqual({"business": 8, "time": 5, "risk": 3, "costOfDelay": 16,
@@ -167,7 +212,10 @@ class TheCostOfDelay(unittest.TestCase):
                           "due": "2026-12-15", "dueVia": "milestone", "dueMilestone": "r1",
                           "dueReason": "direct", "dueState": "open", "daysToDue": 16, "business": 8, "time": 13,
                           "risk": 5, "costOfDelay": 26, "size": "s", "jobSize": 2,
-                          "jobSizeVia": "size", "wsjf": 13.0, "missing": [], "ageDays": 28},
+                          "jobSizeVia": "size", "wsjf": 13.0, "missing": [], "ageDays": 28,
+                          "direction": {"milestone": "r1", "position": 2, "order": None,
+                                        "due": "2026-12-15", "motive": None, "via": "direct",
+                                        "because": ""}},
                          svc)
 
     def test_an_undeclared_class_reads_standard_by_default(self):
@@ -190,13 +238,17 @@ class TheOrder(unittest.TestCase):
                                     POLICY))
         self.assertEqual(1, tier_of(svc({"classOfService": "fixed-date", "milestone": "r0"}),
                                     POLICY))
-        self.assertEqual(2, tier_of(svc({"classOfService": "fixed-date", "due": "2027-01-30"}),
+        self.assertEqual(3, tier_of(svc({"classOfService": "fixed-date", "due": "2027-01-30"}),
                                     POLICY))
-        self.assertEqual(2, tier_of(svc({"classOfService": "fixed-date"}), POLICY))
-        self.assertEqual(2, tier_of(svc({}), POLICY))
-        self.assertEqual(3, tier_of(svc({"classOfService": "intangible"}), POLICY))
-        self.assertEqual(2, tier_of(svc({"classOfService": "intangible"}, "2026-06-01"),
+        self.assertEqual(3, tier_of(svc({"classOfService": "fixed-date"}), POLICY))
+        self.assertEqual(3, tier_of(svc({}), POLICY))
+        self.assertEqual(2, tier_of(svc({"milestone": "r1"}), POLICY))
+        self.assertEqual(4, tier_of(svc({"classOfService": "intangible", "milestone": "r1"}),
                                     POLICY))
+        self.assertEqual(3, tier_of(svc({"classOfService": "intangible"}, "2026-06-01"),
+                                    POLICY))
+        self.assertEqual(2, tier_of(svc({"classOfService": "intangible", "milestone": "r1"},
+                                        "2026-06-01"), POLICY))
 
     def test_the_order_class_first_then_due_then_wsjf_then_level(self):
         rows = {
@@ -397,7 +449,7 @@ class TheRank(FiveSpecs):
         code, obj = self.rank()
         self.assertEqual((0, 5, TODAY), (code, obj["count"], obj["day"]))
         self.assertEqual([4, 3, 2, 1, 5], [r["id"] for r in obj["specs"]])
-        self.assertEqual([0, 1, 2, 2, 3], [r["tier"] for r in obj["specs"]])
+        self.assertEqual([0, 1, 2, 3, 4], [r["tier"] for r in obj["specs"]])
         self.assertEqual([1, 2, 3, 4, 5], [r["rank"] for r in obj["specs"]])
 
     def test_each_row_explains_its_place(self):
@@ -409,12 +461,13 @@ class TheRank(FiveSpecs):
                          (rows[2]["due"], rows[2]["dueVia"], rows[2]["service"]["wsjf"],
                           rows[2]["service"]["costOfDelay"], rows[2]["service"]["jobSize"],
                           rows[2]["service"]["jobSizeVia"]))
-        self.assertEqual("standard; WSJF 5.33 = 16/3 (size)", rows[2]["reason"])
+        self.assertEqual("milestone r1 (#3); standard; WSJF 5.33 = 16/3 (size)",
+                         rows[2]["reason"])
 
-    def test_a_far_fixed_date_waits_by_wsjf(self):
+    def test_a_far_fixed_date_waits_in_its_milestone(self):
         with mock.patch.object(iterations_mod, "today", return_value="2026-11-01"):
             ids = [r["id"] for r in self.rank()[1]["specs"]]
-        self.assertEqual([4, 2, 1, 3, 5], ids)
+        self.assertEqual([4, 3, 2, 1, 5], ids)
 
     def test_the_filters_narrow(self):
         self.assertEqual([3], [r["id"] for r in self.rank(team="docs")[1]["specs"]])
@@ -422,6 +475,11 @@ class TheRank(FiveSpecs):
         self.assertEqual([4], [r["id"] for r in self.rank(service="expedite")[1]["specs"]])
         code, obj = self.rank(service="urgent")
         self.assertEqual((2, "sp-unknown-class"), (code, obj["code"]))
+
+    def test_each_row_carries_the_group_a_level_move_holds_in(self):
+        rows = {r["id"]: r for r in self.rank()[1]["specs"]}
+        self.assertEqual([1, "2026-12-05"], rows[3]["group"][:2])
+        self.assertEqual([2, "", [1, 0, "2026-12-15", "r1"], 0, -5.33], rows[2]["group"])
 
     def test_the_limit_keeps_the_top_rows_and_the_total(self):
         code, obj = self.rank(limit=2)

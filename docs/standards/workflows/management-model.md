@@ -236,8 +236,8 @@ repeated in another.
 
 - **Reading them.** `read_milestones` (`quenching.specs.iterations`) never refuses; `cq specs
   doctor` reports `sp-milestone-malformed` (no `id`, dropped), `sp-milestone-duplicate-id` (the
-  first kept), `sp-milestone-unknown-team` and `sp-milestone-bad-date` (a `due` or `delivered` that
-  is no day). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
+  first kept), `sp-milestone-unknown-team`, `sp-milestone-bad-date` (a `due` or `delivered` that
+  is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
   the UTC day of the read, `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
@@ -254,6 +254,18 @@ repeated in another.
   milestone (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy).
   Only the git store writes a milestone; the other backends declare the list in the repository file
   (`sp-milestone-unsupported`).
+- **Ordering them.** `cq specs milestone-order <id,id,…> [--why TEXT]` says which milestone comes
+  before which: it writes `order` (1 first) on the element of each id given and clears it on every
+  other one, the whole list in one commit sent at once. A milestone still only in
+  `specs.milestones` becomes an element in the same commit. `--why` goes to the history of each
+  milestone whose place changes, with who ordered; the queue shows the milestone's `motive`, never
+  the `--why`. It writes nothing when an id is unknown or of the old format
+  (`sp-milestone-id-format`), or when an element cannot be read (`sp-element-unreadable`): an order
+  written around it would move it. A `specs.milestones` that is not a list is never written over:
+  the answer says it in `declared`, and the order is refused (`sp-milestone-malformed`) when a
+  milestone given has no element. Its role is the prioritizing one, and only the git store orders
+  (`sp-milestone-unsupported`); every read is the same on the others. The position is the `order`
+  field and never the place in the list, which the union of the store rearranges.
 - **A spec's list** is the frontmatter key `milestones: [a, b]`; the older `milestone:` key is read
   too and joined without repeats. `cq specs milestone <id> [ids] [--add IDS] [--remove IDS]
   [--clear]` writes `milestones` and drops the old key; a value sets the whole list, and an id the
@@ -272,7 +284,9 @@ repeated in another.
 - **What is missing.** `cq specs milestones <id>` (kind `milestoneDetail`) answers with every spec
   of the scope in `specs` (rows with `via`, `because`, `otherMilestones`, `done`), `totals` (total,
   done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
-  and the other open milestones each serves). `done` is composition's reading of concluded. Without
+  and the other open milestones each serves). `impediments` lists what holds it back: each story not
+  done that is blocked or that another one not done depends on (`why`, `waiting`), whatever other
+  milestone it belongs to. `done` is composition's reading of concluded. Without
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
@@ -340,6 +354,13 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   no sign.
   The policy is judged on the writer's machine only: a write left pending without reading it is not
   checked again when it is sent.
+- **A declaration of another shape.** `specs.milestones` (or `specs.okrs`) that is no list of
+  objects is left as it is, never written over: the setter writes the element and says what it found
+  in `declared`, naming the type and never the value. A value that stopped being a list after the
+  read is not replaced by the list read before.
+- **The history of a dropped entry** joins the element's, without repeats and in date order; what in
+  it is no row becomes a row with `field: history` and the value in `from`. It goes into the element
+  and not only into `discarded`, which is the command's answer and is not stored.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
@@ -442,12 +463,31 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   `high` (`default`). Every component travels with it: the WSJF is a draft to argue over, not a
   decision.
 - **The order.** `cq specs rank [--team] [--area] [--owner] [--assignee]
-  [--milestone] [--service] [--json] [--contract management/v1]` orders the open front in four
-  tiers: 0 `expedite` (earliest due, then WSJF); 1 `fixed-date` `near` or `late` (earliest due); 2
-  by WSJF (highest first, none last) — `standard`, a `fixed-date` still `open` or undated, and an
-  `intangible` aged past `promoteAfterDays`; 3 `intangible`. Inside a tier the triage's
-  `priority.level` breaks ties before the capture date and the id. Each row carries `rank`, `tier`,
-  `reason` (the rule and its numbers) and `service`; kind `rankList`. `cq specs next --front` keeps
+  [--milestone] [--service] [--json] [--contract management/v1]` orders the open front in five
+  tiers:
+
+  | Tier | Who | Inside the tier |
+  | --- | --- | --- |
+  | 0 | `expedite` | due, then WSJF |
+  | 1 | `fixed-date` `near` or `late` | due |
+  | 2 | in the scope of a milestone not delivered | the milestone's `order`, then its date, then its id, then WSJF |
+  | 3 | no milestone | WSJF |
+  | 4 | `intangible` not yet aged | WSJF |
+
+  Tiers 2 and 3 hold `standard`, a `fixed-date` still `open` or undated and an `intangible` aged
+  past `promoteAfterDays`. WSJF is highest first, none last; the triage's `priority.level` then
+  breaks ties before the capture date and the id.
+- **The direction of the milestones.** The milestones are the leadership's signal: there is no
+  second priority switch. Every spec in a milestone's scope takes its place, one reached by a
+  dependency included, and a spec serving several follows the first of them. A milestone with no
+  `order` comes after the ordered ones, by date and then id; two with the same `order`, possible
+  when two clones ordered at once, go by date and then id. Specs with no milestone come after those
+  with one, so urgent work uses `expedite`. `service.direction` names the milestone, its position,
+  its `motive` and, when the spec does not cite it, through what (`via`, `because`); `reason` says
+  the same. Each row carries `rank`, `tier`, `group` (what the order compares before
+  `priority.level`, so a move by level holds only inside it), `reason` and `service`; kind
+  `rankList`. `forecast --dues`, `context`, the board and `next --epic`/`--milestone` use this one
+  order, the latter two with a dependency ahead of what asks for it. `cq specs next --front` keeps
   the build order (what is in flight first); `rank` is the demand order. The MCP serves it as
   `specs_read(verb="rank")`, the setters as `specs_write(verb="service"|"due")`.
 - **Where it shows.** `status` carries `service` (class, due, state, components, WSJF) and a
@@ -562,7 +602,7 @@ stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, the portal's capture and note), `prioritize` (the
-  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, the portal's rank), `approve` (the
+  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`, the portal's rank), `approve` (the
   `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,

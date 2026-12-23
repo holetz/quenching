@@ -92,6 +92,33 @@ class Rules(unittest.TestCase):
                          elements.absorb(element, [{"id": "r1", "due": "2"}], at="t",
                                          actor="ana", agent=False))
 
+    def test_dropping_an_entry_keeps_its_history_once_and_in_date_order(self):
+        def row(at, to):
+            return {"at": at, "actor": "bo", "agent": False, "field": "due", "from": None,
+                    "to": to, "why": None}
+        element = {"id": "r1", "due": "c", "history": [row("2027-01-02", "b"),
+                                                       row("2027-01-04", "c")]}
+        entries = [{"id": "r1", "history": [row("2027-01-03", "x"), row("2027-01-02", "b")]},
+                   {"id": "r1", "history": [row("2027-01-01", "a")]}]
+        out, discarded = elements.absorb(element, entries, at="2027-02-01", actor="ana",
+                                         agent=False)
+        self.assertEqual({}, discarded)
+        self.assertEqual(["a", "b", "x", "c"], [r["to"] for r in out["history"]])
+
+    def test_a_history_that_is_no_list_of_rows_is_kept_as_a_value(self):
+        for bad in (5, "text", {"a": 1}, ["row", 3]):
+            with self.subTest(bad=bad):
+                out, discarded = elements.absorb({"id": "r1"}, [{"id": "r1", "history": bad}],
+                                                 at="t", actor="ana", agent=False)
+                self.assertEqual([bad], discarded["history"])
+                self.assertEqual([("history", bad)],
+                                 [(r["field"], r["from"]) for r in out["history"]])
+                revised, replaced = elements.revise({"id": "r1", "history": bad},
+                                                    {"name": "n"}, at="t", actor="ana",
+                                                    agent=False)
+                self.assertEqual(bad, replaced["history"])
+                self.assertEqual(["history", "name"], [r["field"] for r in revised["history"]])
+
     def test_a_store_without_elements_refuses(self):
         with self.assertRaises(BackendRefusal) as caught:
             MemoryBackend().list_elements("milestone")
@@ -179,6 +206,102 @@ class Store(store.GitStoreFixture):
         self.assertIsNone(a.pending_state())
 
 
+class Order(store.GitStoreFixture):
+    """`milestone-order` over elements and the entries still in `specs.milestones`."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.clone("a")
+        os.makedirs(os.path.join(self.path, ".agents"), exist_ok=True)
+        with open(os.path.join(self.path, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        a = GitBackend(self.path)
+        _set(a, ident="a", due="2027-02-01")
+        a.write_config({"milestones": [{"id": "b", "due": "2027-03-01"}, {"id": "c"}]})
+        a.push()
+
+    def run_cli(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", self.path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def orders(self) -> dict:
+        git_mod._STORES.clear()
+        return {m["id"]: m.get("order") for m in load_config(self.path)["milestones"]}
+
+    def test_the_whole_list_is_one_push_and_a_declared_milestone_becomes_an_element(self):
+        real, pushes = GitBackend._push, []
+
+        def counted(backend, lease, commit):
+            pushes.append(commit)
+            return real(backend, lease, commit)
+        with mock.patch.object(GitBackend, "_push", counted):
+            code, said = self.run_cli("milestone-order", "b,a", "--why", "regulatory")
+        self.assertEqual((0, 1), (code, len(pushes)), said)
+        self.assertEqual({"a": 2, "b": 1, "c": None}, self.orders())
+        backend = GitBackend(self.path)
+        self.assertEqual([{"id": "c"}], backend.read_config()["milestones"])
+        self.assertEqual(("2027-03-01", "regulatory"),
+                         (_read(backend, "b")["due"], _read(backend, "b")["history"][-1]["why"]))
+
+    def test_a_milestone_left_out_of_the_list_loses_its_place(self):
+        self.run_cli("milestone-order", "b,a")
+        code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual((0, ["b"]), (code, said["cleared"]))
+        self.assertEqual({"a": 1, "b": None, "c": None}, self.orders())
+
+    def test_an_unknown_id_or_an_unreadable_element_writes_nothing(self):
+        code, said = self.run_cli("milestone-order", "a,ghost")
+        self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
+        backend = GitBackend(self.path)
+        backend._store(lambda view: ({"specs/artifacts/_milestones/d.json": "[]"}, None), "break")
+        git_mod._STORES.clear()
+        code, said = self.run_cli("milestone-order", "b,a")
+        self.assertEqual((2, "sp-element-unreadable", ["d"]), (code, said["code"], said["ids"]))
+        self.assertEqual({"a": None, "b": None, "c": None}, self.orders())
+
+    def elsewhere(self, value) -> None:
+        """Another clone writes `specs.milestones`, while this one's read cache is fresh."""
+        other = GitBackend(self.clone("other"))
+        other.update_config(lambda specs: {**specs, "milestones": value})
+        other.push()
+
+    def declared(self):
+        fresh = GitBackend(self.clone("fresh"))
+        return fresh.read_config()["milestones"]
+
+    def test_a_declared_value_that_is_no_list_is_never_written_over(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere({"note": "typed by hand"})
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual((2, "sp-milestone-malformed"), (code, said.get("code")), said)
+        self.assertEqual({"note": "typed by hand"}, self.declared())
+
+    def test_elements_are_ordered_beside_a_value_that_is_left_and_said(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere("soon")
+        code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual(0, code, said)
+        self.assertIn("a string, not a list", said["declared"])
+        self.assertEqual("soon", self.declared())
+
+    def test_entries_another_clone_added_to_the_list_stay(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere([{"id": "b"}, {"id": "c"}, {"id": "new", "name": "theirs"}, "odd"])
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual(0, code, said)
+        self.assertEqual([{"id": "c"}, {"id": "new", "name": "theirs"}, "odd"], self.declared())
+
+    def test_a_store_without_elements_says_why_it_refuses(self):
+        with mock.patch.object(GitBackend, "update_elements",
+                               backends_mod.base.SpecBackend.update_elements):
+            code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual((2, "sp-milestone-unsupported"), (code, said["code"]))
+        self.assertIn("git store", said["message"])
+
+
 class Reads(store.GitStoreFixture):
     def _repo(self, name: str, specs: dict | None = None) -> str:
         path = self.clone(name)
@@ -212,6 +335,19 @@ class Reads(store.GitStoreFixture):
         self.assertEqual("2027-05-05", held["due"])
         self.assertIn(("due", "2027-09-09", "2027-05-05"),
                       [(r["field"], r["from"], r["to"]) for r in held["history"]])
+
+    def test_the_history_of_a_dropped_entry_lands_in_the_element(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-05-05")
+        row = {"at": "2026-01-01T00:00:00Z", "actor": "bo", "agent": False, "field": "due",
+               "from": None, "to": "2027-09-09", "why": "first plan"}
+        GitBackend(path).update_config(lambda specs: {**specs, "milestones": [
+            {"id": "r1", "history": [row]}]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["--root", path, "milestone-set", "r1", "--name", "M", "--json"])
+        self.assertEqual(0, code)
+        self.assertEqual(row, _read(GitBackend(path))["history"][0])
+        self.assertEqual([], GitBackend(path).read_config()["milestones"])
 
     def test_a_refused_store_read_is_said_to_whoever_asked(self):
         path = self._repo("a")

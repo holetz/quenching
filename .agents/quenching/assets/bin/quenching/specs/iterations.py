@@ -3,7 +3,7 @@
 `specs.milestones` is a list in the branch store's `quenching.json` (or in `.agents/quenching.json`,
 like every specs-axis key), and on the git store one element per milestone as well
 (`quenching.specs.elements`, `specs/artifacts/_milestones/<id>.json`): the two are read as one
-list, the element winning by id (`with_elements`). A milestone is `{id, name?, due?, team?, owner?, doneWhen?, delivered?,
+list, the element winning by id (`with_elements`). A milestone is `{id, name?, due?, team?, owner?, doneWhen?, delivered?, order?,
 handles?: {github}, motive?, text?,
 history?}` — an agreed date, outside the story/feature/epic hierarchy. Dates are `YYYY-MM-DD` days; no hours.
 
@@ -94,7 +94,11 @@ def with_elements(values: dict, held: list[dict], unreadable: list[str]) -> tupl
                              "of `specs.milestones`; the element is read. An older `cq` recreates "
                              "the entry: update every clone, then delete it", id=ident))
     if held:
-        values = {**values, "milestones": unite(values.get("milestones"), held)}
+        listed = values.get("milestones")
+        if listed is not None and not isinstance(listed, list):   # the union would hide it
+            issues.append(_issue("sp-milestone-malformed", "milestones",
+                                 "`milestones` must be a list of objects"))
+        values = {**values, "milestones": unite(listed, held)}
     return values, issues
 
 
@@ -118,6 +122,13 @@ def read_milestones(values: dict, teams: list[dict]) -> tuple[list[dict], list[d
         item["delivered"] = delivered
         item["owner"] = _text(item.get("owner"))
         item["doneWhen"] = done_when(item.get("doneWhen"))
+        order = item.pop("order", None)
+        if isinstance(order, int) and not isinstance(order, bool) and order > 0:
+            item["order"] = order
+        elif order is not None:
+            issues.append(_issue("sp-milestone-bad-order", "milestones",
+                                 f"milestone `{item['id']}`: order is no positive integer",
+                                 id=item["id"]))
     return items, issues
 
 
