@@ -48,6 +48,13 @@ def _bounded(low: int, high: int):
     return parse
 
 
+def _digits(value: str) -> int:
+    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000."""
+    if not (value.isascii() and value.isdigit()):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number written in digits")
+    return int(value)
+
+
 def add_json(sp):
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     return sp
@@ -411,13 +418,15 @@ def _add_section_and_fields(sub) -> None:
 
     sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "
                                                 "attention, two fields never added"))
+    sp.register("type", int, _digits)     # the MCP still reads `type=int` and publishes integers
     sp.add_argument("spec")
-    sp.add_argument("--agent", type=int, help="the agent's minutes")
+    sp.add_argument("--agent", type=int, help="the agent's minutes, at most 10080 (a week)")
     for part, what in (("decide", "to decide"), ("review", "to review"),
                        ("act", "to act outside the system")):
         sp.add_argument(f"--{part}", type=int,
                         help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
-    sp.add_argument("--why", help="why this value, one line")
+    sp.add_argument("--why", help="why this value, one line with no e-mail, stored in the spec "
+                                  "and public where the store is")
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
