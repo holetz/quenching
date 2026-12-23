@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -314,6 +315,43 @@ class Reads(store.GitStoreFixture):
         store._sh(path, "fetch", "--quiet", "--refetch", "origin", "quenching")
         backend.refresh_remote()
         self.assertIsNone(backend.read_notice())
+
+    def _cli(self, path: str, *argv):
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def test_a_missing_object_or_tree_names_the_command_that_recovers_it(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        for what in (PATH, "specs/artifacts"):
+            with self.subTest(what=what):
+                sha = self._lose(path, what)
+                _, said = self._cli(path, "milestones")
+                message = said["storeRead"]["message"]
+                command = re.search(r"`git (fetch [^`]+)`", message).group(1)
+                store._sh(path, *command.split())                  # as printed
+                _, said = self._cli(path, "milestones")
+                self.assertNotIn("storeRead", said, sha)
+                self.assertEqual(["r1"], [m["id"] for m in said["milestones"]])
+
+    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        self._lose(path, PATH)
+        real = GitBackend._git
+
+        def old(backend, *argv, **kw):
+            if argv == ("version",):
+                return 0, b"git version 2.30.2\n", ""
+            return real(backend, *argv, **kw)
+        with mock.patch.object(GitBackend, "_git", old):
+            _, said = self._cli(path, "milestones")
+        self.assertIn("clone the repository again", said["storeRead"]["message"])
+        self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
 
     def test_no_error_of_the_store_shows_the_home_directory(self):
         path = self._repo("a")
