@@ -113,13 +113,15 @@ class Validator(unittest.TestCase):
     def test_the_effort_range_is_declared_with_and_without_a_basis(self):
         from quenching.specs import effort
         rows = [{"spec": n, "minutes": 30, "complexity": "low", "tasks": None,
-                 "start": f"2026-01-{n:02}", "end": f"2026-01-{n:02}T~"} for n in range(2, 22)]
+                 "start": f"2026-01-{n:02}", "end": f"2026-01-{n:02}T~",
+                 "captured": "2026-01-01"} for n in range(2, 22)]
         info = {"id": 1, "frontmatter": {"priority": {"complexity": "low"}}}
         for history in (rows, []):
             view = effort.effort_of(info, {"agent": effort.estimate(history, info)})
             self.assertEqual([], contract.validate(view, "effort"), view)
             self.assertIn("p85", view["agent"])
-        self.assertEqual({"p50", "p85", "method", "group", "samples", "examples", "backtest"},
+        self.assertEqual({"p50", "p85", "method", "group", "scaledFor", "samples", "examples",
+                          "warnings", "backtest"},
                          set(effort.RANGE))
         declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
         self.assertLessEqual(set(effort.RANGE), set(declared))
