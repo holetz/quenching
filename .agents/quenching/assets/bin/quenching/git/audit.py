@@ -24,7 +24,8 @@ plugin root the base or the tip declares (a `.claude-plugin/plugin.json`, a rela
 any depth, so an OKF standard filed under `standards/agents/` is no grant. A file a CI root of the
 base or the tip includes (GitLab `include`, top level or under a job's `trigger:`, Azure `template:`,
 `@self` included, GitHub `uses: ./`, where `./` is the whole repository), transitively, is
-surface like the root itself. `generated` is the part of `changed` that is a byte-for-byte copy of its
+surface like the root itself. An Azure pipeline is also recognized by its content, since its path is
+free, and a changed YAML file that cannot be ruled out as one is listed as unknown. `generated` is the part of `changed` that is a byte-for-byte copy of its
 source file under a module the BASE's `quenching/assets/modules.json` declares (same relative
 path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
 `concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, the same
@@ -42,6 +43,8 @@ import posixpath
 import re
 import shlex
 import subprocess
+from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
+                                         template_refs)
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.output import emit, refuse
 from quenching.common.workref import is_conclude
@@ -627,7 +630,7 @@ def _plugin_roots(cwd: str, revs: tuple[str, ...], env: dict[str, str],
 
 CI_ROOT = re.compile(r"(?:^|/)(?P<gitlab>\.gitlab-ci\.ya?ml)$|(?:^|/)(?P<azure>azure-pipelines[^/]*\.ya?ml)$"
                      r"|^(?P<github>\.github/(?:workflows|actions)/)")
-CI_KEY = re.compile(r"^\s*(?:-\s+)?(local|template|uses):\s*(.+)$")
+CI_KEY = re.compile(r"^\s*(?:-\s+)?(local|uses):\s*(.+)$")
 GITLAB_INCLUDE = re.compile(r"^\s*include:\s*(.*)$")
 TRIGGER = re.compile(r"^\s*trigger:\s*(?:#.*)?$")
 MAPPING = re.compile(r"^[\w-]+:(?:\s|$)")
@@ -651,6 +654,8 @@ def _ci_refs(kind: str, path: str, text: str) -> list[str]:
     `remote:`/`project:` leave the repository), Azure `template:` (relative to the file, `/…` to the
     root, `…@self` this repository, `…@repo` another one) and GitHub `uses: ./…` (`./` the whole
     repository). A path may be a glob (GitLab) or a folder (GitHub)."""
+    if kind == "azure":
+        return template_refs(path, text)
     found = []
     block = item = trigger = None   # indents: the open `include:`, its first list item, the last bare `trigger:`
     for line in text.split("\n"):
@@ -684,10 +689,6 @@ def _ci_refs(kind: str, path: str, text: str) -> list[str]:
             entry = _ci_value(body[2:])
             if entry and not MAPPING.match(entry):
                 found.append(entry)
-        elif kind == "azure" and key == "template" and value:
-            value = value[:-len("@self")] if value.endswith("@self") else value
-            if value and "@" not in value:
-                found.append(value if value.startswith("/") else posixpath.join(posixpath.dirname(path), value))
         elif kind == "github" and key == "uses" and value.startswith("./"):
             found.append(value)
     out = []
@@ -740,6 +741,81 @@ def _ci_includes(cwd: str, revs: tuple[str, ...], env: dict[str, str],
                         seen.add(hit)
                         queue.append((hit, kind))
     return found
+
+
+def _azure_by_content(cwd: str, revs: tuple[str, ...], changed: list[str], env: dict[str, str],
+                      errors: list[dict], cache: dict) -> tuple[list[tuple[str, str]], set[str]]:
+    """The Azure surface no path pattern names: `("surface", path)` for every changed YAML file whose
+    content is a pipeline in the base or the tip, and for every file of the tree an Azure pipeline
+    includes, transitively; and the changed files that cannot be ruled out: a YAML file that may be a
+    pipeline, one a side of which could not be read (an `errors` entry too), and one a `template:`
+    path with an expression may name. Only adds to what `SURFACE` and `_ci_includes` found. The tree
+    is searched by one `grep` per revision, so only the files that carry a `template` are read."""
+    trees = {}
+    for rev in revs:   # a listing that fails is already an `errors` entry of `_ci_includes`
+        code, out, _err = _read(cwd, env, cache, "ls-tree", "-r", "--name-only", "-z", rev)
+        trees[rev] = set(out.split("\0")) if code == 0 else None
+    kinds: dict[str, set[str | None]] = {}
+
+    def judge(paths: list[str]) -> None:
+        paths = [p for p in paths if p not in kinds]
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in paths for rev in revs])
+        for path in paths:
+            kinds[path] = set()
+            for rev in revs:
+                code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+                if code == 0:
+                    kinds[path].add(classify(text))
+                elif trees[rev] is None or path in trees[rev]:   # there, and unread: never "absent"
+                    kinds[path].add(UNKNOWN)
+                    errors.append(_error(("show", f"{rev}:{path}"), code, err))
+
+    def named(path: str) -> bool:
+        match = CI_ROOT.search(path)
+        return bool(match and match.group("azure"))
+
+    judge([p for p in changed if is_yaml(p) and not SURFACE.search(p)])
+    found = [("surface", path) for path, kind in kinds.items() if PIPELINE in kind]
+    unknown = {path for path, kind in kinds.items() if UNKNOWN in kind and PIPELINE not in kind}
+    patterns: set[str] = set()
+    for rev in revs:
+        code, out, err = _read(cwd, {**env, "LC_ALL": "C", "LANGUAGE": ""}, cache,
+                               "grep", "-a", "-i", "-l", "-z", "-F", "--no-color",
+                               "--no-recurse-submodules", "-e", "template", rev, "--",
+                               ":(top,icase)*.yml", ":(top,icase)*.yaml")
+        # 1 is "no match", a fact; a blob it could not read is only a line of its stderr
+        if code > 1 or any(line.startswith("error:") for line in err.splitlines()):
+            errors.append(_error(("grep", rev), code, err))
+        tree = trees[rev] or set()
+        queue = [p for p in (hit.removeprefix(f"{rev}:") for hit in out.split("\0"))
+                 if p and (named(p) or not SURFACE.search(p))]
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in queue])
+        trusted = {p for p in queue if named(p)}   # read whatever they hold: a root, or included by one
+        read: set[str] = set()
+        while queue:
+            path = queue.pop()
+            if path in read and path not in trusted:
+                continue
+            code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            if code != 0:
+                errors.append(_error(("show", f"{rev}:{path}"), code, err))
+                continue
+            read.add(path)
+            if path not in trusted and classify(text) is None:
+                continue
+            refs = {ref for ref in template_refs(path, text) if ref in tree}
+            found += [("surface", ref) for ref in refs]
+            for pattern in dynamic_refs(path, text):
+                patterns.add(pattern)
+                # a YAML one is in the queue on its own; another suffix is read only through here
+                refs |= {p for p in tree if not is_yaml(p) and may_name(pattern, p)}
+            queue += [ref for ref in refs if ref not in trusted]
+            trusted |= refs
+    if patterns:
+        judge([p for p in changed if not SURFACE.search(p)])
+        unknown |= {path for path, kind in kinds.items() if PIPELINE in kind and not is_yaml(path)
+                    or any(may_name(pattern, path) for pattern in patterns)}
+    return found, unknown
 
 
 def _component(path: str, roots: list[tuple[str, str]]) -> tuple[bool, bool]:
@@ -980,7 +1056,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     deny rule removed (`kind: deny`), and the added lines of a settings file under `.claude/` or
     `.agents/` at any depth, a hook, a CI workflow (GitHub, GitLab, Azure Pipelines, Bitbucket,
     CircleCI, Buildkite), a local GitHub action under `.github/actions/`, a file a CI root includes
-    (`_ci_includes`), a `.claude-plugin/*.json` or `.codex-plugin/*.json` manifest, a
+    (`_ci_includes`), an Azure pipeline under any name and what it includes (`_azure_by_content`), a `.claude-plugin/*.json` or `.codex-plugin/*.json` manifest, a
     `.mcp.json`/`.lsp.json` server config, or a path a manifest declares under `hooks`, `mcpServers`
     or `lspServers`. The agents, commands and skills are the ones under `LOADED_ROOT` or a root
     `_plugin_roots` derives. What it does not
@@ -989,7 +1065,8 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     manifest or server config (`(removed or rewritten lines)`), a surface path changed with no
     `+`/`-` line read (`(no line read)`), a changed block it cannot read whole (`(unparsed frontmatter)`), and a sensitive
     file deleted (`(deleted)`), and every symlink the branch adds or repoints, at any path
-    (`(symlink)`), its target never read. Unchanged never appears, nor a narrowing that removes no surface line.
+    (`(symlink)`), its target never read, and a file that may be an Azure pipeline or template
+    (`(pipeline not ruled out)`). Unchanged never appears, nor a narrowing that removes no surface line.
     A plugin or marketplace manifest is the one surface read as JSON: an edit that changes only the value of a
     prose key at an exact path (`PROSE_KEYS`, `plugins[i]` by index, a marketplace's `owner` and
     `metadata.description`/`metadata.version`) adds nothing; any other difference, or JSON that does not
@@ -1021,6 +1098,8 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
         return text if code == 0 else None
 
     roots = _plugin_roots(cwd, (fork, tip), env, errors, cache) + _ci_includes(cwd, (fork, tip), env, errors, cache)
+    azure, doubtful = _azure_by_content(cwd, (fork, tip), changed, env, errors, cache)
+    roots += azure
     view = _modules(cwd, base, env, errors, cache)
     mapping = view[2] if view else {}
     _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in generated] + [
@@ -1039,6 +1118,8 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
         frontmatter = (FRONTMATTER_GRANT.search(path) or by_root) and not DOCS.match(path)
         surface = SURFACE.search(path) or any(kind == "surface" and _under(path, p) for kind, p in roots)
         if not (frontmatter or surface):
+            if path in doubtful:
+                found.append({"path": path, "kind": "unknown", "added": ["(pipeline not ruled out)"]})
             continue
         new = show(tip, path)
         if new is None:

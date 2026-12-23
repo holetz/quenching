@@ -103,7 +103,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    or skill's (`SKILL.md`) `allowed-tools:`, and the added lines of the surface: a settings file under
    `.claude/` at any depth, a hook, a CI workflow (`.github/workflows/`, `.gitlab-ci.yml`,
    `azure-pipelines*.yml`, `bitbucket-pipelines.yml`, `.circleci/`, `.buildkite/`), a local action
-   under `.github/actions/`, any file a CI root of the base or the branch includes, transitively
+   under `.github/actions/`, an Azure pipeline under any other
+   name, recognized by its content, any file a CI root of the base or the branch includes, transitively
    (GitLab `include`/`local:`, top level or under a job's `trigger: include:`, only the list's first
    level a path; Azure `template:`, `@self` included; GitHub `uses: ./`, `./` the whole repository), a
    `.claude-plugin/*.json` or `.codex-plugin/*.json` manifest, `.mcp.json`, `.lsp.json`, and any path
@@ -117,7 +118,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    reordered `plugins[]` or JSON that does not parse on either side is read by line, as below. `.mcp.json`,
    `.lsp.json`, settings, hooks and CI stay read by line. The fail-closed kinds: a line removed or rewritten in any of that surface (`(removed or rewritten lines)`), any symlink the
    branch adds or repoints at any path (`(symlink)`, its target unread), a changed surface path with no
-   `+`/`-` line read (a mode flip, an empty file, a diff `.gitattributes` marks binary: `(no line read)`), any other frontmatter key added, removed or changed (its name in `added`), a
+   `+`/`-` line read (a mode flip, an empty file, a diff `.gitattributes` marks binary: `(no line read)`), a changed file that may be an Azure pipeline or template (`(pipeline not ruled out)`), any other frontmatter key added, removed or changed (its name in `added`), a
    changed frontmatter it cannot read whole (`(unparsed frontmatter)`), and a deleted settings file,
    hook, workflow, agent, command or skill (`(deleted)`). Unchanged entries, a narrowing that removes no surface line and a relocation the audit proved do not appear: a file that is a byte-for-byte copy of its source (the payload's `generated`) and a `tools:` entry that is exactly the namespace rewrite (`quenching:<head>` to `<module>:<head>`) of an entry the source had, by the map of the BASE manifest (the branch's own manifest proves no equivalence). In an autonomous
    run a non-empty `grants` is FAIL with `needs-human: alargamento`, quoting each `path` and its
