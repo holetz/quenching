@@ -4,7 +4,7 @@ title: Glossary
 description: The repo's single A–Z lookup of terms, acronyms, and domain vocabulary — one entry per term, each linking to its full concept doc when one exists.
 resource: /docs/**
 tags: [glossary, vocabulary, terminology]
-timestamp: 2026-11-01
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: quenching skeleton
@@ -187,7 +187,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   and named in its generated registry, whose implementation may live in a domain package rather than
   in the router itself.
 - [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
-  gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+  gathers features and loose stories and is not built; `autopilot` closes it once it is complete
+  (`progress` `done` = `total`, stories under an abandoned feature included); never a work-item type.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
   `## Tasks`, whatever the number of waves; a release spec is not one.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.

@@ -47,6 +47,9 @@ Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree
 through `gh` moves; a local `<base>` reads stale and charges a dependency's files to this
 spec). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
 
+`<branch>` is the worker's or prompt's, else the spec's `branch.work`, else omitted. The payload's `branch` gives
+`ref`, `source` (`named` or `worktree`) and `checkedOut` (`null` on a detached HEAD), for check 7.
+
 The payload carries `errors` and `complete`: a git read that failed (a corrupt index, a timeout)
 is an entry of `errors` with `complete: false`. When `complete` is false, every
 check that reads a field named in `errors` is `unread`, the verdict is FAIL with the error quoted, and an empty `status` or `stash` proves nothing.
@@ -79,19 +82,20 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    path another commit also touched.
    Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
    below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
-   Compare the remaining paths with the union of the tasks' `files:` (plus spec records).
+   Compare the remaining paths with the union of the tasks' `files:` (plus spec records),
+   quoting `## Discoveries` `files-added:` lines; none clears check 9 or 10.
    The `tasks` list of `specs_read(verb="show", spec=<id>)` carries no `files:`: read it per task with
    `specs_read(verb="show", spec=<id>, tasks=[<t>])` (`tasks` repeats). An operational task
    contributes no path to the union, so a file it wrote is outside and FAIL.
    Every remaining path outside the union is FAIL, including when the union is empty; list each
-   one. A non-empty `changed` containing only proven generated copies passes scope. An authored file, and a derived output the manifest does not list, stay listed.
+   one. A non-empty `changed` containing only proven generated copies passes scope.
 5. Hygiene: the payload's `stash` and `status` are both empty. Counts: only those two fields. Does not count: the
    worker's `GIT AUDIT:` line.
 6. Delivery: when the worker reported a PR, `git_read(verb="pr_view", number=<n>)` is `ok` and its
    `base` is the base (it reads GitHub or Azure DevOps, whichever the origin names).
    Counts: the `ok` and `base` of `pr view`. Does not count: the PR's checks, reviews or mergeability.
 7. History: every sha the worker named in `SHAS` is `true` under the payload's `ancestry`, and
-   `rewrites.branch` plus `rewrites.head` are empty. A rewrite is a reflog move that is not a
+   `rewrites.branch` plus `rewrites.head` are empty. In a spec worktree, a declared branch other than `checkedOut` is FAIL, quoting both. A rewrite is a reflog move that is not a
    fast-forward, decided by the audit from the commit graph, so
    a ref moved by hand, with no message or a forged one, is listed like any other.
    The creation of the branch and of the worktree is the oldest reflog entry and is not listed.

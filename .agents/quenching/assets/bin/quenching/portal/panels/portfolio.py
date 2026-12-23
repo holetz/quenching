@@ -217,6 +217,7 @@ class Portfolio(Panel):
         progress = comp.get("progress") or {}
         return {"groups": [str(g.get("title", "")) for g in comp.get("groups") or ()],
                 "members": [_member(i) for i in comp.get("items") or ()],
+                "under": [_member(i) for i in comp.get("under") or ()],
                 "progress": {k: int(progress.get(k, 0)) for k in ("done", "total", "blocked", "ready")}}
 
     def _schedule(self, ctx: PortalContext) -> dict:
@@ -254,7 +255,8 @@ class Portfolio(Panel):
                     "progress": None, "segments": _count([]), "health": "undated", "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
         members = [{**m, "state": "dropped" if m["spec"] in gone else "done" if m["spec"] and m["status"] == "dropped"
-                    else _state(m, specs), "release": m["spec"] in releases} for m in epic["members"]]
+                    else _state(m, specs), "release": m["spec"] in releases}
+                   for m in (*epic["members"], *epic["under"])]
         for m in members:
             under = stories_of.get(m["spec"] or "", ())
             states = {s: "dropped" if s in gone else "done" if s not in specs else _state(

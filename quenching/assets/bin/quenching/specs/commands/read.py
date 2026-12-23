@@ -21,6 +21,7 @@ from quenching.specs.iterations import spec_plan
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
+from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
@@ -373,12 +374,13 @@ def _brief_row(info: dict) -> dict:
 
 
 # Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
-# of the batch was found (`composition` exists only on a composite).
+# of the batch was found (`composition` exists only on a composite, `objectives` and `notes` only
+# where the store holds one).
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition")
+                 "pendingReason", "claim", "composition", "objectives", "notes")
 
 
 def _effort(info: dict) -> dict:
@@ -497,8 +499,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # approved and executed, and its consumers read those fields here.
         ids = [i["spec"] for i in parse_items(info) if i["spec"]]
         members_state, unreadable = read_members(backend, ids, root)
-        comp = composition_view(info, derive_composition(
-            info, members_state, pr_states(members_state, root), unreadable))
+        comp = composition_view(info, derive(backend, info, members_state, unreadable, root,
+                                            pr_states(members_state, root)))
     checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
     gates = gate_report(info, dest) if dest else None

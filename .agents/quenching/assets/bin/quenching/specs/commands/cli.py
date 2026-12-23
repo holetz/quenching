@@ -472,6 +472,8 @@ def _add_okr_set(sub) -> None:
                                                  "participation, name, when, how, unit, "
                                                  "direction, combine, baseline, target")
     sp.add_argument("--why", help="why this change, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if `okrs` still answers this `version` (empty: new)")
 
 
 def _add_okr_link(sub) -> None:
@@ -489,6 +491,9 @@ def _add_okr_link(sub) -> None:
     sp.add_argument("--evidence", help="the command, report or calculation behind the value")
     sp.add_argument("--why", help="one line: what this spec's share is")
     sp.add_argument("--remove", action="store_true", help="retire the contribution")
+    sp.add_argument("--motive", help="why it is corrected or retired, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the contribution still has this `version` (empty: none)")
 
 
 def _add_okrs(sub) -> None:
@@ -599,8 +604,11 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--uncheck")
     sp.add_argument("--block", help="mark TASK blocked (requires --reason)")
     sp.add_argument("--descope", help="close TASK as deliberately out of scope (requires --reason)")
-    sp.add_argument("--reason", help="why the task is blocked, reopened or descoped — written "
-                                      "into the spec, so with no e-mail")
+    sp.add_argument("--add-files", dest="add_files",
+                    help="add the --file paths to the `files:` of the open TASK (requires --reason)")
+    sp.add_argument("--file", action="append", help="one path to add (with --add-files)")
+    sp.add_argument("--reason", help="why the task is blocked, reopened, descoped or given more "
+                                      "files — written into the spec, so with no e-mail")
     sp.add_argument("--replaced-by", dest="replaced_by",
                     help="with --descope: the task that delivers the work instead — writes "
                          "`(dropped → <id>)` so the verifier owes the descoped task no sha")
@@ -893,6 +901,9 @@ def _add_migrate_export_serve(sub) -> None:
     sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
                     help="with --write: rewrite every OPEN source issue / work item to the "
                          "thin card; closed ones are never touched")
+    sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
+                    help="write although something is not carried: what a tracker cannot hold "
+                         "(notes, artifacts, activity), or a value the branch holds differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "

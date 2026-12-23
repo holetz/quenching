@@ -90,6 +90,52 @@ class Page(unittest.TestCase):
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
 
+    def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
+        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/revisao"', screen)
+        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
+        for write in ('"read"', '"message"', '"place"'):
+            self.assertIn(f"writeNote({write}", screen + kit)
+        # only a button marks: two in all (one note, the shown ones), none in an effect
+        self.assertEqual(2, (screen + kit).count('writeNote("read"'))
+        self.assertIn("ids: shown.map((n) => n.id)", screen)
+        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+            self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
+        self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
+
+    def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
+        text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/okrs"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"okrs"})
+        for write in ('"objective"', '"result"', '"contribution"'):
+            self.assertIn(f"run({write}", text)
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn("repeating-linear-gradient", re.search(r"^\.okr-estimated \{([^}]*)\}", sheet, re.M).group(1))
+        self.assertIn("export function FormDialog", (SHELL / "js" / "kit.js").read_text("utf-8"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_numbers_are_pt_br_and_a_missing_bar_says_its_true_reason(self):
+        script = (SHELL / "js" / "numbers.js").read_text("utf-8") + """
+        const out = {
+          parsed: ["1.000", "1.500", "1.500,25", "1,5", "-0,5", "1000", "1.5", "1.00", "1,5,0", "abc", ""].map(parseNumber),
+          shown: [0.5, 1.5, 1000, 1234567.89, -2.5, 1e15, 1e-7].map(formatNumber),
+          hints: ["1.500", "1,5", "1.5", ""].map(understood),
+          why: [{combine: "sum"}, {combine: "latest", target: 5}, {combine: "latest", target: 5, baseline: 5},
+                {combine: "sum", target: 0}].map(whyNoBar),
+        };
+        console.log(JSON.stringify(out));"""
+        run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                             encoding="utf-8", check=True)
+        out = json.loads(run.stdout)
+        self.assertEqual([1000, 1500, 1500.25, 1.5, -0.5, 1000, None, None, None, None, None], out["parsed"])
+        self.assertEqual(["0,5", "1,5", "1000", "1234567,89", "-2,5", "1000000000000000", "0,0000001"], out["shown"])
+        self.assertEqual(["entendido como 1500", "entendido como 1,5"], [h["text"] for h in out["hints"][:2]])
+        self.assertEqual([False, False, True], [h["invalid"] for h in out["hints"][:3]])
+        self.assertIsNone(out["hints"][3])
+        self.assertEqual(["falta a meta", "falta a linha de base", "a meta é igual à linha de base",
+                          "a meta é zero e não há linha de base"], out["why"])
+
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)

@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790; decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -53,8 +53,10 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
   the member is unverified, and the Portfólio says how many PRs are still being asked.
 - **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+  `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
-  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
+  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
+  answer is also kept per reader, below). A
   backend without `index_signature` is never cached, and no write ever comes from memory.
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
   foreign store the read opened, and no request fetches such a store after its first read. A mirror
@@ -284,6 +286,34 @@ is checked before anything is created, because it links). A feature is a spec th
 empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
 would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
 
+**OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
+Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
+no arithmetic:** totals, the number of specs, what is left out and the bar positions (`totals.progress`) are what `cq
+specs okrs` answered ([management-model.md](../workflows/management-model.md) §The contribution of a spec). A measure
+draws two bars from the baseline to the target, never stacked: `medido` solid and `estimado` hatched, each with its
+number in words, so colour is never the only difference. A participation lists the specs with the step of each. A key
+result with no spec, a pending measurement and each contribution left out (`noEvidence`, `outOfRange`, `otherUnit`,
+`abandoned`) show a warning with the reason; an objective or an `okr.json` that does not read is named. The detail lists
+the contributions (spec, value, origin, evidence, date), 50 at a time with the total, the specs of one epic together so
+a gain counted twice shows. An empty store explains what an objective is and offers the first one. The spec view has a
+card with the key results the spec contributes to (only where `status` says the store holds an objective).
+
+Its writes: `objective` (create or edit, `okr-set`) and `result` (one key result, `okr-set --kr`), both `prioritize`;
+`contribution` (correct or retire with a reason, `okr-link --motive`), `assign`. Each sends the `version` the screen
+read (`--expect`), compared inside the store write: a different one is `409 sp-okr-changed`, nothing is written and the
+screen reloads. The e-mail and leak barriers are the verbs'. The short form in a dialog, `FormDialog`, is part of the
+kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, optional?, hint?}], action, onClose,
+onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog, and a `hint(value)` answering `invalid` holds
+the button.
+
+**Numbers are read as pt-BR writes them, never guessed** (`js/numbers.js`, and the same rule in the panel): the dot
+groups thousands, the comma is the decimal, `1.500` is one thousand five hundred and `1.5` is refused. The field says
+how the number was understood before saving, and is prefilled with a comma and no grouping, so what opens reads back
+the same. An edit sends only what changed and the panel checks no length of its own, so a record the CLI accepts stays
+editable. **No dialog closes as success when nothing was written:** an unchanged edit is `422
+sp-portal-nothing-new`, and a cleared field of a contribution `422 sp-portal-cleared`, naming it. After a retirement
+the focus goes to the key result's heading.
+
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
 when it is no story). The board groups by queue, step, feature, milestone or team, where a spec of two milestones appears
@@ -293,6 +323,33 @@ and who waits for it. The epic view shows the stories per team (naming a person 
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
 acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
 Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
+
+**Revisão (spec 2795).** The panel `revisao` (`panels/revisao.py`, section `work`, order 5) reads and writes notes
+and places specs in a batch. Its reads are the verbs' answers and it keeps no rule of its own about what is unread,
+what is open or who closes a question: `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`, unread
+first), `unplaced` (`list --unplaced`, each with the text and the milestones or projects of the newest `milestone`
+note on it) and `cited?kind=&id=` (one spec, milestone or project, shown beside the note). The screen has the tabs
+Notas and Sem lugar (`#/revisao/lugar`); the spec view, the chosen milestone and the project show their own notes
+from the same read (`NotesCard` of the kit). The summary counts the unread notes and the home queue holds one item
+of kind `note`.
+
+- **The reader is who runs the server.** It listens on loopback only, so the verbs resolve the reader as the CLI
+  does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
+  `notes` answer by that identity, so one person is never answered from another's. With no `specs.people` the reading
+  is shared and the screen says so; with people and no match it says nothing can be marked.
+- **Opening marks nothing.** Only the write `read` (`note-read`) does, with the ids sent: one note, or the ones on
+  screen ("Marcar as mostradas como lidas"). Adiar is doing nothing.
+- **Writes**, each refused under `--read-only`: `message` (`note`, role `capture`), `read` (`note-read`, which the
+  role policy does not guard) and `place` (`place --batch`, role `plan`, at most 50 specs). An answer given in the
+  portal is a person's note and closes the question, unless the server itself runs inside an agent
+  (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says so. The page never sends
+  `by`. The text passes the verb's e-mail and leak barriers.
+- **A lost race writes nothing.** `place` fetches the store first (`store_loan.fetch`) and reads `list --unplaced`
+  again: a selected spec that left it, or one the verb refuses as closed or gone, is
+  `409 sp-portal-place-conflict` with `conflicts`, and the selection stays on screen.
+- A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
+  once.
+- The write `note` of the Tarefas panel is a technical discovery (`discover`); the screens call it "Descoberta".
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
