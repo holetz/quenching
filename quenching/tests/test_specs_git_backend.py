@@ -1083,26 +1083,33 @@ class Configuration(GitStoreFixture):
         self.assertEqual("local", cfg["subjects"]["s"]["description"])
         self.assertEqual("pt-BR", cfg["artifactLanguage"])
 
-    def test_a_config_edit_stays_pending_until_the_push_and_merges_a_remote_one(self):
+    def test_a_config_edit_is_sent_at_once_over_a_remote_one(self):
         a, b = self.clone("a"), self.clone("b")
         for path in (a, b):
             self._declare(path, {})
         GitBackend(a).write_config({"milestones": [{"id": "r1", "due": "2027-01-01"}]})
         backend = GitBackend(a)
-        backend.update_config(lambda s: {**s, "milestones": [*s["milestones"], {"id": "mine"}]})
-        def ids(path):
-            return [m["id"] for m in config_mod.load_config(path)["milestones"]]
-
-        self.assertEqual(["r1", "mine"], ids(a))
-        self.assertIsNotNone(backend.pending_state())
+        backend.read_config()
         GitBackend(b).write_config({"milestones": [{"id": "r1", "due": "2027-02-02"}]})
-        backend = GitBackend(a)
-        backend.push()
+        backend.update_config(lambda s: {**s, "milestones": [*s["milestones"], {"id": "mine"}]})
+
         self.assertIsNone(backend.pending_state())
         self.assertEqual([("r1", "2027-02-02"), ("mine", None)],
-                         [(m["id"], m.get("due"))
-                          for m in GitBackend(a).read_config()["milestones"]])
+                         [(m["id"], m.get("due")) for m in
+                          json.loads(self.remote_file("quenching.json"))["specs"]["milestones"]])
 
+    def test_a_config_edit_with_the_remote_unreachable_refuses_and_keeps_nothing(self):
+        a = self.clone("a")
+        self._declare(a, {})
+        GitBackend(a).write_config({"milestones": [{"id": "r1"}]})
+        subprocess.run(["git", "-C", a, "remote", "set-url", "origin", a + "-gone"], check=True)
+        backend = GitBackend(a)
+        with self.assertRaises(BackendRefusal) as caught:
+            backend.update_config(lambda s: {**s, "milestones": [{"id": "mine"}]})
+
+        self.assertIn("nothing was saved", caught.exception.err["message"])
+        self.assertIsNone(backend.pending_state())
+        self.assertEqual([{"id": "r1"}], backend.read_config()["milestones"])
 
 if __name__ == "__main__":
     unittest.main()
