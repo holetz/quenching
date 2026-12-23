@@ -44,6 +44,13 @@ def _ancestors(index: ScopeIndex, within: set[str]) -> dict[str, set[str]]:
     return out
 
 
+def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
+    """The abandoned features outside `within` that hold a spec of it: no scope counts them, and
+    their `dependsOn` still holds what they list."""
+    return {c for c in index.members
+            if c not in within and index.passes(c) and within.intersection(_descend(index, c))}
+
+
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
               autonomous: bool, within: set[str], remote_open: list[str] = ()) -> dict:
     """`{order, ready, leftOut, remaining, cycle}` over the stories of `scope`
@@ -57,7 +64,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
 
     stories = [k for k in scope
                if index.is_story(k) and state(k) not in ("done", "dropped", "missing")]
-    above = _ancestors(index, within)
+    above = _ancestors(index, within | _holders(index, within))
     keys = {info["id"]: key for key, info, _ in
             order_front([{**index.infos[k], "id": k} for k in stories], cfg, day, reach)}
     # A feature's stories take, in item order, the ranking slots its stories earned.
@@ -71,7 +78,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
     def deps(key: str) -> list[str]:
         found: list[str] = []
         for holder in (key, *sorted(above.get(key, ()))):
-            found += index.edges.get(holder, [])
+            if holder == key or not index.moved(holder, key):
+                found += index.edges.get(holder, [])
         return [d for d in dict.fromkeys(found) if d != key and d not in above.get(key, ())]
 
     def units(dep: str) -> list[str] | None:
@@ -151,7 +159,7 @@ def _prs(index: ScopeIndex, within: set[str], root: str) -> dict[str, str]:
     """The PR states of every spec a delivery is judged on: the set, what it depends on, and the
     members of a composite it depends on. A spec left out of the lookup would read `unverified`."""
     wanted = set(within)
-    for key in within:
+    for key in within | _holders(index, within):
         for dep in index.edges.get(key, []):
             wanted.update((dep, *_descend(index, dep)))
     return pr_states({k: index.infos[k] for k in wanted if k in index.infos}, root)

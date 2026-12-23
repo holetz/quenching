@@ -277,8 +277,12 @@ repeated in another.
   composites' `after:` transitively ([spec-dependencies.md](spec-dependencies.md) §The scope of a
   milestone). Each row says why it is there: `via` `direct`, `feature`, `epic` or `dependency` in
   that precedence, and `because`, the id that asks for it (empty when direct). Only stories are
-  counted; a feature or an epic is a reason. An abandoned spec is outside the scope, an id the store
-  does not hold is reported in `unresolved`, and a cycle never stops the read.
+  counted; a feature or an epic is a reason. An abandoned spec is outside the scope. A walk that reaches
+  an abandoned feature through an epic or another composite still goes into its stories, and its
+  `dependsOn` keeps holding them in a run; a milestone linked on that feature itself brings none. A story
+  that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. A
+  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. An id the store does not hold
+  is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,
   whether declared or reached through the scope; with none dated, the first declared and a null due.
@@ -608,8 +612,12 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Free text the store keeps carries no e-mail.** One check, `has_email`, serves `effort --why`, the
   role override's `--reason`, `milestone-set`, `okr-set`, `project-set`, `task --reason` and
   `discover --text` (the last two answer `sp-email-in-text`). A refusal writes nothing and never
-  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts only when
-  its domain ends in a label of letters, so `react@18.2.0` and `deploy@10.0.0.1` pass. A git remote
+  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts when its
+  domain ends in a label of letters, or does not start with a version and has, after the first dot, a
+  label opening in two letters (`ana@example.com-2026`), so `react@18.2.0` and `deploy@10.0.0.1` pass,
+  as do the version forms `18.x`, `1.0.0-alpha.beta` (after `alpha`, `beta` or `rc`, only `alpha`,
+  `beta`, `rc`, `dev` and numbers) and `1.0.0.tar.gz`. Invisible characters in a domain are read
+  through, and addresses glued to one another are all masked. A git remote
   is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
   bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
   Section bodies are not checked: an address can be part of their text.
