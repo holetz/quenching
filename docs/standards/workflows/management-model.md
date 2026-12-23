@@ -310,13 +310,19 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   value only for a field the edit left alone. `--remove` discards the
   milestone whole and records nothing. An element that is no JSON object is not read
   (`sp-element-unreadable`).
+- **An element git cannot give** (its blob is not in the clone) is left out alone: the others are
+  read, and the refused read below names it and `git fetch --refetch <remote> <branch>`. A write
+  over it is refused. A write to another element goes on, since it writes only that file over the
+  current tree; whoever reads the whole set to rewrite it (`migrate`) reads strictly and refuses.
 - **A refused read is said.** The config loader answers without what it could not read, and the
   answer says so: `storeRead` on every JSON object of a `cq specs` verb, a warning on stderr,
   `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until a later
   fetch answers. The portal's background fetch records its refusal too, and `/api/shell` and the
   panel reads carry `storeRead`. Every `--json` answer is held until the verb returns
   or first flushes, so one that serves or streams must flush what it wants read. The message's
-  paths under the repository and the home are rewritten (`normalize_paths`).
+  paths under the repository and the home are rewritten (`normalize_paths`). The git store rewrites
+  them where git's stderr enters (`GitBackend._git`), so every error and warning built from it
+  carries the same form; a path a verb returns as data stays whole.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
