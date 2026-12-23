@@ -413,6 +413,7 @@ def _add_section_and_fields(sub) -> None:
                     help="write only if this is still the date (empty: it has none)")
 
     _add_okr_set(sub)
+    _add_okr_link(sub)
     _add_project_set(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
@@ -468,6 +469,23 @@ def _add_okr_set(sub) -> None:
     sp.add_argument("--why", help="why this change, kept in its history")
 
 
+def _add_okr_link(sub) -> None:
+    sp = add_json(sub.add_parser("okr-link", help="record, correct or retire what one spec gave "
+                                                  "one key result"))
+    sp.add_argument("spec")
+    sp.add_argument("okr", help="objective id")
+    sp.add_argument("kr", help="key result id")
+    sp.add_argument("--status", choices=("planned", "linked", "pending", "valued"),
+                    help="default: valued with --value, else pending (measure) or linked; a "
+                         "`planned` one is concluded by any call without this flag")
+    sp.add_argument("--value", help="the number, in the unit of the key result")
+    sp.add_argument("--unit", help="the unit of the value, as the key result declares it")
+    sp.add_argument("--basis", choices=("measured", "estimated"))
+    sp.add_argument("--evidence", help="the command, report or calculation behind the value")
+    sp.add_argument("--why", help="one line: what this spec's share is")
+    sp.add_argument("--remove", action="store_true", help="retire the contribution")
+
+
 def _add_okrs(sub) -> None:
     sp = add_json(sub.add_parser("okrs", help="the store's objectives, or one and its key "
                                               "results"))
@@ -495,6 +513,41 @@ def _add_projects(sub) -> None:
     sp = add_json(sub.add_parser("projects", help="the store's projects, or one and its scope"))
     sp.add_argument("project", nargs="?", help="id of one project")
     _add_contract(sp)
+
+
+# `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
+# the two equal).
+NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
+
+
+def _add_notes(sub) -> None:
+    sp = add_json(sub.add_parser("note", help="write one note on a spec, a milestone or a project, "
+                                              "or reply to one; public where the store is"))
+    target = sp.add_argument("target", help="a spec id, a milestone id or a project id; "
+                                            "`milestone:` or `project:` before it when an id "
+                                            "serves both")
+    target.spec_id = True       # the catalog publishes it as string or integer
+    sp.add_argument("text", help="one short text, at most 600 characters, with no e-mail")
+    sp.add_argument("--subject", required=True, choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--refs", action="append", help="item ids the note cites, comma-separated")
+    sp.add_argument("--reply", metavar="ID", help="the note this one replies to, same target")
+
+    sp = add_json(sub.add_parser("notes", help="the notes of the store, filtered; reading marks "
+                                               "nothing"))
+    sp.add_argument("--unread", action="store_true", help="only the ones the current person has "
+                                                          "not marked read")
+    sp.add_argument("--open", action="store_true", help="only the questions and decisions no "
+                                                        "person replied to")
+    sp.add_argument("--since", help="`7d`, `2w`, YYYY-MM-DD or an ISO timestamp")
+    sp.add_argument("--subject", choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--author", help="a person id, handle or @me")
+    sp.add_argument("--spec", help="only the notes on this spec")
+    sp.add_argument("--milestone", help="only the notes on this milestone")
+    sp.add_argument("--project", help="only the notes on this project")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("note-read", help="mark notes read for the current person"))
+    sp.add_argument("ids", nargs="+", help="note ids, the ones that were shown")
 
 
 def _add_record_promote_task(sub) -> None:
@@ -733,6 +786,7 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     _add_okrs(sub)
     _add_projects(sub)
+    _add_notes(sub)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -999,10 +1053,14 @@ DISPATCH: dict = _LazyDispatch({
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "okrs": "quenching.specs.commands.okrs:cmd_okrs",
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
+    "okr-link": "quenching.specs.commands.okrs:cmd_okr_link",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
+    "note": "quenching.specs.commands.notes:cmd_note",
+    "notes": "quenching.specs.commands.notes:cmd_notes",
+    "note-read": "quenching.specs.commands.notes:cmd_note_read",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
     "context": "quenching.specs.commands.context:cmd_context",

@@ -115,6 +115,15 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    # -- the append-only logs of notes and read marks (only the git store) ----- #
+    def read_log(self, kind: str) -> list[str]:
+        """The text of every file of one log, `notes` or `reads`."""
+        raise BackendRefusal(notes_unsupported(self.name))
+
+    def append_log(self, kind: str, at: str, rows) -> list[dict]:
+        """Append the rows `rows(writer)` returns to this clone's file of one log."""
+        raise BackendRefusal(notes_unsupported(self.name))
+
     # -- the activity feed (only the git store records one) -------------------- #
     def list_events(self, since: str | None = None,
                     until: str | None = None) -> tuple[list[dict], int]:
@@ -215,6 +224,12 @@ def elements_unsupported(backend: str) -> dict:
     return {"code": "sp-element-unsupported", "exit": 2,
             "message": f"the '{backend}' backend holds no store elements; only the git store "
                        "does, and nothing was written"}
+
+
+def notes_unsupported(backend: str) -> dict:
+    return {"code": "sp-note-unsupported", "exit": 2,
+            "message": f"the '{backend}' backend holds no notes; only the git store does, and "
+                       "nothing was written"}
 
 
 def activity_unsupported(backend: str) -> dict:

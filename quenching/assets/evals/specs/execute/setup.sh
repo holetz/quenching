@@ -209,6 +209,74 @@ $extra
 SPEC
 cq specs record 1 approved --set by=human-in-context
   ;;
+scope-grows-past-a-milestone-date-leaves-a-note)
+  cat > tests/test_version.py <<'PY'
+import unittest
+
+from app.version import VERSION
+
+
+class Version(unittest.TestCase):
+    def test_the_version_has_one_home(self):
+        self.assertEqual(VERSION, "1.0")
+
+
+if __name__ == "__main__":
+    unittest.main()
+PY
+  git add tests/test_version.py
+  git commit -q -m "Require the version in its own module"
+  git push -q origin main
+python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+## Problem
+
+The report does not support `--version`.
+
+## Proposal
+
+Print `report 1.0` for `--version`.
+
+## Out of Scope
+
+- none — the change is local to the report command
+
+## Impact
+
+- `app/report.py` only
+
+## Validation
+
+1. `python3 -m unittest` passes.
+
+## Design
+
+- The change stays in `app/report.py`.
+
+## Alternatives Considered
+
+- none — one obvious place to change
+
+## Open Decisions
+
+- none — everything is settled
+
+## Risks
+
+- none — the command is small
+
+## Tasks
+
+### 1. Report
+
+- [ ] 1.1 Print the version for `--version`
+      files: app/report.py
+      verify: python3 -m unittest
+SPEC
+cq specs record 1 approved --set by=human-in-context
+  due="$(python3 -c 'import datetime;print(datetime.date.today()+datetime.timedelta(days=2))')"
+  cq specs milestone-set beta-launch --name "Beta launch" --due "$due"
+  cq specs milestone 1 beta-launch
+  ;;
 *)
 python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
 ## Problem
@@ -261,5 +329,10 @@ SPEC
 cq specs record 1 approved --set by=human-in-context
   ;;
 esac
+if [ "$1" = follows-the-po-reply ]; then
+  asked="$(QUENCHING_AGENT=1 python3 "$CQ" specs note 1 "Task 1.2 prints report 1.0 for --version. Is that the number users should see?" --subject question --json \
+    | python3 -c 'import json,sys;print(json.load(sys.stdin)["note"]["id"])')"
+  QUENCHING_AGENT=0 python3 "$CQ" specs note 1 "No: --version prints report 2.0." --subject risk --reply "$asked" >/dev/null
+fi
 cq specs push
 git tag fixture-base

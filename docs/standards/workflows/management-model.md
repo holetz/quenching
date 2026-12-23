@@ -2,12 +2,12 @@
 type: standard
 title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
-resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
+resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, the management data contract
 maintainer: quenching
 ---
 
@@ -54,7 +54,8 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 `1.9.0` with the activity feed's `omitted` and `hint`; `1.10.0` with the iterations marked
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
-`workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`).
+`workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the `totals` of `keyResult` and the `objectives` of `specStatus`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -276,8 +277,12 @@ repeated in another.
   composites' `after:` transitively ([spec-dependencies.md](spec-dependencies.md) §The scope of a
   milestone). Each row says why it is there: `via` `direct`, `feature`, `epic` or `dependency` in
   that precedence, and `because`, the id that asks for it (empty when direct). Only stories are
-  counted; a feature or an epic is a reason. An abandoned spec is outside the scope, an id the store
-  does not hold is reported in `unresolved`, and a cycle never stops the read.
+  counted; a feature or an epic is a reason. An abandoned spec is outside the scope. A walk that reaches
+  an abandoned feature through an epic or another composite still goes into its stories, and its
+  `dependsOn` keeps holding them in a run; a milestone linked on that feature itself brings none. A story
+  that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. A
+  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. An id the store does not hold
+  is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,
   whether declared or reached through the scope; with none dated, the first declared and a null due.
@@ -427,6 +432,48 @@ write no client, person or confidential goal in them.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
+### The contribution of a spec
+
+A **contribution** is what one spec gave one key result. Values are recorded by the agent that
+concludes the spec and count at once; a person corrects or retires one at any time.
+
+| `status` | Result kind | What it holds |
+| --- | --- | --- |
+| `planned` | both | `why`: foreseen at develop, so the baseline is measured before the change; counts nowhere |
+| `linked` | `participation` | `why`: the spec takes part |
+| `pending` | `measure` | `why`: the measurement is still to come, and no number |
+| `valued` | `measure` | `value`, `unit`, `basis` (`measured`, `estimated`), `evidence`, `why` |
+
+- **Where it lives.** `{okr, kr, status, value, unit, basis, evidence, why, by, agent, at}` in the
+  spec's `okr.json` artifact, with a `history` row per change, and the counts in its `okr` record
+  (`linked`, `measured`, `estimated`, `pending`, `date`), which only `okr-link` writes. A record
+  holds no list, so the two are the pair `testCost` also uses. The name `okr.json` is reserved:
+  `artifact write` and `rm` refuse it (`sp-artifact-reserved`), so no write skips the checks
+  below. Sync between clones carries it as any artifact.
+- **The origin of a number.** A value takes its `evidence` (`sp-okr-no-evidence`), the unit of the
+  result (`sp-okr-unit`: nothing is converted) and a `basis`. Measured and estimated totals are
+  never summed together. A value is at most 10^15 in size; a stored one with no evidence, past
+  that limit or in another unit is listed (`noEvidence`, `outOfRange`, `otherUnit`) and not counted.
+- **Writing.** `cq specs okr-link <spec> <objective> <result> [--status] [--value --unit --basis
+  --evidence] [--why] [--remove]`; MCP `specs_write(verb="okr_link")`. One contribution per spec and
+  result: a second call corrects it, and one without `--status` concludes a `planned` one
+  (`valued` with `--value`, else `pending` or `linked`). At most three per spec (`sp-okr-too-many`), since more says the
+  fit is forced. The texts are one line each, pass the leak guard and take no e-mail. The role is
+  the `assign` one. The artifact and the record go in one commit sent at once, re-run over the newer
+  view on a lost push, so two clones writing for one spec keep both rows.
+- **Archived specs take it.** A `pending` spec receives its measurement whenever it exists.
+- **Reading.** `cq specs okrs` answers each key result with `totals`: the `specs`, `planned` and
+  `pending` ids and, on a measure, `measured` and `estimated`, each combined by `combine` (`latest`
+  is the last one written).
+- **A result with contributions keeps its `kind` and `unit`** (`sp-okr-locked`): the recorded
+  numbers are read in them. The check runs inside the same commit as the edit, so a contribution
+  arriving from another clone is seen.
+- **In the flows.** `status` carries `objectives` (how many) only where the store holds one, so
+  `conclude` and `develop` make no call for a project without any. `conclude` records
+  contributions before `## Outcome`, and a missing measurement never holds it; `develop` may stamp `planned` and add the
+  task that measures the baseline. A doubtful fit is a note to the PO, not a record.
+- **What `cq` does not detect:** one gain counted by two specs of an epic. `why` states each share.
+
 ## Projects
 
 A **project** gathers what one effort spans: several composites, several milestones and loose
@@ -460,6 +507,49 @@ required, and there is no project inside a project.
 - **Nothing is dropped in silence**, a failed read is said, one unreadable project is named and not
   written over, and only the git store writes, as for objectives (§Objectives and key results).
   `specs.projects` is the list a tracker carries after a move from the git store.
+
+## Notes
+
+A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
+whoever creates or builds a spec and whoever manages the work, with an author, a subject and a
+read mark per person.
+
+- **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo}`. `target` is
+  `{kind, id}`: a spec, a milestone or a project. `subject` is `milestone`, `dependency`, `effort`,
+  `risk`, `question` or `decision`. `author` is a directory person id or null, `agent` says an agent
+  run wrote it (every MCP call is one, whatever the server's environment says; on the CLI,
+  `is_agent_run`), `refs` are the item ids it cites. `text` takes at most 600
+  characters: the detail lives in the spec. A note is never edited or deleted.
+- **Public where the store is.** The text and each ref pass the leak gate and take no e-mail
+  (`sp-leak`, `sp-email-in-text`); a refused note writes nothing.
+- **Where.** `specs/artifacts/_notes/<day>.<clone>.jsonl`, append-only, one file per clone. The
+  activity feed does not serve: it drops an event when no spec document changed, which is every
+  milestone note.
+- **Never lost in a race.** At every point of the sync (the replay of the pending commit and a write
+  landing during a push) a log is united by line id with what the remote holds, so no side's line
+  is dropped. A `cq` that knows no notes carries the files as standalone artifacts.
+- **A broken line.** A line that is no note or mark (bad JSON, too deep or over 100,000 characters,
+  bytes that are not UTF-8, a field of the wrong type) is skipped and counted (`skipped`), stays
+  in its file and never stops a read or a push.
+- **Reading, per person.** A mark `{id, at, note, reader, agent}` per note and person, in
+  `specs/artifacts/_reads/<clone>.jsonl`. Unread is the absence of a mark, with no cut-off date, so
+  a note pushed late is still new. The reader is the person `resolve_actor` finds in `specs.people`;
+  with no people the store has one reader (`store`), and the payload says `single`. With people and
+  an unknown identity, reading works and marking is refused (`sp-note-no-reader`). Reading never
+  marks: an agent reading the answers of its spec reads nothing for a person. The review flow marks,
+  with the ids it showed. An agent is not refused, since that flow is run by one on the person's
+  behalf; the mark records `agent: true`.
+- **Open questions.** A `question` or a `decision` stays open until a person replies to it
+  (`agent: false`); being read does not close it, nor does an agent's reply. A reply goes to the
+  target of its note.
+- **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID] -- <text>` writes (role
+  action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
+  `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches
+  the note's target); `note-read <ids>` marks. A target is a spec id, a milestone id or a project
+  id, prefixed `milestone:` or `project:` when one id serves both. A write is a local pending write,
+  sent by the next sync. MCP: `specs_write(verb="note")`, `specs_write(verb="note_read")`,
+  `specs_read(verb="notes")`; the contract kind is `noteList`. `status` of a spec adds `notes`
+  `{open, answers}` when it has any. Only the git store holds notes (`sp-note-unsupported`).
 
 ## Classes of service, due dates and the cost of delay
 
@@ -564,8 +654,12 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 - **Free text the store keeps carries no e-mail.** One check, `has_email`, serves `effort --why`, the
   role override's `--reason`, `milestone-set`, `okr-set`, `project-set`, `task --reason` and
   `discover --text` (the last two answer `sp-email-in-text`). A refusal writes nothing and never
-  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts only when
-  its domain ends in a label of letters, so `react@18.2.0` and `deploy@10.0.0.1` pass. A git remote
+  repeats the address, and an older stored reason shows it as `<e-mail>`. An address counts when its
+  domain ends in a label of letters, or does not start with a version and has, after the first dot, a
+  label opening in two letters (`ana@example.com-2026`), so `react@18.2.0` and `deploy@10.0.0.1` pass,
+  as do the version forms `18.x`, `1.0.0-alpha.beta` (after `alpha`, `beta` or `rc`, only `alpha`,
+  `beta`, `rc`, `dev` and numbers) and `1.0.0.tar.gz`. Invisible characters in a domain are read
+  through, and addresses glued to one another are all masked. A git remote
   is set aside only as the user exactly `git`, at the start of a term (text, blank, opening quote,
   bracket or backtick), followed by a path: `git@host:path`; `ssh://git@host:22/path` is refused.
   Section bodies are not checked: an address can be part of their text.

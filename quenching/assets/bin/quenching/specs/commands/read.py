@@ -434,6 +434,33 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
     return 0
 
 
+def _notes(backend, spec_id) -> dict:
+    """`{notes: {open, answers}}`, or `{}`. The notes module is imported only when the store
+    holds a note, so a store without one costs `status` no module."""
+    try:
+        texts = backend.read_log("notes")
+    except BackendRefusal:
+        return {}
+    if not texts:
+        return {}
+    from quenching.specs.notes import spec_summary
+    summary = spec_summary(texts, spec_id)
+    return {"notes": summary} if summary else {}
+
+
+def _objectives(backend, cfg: dict) -> dict:
+    """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
+    element git cannot give or read keeps the key, so `okrs` is run and says why."""
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    held, unreadable = read("okr") if read else ([], [])
+    declared = cfg.get("okrs")
+    declared = declared if isinstance(declared, list) else []
+    ids = {e["id"] for e in held} | {str(e.get("id")) for e in declared if isinstance(e, dict)}
+    refused = bool(read) and bool(backend.element_refusals.get("okr"))
+    count = len(ids) + len(unreadable)
+    return {"objectives": count} if count or refused else {}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = None
@@ -508,6 +535,9 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # Agent time and human attention, side by side and never summed.
         "effort": _effort(info),
         "path": display_locator(info["path"], root),
+        # The questions still open on it and the replies it received; absent when none.
+        **_notes(backend, info["id"]),
+        **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),
@@ -610,6 +640,13 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(f"    {mark} ## {s['heading']}")
     if obj["strays"]:
         print(f"  strays: {', '.join(obj['strays'])}")
+    if obj.get("notes"):
+        from quenching.specs.notes import line_of
+        if obj["notes"].get("skipped"):
+            print(f"  notes: {obj['notes']['skipped']} stored line(s) could not be read")
+        for key, label in (("open", "open question"), ("answers", "answer")):
+            for note in obj["notes"][key]:
+                print(f"  {label}: {line_of(note)}")
     if ready:
         if not ready["ok"]:
             print(f"  ready gate: missing {', '.join(ready['missing'] + ready['malformed'])}")

@@ -97,6 +97,11 @@ _k("shared.regenerablePaths", "paths", [], "worktrees", "project",
    "cq git worktree retire / release, cq git stale",
    ("Regenerable paths", "Ignored paths that may be discarded with a worktree (caches)."),
    ("Caminhos regeneráveis", "Caminhos ignorados que podem ser descartados (caches)."))
+_k("shared.buildDirs", "strings", [], "worktrees", "project", "cq git builds",
+   ("Build folders", "Folders outside the repository whose contents cleanup lists and, on your "
+                     "confirmation, removes."),
+   ("Pastas de build", "Pastas fora do repositório cujo conteúdo a limpeza lista e, com a sua "
+                       "confirmação, apaga."))
 _k("shared.workHost.target", "string", WORK_HOST["target"], "worktrees", "machine",
    "cq config host",
    ("Work host", "Where heavy commands run: an ssh host or a Docker context; empty runs here."),

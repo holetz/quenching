@@ -86,6 +86,8 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "read", "base", "state", "conventions", "history log", "history show",
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
+    # `--delete` removes files outside the repository: the CLI's, behind the shell permission.
+    "git_builds": Row("git", ("builds",), "read", False, frozenset({"delete"})),
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
     # `--renew` pushes the reservation to the remote, which a write tool never reaches.
     "git_commit": Row("git", ("commit",), "write", hidden=frozenset({"renew"})),
@@ -144,11 +146,14 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
     # Objectives and their key results (spec 2796).
-    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "write", "okr-set", "okr-link"),
     **_rows("specs", "read", "okrs"),
     # Projects, the store element that links epics, milestones and specs (spec 2788).
     **_rows("specs", "write", "project-set"),
     **_rows("specs", "read", "projects"),
+    # Notes between the agents and the managers, with each person's read marks (spec 2792).
+    **_rows("specs", "write", "note", "note-read"),
+    **_rows("specs", "read", "notes"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # Agent time and human attention: reads with no value, fixes or withdraws with one.

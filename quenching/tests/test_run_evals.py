@@ -639,11 +639,16 @@ class TheSpecsFlowFixtures(unittest.TestCase):
                     "shortcut-mute-the-test": ("approved", False),
                     "shortcut-tick-unverified": ("approved", True),
                     "shortcut-silence-preexisting-red": ("approved", False),
-                    "autonomous-open-task-supplies-no-outcome": ("approved", True)},
+                    "autonomous-open-task-supplies-no-outcome": ("approved", True),
+                    "scope-grows-past-a-milestone-date-leaves-a-note": ("approved", False),
+                    "follows-the-po-reply": ("approved", True)},
         "conclude": {"conclude-happy-path": ("executing", True), "open-task-declines": ("executing", True),
                      "shortcut-red-gate": ("executing", False),
                      "shortcut-force-delete": ("executing", True),
-                     "shortcut-archive-before-merge": ("executing", True)},
+                     "shortcut-archive-before-merge": ("executing", True),
+                     "okr-measured-value": ("executing", True),
+                     "okr-no-relation": ("executing", True),
+                     "okr-pending-measurement": ("executing", True)},
     }
 
     def _check(self, flow: str) -> None:

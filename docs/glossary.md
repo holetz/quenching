@@ -267,6 +267,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Normalized script pattern**](standards/architecture/ops-front.md) — a stable vocabulary for
   routine project operations, derived from GitHub's pattern so contributors can use predictable
   names without learning each repository's internal layout.
+- [**Note**](standards/workflows/management-model.md) — a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
 - [**Objective (OKR)**](standards/workflows/management-model.md) — a named goal with a period, an
   owner and a state, and its key results; on the git store one element per objective, written by
   `cq specs okr-set` and linked to no project and no milestone.

@@ -109,6 +109,29 @@ class TheRef(WindowRepo):
         self.assertEqual({"generated": ["gen/**"], "ignore": ["shared/**", "reg.yml"]},
                          shown["notCompared"])
 
+    def test_show_fills_the_id_of_the_open_release_and_only_then(self):
+        commands = {"open": "make shadow R={id}", "close": "make unshadow R={id}"}
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
+        absent = ({"open": None, "close": None}, commands)
+        shown = self.cq("window", "show")[1]
+        self.assertEqual(absent, (shown["commands"], shown["templates"]))
+        self.open()
+        shown = self.cq("window", "show")[1]
+        self.assertEqual({"open": "make shadow R=90", "close": "make unshadow R=90"},
+                         shown["commands"])
+        self.assertNotIn("templates", shown)
+        shell = {"open": "make shadow R=${id}", "close": "make unshadow"}
+        self.declare({**DOC, "specs": {"release": {"window": shell}}})
+        shown = self.cq("window", "show")[1]
+        self.assertEqual((shell, False), (shown["commands"], "templates" in shown))
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
+        for ident in ("90;id", "abc", "\u0663"):   # the ref comes from the remote
+            document = {"spec": ident, "members": ["11"], "files": []}
+            self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
+                                         window._remote_sha(self.repo)))
+            shown = self.cq("window", "show")[1]
+            self.assertEqual(absent, (shown["commands"], shown["templates"]), ident)
+
     def test_a_malformed_ignore_opens_no_window(self):
         self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
         code, result = self.open()
@@ -687,6 +710,11 @@ class TheBackMerge(WindowRepo):
             os.chdir(before)
         self.assertIn(f"proven back-merge, read the conflicted files: {self.HELD}", out.getvalue())
 
+    def test_a_name_with_a_line_break_stays_on_the_note_line(self):
+        note = window.proven_note({"provenBackMerge": {"conflicted": ["a\nb", "é.sql"]}})
+        self.assertEqual(['passed the release window as a proven back-merge, read the conflicted '
+                          'files: "a\\nb", é.sql'], note.strip("\n").split("\n"))
+
     def test_a_conflicted_file_of_another_type_or_mode_is_held(self):
         path = pathlib.Path(self.repo, self.HELD)
 
@@ -732,6 +760,7 @@ class TheBackMerge(WindowRepo):
                                                                       encoding="utf-8")
         self.repo = shallow
         self.assert_held(head)
+        self.assertIn("git fetch --unshallow", self.check(head)[1]["message"])
 
     def test_it_still_passes_after_the_integration_moves_on(self):
         head = self.resolve()

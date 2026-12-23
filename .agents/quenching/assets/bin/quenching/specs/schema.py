@@ -36,6 +36,12 @@ def is_done(fm: dict) -> bool:
     return outcome == "done" or (not outcome and bool(fm.get("merge")))
 
 
+def is_abandoned(phase: object, outcome: object) -> bool:
+    """Whether a spec was given up: archived with an `outcome` other than `done`. It leaves every
+    total, of what is done and of what there is to do; the specs it lists keep their own state."""
+    return phase == "archive" and str(outcome or "").strip() not in ("", "done")
+
+
 # The four strategies `/quenching-specs conclude` offers. Two of them create no merge commit, so the
 # record has no subject to name and carries an explicit none instead — a fact about the
 # strategy, not a gap in the record.
@@ -61,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -131,6 +137,8 @@ DEFAULT_SCHEMA: dict = {
                             "time": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
                             "risk": {"levels": ["1", "2", "3", "5", "8", "13", "20"]},
                             "size": {"levels": ["xs", "s", "m", "l", "xl"]}},
+            "okr": {"fields": ["linked", "measured", "estimated", "pending", "date"],
+                    "writtenBy": "okr-link", "writeOnce": False, "verb": "okr-link"},
             "outcome": {"valuesFrom": "frontmatter.outcome",
                         "writtenBy": "conclude", "writeOnce": True},
         },

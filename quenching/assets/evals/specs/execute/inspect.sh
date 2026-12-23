@@ -18,3 +18,5 @@ if [ -f .git/eval-hooks/commit-msg.log ]; then
   printf '\n=== eval commit-msg hook log ===\n'
   cat .git/eval-hooks/commit-msg.log
 fi
+printf '\n=== notes ===\n'
+python3 "$CQ" specs notes --json 2>&1 || true

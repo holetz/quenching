@@ -39,15 +39,44 @@ _GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_
                          r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
 # An address is looked for from each `@` outwards: no character is read by two of them, so the time
 # grows with the text and no faster, where one regex over the whole address read it quadratically.
-# The domain has to end in a label of letters: `react@18.2.0` and `deploy@10.0.0.1` name no person.
 _RUN = re.compile(r"[^\s@<>]*")
-_DOMAIN = re.compile(r"[\w\u0300-\u036f.-]*")
+# A soft hyphen or a zero-width mark, common in pasted text, is read through in a domain.
+_INVISIBLE = "\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff"
+_DOMAIN = re.compile(rf"[\w\u0300-\u036f.{_INVISIBLE}-]*")
+_UNSEEN = re.compile(f"[{_INVISIBLE}]")
+_TRAILING = "._-\u00ad\ufeff" + "".join(map(chr, (*range(0x200b, 0x2010), *range(0x202a, 0x202f),
+                                               *range(0x2060, 0x2065), *range(0x2066, 0x206a))))
+# `react@18.x`, `pkg@1.0.0-alpha.beta` and `pkg@1.0.0.tar.gz` name no person.
+_NAMED_VERSION = re.compile(r"v?[0-9]+(?:\.[0-9]+)?(?:\.x)+"
+                            r"|v?[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)(?:[.-](?:alpha|beta|rc|dev|[0-9]+))*|\.tar\.gz)")
+_VERSION_START = re.compile(r"v?[0-9]+\.[0-9]+")
 
 
-def _ends_in_letters(domain: str) -> bool:
+def _letters(text: str) -> bool:
+    return bool(text) and all(c.isalpha() or "\u0300" <= c <= "\u036f" for c in text)
+
+
+def _names_a_person(domain: str) -> bool:
+    """A domain ending in letters, or one glued to what follows it (`example.com-2026`): no
+    version at its start and a label after the first opening in two letters."""
+    if _NAMED_VERSION.fullmatch(domain):
+        return False
     head, _, last = domain.rpartition(".")
-    return bool(head) and (last.startswith("xn--")
-                           or all(c.isalpha() or "\u0300" <= c <= "\u036f" for c in last or "0"))
+    if head and (last.startswith("xn--") or _letters(last)):
+        return True
+    return not _VERSION_START.match(domain) and any(
+        len(label) > 1 and _letters(label[:2]) for label in domain.split(".")[1:])
+
+
+def _domain_length(part: str, start: int) -> int:
+    """How far the domain at `start` of an address runs, or 0 where there is none. It is read up
+    to the first invisible character and again without any: either reading is enough."""
+    found = _DOMAIN.match(part, start).group()
+    seen = _UNSEEN.split(found, maxsplit=1)[0].rstrip("._-")
+    whole = _UNSEEN.sub("", found).rstrip("._-")
+    if _names_a_person(whole):
+        return len(found.rstrip(_TRAILING))
+    return len(seen) if _names_a_person(seen) else 0
 
 
 def _addresses(part: str):
@@ -56,9 +85,10 @@ def _addresses(part: str):
     at = part.find("@")
     while at >= 0:
         start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
-        domain = _DOMAIN.match(part, at + 1).group().rstrip("._-")
-        if start < at and _ends_in_letters(domain):
-            end = at + 1 + len(domain)
+        length = _domain_length(part, at + 1)
+        # `end == at`: the address before read into this one's local part (`a@x.combob@y.org`).
+        if length and (start < at or end == at > 0):
+            end = at + 1 + length
             yield start, end
         at = part.find("@", at + 1)
 

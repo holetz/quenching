@@ -5,6 +5,11 @@ belongs to an epic, ask the human once whether the epic's `## Design` authorizes
 returns `needs-human:`), and write the dated bullet naming the spec id or the path to that
 `## Design` before `execute`.
 
+**Only when step 1's `status` carries `objectives`**, read `specs_read(verb="okrs")`: a spec that clearly
+targets an active `measure` result gets a `files: (operational)` task, ordered first, that measures the
+baseline before the change, and after the sections the link
+`specs_write(verb="okr_link", spec=<id>, okr=<objective>, kr=<result>, status="planned", why="<one line>")`.
+
 Then send the whole application in one turn, in this order.
 
 **1. The sections**, all in one write, which creates or replaces each heading in canonical position:
@@ -38,6 +43,9 @@ or non-canonical heading refuses (exit 2) and writes none of them.
 `specs_read(verb="status", spec=<id>)` and, when `## Tasks` changed,
 `specs_read(verb="parallel", spec=<id>)`, which exits 1 naming a `[P]` group whose `files:` overlap.
 Fix that group now: execution refuses it.
+
+**5. The PO's note, only where the pass found something they can act on:**
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
 
 On the git store these writes stay in the clone until the next sync point
 (`git_external(verb="push")`, `git_external(verb="pr_create")`, `specs_external(verb="push")`).
