@@ -27,7 +27,7 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         self.root = find_repo_root(self.forge)
         backends_mod._BACKEND_CACHE[self.root] = self.local
         # `create` and `getattr`: without the fix these names are absent and the assertions fail
-        for name in ("_SIGNATURES", "_USED", "_STARTED", "_RUNNING"):
+        for name in ("_SIGNATURES", "_USED", "_STARTED", "_FETCHED", "_RUNNING"):
             held = getattr(members, name, set())
             held.clear()
             self.addCleanup(held.clear)
@@ -58,6 +58,20 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         if renew_due is None:
             return members.refresh_foreign()
         return renew_due(spawn=lambda work: work())
+
+    def sleep_until(self, at):
+        """The scheduler thread up to `at` on its clock: it laps when woken or when its timer ends."""
+        while True:
+            if members._WAKE.is_set():
+                members._WAKE.clear()
+                wait = members.renew_due(spawn=lambda work: work())
+                self.timer = None if wait is None else members._clock() + wait
+            elif self.timer is not None and self.timer <= at:
+                self.later += max(0.0, self.timer - members._clock())
+                members._WAKE.set()
+            else:
+                self.later += max(0.0, at - members._clock())
+                return
 
     def member(self):
         code, got = store_loan.verb(self.root, ["status", "2"])
@@ -101,6 +115,29 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         self.renew()
         self.assertNotEqual("unreadable", self.member())
 
+
+    def test_a_push_right_after_the_first_load_shows_by_the_second_poll(self):
+        self.timer = None
+        members._WAKE.set()     # the thread starts, finds nothing in use and sleeps
+        loaded = members._clock()
+        self.sleep_until(loaded)
+        before = self.member()
+        self.sleep_until(loaded + 1)
+        self.drop_the_member()
+        seen = []
+        for poll in (1, 2):     # each a moment before the renewal's own 30 s are up
+            self.sleep_until(loaded + 30 * poll - 0.1)
+            seen.append(self.member())
+        self.assertEqual([before, "dropped"], seen)
+
+    def test_a_slow_remote_in_steady_renewal_is_not_unread(self):
+        before = self.member()
+        self.renew()
+        self.later += 30
+        members.used(list(members._FOREIGN))
+        members.renew_due(spawn=lambda work: None)      # the next one, still running
+        self.later += 27
+        self.assertEqual(before, self.member())
 
     def test_it_is_renewed_while_answers_need_it_and_left_alone_when_idle(self):
         self.member()

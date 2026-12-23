@@ -61,9 +61,13 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   is renewed every 30 s only while some answer needed it in the last 90 s (three of the page's 30 s
   polls), each repository on its own thread; with no such request nothing is fetched. Any open,
   visible page counts as use, whatever its screen: it polls `/api/shell`, whose Portfólio summary
-  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. The first request after an idle time answers what the
-  mirror holds and starts the renewal; one still running after 25 s answers `unreadable`, as does
-  one that failed, never `missing`. A repository no epic names any more ages out the same way.
+  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. With a
+  remote that answers in a few seconds, a push shows at the second page poll (60 s) at the latest,
+  and at the first only when a renewal ran between the push and that poll: 120 fetches an hour leave
+  no room to renew ahead of it. The first request after an idle time answers what
+  the mirror holds, **unmarked**, and starts the renewal. One still running after 25 s over a mirror
+  older than 60 s answers `unreadable`, as does one that failed, never `missing`. A repository no
+  epic names any more ages out the same way.
 - **`QUENCHING_SPECS_NO_FETCH`** stops the portal's renewal of its own store and of the foreign
   mirrors. It does not cover the reservations, which are still fetched every 30 s.
 

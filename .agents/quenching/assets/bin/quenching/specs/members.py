@@ -36,10 +36,13 @@ RENEW_SECONDS = 30.0
 # A store no answer needed for this long is not renewed: three of the page's 30 s polls, so a late
 # poll does not stop the renewal, and a closed or hidden page costs at most three more fetches.
 IDLE_SECONDS = 90.0
-# A renewal still running after this answers `unreadable`: under the 30 s, so the next poll says so.
+# A renewal still running after this, over a mirror older than STALE_SECONDS, answers `unreadable`:
+# under the 30 s, so the next poll says so. A slow remote in steady renewal stays younger than that.
 OVERDUE_SECONDS = 25.0
+STALE_SECONDS = 2 * RENEW_SECONDS
 _USED: dict[str, float] = {}     # url -> when an answer last needed it
 _STARTED: dict[str, float] = {}  # url -> when its last renewal started
+_FETCHED: dict[str, float] = {}  # url -> when its mirror was last brought up to date
 _RUNNING: set[str] = set()
 _WAKE = threading.Event()
 _clock = time.monotonic
@@ -66,18 +69,20 @@ def _schedule() -> None:
 
 
 def _due(url: str, store: GitBackend) -> float:
-    last = _STARTED.get(url, store._fetched_at)
+    last = _STARTED.get(url, _FETCHED.get(url))
     return float("-inf") if last is None else last + RENEW_SECONDS
 
 
 def used(urls) -> None:
-    """An answer needed these stores: they stay renewed, and one that is due is renewed now."""
+    """An answer needed these stores: they stay renewed. One that is due is renewed now, and a
+    first use wakes the scheduler, which sleeps with no timer while nothing is in use."""
     now = _clock()
     for url in urls:
         store = _FOREIGN.get(url)
         if store is not None:
+            idle = now - _USED.get(url, float("-inf")) >= IDLE_SECONDS
             _USED[url] = now
-            if url not in _RUNNING and _due(url, store) <= now:
+            if url not in _RUNNING and (idle or _due(url, store) <= now):
                 _WAKE.set()
 
 
@@ -107,6 +112,7 @@ def _renew(url: str, store: GitBackend) -> None:
     try:
         if not fetching_off():
             store.refresh_remote()
+        _FETCHED[url] = _clock()
         _sign(url, store)    # also without a fetch: another process may have moved the mirror
     except Exception as exc:  # noqa: BLE001 — a failure keeps what is held
         print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}", file=sys.__stderr__)
@@ -116,7 +122,10 @@ def _renew(url: str, store: GitBackend) -> None:
 
 
 def _overdue(url: str) -> bool:
-    return url in _RUNNING and _clock() - _STARTED[url] >= OVERDUE_SECONDS
+    if url not in _RUNNING or _clock() - _STARTED[url] < OVERDUE_SECONDS:
+        return False
+    fetched = _FETCHED.get(url)
+    return fetched is None or _clock() - fetched >= STALE_SECONDS
 
 
 def _sign(url: str, store: GitBackend) -> tuple:
@@ -238,6 +247,8 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
                     _FOREIGN.pop(target, None)
             if _RENEWED:
                 store.fetch_on_read = False
+                if store._fetched_at is not None:       # a first read that fetched
+                    _FETCHED.setdefault(target, _clock())
                 used([target])
         if got is None:
             unreadable.update(wanted)
