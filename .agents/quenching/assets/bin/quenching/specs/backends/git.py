@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -305,6 +306,22 @@ class GitBackend(SpecBackend):
         """git's own words as a message may carry them: no credential and no whole local path."""
         return normalize_paths(without_credentials(text), self.repo_root)
 
+    def _recovery(self) -> str:
+        """What brings back an object of the branch this clone lost; `--refetch` is git 2.36."""
+        if self.mirror_dir:
+            return (f"remove the store mirror at {normalize_paths(self.mirror_dir, self.repo_root)}, "
+                    "then run the command again")
+        found = re.search(r"(\d+)\.(\d+)", self._git("version")[1].decode("utf-8", "replace"))
+        if found and (int(found[1]), int(found[2])) < (2, 36):
+            return ("this git has no `git fetch --refetch` (2.36 or newer): clone the repository "
+                    "again and run the command in the new clone; unsent writes stay in this one")
+        return (f"run `git fetch --refetch {self.remote} {self.branch}` in this clone, then the "
+                "command again")
+
+    def _lost(self, code: str, what: str, **extra) -> BackendRefusal:
+        remedy = self._recovery()
+        return _refusal(code, f"{what}; {remedy}", remedy=remedy, **extra)
+
     def _git_ok(self, action: str, *argv: str, stdin: bytes | None = None,
                 env: dict | None = None) -> bytes:
         code, out, err = self._git(*argv, stdin=stdin, env=env)
@@ -555,25 +572,32 @@ class GitBackend(SpecBackend):
     # read ever waits on the network.
     fetch_on_read = True
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
+    # What the elements read could not give. A fetch that answers says nothing about it, so it is
+    # kept apart and only a new read of the elements clears it.
+    element_refusal: dict | None = None
 
     def index_signature(self) -> tuple:
         """`(tip, pending, refusal code)` as they stand, read without the network: it changes
         exactly when a read would answer differently."""
         self._tip_memo = None
-        return (*self._heads(), (self.read_refusal or {}).get("code"))
+        return (*self._heads(), (self.read_refusal or self.element_refusal or {}).get("code"))
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
         `read_notice`."""
         try:
             self._fetch(resolve=False)
+            if self.element_refusal:            # the person may have brought the object back
+                self._tip_memo = None
+                for kind in elements.KINDS:
+                    self.read_elements(kind)
         except BackendRefusal as refused:
             self.read_refusal = refused.err
 
     def read_notice(self) -> dict | None:
         """What to tell a reader while the last store read stands refused, or a ref of the store
         went unread; None otherwise."""
-        err = self.read_refusal
+        err = self.read_refusal or self.element_refusal
         if not err:
             unread = self.tip_unread or self.pending_unread
             if not unread:
@@ -588,7 +612,8 @@ class GitBackend(SpecBackend):
                 "the store read was refused, so what the store branch holds "
                 "(configuration, milestones) may be missing or out of date: ")
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
-                "message": said + normalize_paths(str(err.get("message")), self.repo_root)}
+                "message": said + normalize_paths(str(err.get("message")), self.repo_root),
+                **({"remedy": err["remedy"]} if err.get("remedy") else {})}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
@@ -625,8 +650,13 @@ class GitBackend(SpecBackend):
         if tip is None:
             return _Tree(self, {})
         if tip not in self._snapshots:
-            listing = self._git_ok("listing the store tree", "ls-tree", "-r", "-z",
-                                   "--full-tree", tip, "--", SPECS_DIR, CONFIG_PATH)
+            code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
+                                           SPECS_DIR, CONFIG_PATH)
+            if code != 0:
+                what = f"git failed while listing the store tree: {err.strip() or code}"
+                if code == GIT_NO_ANSWER:
+                    raise _refusal("sp-git-failed", what, action="listing the store tree")
+                raise self._lost("sp-git-failed", what, action="listing the store tree")
             blobs: dict[str, str] = {}
             for record in listing.split(b"\0"):
                 if not record:
@@ -728,8 +758,8 @@ class GitBackend(SpecBackend):
                 newline = out.index(b"\n", pos)
                 header = out[pos:newline].split(b" ")
                 if len(header) != 3:            # `<oid> missing`: one line, no content
-                    raise _refusal("sp-git-object-missing", f"object {blob} of branch "
-                                   f"'{self.branch}' is not in this clone; fetch it again")
+                    raise self._lost("sp-git-object-missing", f"object {blob} of branch "
+                                     f"'{self.branch}' is not in this clone")
                 size = int(header[2])
                 self._blob_text[blob] = out[newline + 1:newline + 1 + size].decode("utf-8")
                 pos = newline + 1 + size + 1
@@ -1157,6 +1187,45 @@ class GitBackend(SpecBackend):
         code, out = self._idents["GIT_AUTHOR_IDENT"]
         name = out.partition("<")[0].strip() if code == 0 else ""
         return name if name and "@" not in name else None
+
+    def read_elements(self, kind: str) -> tuple[list[dict], list[str]]:
+        """`list_elements` that never raises: what git cannot give is left out and said by
+        `read_notice`, a refused fetch as `read_refusal`, the rest as `element_refusal`."""
+        try:
+            rows = self.list_elements(kind)
+            self.element_refusal = None
+            return rows
+        except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-git-fetch-failed":
+                self.read_refusal = refused.err     # only a fetch that answers clears it
+        # One element git cannot give must not empty the list: read them one by one.
+        texts, lost = {}, {}
+        try:
+            snapshot = self._view()
+            for path in snapshot:
+                ident = elements.ident_of(kind, path)
+                if ident:
+                    try:
+                        texts[ident] = snapshot[path][1]
+                    except BackendRefusal as refused:
+                        lost[ident] = refused.err
+        except BackendRefusal as refused:
+            if refused.err.get("code") == "sp-git-fetch-failed":
+                self.read_refusal = refused.err
+            else:
+                self.element_refusal = refused.err
+            return [], []
+        if lost:
+            first = next(iter(lost.values()))
+            self.element_refusal = {
+                "code": first.get("code"), "remedy": first.get("remedy"),
+                "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be "
+                           f"read and is left out: {first.get('message')}"}
+        else:
+            self.element_refusal = None
+        rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
+        return ([row for _, row in rows if row is not None],
+                [ident for ident, row in rows if row is None])
 
     # -- configuration on the branch ------------------------------------------ #
     def read_config(self) -> dict:
@@ -2125,36 +2194,7 @@ def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
     backend, err = open_git_backend(root)
     if err or backend is None:
         return [], []
-    try:
-        return backend.list_elements(kind)                 # type: ignore[union-attr]
-    except BackendRefusal as refused:
-        backend.read_refusal = refused.err                 # type: ignore[union-attr]
-    # One element git cannot give must not empty the list: read them one by one.
-    texts, lost = {}, {}
-    try:
-        snapshot = backend._view()                         # type: ignore[union-attr]
-        for path in snapshot:
-            ident = elements.ident_of(kind, path)
-            if ident:
-                try:
-                    texts[ident] = snapshot[path][1]
-                except BackendRefusal as refused:
-                    lost[ident] = refused.err
-    except BackendRefusal:
-        return [], []
-    if not lost:
-        backend.read_refusal = None                        # type: ignore[union-attr]
-    else:
-        first = next(iter(lost.values()))
-        backend.read_refusal = {                           # type: ignore[union-attr]
-            "code": first.get("code"),
-            "message": f"{kind} {', '.join(f'`{i}`' for i in sorted(lost))} could not be read "
-                       "and is left out; run `git fetch --refetch "
-                       f"{backend.remote} {backend.branch}` in this clone, then the command "  # type: ignore[union-attr]
-                       f"again: {str(first.get('message')).removesuffix('; fetch it again')}"}
-    rows = [(ident, elements.parse(texts[ident], ident)) for ident in sorted(texts)]
-    return ([row for _, row in rows if row is not None],
-            [ident for ident, row in rows if row is None])
+    return backend.read_elements(kind)                     # type: ignore[union-attr]
 
 
 def branch_config(root: str) -> dict:

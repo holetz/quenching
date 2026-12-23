@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,7 @@ import test_specs_git_backend as store
 from quenching.config.effective import effective
 from quenching.portal.server import Portal
 from quenching.specs import elements, store_loan
+from quenching.specs import backends as backends_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
@@ -291,6 +293,89 @@ class Reads(store.GitStoreFixture):
         store.refresh_remote()
         self.assertEqual((False, False), said())
 
+    def _lose(self, path: str, what: str) -> str:
+        sha = store._sh(path, "rev-parse", f"refs/remotes/origin/quenching:{what}").strip()
+        os.remove(os.path.join(path, ".git", "objects", sha[:2], sha[2:]))
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return sha
+
+    def test_an_unreadable_element_stays_said_after_a_background_fetch(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        self._lose(path, PATH)
+        backend, _ = open_git_backend(path)
+        backend.fetch_on_read = False
+        load_config(path)
+        before = backend.index_signature()
+        backend.refresh_remote()
+        self.assertEqual("sp-git-object-missing", backend.read_notice()["refusal"])
+        self.assertEqual(before[-1], backend.index_signature()[-1])
+        # what the person runs is noticed by the next background refresh
+        store._sh(path, "fetch", "--quiet", "--refetch", "origin", "quenching")
+        backend.refresh_remote()
+        self.assertIsNone(backend.read_notice())
+
+    def _cli(self, path: str, *argv):
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch("sys.stdin", io.StringIO()):     # `new` reads a body from stdin
+            code = cli.main(["--root", path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def test_a_missing_object_or_tree_names_the_command_that_recovers_it(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        for what in (PATH, "specs/artifacts"):
+            with self.subTest(what=what):
+                sha = self._lose(path, what)
+                _, said = self._cli(path, "milestones")
+                message = said["storeRead"]["message"]
+                command = re.search(r"`git (fetch [^`]+)`", message).group(1)
+                store._sh(path, *command.split())                  # as printed
+                _, said = self._cli(path, "milestones")
+                self.assertNotIn("storeRead", said, sha)
+                self.assertEqual(["r1"], [m["id"] for m in said["milestones"]])
+
+    def test_a_git_without_refetch_is_sent_to_a_new_clone(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        self._lose(path, PATH)
+        real = GitBackend._git
+
+        def old(backend, *argv, **kw):
+            if argv == ("version",):
+                return 0, b"git version 2.30.2\n", ""
+            return real(backend, *argv, **kw)
+        with mock.patch.object(GitBackend, "_git", old):
+            _, said = self._cli(path, "milestones")
+        self.assertIn("clone the repository again", said["storeRead"]["message"])
+        self.assertNotIn("git fetch --refetch origin", said["storeRead"]["message"])
+
+    def test_no_message_contradicts_the_notice_of_an_unreadable_milestone(self):
+        path = self._repo("a")
+        self._cli(path, "new", "one", "--title", "One")
+        _set(GitBackend(path), due="2027-01-01")
+        self._cli(path, "milestone", "1", "r1")
+        self._cli(path, "service", "1", "fixed-date")
+        self._cli(path, "push")
+        self._lose(path, PATH)
+        code, said = self._cli(path, "forecast", "--milestone", "r1")
+        self.assertEqual((2, "sp-unknown-milestone"), (code, said["code"]))
+        self.assertIn("could not be read", said["message"])
+        _, said = self._cli(path, "rank")
+        row = said["specs"][0]
+        self.assertEqual("milestone-unread", row["service"]["dueReason"])
+        self.assertIn("due unknown", row["reason"])
+        self.assertNotIn("no due", row["reason"])
+        _, said = self._cli(path, "doctor")
+        found = {f["code"]: f for f in said["findings"]}
+        self.assertIn("git fetch --refetch origin quenching",
+                      found["sp-store-read-refused"]["remedy"])
+        self.assertIn("unknown", found["sp-fixed-date-no-due"]["message"])
+
     def test_no_error_of_the_store_shows_the_home_directory(self):
         path = self._repo("a")
         _set(GitBackend(path), due="2027-01-01")
@@ -348,6 +433,9 @@ class Reads(store.GitStoreFixture):
         cfg = load_config(path)
         self.assertEqual(([], ["sp-element-unreadable"]),
                          (cfg["milestones"], [i["code"] for i in cfg["planIssues"]]))
+        _, said = self._cli(path, "forecast", "--milestone", "r1")
+        self.assertIn("no JSON object", said["message"])
+        self.assertNotIn("storeRead", said["message"])
 
     def test_the_move_to_a_tracker_carries_the_milestones_into_the_configuration(self):
         backend = GitBackend(self.clone("a"))

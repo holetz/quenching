@@ -468,6 +468,35 @@ def _holders(view: dict) -> list[dict]:
     return rows
 
 
+def holder_specs(cwd: str, ids: list[str]) -> dict[str, dict]:
+    """`{id: info}` of the holder specs the store gives; empty when it does not open or read."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import find_repo_root
+
+    try:
+        backend, err = open_backend(find_repo_root(cwd))
+        return {} if err or not ids else dict(backend.read_specs(ids))
+    except Exception:  # the hint is extra: a store that fails never changes the refusal
+        return {}
+
+
+def _merged_slots(cwd: str, view: dict, base_sha: str | None) -> list[int]:
+    """The held slots, no live session among them, whose spec is merged as far as this clone can
+    tell without asking the code host: archived, carrying a `merge` record, or its branch already
+    in the base. `reconcile` is what closes them."""
+    held = [s for s in view["slots"] if s["state"] == "held" and s["holder"]
+            and str(s["holder"].get("spec") or "").isdigit()
+            and holder_state(s["holder"]) != liveness.LIVE]
+    infos = holder_specs(cwd, [s["holder"]["spec"] for s in held]) if held else {}
+    found = []
+    for slot in held:
+        info = infos.get(slot["holder"]["spec"]) or {}
+        if info.get("phase") == "archive" or (info.get("frontmatter") or {}).get("merge") \
+                or _merged_holder(cwd, slot, base_sha):
+            found.append(slot["n"])
+    return found
+
+
 def _holder_lines(rows: list[dict]) -> list[str]:
     """One text line per held slot of a full pool: who holds it and, unless live, the command."""
     lines = []
@@ -623,14 +652,19 @@ def acquire(args) -> int:
                                   + last_error["message"]}, args.json)
     if slot is None:
         code = "git-worktree-slots-timeout" if wait else "git-worktree-slots-full"
-        holders = _holders(survey(cwd))
+        view = survey(cwd)
+        holders = _holders(view)
+        merged = _merged_slots(cwd, view, base_sha)
+        hint = (f"; a merged spec holds slot {', '.join(map(str, merged))}: `cq specs reconcile "
+                "--write` archives it and gives the slot back, and says why for one it keeps"
+                if merged else "")
         return refuse({"code": code, "max": cap["max"], "holders": holders,
                        "needsHuman": wait,
                        "message": f"all {cap['max']} slots are held"
                                   + ("; the wait timed out" if wait else "")
                                   + " — tell the human the limit was reached; a holder that "
                                     "carries `release` is dead or unrecorded and that command "
-                                    "frees it, one without it is a live session's"},
+                                    "frees it, one without it is a live session's" + hint},
                       args.json, details=_holder_lines(holders))
     path = slot["path"]
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:

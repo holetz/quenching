@@ -78,8 +78,10 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                                      due=due, remedy="pull it now: `cq specs rank` puts it "
                                                      "right after the expedite ones"))
         if cls == "fixed-date" and not due:
+            lacks = ("and its due is unknown: a milestone could not be read"
+                     if service["dueReason"] == "milestone-unread" else "with no due")
             findings.append(_finding("sp-fixed-date-no-due", "warn",
-                                     f"spec {sid} is fixed-date with no due", path=str(sid),
+                                     f"spec {sid} is fixed-date {lacks}", path=str(sid),
                                      remedy=f"`cq specs due {sid} <YYYY-MM-DD>`, or a milestone "
                                             f"with a due"))
     if leftover:
