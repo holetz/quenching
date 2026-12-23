@@ -831,7 +831,7 @@
     },
     "note": {
       "type": "object",
-      "description": "One note on a spec, a milestone or a project (spec 2792). `author` is a person id or null, `agent` says an agent run wrote it. `unread` is for the payload's reader and `open` marks a question or decision no person replied to.",
+      "description": "One note on a spec, a milestone or a project (spec 2792). `author` is a person id or null, `agent` says an agent run wrote it. `unread` is for the payload's reader and `open` marks a question or decision no person replied to, themselves or through an agent's reply with `by: human-in-context`.",
       "required": ["id", "at", "author", "agent", "subject", "target", "refs", "text", "replyTo"],
       "properties": {
         "id": {"type": "string"},
@@ -843,6 +843,7 @@
         "refs": {"type": "array", "items": {"type": "string"}},
         "text": {"type": "string"},
         "replyTo": {"type": ["string", "null"]},
+        "by": {"const": "human-in-context", "description": "only on a reply an agent wrote with the person's answer from the chat; it closes the question (spec 2794)"},
         "unread": {"type": "boolean"},
         "open": {"type": "boolean"}
       },

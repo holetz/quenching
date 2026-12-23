@@ -55,7 +55,8 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
-`noteList` and the `notes` of `specStatus`).
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the `by` of `note` and the `news` of
+`chatContext`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -468,7 +469,7 @@ A **note** carries what `## Discoveries` and the activity feed cannot: a short m
 whoever creates or builds a spec and whoever manages the work, with an author, a subject and a
 read mark per person.
 
-- **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo}`. `target` is
+- **The note.** `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`. `target` is
   `{kind, id}`: a spec, a milestone or a project. `subject` is `milestone`, `dependency`, `effort`,
   `risk`, `question` or `decision`. `author` is a directory person id or null, `agent` says an agent
   run wrote it (every MCP call is one, whatever the server's environment says; on the CLI,
@@ -494,9 +495,16 @@ read mark per person.
   with the ids it showed. An agent is not refused, since that flow is run by one on the person's
   behalf; the mark records `agent: true`.
 - **Open questions.** A `question` or a `decision` stays open until a person replies to it
-  (`agent: false`); being read does not close it, nor does an agent's reply. A reply goes to the
-  target of its note.
-- **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID] -- <text>` writes (role
+  (`agent: false`), or an agent replies with `by: human-in-context`; being read does not close it,
+  nor does an agent's reply without that declaration, over the CLI and the MCP alike. A reply goes
+  to the target of its note.
+- **The answer given in the chat.** A person who works through agents answers there, and the agent
+  writes it: `note --reply ID --by human-in-context`, the same word `approved` takes. The note
+  keeps both facts, `agent: true` and `by`. It is the person's literal answer from the same
+  conversation, never a paraphrase of intent, a default or a silence, and never written in an
+  autonomous run. The tool cannot check that: the rule binds the flow that writes. `--by` without
+  `--reply` is refused (`sp-note-invalid`).
+- **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID [--by human-in-context]] -- <text>` writes (role
   action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
   `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches
   the note's target); `note-read <ids>` marks. A target is a spec id, a milestone id or a project

@@ -1,12 +1,13 @@
 """Notes between the agents and the people who manage the work — the pure half.
 
-A note is `{id, at, author, agent, subject, target, refs, text, replyTo}`; `target` is
+A note is `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`; `target` is
 `{kind: spec|milestone|project, id}`. A read mark is `{id, at, note, reader, agent}`: a note is unread
 for a reader who has no mark of it, so a note that arrives late is still new. Both are lines of
 the store's append-only logs (`GitBackend.append_log`); a note is never edited or deleted.
 
 A `question` or a `decision` stays open until a person replies to it: a mark does not close it,
-and neither does an agent's reply.
+and neither does an agent's reply, unless it declares `by: human-in-context`, the answer the
+person gave in the chat.
 
 Stdlib only and imported where a note is read or written: `status` pays for it only when the
 store holds one."""
@@ -19,6 +20,8 @@ ASKS = ("question", "decision")
 TARGETS = ("spec", "milestone", "project")
 MAX_TEXT = 600
 MAX_REF = 80
+# The declaration that lets an agent's reply close: the person answered in the chat.
+SPOKEN_BY = "human-in-context"
 # A longer line is no note: a text and its refs stay far below.
 MAX_LINE = 100_000
 # The one reader of a store with no person in `specs.people`.
@@ -37,6 +40,8 @@ def _note(row: dict) -> dict | None:
         return None
     note = {k: row[k] for k in ("id", "at", "author", "agent", "subject", "refs", "text",
                                 "replyTo")}
+    if row.get("by") == SPOKEN_BY:
+        note["by"] = SPOKEN_BY
     return {**note, "target": {"kind": target["kind"], "id": target["id"]}}
 
 
@@ -88,8 +93,9 @@ def read_marks(texts: list[str], reader: str | None) -> set[str]:
 
 
 def answered(notes: list[dict]) -> set[str]:
-    """The ids a person replied to."""
-    return {n["replyTo"] for n in notes if n.get("replyTo") and not n.get("agent")}
+    """The ids a person replied to, in their own note or through an agent that says so."""
+    return {n["replyTo"] for n in notes
+            if n.get("replyTo") and (not n.get("agent") or n.get("by") == SPOKEN_BY)}
 
 
 def open_ids(notes: list[dict]) -> set[str]:
@@ -119,6 +125,7 @@ def spec_summary(texts: list[str], spec_id) -> dict:
 def line_of(note: dict) -> str:
     who = note.get("author") or ("agent" if note.get("agent") else "—")
     reply = f" ↳ {note['replyTo']}" if note.get("replyTo") else ""
+    reply += " (answered in the chat)" if note.get("by") else ""
     return (f"{note['id']}  {note['subject']}  by {who}"
             f"{' (agent)' if note.get('agent') and note.get('author') else ''}{reply}: "
             + " ".join(note["text"].split()))

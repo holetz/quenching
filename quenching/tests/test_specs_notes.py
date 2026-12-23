@@ -250,6 +250,56 @@ class Mcp(Store):
                                             ids=[note["id"]])["marked"])
 
 
+class SpokenAnswer(Store):
+    """Spec 2794: the answer a person gave in the chat closes the question, written by an agent
+    that declares it; without the declaration an agent's reply closes nothing."""
+
+    def open_ids(self):
+        code, got = self.run_cli(self.a, "notes", "--open", "--json")
+        self.assertEqual(0, code, got)
+        return [n["id"] for n in got["notes"]]
+
+    def reply(self, asked, *extra, **kw):
+        return self.note(self.a, "1", "yes, go", "decision", "--reply", asked["id"], *extra, **kw)
+
+    def test_only_the_declared_answer_closes_it_over_the_cli(self):
+        asked = self.note(self.a, "1", "go?", "question")
+        self.assertNotIn("by", self.reply(asked, agent=True))
+        self.assertIn(asked["id"], self.open_ids())
+        said = self.reply(asked, "--by", "human-in-context", agent=True)
+        self.assertEqual((True, "human-in-context", "ana"),
+                         (said["agent"], said["by"], said["author"]))
+        self.assertNotIn(asked["id"], self.open_ids())
+        payload = self.run_cli(self.a, "notes", "--contract", "management/v1", "--json")[1]
+        self.assertEqual([], contract.validate(payload))
+        self.assertEqual(["human-in-context"],
+                         [n["by"] for n in payload["notes"] if "by" in n])
+
+    def test_the_mcp_takes_the_declaration_and_without_it_closes_nothing(self):
+        from quenching.mcp import cli as mcp_cli, server
+        surface = mcp_cli.surface()
+        asked = self.note(self.a, "1", "go?", "question")
+
+        def call(**args):
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            return surface.call_tool("specs_write", {
+                "verb": "note", "root": self.a, "target": 1, "subject": "decision",
+                "text": "yes", "reply": asked["id"], **args}, self.a, server.Session())
+
+        self.assertFalse(call()[1])
+        self.assertIn(asked["id"], self.open_ids())
+        self.assertFalse(call(by="human-in-context")[1])
+        self.assertNotIn(asked["id"], self.open_ids())
+
+    def test_the_declaration_goes_only_with_a_reply(self):
+        before = GitBackend(self.a)._pending()
+        code, got = self.run_cli(self.a, "note", "1", "--subject", "decision", "--by",
+                                 "human-in-context", "--json", "--", "x", agent=True)
+        self.assertEqual((2, "sp-note-invalid"), (code, got["code"]))
+        self.assertEqual(before, GitBackend(self.a)._pending())
+
+
 def _good(ident: str, **over) -> dict:
     row = {"id": ident, "at": "2026-01-02T00:00:00Z", "author": None, "agent": False,
            "subject": "question", "target": {"kind": "spec", "id": 1}, "refs": [],

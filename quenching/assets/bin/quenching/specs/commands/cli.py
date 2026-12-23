@@ -525,6 +525,9 @@ def _add_notes(sub) -> None:
     sp.add_argument("--subject", required=True, choices=list(NOTE_SUBJECTS))
     sp.add_argument("--refs", action="append", help="item ids the note cites, comma-separated")
     sp.add_argument("--reply", metavar="ID", help="the note this one replies to, same target")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --reply: an agent writes the person's literal answer from this "
+                         "conversation, which closes the question")
 
     sp = add_json(sub.add_parser("notes", help="the notes of the store, filtered; reading marks "
                                                "nothing"))
