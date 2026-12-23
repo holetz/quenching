@@ -17,11 +17,11 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.git import main as git_main
-from quenching.git.slots import has_own_work
 from quenching.specs import claims
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.git.slots import has_own_work
 
 SPEC = """---
 title: S
