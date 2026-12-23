@@ -1,6 +1,7 @@
 """The grouped surface (`mcp/grouped.py`): one published tool per pillar and class, the verb as an
 argument, every logical verb still reachable with the same dispatch."""
 
+import functools
 import json
 import pathlib
 import re
@@ -188,6 +189,57 @@ class TheCall(unittest.TestCase):
         self.assertEqual('specs_read(verb="section", spec=1)', payload["call"])
         payload, _ = self.surface.call_tool("specs_read", {"verb": "zzzz"}, "/x", None)
         self.assertNotIn("call", payload)
+
+    def suggested(self, group, verb, **args):
+        payload, failed = self.surface.call_tool(group, {"verb": verb, **args}, "/x", None)
+        self.assertEqual((True, "mcp-unknown-verb"), (failed, payload["code"]), (group, verb))
+        return payload
+
+    def test_no_suggestion_is_a_write_unless_that_very_verb_was_asked(self):
+        from quenching.specs import mcp as specs_mcp
+        groups = self.surface.groups()
+        verbs = {grouped.split(name)[1] for names in groups.values() for name in names}
+        verbs |= {name[len("specs_"):] for name in specs_mcp.READ_VERBS}
+        typos = {text for v in verbs for text in (v[:-1], v + "s", v[1:])} - verbs
+        cached = mock.patch.object(grouped, "_accepts", functools.cache(grouped._accepts))
+        cached.start()   # one parser per verb, not one per call of the walk
+        self.addCleanup(cached.stop)
+        listed = mock.patch.object(self.surface, "groups", return_value=groups)
+        listed.start()
+        self.addCleanup(listed.stop)
+        for group, names in groups.items():
+            own = {grouped.split(name)[1] for name in names}
+            for verb in (verbs | typos) - own:
+                if group == "specs_read" and f"specs_{verb}" in specs_mcp.READ_VERBS:
+                    continue
+                call = self.suggested(group, verb, spec=1).get("call")
+                if call is None:
+                    continue
+                tool, named = re.match(r'(\w+)\(verb="(\w+)"', call).groups()
+                if not tool.endswith("_read"):
+                    self.assertEqual(verb, named, (group, verb, call))
+                if verb in typos:
+                    self.assertTrue(group.endswith("_read"), (group, verb, call))
+
+    def test_a_verb_of_another_tool_names_that_tool_with_the_ready_call(self):
+        for group, verb, args, call in (
+                ("specs_write", "artifact_read", {"spec": 1, "name": "a"},
+                 'specs_read(verb="artifact_read", spec=1, name="a")'),
+                ("git_external", "window_check", {"base": "b", "head": "h"},
+                 'git_read(verb="window_check", base="b", head="h")'),
+                ("specs_write", "read", {"spec": 1}, 'specs_read(verb="read", spec=1)')):
+            self.assertEqual(call, self.suggested(group, verb, **args)["call"])
+
+    def test_a_suggested_call_is_ready_or_says_what_to_fill_in(self):
+        payload = self.suggested("specs_read", "section_write", spec=1, heading="Design",
+                                 body="x" * 200)
+        self.assertEqual('specs_write(verb="section_write", spec=1, heading="Design")',
+                         payload["call"])
+        self.assertIn("fill in `body`", payload["message"])
+        self.assertNotIn("…", payload["message"])
+        payload = self.suggested("specs_write", "read", spec=1, body="b")
+        self.assertNotIn("call", payload)
+        self.assertIn('specs_read(verb="read")', payload["message"])
 
     def test_a_bad_argument_comes_back_with_the_verbs_schema(self):
         payload, failed = self.surface.call_tool(

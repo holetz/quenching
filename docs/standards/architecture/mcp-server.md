@@ -108,8 +108,13 @@ reads `HEAD` (`catalog.DEFAULTS`).
 reads `name`, `section` and `sections` as `headings`. The argument names are in `SYNONYMS`, the
 verbs in `READ_VERBS` beside it. The answer is the canonical read's plus `canonicalCall`. Differing
 headings, headings with `moment`, and a section with `tasks` or `full` are refused with the call
-ready, as are `section_read` and `get` without a section. Only reads have aliases. An unknown verb
-close to one of the group's gets that call suggested in `mcp-unknown-verb`.
+ready, as are `section_read` and `get` without a section. Only reads have aliases.
+
+**A suggestion never guesses a write.** In `mcp-unknown-verb`, a verb (or read alias) that another
+tool serves names that tool, the same pillar's first. Otherwise only a `_read` tool suggests, by
+similarity, one of its own verbs. The ready `call` carries the caller's arguments: a value above 120
+characters or a missing required one is left out and named to fill in, and arguments the verb does
+not take leave no call.
 
 A group's annotations
 aggregate its verbs: `readOnlyHint` and `idempotentHint` only when every verb has them,
