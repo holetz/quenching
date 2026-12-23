@@ -133,6 +133,17 @@ def _group(row: Mapping[str, Any]) -> list:
     return row.get("group") or []
 
 
+def _ahead(moved: list, anchor: list) -> str:
+    """What orders `moved` and `anchor` apart before `priority.level`: the first part of their `rank_group` that
+    differs (tier, due, milestone order, WSJF). Tier 2 is the scope of a milestone, 3 the specs with none."""
+    tier, due, milestone = (moved[n:n + 1] != anchor[n:n + 1] for n in range(3))
+    if tier:
+        return "a ordem dos marcos" if {moved[0], anchor[0]} == {2, 3} else "a classe de serviço"
+    if due:
+        return "o prazo"
+    return "a ordem dos marcos" if milestone else "o WSJF"
+
+
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
     """`count` rising whole levels strictly between the keys `low` and `high` (None at an end of the
     group), or None when there is no room for them."""
@@ -872,7 +883,8 @@ class Tarefas(Panel):
         groups = [_group(rows[i]) for i in order]
         if any(a > b for a, b in zip(groups, groups[1:])):
             raise Refused(422, "sp-portal-rank-group",
-                          f"a #{spec_id} não pode ir para lá: a classe de serviço ou o WSJF ordenam antes do rank")
+                          f"a #{spec_id} não pode ir para lá: {_ahead(_group(rows[spec_id]), _group(rows[anchor]))} "
+                          "ordena antes do rank")
         dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
         mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
         keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]

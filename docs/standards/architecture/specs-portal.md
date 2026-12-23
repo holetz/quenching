@@ -195,8 +195,9 @@ line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (rea
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
 and the neighbours that need a new level for it to stay there, leaving 10 between new levels, and a
 level under 1 when that keeps a move to the top at one write; a spec with no level sorts after every
-level, so a move below unlevelled specs levels them. A move the class of service or the WSJF would
-undo is `422 sp-portal-rank-group` and writes nothing), `capture` (`capture`; `new`, with `--subject`
+level, so a move below unlevelled specs levels them. A move the class of service, the due date,
+the milestone order or the WSJF would undo is `422 sp-portal-rank-group`, naming which, and writes
+nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
