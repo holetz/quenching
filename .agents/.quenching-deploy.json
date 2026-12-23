@@ -318,6 +318,8 @@
 
     ".agents/quenching/assets/bin/quenching/mcp/server.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/mcp/shorten.py": "source",
+
     ".agents/quenching/assets/bin/quenching/opensource/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/opensource/aggregate.py": "source",
