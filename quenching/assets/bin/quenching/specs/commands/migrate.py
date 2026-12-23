@@ -398,7 +398,7 @@ def migrate_to_github(source, target, *, write: bool, accept_loss: bool = False)
 
 
 # The kinds of `loss`, in the order they are said, with the words for them.
-LOSS_KINDS = {"artifacts": "spec artifacts", "handoffs": "loose handoffs",
+LOSS_KINDS = {"steps": "human steps", "artifacts": "spec artifacts", "handoffs": "loose handoffs",
               "contributions": "contributions to key results", "okrRecords": "`okr` records",
               "notes": "notes", "readMarks": "read marks",
               "events": "activity events (expected in every migration)",
@@ -429,6 +429,9 @@ def left_behind(source, infos: list[dict]) -> dict[str, int]:
     logs = f"{elements.ELEMENTS_ROOT}/_"
     for path, text in (store_files() if store_files else {}).items():
         owner, _, name = path.removeprefix(f"{elements.ELEMENTS_ROOT}/").partition("/")
+        if elements.ident_of("step", path):
+            loss["steps"] += 1          # no tracker holds one, and nothing prints it
+            continue
         if elements.is_element_path(path):
             continue
         if path.startswith(f"{logs}notes/"):

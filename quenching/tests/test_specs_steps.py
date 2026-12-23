@@ -17,6 +17,8 @@ from quenching.git import slots
 from quenching.specs import contract, elements, steps
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands.migrate import migrate_to_github
+from quenching.specs.parse.deps import schedule
 
 PERSON = {"QUENCHING_AGENT": "0"}
 AGENT = {"QUENCHING_AGENT": "1"}
@@ -261,6 +263,82 @@ class Holding(VerbFixture):
         self.assertEqual((0, "step", "regra", "2027-02-01"),
                          (code, item["kind"], item["step"], item["due"]), said)
         self.assertIn(f"spec {one}", item["reason"])
+
+
+def _doc(title: str, **frontmatter) -> dict:
+    return {"phase": "plans", "frontmatter": {"title": title, **frontmatter}}
+
+
+class Schedule(unittest.TestCase):
+    INFOS = {"1": _doc("um", start="2027-01-04", target="2027-01-08"),
+             "2": _doc("dois", start="2027-01-04", target="2027-01-05", dependsOn=["1"])}
+
+    def drawn(self, *items, infos=None) -> dict:
+        infos = infos or self.INFOS
+        waits = {k: [steps.NODE + i["id"] for i in held]
+                 for k, held in steps.by_spec(list(items), lambda ids: {
+                     i: infos.get(i) for i in ids}).items()}
+        found = schedule(infos, None, steps.nodes(list(items)), waits)
+        return {**found, "nodes": {n["id"]: n for n in found["nodes"]}}
+
+    def test_an_open_step_pushes_the_spec_and_enters_the_critical_path(self):
+        late = self.drawn({"id": "s", "name": "Definir", "due": "2027-01-20", "specs": ["1"]})
+        self.assertEqual(["step:s", "1", "2"], late["criticalPath"])
+        self.assertEqual("2027-01-20", late["nodes"]["1"]["earliestStart"])
+        self.assertEqual(("step", "open", True), (late["nodes"]["step:s"]["kind"],
+                         late["nodes"]["step:s"]["step"]["state"], late["nodes"]["step:s"]["critical"]))
+        self.assertEqual(([], ["1"]), (late["nodes"]["1"]["dependsOn"], late["nodes"]["2"]["dependsOn"]))
+        self.assertEqual(["step:s"], late["nodes"]["1"]["afterSteps"])
+
+    def test_a_step_without_a_date_leaves_the_start_unknown_and_a_dropped_one_frees_it(self):
+        item = {"id": "s", "name": "Definir", "specs": ["1"]}
+        self.assertIsNone(self.drawn(item)["nodes"]["1"]["earliestStart"])
+        gone = self.drawn({**item, "due": "2027-01-20", "closed": {**DONE, "outcome": "dropped"}})
+        self.assertEqual("2027-01-04", gone["nodes"]["1"]["earliestStart"])
+        done = self.drawn({**item, "due": "2027-01-05", "closed": DONE})
+        self.assertEqual("2027-01-10", done["nodes"]["1"]["earliestStart"])
+
+    def test_with_no_step_the_answer_is_the_same_as_before(self):
+        self.assertEqual(schedule(self.INFOS), schedule(self.INFOS, None, {}, {}))
+        self.assertFalse([k for n in schedule(self.INFOS)["nodes"] for k in n
+                          if k in ("kind", "step", "afterSteps")])
+
+
+class Views(VerbFixture):
+    def test_a_milestone_and_a_project_show_their_steps_and_the_schedule_names_them(self):
+        one = self.spec("um")
+        self.cli("milestone-set", "m1", "--name", "Marco", "--due", "2027-02-01")
+        self.assertEqual(0, self.cli("milestone", one, "m1")[0])
+        self.cli("project-set", "p1", "--name", "Projeto", "--add-milestones", "m1")
+        self.step("a", "--name", "Definir", "--add", one, "--due", "2027-01-20")
+        self.step("b", "--name", "Homologar", "--add-milestones", "m1")
+        self.step("c", "--name", "Combinar o início", "--add-projects", "p1")
+        self.step("d", "--name", "Outra coisa", "--add", self.spec("dois"))
+        for argv, kind, ids in ((("milestones", "m1"), "milestoneDetail", ["a", "b"]),
+                                (("projects", "p1"), "projectDetail", ["a", "b", "c"])):
+            code, said = self.fresh(*argv, "--contract", "management/v1")
+            self.assertEqual((0, []), (code, contract.validate(said, kind)), said)
+            self.assertEqual(ids, [s["id"] for s in said["steps"]])
+        code, said = self.fresh("schedule")
+        self.assertEqual((0, {"step:a", "step:b", "step:c", "step:d"}),
+                         (code, {n["id"] for n in said["nodes"] if n.get("kind") == "step"}))
+        self.assertEqual("step:a", said["criticalPath"][0])
+
+    def test_the_doctor_names_a_step_whose_link_is_gone(self):
+        one = self.spec("um")
+        self.step("a", "--name", "Definir", "--add", one)
+
+        def broken(current, specs):
+            return {**current, "specs": [one, "999"], "milestones": ["sumiu"]}, None
+        GitBackend(self.path).update_element("step", "a", broken)
+        findings = [f for f in self.fresh("doctor")[1]["findings"] if f["code"].startswith("sp-step")]
+        self.assertEqual(["sp-step-unknown-link"], [f["code"] for f in findings], findings)
+        self.assertIn("spec 999, milestone sumiu", findings[0]["message"])
+
+    def test_the_move_to_a_tracker_says_the_steps_it_leaves(self):
+        self.step("a", "--name", "Definir", "--add", self.spec("um"))
+        report = migrate_to_github(GitBackend(self.path), MemoryBackend(), write=False)
+        self.assertEqual(1, report["loss"]["steps"], report)
 
 
 if __name__ == "__main__":

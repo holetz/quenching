@@ -121,6 +121,20 @@ def holding(items: list[dict]) -> list[dict]:
     return [item for item in items if state_of(item) in HOLDING]
 
 
+def nodes(items: list[dict]) -> dict[str, dict]:
+    """The steps as documents `parse.deps.schedule` reads, by node id: an open one ends on its due,
+    a done one on the day it was closed, and a dropped one, as a dropped spec, fixes no date."""
+    out = {}
+    for item in items:
+        row = brief(item)
+        day = {"end": row.get("date")} if row["state"] == "done" else {}
+        out[NODE + item["id"]] = {
+            "phase": "plans" if row["state"] in HOLDING else "archive", "step": row,
+            "frontmatter": {"title": row["name"], "target": row["due"], **day,
+                            "outcome": "done" if row["state"] == "done" else "abandoned"}}
+    return out
+
+
 def of_scope(items: list[dict], specs, milestones=(), projects=()) -> list[dict]:
     """The steps of a milestone or a project: linked to it, to one of its milestones or to a spec
     of its scope."""

@@ -293,6 +293,7 @@
       "description": "One milestone and the specs that deliver it (`cq specs milestones <id>`, spec 753).",
       "required": ["schema", "version", "kind", "ok", "milestone", "count", "specs"],
       "properties": {
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when a human step is linked to the milestone, to one of its specs: open ones first, each with the `specs`, `milestones` and `projects` it holds (spec 2889)"},
         "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
@@ -877,6 +878,7 @@
       "description": "One project and every spec its links reach (`cq specs projects <id>`, spec 2788).",
       "required": ["schema", "version", "kind", "ok", "project", "specs", "totals"],
       "properties": {
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when a human step is linked to the project, to one of its milestones or specs: open ones first, each with the `specs`, `milestones` and `projects` it holds (spec 2889)"},
         "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
