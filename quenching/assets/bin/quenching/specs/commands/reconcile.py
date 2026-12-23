@@ -59,14 +59,21 @@ def _release_path(root: str, path: str, base: str | None, remote: str,
         os.chdir(root)
         with contextlib.redirect_stdout(buf):
             slots.release(ns)
+    except GitFlowRefusal as exc:  # no base to release at: said on the row, never raised
+        return {"path": path, "released": False, "message": exc.err["message"]}
     finally:
         os.chdir(cwd)
     try:
         got = json.loads(buf.getvalue())
     except ValueError:
         got = {"released": False, "message": buf.getvalue().strip()}
-    return {"path": path, "released": bool(got.get("released")),
-            "message": got.get("message", "")}
+    released = bool(got.get("released"))
+    row = {"path": path, "released": released, "message": got.get("message", "")}
+    if not released:
+        row["message"] = row["message"] or "release answered without a reason"
+        if got.get("code"):
+            row["code"] = got["code"]
+    return row
 
 
 def _release_archived_holders(backend, root: str, remote: str, write: bool) -> dict:
@@ -255,6 +262,9 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     for row in rows:
         human += (f"\n  {row['action']:<13} {row['id']}  {row['title']}  "
                   f"({row['why'] or row['reason']})")
+        if slot := row.get("slot"):
+            human += (f"\n    slot released: {slot['path']}" if slot["released"] else
+                      f"\n    slot not released: {slot['message']}")
     for lease in leases["released"]:
         human += f"\n  {lease['action']:<13} claim {lease['spec']}" + \
             (f"  ({lease['why']})" if lease["why"] else "")
