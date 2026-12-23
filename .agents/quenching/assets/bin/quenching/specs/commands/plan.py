@@ -208,13 +208,28 @@ def cmd_place(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, refusal["code"],
                            f"spec {specs[0]}: {refusal['message']}", spec=int(specs[0]),
                            given=project)
+    def declared(specs: dict, held: set[str]) -> None:
+        # Runs on every attempt: another clone may have removed a milestone meanwhile.
+        listed = specs.get("milestones")
+        listed = cfg["fileDeclared"].get("milestones") if listed is None else listed
+        now = held | {str(e.get("id", "")).strip()
+                      for e in (listed if isinstance(listed, list) else []) if isinstance(e, dict)}
+        for row in rows:
+            for milestone in row["milestones"]:
+                if milestone not in now:
+                    left = {**cfg, "milestones": [m for m in cfg["milestones"] if m["id"] in now]}
+                    refusal = unknown("milestone", milestone, left)
+                    raise BackendRefusal({**refusal, "exit": 2, "spec": row["spec"],
+                                          "message": f"spec {row['spec']}: {refusal['message']}; "
+                                                     "nothing was written"})
+
     at = activity.stamp(activity.now_utc())
     changes = {project: project_change(
         backend, cfg, project, {}, given={}, asked={"add": specs},
         composites=composite_ids(backend, specs), why=None, at=at, create=False)
         for project, specs in projects.items()}
     backend.write_batch({r["spec"]: _with_milestones(r["milestones"]) for r in rows}, changes,
-                        f"place {' '.join(str(r['spec']) for r in rows)}")
+                        f"place {' '.join(str(r['spec']) for r in rows)}", check=declared)
     out.emit(args.json, {"ok": True, "count": len(rows), "placed": rows},
              "\n".join([f"placed {len(rows)} spec(s):"]
                        + [f"  {r['spec']} → " + ", ".join(

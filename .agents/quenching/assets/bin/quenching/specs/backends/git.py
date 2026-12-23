@@ -1369,14 +1369,21 @@ class GitBackend(SpecBackend):
 
         self._send_at_once(apply, label, "an element write")
 
-    def write_batch(self, documents: dict, projects: dict, label: str) -> None:
+    def write_batch(self, documents: dict, projects: dict, label: str, check=None) -> None:
         """Write spec documents and project elements in ONE commit sent at once: all of them or
         none.
 
         `documents` is `{open spec id: edit(text) -> text}`; `projects` is `{id: change(element,
         specs)}`, read as `update_element` reads it. Both run again on a lost push, over the
-        newer view, so nothing read before the call is written back over it."""
+        newer view, so nothing read before the call is written back over it. `check(specs,
+        milestones)` gets that view's `specs` namespace and the ids of its readable milestone
+        elements, and refuses what the documents may no longer point at."""
         def apply(snapshot):
+            if check:
+                held = {ident: snapshot[path][1] for path in snapshot
+                        if (ident := elements.ident_of("milestone", path))}
+                check(dict(self._config_document(snapshot).get("specs") or {}),
+                      {i for i, text in held.items() if elements.parse(text, i) is not None})
             index = self._index(snapshot)
             changes: dict[str, str | None] = {}
             for spec_id, edit in documents.items():

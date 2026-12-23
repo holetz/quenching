@@ -876,7 +876,9 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   "p1"}]'` (MCP `specs_write(verb="place")`) adds milestones and projects to several open specs in
   ONE commit sent at once: all of it or nothing, run again over the newer view after a lost push.
   A row that is invalid (unknown or closed spec, unknown milestone or project, no destination, a
-  second row for a spec) refuses the whole batch and names the spec. It only adds, never removes,
+  second row for a spec) refuses the whole batch and names the spec. The milestones and projects are checked again on every
+  attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
+  names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
   is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal (spec 2795)
   uses the same verb.
 - **Read marks belong to the review.** After the person answers, the review marks, with

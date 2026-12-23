@@ -506,6 +506,38 @@ class Place(VerbFixture):
         self.assertEqual((2, "sp-place-closed"), (status, said["code"]), said)
         self.assertEqual(["m1"], self.milestones(self.one))
 
+    def test_a_milestone_removed_while_the_batch_is_sent_refuses_all_of_it(self):
+        other = self.clone("winner")
+        os.makedirs(os.path.join(other, ".agents"), exist_ok=True)
+        with open(os.path.join(other, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git"}, handle)
+        real, won = GitBackend._push, []
+
+        def race(this, lease, commit):
+            if not won:
+                won.append(True)
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                self.assertEqual(0, self.cli("milestone-set", "m2", "--remove", root=other)[0])
+            return real(this, lease, commit)
+
+        with mock.patch.object(GitBackend, "_push", race):
+            status, said = self.place({"spec": self.one, "milestones": ["m1"], "project": "p1"},
+                                      {"spec": self.two, "milestones": ["m2"]})
+        self.assertEqual((2, "sp-unknown-milestone"), (status, said["code"]), said)
+        self.assertIn(f"spec {self.two}", said["message"])
+        self.assertEqual([], self.milestones(self.two))
+        self.assertEqual([], self.shown()["project"].get("specs") or [])
+
+    def test_doctor_names_a_spec_linked_to_a_milestone_that_does_not_exist(self):
+        backend = GitBackend(self.path)
+        info, _ = backend.read_spec(int(self.two))
+        backend.write_spec(info, info["text"].replace("---\n", "---\nmilestones: [gone]\n", 1))
+        code, said = self.fresh("doctor")
+        found = [f for f in said["findings"] if f["code"] == "sp-milestone-unknown"]
+        self.assertEqual([("gone", self.two)], [(f["milestone"], str(f["spec"])) for f in found],
+                         said)
+
     def test_a_refused_push_leaves_neither_half(self):
         with mock.patch.object(GitBackend, "_push", return_value=(1, "fatal: unreachable")):
             status, said = self.place({"spec": self.two, "milestones": ["m1"], "project": "p1"})
