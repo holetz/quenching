@@ -1,14 +1,17 @@
 """The selector assertions that read the real import graph, apart from the rest of its tests.
 
 Any shipped module can change that graph, so `SWEEPS` adds this module to every change under
-`assets/bin/`; it stays light so that costs little.
+`assets/bin/`. Each `select` here reads the whole tree, which is seconds, not milliseconds: what it
+derives from the files is built once per module run and shared by the cases.
 """
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401 — the suite's temp root and git isolation, before any test runs
@@ -21,6 +24,29 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.toolchain import affected  # noqa: E402
+
+
+def _once(function, key):
+    """`function`, computed once per `key`; the tree does not change while this module runs."""
+    seen = {}
+
+    @functools.wraps(function)
+    def cached(*args):
+        found = key(*args)
+        if found not in seen:
+            seen[found] = function(*args)
+        return seen[found]
+
+    return cached
+
+
+def setUpModule() -> None:
+    for name, key in (("_Tests", lambda root: root),  # the parsed tests
+                      ("_edges_of", lambda module, path, known: (module, path)),  # the import graph
+                      ("_source_citations", lambda tree: tree)):
+        patcher = mock.patch.object(affected, name, _once(getattr(affected, name), key))
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 class Selection(unittest.TestCase):
