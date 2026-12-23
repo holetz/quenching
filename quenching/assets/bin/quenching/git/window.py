@@ -215,9 +215,15 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
 
 def risk(root: str, at=None) -> dict | None:
     """The open window as `cq specs context` shows it, None when none is open. Without a declared
-    integration branch or an `origin` no window can exist, and the remote is not read."""
-    if not declared_flow(load_config(root, detect_provider_info=False))[0] or not _has_remote(root):
+    integration branch or an `origin` no window can exist, and the remote is not read; an
+    integration branch that cannot be read is `unreadable`, never no window."""
+    cfg = load_config(root, detect_provider_info=False)
+    integration = declared_flow(cfg)[0]
+    malformed = None if integration else _malformed_flow(cfg)
+    if not (integration or malformed) or not _has_remote(root):
         return None
+    if malformed:
+        return {"status": "unreadable", "message": f"{cfg['path']}: {malformed}"}
     try:
         _sha, window = read(root)
     except WindowError as exc:
