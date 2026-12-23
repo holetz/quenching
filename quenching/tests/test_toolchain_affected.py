@@ -40,12 +40,6 @@ class Selection(unittest.TestCase):
     def selected(self, *paths: str) -> affected.Selection:
         return affected.select(REPO_ROOT, files=list(paths))
 
-    def test_a_mapped_source_selects_its_tests_alone(self):
-        got = self.selected("quenching/assets/bin/quenching/git/audit.py")
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_git.py", got.tests)
-        self.assertNotIn("quenching/tests/test_deploy.py", got.tests)
-
     def test_the_portal_screens_select_the_tests_that_read_them_without_failing_open(self):
         for path in ("quenching/assets/portal/shell/portal.css",
                      "quenching/assets/portal/shell/screens/tarefas.js"):
@@ -64,11 +58,6 @@ class Selection(unittest.TestCase):
                 self.assertFalse(got.complete)
                 self.assertIn("quenching/tests/test_portal_shell.py", got.tests)
                 self.assertIn("quenching/tests/test_portal_server.py", got.tests)
-
-    def test_a_direct_import_adds_a_test_the_rule_does_not_name(self):
-        got = self.selected("quenching/assets/bin/quenching/config/autonomy.py")
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_autonomy_config.py", got.tests)
 
     def test_each_global_file_runs_the_whole_suite(self):
         for path in ("pyproject.toml", "uv.lock", "scripts/toolchain/tmproot.py",
@@ -241,11 +230,6 @@ class IndirectImports(unittest.TestCase):
     """A module reached by a test only through another module still selects that test."""
 
     PKG = "quenching/assets/bin/quenching"
-
-    def test_a_module_imported_by_another_package_selects_the_tests_of_that_package(self):
-        got = affected.select(REPO_ROOT, files=[f"{self.PKG}/session/worktrees.py"])
-        self.assertFalse(got.complete)
-        self.assertIn("quenching/tests/test_git.py", got.tests)
 
     def _tree(self, files: dict[str, str]) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
@@ -462,8 +446,9 @@ class MeasuredHoles(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_reaches(f"{skills}/quenching-{path}", "test_deploy")
 
-    def test_a_bin_change_reaches_the_tree_readers_(self):
-        self.assert_reaches(f"{self.PKG}/mcp/cli.py", "test_config_file_named", "test_deploy_advice")
+    def test_a_bin_change_reaches_the_tree_readers_and_the_real_graph_assertions(self):
+        self.assert_reaches(f"{self.PKG}/mcp/cli.py", "test_config_file_named", "test_deploy_advice",
+                            "test_toolchain_affected_tree")
 
     def test_the_repository_declaration_runs_the_whole_suite(self):
         got = affected.select(REPO_ROOT, files=[".agents/quenching.json"])

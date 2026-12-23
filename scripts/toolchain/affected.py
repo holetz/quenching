@@ -156,7 +156,9 @@ RULES: tuple[Rule, ...] = (
 SWEEPS: tuple[Rule, ...] = (
     Rule(("quenching/assets/bin/",),
          ("test_subprocess_text_encoding", "test_output", "test_suite", "test_config_file_named",
-          "test_deploy_advice")),
+          "test_deploy_advice",
+          # Its assertions read the real import graph, which any shipped module can change.
+          "test_toolchain_affected_tree")),
 )
 
 
