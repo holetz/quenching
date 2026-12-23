@@ -92,8 +92,9 @@ def _covers(names: list[str], path: str) -> bool:
 
 def _stage(top: str, names: list[str], as_json: bool) -> int | None:
     """Stage exactly `names`; a refusal when the index already holds anything else."""
-    # `diff.relative` would hide what is staged outside the directory the call runs in.
-    staged = _listed("diff", "--cached", "--no-relative", "--name-only", "--no-renames", "-z")
+    # `diff.relative` and a submodule's `ignore` setting would hide what is staged.
+    staged = _listed("diff", "--cached", "--no-relative", "--ignore-submodules=none", "--name-only",
+                     "--no-renames", "-z")
     others = [path for path in staged if not _covers(names, path)]
     if others:
         return _refused(as_json, "the index already holds staged paths that --path does not name, "
@@ -161,18 +162,40 @@ def _merge_heads() -> list[str]:
         return []
 
 
+def _read_commit(sha: str) -> tuple[list[str], str] | None:
+    """`(parents, subject)` from the raw object, which no configuration converts. The message is
+    the UTF-8 this verb wrote, whatever `i18n.commitEncoding` labelled it; bytes that are not
+    UTF-8 are read by that label."""
+    done = subprocess.run(["git", "cat-file", "commit", sha], capture_output=True)
+    if done.returncode != 0:
+        return None
+    header, _, message = done.stdout.partition(b"\n\n")
+    fields = [line.partition(b" ") for line in header.split(b"\n")]
+    parents = [value.decode("ascii") for name, _, value in fields if name == b"parent"]
+    encoding = next((value.decode("ascii", "replace") for name, _, value in fields
+                     if name == b"encoding"), "utf-8")
+    try:
+        text = message.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = message.decode(encoding, "replace")
+        except LookupError:
+            text = message.decode("utf-8", "replace")
+    # `%s`: the first paragraph on one line.
+    first = text.lstrip("\n").split("\n\n")[0]
+    return parents, " ".join(line.rstrip() for line in first.split("\n")).rstrip()
+
+
 def _placed_subject(before: tuple[str, str], after: tuple[str, str],
                     merged: list[str]) -> str | None:
     """The subject of the new HEAD when it sits where this call's commit would: the same ref and
     the old HEAD as first parent (every parent, in a merge). None anywhere else."""
-    # Both flags keep user configuration (`log.showSignature`, `i18n.logOutputEncoding`) out.
-    shown = _git("log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%P%x00%s",
-                 after[1])
-    if after[0] != before[0] or shown.returncode != 0:
+    shown = None if after[0] != before[0] else _read_commit(after[1])
+    if shown is None:
         return None
-    parents, _, recorded = shown.stdout.rstrip("\n").partition("\0")
+    parents, recorded = shown
     old = [before[1]] if before[1] else []
-    over = parents.split() == old + merged if merged else parents.split()[:1] == old
+    over = parents == old + merged if merged else parents[:1] == old
     return recorded if over else None
 
 
@@ -437,7 +460,8 @@ def cmd_commit(args) -> int:
                 refused = _stage(top, names, args.json)
                 if refused is not None:
                     return refused
-            if _git("diff", "--cached", "--no-relative", "--quiet").returncode == 0:
+            if _git("diff", "--cached", "--no-relative", "--ignore-submodules=none",
+                    "--quiet").returncode == 0:
                 return _refused(args.json, "nothing is staged; name what to commit with --path, "
                                            "or stage it first")
             attempted = True
@@ -488,7 +512,8 @@ def cmd_commit(args) -> int:
             # Plumbing: no user configuration (signatures, `log.showRoot`) changes its output.
             against = [before[1]] if before[1] else ["--root"]
             payload["paths"] = _listed("diff-tree", "-r", "--no-commit-id", "--name-only",
-                                       "--no-renames", "-z", *against, sha)
+                                       "--no-renames", "--ignore-submodules=none", "-z",
+                                       *against, sha)
         human = f"committed {sha[:7]} — {recorded}"
         if spec is not None:
             return _after_commit(args, spec, payload, human)

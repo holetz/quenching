@@ -401,6 +401,55 @@ class UserConfig(CommitCase):
                                  (code, out.get("reason"), self.task()["state"]), out)
                 self.assertNotIn("sha", out)
 
+    def test_a_commit_encoding_setting_does_not_garble_the_subject(self):
+        git(self.repo, "config", "i18n.commitEncoding", "ISO-8859-1")
+        subject = "plan/1-x: ação"
+        self.write("a.txt")
+        code, out = self.commit("--path", "a.txt", subject=subject)
+        self.assertEqual((0, subject, True), (code, out.get("subject"), out.get("subjectMatches")), out)
+        self.write("b.txt")
+        code, out = self.commit("--path", "b.txt", "--spec", "1", "--task", "1.1", subject=subject)
+        self.assertEqual((0, True, subject), (code, out.get("ticked"), self.task()["subject"]), out)
+
+    def test_a_subject_a_hook_writes_in_the_commit_encoding_is_read_by_it(self):
+        git(self.repo, "config", "i18n.commitEncoding", "ISO-8859-1")
+        self.hook("commit-msg", "printf 'a\\347\\343o\\n' > \"$1\"")
+        self.write("a.txt")
+        code, out = self.commit("--path", "a.txt")
+        self.assertEqual((0, "ação"), (code, out.get("subject")), out)
+
+    def submodule(self, key, value):
+        """A declared submodule with a new commit staged, then the setting that hides it."""
+        inner = os.path.join(self.repo, "sub")
+        git(self.repo, "init", "-q", "sub")
+        identity = ("-c", "user.email=t@e", "-c", "user.name=t", "-c", "commit.gpgsign=false")
+        git(inner, *identity, "commit", "-q", "--allow-empty", "-m", "one")
+        self.write(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n')
+        git(self.repo, "add", ".gitmodules", "sub")
+        git(self.repo, "commit", "-qm", "submodule")
+        git(inner, *identity, "commit", "-q", "--allow-empty", "-m", "two")
+        git(self.repo, "add", "sub")
+        git(self.repo, "config", key, value)
+
+    def test_a_staged_submodule_outside_the_named_paths_is_seen(self):
+        for key in ("diff.ignoreSubmodules", "submodule.sub.ignore"):
+            with self.subTest(key):
+                self.setUp()
+                self.submodule(key, "all")
+                self.write("a.txt")
+                before = self.head()
+                code, out = self.commit("--path", "a.txt")
+                self.assertEqual((2, before), (code, self.head()), out)
+                self.assertIn("sub", out["message"])
+
+    def test_a_named_submodule_is_committed_and_listed(self):
+        for key in ("diff.ignoreSubmodules", "submodule.sub.ignore"):
+            with self.subTest(key):
+                self.setUp()
+                self.submodule(key, "all")
+                code, out = self.commit("--path", "sub")
+                self.assertEqual((0, ["sub"]), (code, out.get("paths")), out)
+
 
 class Tick(CommitCase):
     ARGS = ("--path", "a.txt", "--spec", "1", "--task", "1.1")
