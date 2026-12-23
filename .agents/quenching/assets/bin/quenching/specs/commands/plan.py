@@ -13,14 +13,14 @@ import re
 from quenching.specs import activity
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import SpecBackend
+from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.commands.output import Emitter, display_locator, read_one
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.common.config import config_name
 from quenching.specs.areas import resolve_person
 from quenching.specs.directory import resolve_actor
-from quenching.specs.elements import absorb, revise, valid_id
+from quenching.specs.elements import absorb, declared_problem, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan, unread_milestone)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
@@ -331,7 +331,17 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def write(current: dict | None, specs: dict):
             # Runs again over a newer view after a lost push: everything is read from it.
             listed = specs.get("milestones")
-            listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
+            problem = declared_problem("milestones", listed)
+            if listed is None:     # the list in effect; no list at all is in the planIssues
+                listed = cfg["declaredMilestones"]
+                problem = declared_problem("milestones", listed) if listed else next(
+                    ("`specs.milestones` of the repository file is not a list of objects: it "
+                     "was left as it is" for i in cfg["planIssues"]
+                     if i["code"] == "sp-milestone-malformed"), None)
+            said.pop("declared", None)
+            if problem:
+                said["declared"] = problem
+            listed = listed if isinstance(listed, list) else []
             dropped = [e for e in listed if _is_entry(e, ident)]
             entry = dropped[0] if dropped else None
             without = None if entry is None else \
@@ -367,7 +377,10 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def apply(specs: dict) -> dict:
             # A list the branch does not hold yet is seeded from the one in effect, never emptied.
             listed = specs.get("milestones")
-            listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
+            listed = cfg["declaredMilestones"] if listed is None else listed
+            if not isinstance(listed, list):
+                raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed", "exit": 2,
+                                      "message": declared_problem("milestones", listed)})
             entries = []
             for entry in listed:
                 if not _is_entry(entry, ident):
@@ -381,7 +394,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
 
         backend.update_config(apply)
     if remove:
-        out.emit(args.json, {"ok": True, "removed": ident}, f"milestone {ident}: removed")
+        out.emit(args.json, {"ok": True, "removed": ident,
+                             **({"declared": said["declared"]} if "declared" in said else {})},
+                 f"milestone {ident}: removed")
         return 0
     item = next(m for m in load_config(root)["milestones"] if m["id"] == ident)
     item = {**item, "state": milestone_state(item)}
@@ -389,7 +404,8 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
              "\n".join([_line("milestone", item)]
                        + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
                        + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
-                          for k, v in said.get("discarded", {}).items()]))
+                          for k, v in said.get("discarded", {}).items()]
+                       + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
 
 

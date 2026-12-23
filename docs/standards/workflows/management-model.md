@@ -340,6 +340,13 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   no sign.
   The policy is judged on the writer's machine only: a write left pending without reading it is not
   checked again when it is sent.
+- **A declaration of another shape.** `specs.milestones` (or `specs.okrs`) that is no list of
+  objects is left as it is, never written over: the setter writes the element and says what it found
+  in `declared`, naming the type and never the value. A value that stopped being a list after the
+  read is not replaced by the list read before.
+- **The history of a dropped entry** joins the element's, without repeats and in date order; what in
+  it is no row becomes a row with `field: history` and the value in `from`. It goes into the element
+  and not only into `discarded`, which is the command's answer and is not stored.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 
