@@ -279,6 +279,7 @@ SCOPE = {"team": {"type": "string", "description": "only the specs of this team 
          "assignee": {"type": "string", "description": "only the specs assigned to this person "
                                                        "(id, handle or @me)"}}
 PLAN = {"milestone": {"type": "string", "description": "only this milestone's scope"},
+        "project": {"type": "string", "description": "only this project's scope"},
         "type": {"type": "string", "description": "only this type"}}
 PAGE = {"limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT,
                   "description": f"page size (default {DEFAULT_LIMIT})"},

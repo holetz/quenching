@@ -146,6 +146,9 @@ CATALOG: dict[str, Row] = {
     # Objectives and their key results (spec 2796).
     **_rows("specs", "write", "okr-set"),
     **_rows("specs", "read", "okrs"),
+    # Projects, the store element that links epics, milestones and specs (spec 2788).
+    **_rows("specs", "write", "project-set"),
+    **_rows("specs", "read", "projects"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # Agent time and human attention: reads with no value, fixes or withdraws with one.

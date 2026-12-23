@@ -24,7 +24,8 @@ from quenching.specs.commands.output import Emitter
 
 ENTITIES = ("specList", "specRow", "specStatus", "epic", "person", "team", "area", "iteration",
             "milestone", "event",
-            "keyResult", "okr", "okrList", "okrDetail")
+            "keyResult", "okr", "okrList", "okrDetail",
+            "project", "projectList", "projectDetail")
 
 
 class PublishedSchema(unittest.TestCase):

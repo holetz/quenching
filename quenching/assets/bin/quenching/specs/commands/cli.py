@@ -256,6 +256,7 @@ def _add_read(sub) -> None:
                     help="rows to skip")
     _add_scope_filters(sp)
     sp.add_argument("--milestone", help="only its scope")
+    sp.add_argument("--project", help="only its scope")
     sp.add_argument("--type", help="only this type")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
@@ -406,6 +407,7 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--remove", action="store_true")
 
     _add_okr_set(sub)
+    _add_project_set(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -464,6 +466,28 @@ def _add_okrs(sub) -> None:
     sp = add_json(sub.add_parser("okrs", help="the store's objectives, or one and its key "
                                               "results"))
     sp.add_argument("okr", nargs="?", help="id of one objective")
+    _add_contract(sp)
+
+
+def _add_project_set(sub) -> None:
+    sp = add_json(sub.add_parser("project-set", help="create or edit one project of the store"))
+    sp.add_argument("project")
+    sp.add_argument("--name")
+    sp.add_argument("--goal")
+    sp.add_argument("--owner", help="a person id")
+    sp.add_argument("--state", choices=("active", "paused", "done"))
+    sp.add_argument("--text", help="free text")
+    for flag, what in (("--add", "spec ids to link: epics, features or loose specs"),
+                       ("--remove", "spec ids to unlink"),
+                       ("--add-milestones", "milestone ids to link"),
+                       ("--remove-milestones", "milestone ids to unlink")):
+        sp.add_argument(flag, action="append", help=what + ", comma-separated")
+    sp.add_argument("--why", help="why this change, kept in its history")
+
+
+def _add_projects(sub) -> None:
+    sp = add_json(sub.add_parser("projects", help="the store's projects, or one and its scope"))
+    sp.add_argument("project", nargs="?", help="id of one project")
     _add_contract(sp)
 
 
@@ -702,6 +726,7 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--team", help="only the milestones of this team id")
     _add_contract(sp)
     _add_okrs(sub)
+    _add_projects(sub)
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -709,6 +734,7 @@ def _add_inspection(sub) -> None:
                             ("--owner", "only the specs this person owns (id, handle or @me)"),
                             ("--assignee", "only the specs assigned to this person"),
                             ("--milestone", "only its scope"),
+                            ("--project", "only its scope"),
                             ("--type", "only this type"),
                             ("--service", "only the specs of this class of service")):
         sp.add_argument(flag, help=flag_help)
@@ -722,11 +748,12 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
 
     sp = add_json(sub.add_parser("forecast", help="Monte Carlo over the store's throughput: when "
-                                                  "N items, an epic or a milestone are done, "
+                                                  "N items, an epic, milestone or project are done, "
                                                   "how many by a date, or the dues at risk"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
     sp.add_argument("--milestone", help="its missing stories")
+    sp.add_argument("--project", help="its missing stories")
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
@@ -962,6 +989,8 @@ DISPATCH: dict = _LazyDispatch({
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "okrs": "quenching.specs.commands.okrs:cmd_okrs",
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
+    "projects": "quenching.specs.commands.projects:cmd_projects",
+    "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
