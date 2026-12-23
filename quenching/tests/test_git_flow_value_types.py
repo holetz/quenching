@@ -121,6 +121,14 @@ class Verbs(unittest.TestCase):
                 code, got = self.cq("git", "base")
                 self.assertEqual((code, got["releaseBranch"]), (0, release), got)
 
+    def test_a_blank_promotion_answers_merge(self):
+        for blank in ("", " "):
+            self.declare({**INTEGRATION, "promotion": blank})
+            for argv in (("git", "base"), ("git", "inventory"), ("git", "release", "status")):
+                with self.subTest(blank=blank, verb=argv):
+                    code, got = self.cq(*argv)
+                    self.assertEqual((code, got.get("promotion")), (0, "merge"), got)
+
     def test_reads_unrelated_to_promotion_keep_answering(self):
         self.declare({**INTEGRATION, "promotion": "selectiv"})
         for argv in (("git", "state"), ("git", "stale"), ("git", "conventions"),
