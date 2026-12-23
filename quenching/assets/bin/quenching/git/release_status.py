@@ -15,9 +15,10 @@ leave behind, so any session resumes a release from the answer.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
   member's `released.version` is a tag of the remote; without a spec, nothing on the primary follows
   its last version tag. The provider is asked too: on GitHub a release `gh` does not show, or cannot
-  answer for, is not published (spec 2891). A tag of the local primary tip the remote lacks is
-  `unpushed`. Without a spec, a tagged tip still waiting for its push, release or back-merge is
-  `next`, whatever the integration branch received since.
+  answer for, is not published (spec 2891). A local version tag the remote lacks is `unpushed`.
+  Without a spec, a release waiting for its push or back-merge is `next` whatever the integration
+  branch received since; one the provider lacks is `next` only while there is nothing new to
+  release.
 * `return` (integration flow): the integration branch holds the primary, the release's window is
   closed and the release spec is archived.
 
@@ -38,7 +39,7 @@ import os
 from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_config,
                                      resolve_promotion)
 from quenching.common.git import _git, _git_run
-from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
+from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
 from quenching.git import window
 from quenching.git.base import branch_flow
 from quenching.git.inventory import TRAILER_RE, InventoryRefusal, build_inventory, undone_in
@@ -101,16 +102,44 @@ def _last_tag(repo: str, release: str, tags: dict[str, str]) -> tuple[str | None
     return None, None
 
 
-def _unpushed_tag(repo: str, primary: str, tags: dict[str, str]) -> str | None:
-    """The annotated version tag on the local primary's tip that the remote lacks."""
-    ref = f"refs/heads/{primary}"
-    if _ask(repo, "rev-parse", "--verify", "--quiet", ref, answers=(0, 1))[0]:
-        return None
-    out = _ask(repo, "for-each-ref", f"--points-at={ref}", "--format=%(objecttype) %(refname:strip=2)",
-               "refs/tags")[1]
-    found = [name for kind, _, name in (line.partition(" ") for line in out.splitlines())
-             if kind == "tag" and VERSION_RE.match(name) and name not in tags]
-    return max(found, default=None)
+def _version_key(tag: str) -> tuple:
+    core, dash, _ = tag.lstrip("v").partition("-")
+    return [int(part) for part in core.split(".")], not dash
+
+
+def _unpushed_tag(repo: str, release: str, tags: dict[str, str]) -> str | None:
+    """A local annotated version tag the remote lacks, whatever the local primary points at now:
+    one the remote primary does not contain, or one newer than every tag of the remote."""
+    listed = ("for-each-ref", "--format=%(objecttype) %(refname:strip=2)", "refs/tags")
+    newest = max(map(_version_key, tags), default=None)
+    ahead = set(_ask(repo, *listed, f"--no-merged={release}")[1].splitlines())
+    found = [name for line in _ask(repo, *listed)[1].splitlines()
+             for kind, _, name in [line.partition(" ")]
+             if kind == "tag" and VERSION_RE.match(name) and name not in tags
+             and (line in ahead or newest is None or _version_key(name) > newest)]
+    return max(found, key=_version_key, default=None)
+
+
+def _way_out(repo: str, remote: str, primary: str, tag: str) -> dict:
+    """`push`, the line that sends `tag`, only where the push takes it: on the tip of the local
+    primary, with nothing on the remote's it lacks. Else `blocked`, naming what a person decides."""
+    release, ref = f"{remote}/{primary}", f"refs/heads/{primary}"
+    code, tip = _ask(repo, "rev-parse", "--verify", "--quiet", ref, answers=(0, 1))
+    tagged = _ask(repo, "rev-parse", f"refs/tags/{tag}^{{commit}}")[1].strip()
+    current = not code and _contained(repo, release, ref)
+    if current and tip.strip() == tagged:
+        line = person_push(repo, primary, tag, remote)
+        return {"push": line} if line else {"blocked": no_primary_checkout(primary)}
+    said = [f"the push of {tag} would refuse"]
+    if not current:
+        said.append(f"bring {release} into {primary} first")
+    again = person_push(repo, primary, tag, "origin", "tag") or no_primary_checkout(primary)
+    said.append(f"then a person decides about the tag, which no flow moves or deletes: "
+                f"`{shell_line(['git', '-C', repo, 'tag', '-d', tag])}` and `{again}`, or drop this version")
+    if _contained(repo, tagged, release):
+        said.append(f"its commit is on {release} already, so a person may also send it as it is: "
+                    f"`{shell_line(['git', '-C', repo, 'push', remote, tag])}`")
+    return {"blocked": "; ".join(said)}
 
 
 def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag: str | None,
@@ -124,11 +153,9 @@ def _publication(repo: str, remote: str, primary: str, tags: dict[str, str], tag
             seen.update(pending=version, **({"reason": reason} if reason else {}))
             ok = False
             break
-    local = _unpushed_tag(repo, primary, tags)
+    local = _unpushed_tag(repo, f"{remote}/{primary}", tags)
     if local:
-        line = person_push(repo, primary, local, remote)
-        seen.update(unpushed=local, **({"push": line} if line
-                                       else {"blocked": no_primary_checkout(primary)}))
+        seen.update(unpushed=local, **_way_out(repo, remote, primary, local))
         ok = False
     return ok, seen
 
@@ -291,6 +318,9 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
         settled, found = _publication(repo, remote, flow["releaseBranch"], tags, tag,
                                       sorted(set(versions)) if published and conductor else [])
         published, seen = published and settled, seen | found
+        if "pending" in seen and tag:   # unreleased work: the old release is asked about, not waited for
+            seen["newCommits"] = int(_ask(repo, "rev-list", "--count", "--no-merges", "--cherry-pick",
+                                          "--right-only", f"{tags[tag]}...{base}")[1])
     signals["publish"] = (published, seen)
 
     held = holder == str(conductor["info"]["id"]) if conductor else holder is not None
@@ -339,7 +369,8 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     pending = next((s["name"] for s in stages if s["enabled"] and not s["done"]), None)
     pub = signals["publish"][1]
     if not conductor:   # a release under way comes before what reached the integration branch since
-        if "unpushed" in pub or (pub["commitsAfter"] == 0 and "pending" in pub):
+        if "unpushed" in pub or (pub["commitsAfter"] == 0 and "pending" in pub
+                                 and not pub.get("newCommits")):
             pending = "publish"
         elif (flow["flow"] == "integration" and pub["commitsAfter"] == 0
               and not signals["return"][1]["contained"]):

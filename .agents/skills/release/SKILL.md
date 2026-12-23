@@ -50,19 +50,19 @@ why.
 ( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq git release status --json )
 ```
 Read the `publish` signal before counting merges; `<version>` below is its value:
-`unpushed` → step 4 at **the person pushes**, with `push` as the command (`blocked` → report it);
-`commitsAfter` 0 with `pending` → step 4b (run `cq specs push` first); `next: return` → step 5. A
-`pending` behind newer commits is reported and offered to step 4b. Otherwise go to step 2.
+`unpushed` → step 4's push, in `push`'s checkout (`blocked` → report it);
+`newCommits` 0 with `pending` → step 4b (run `cq specs push` first). A `pending` with `newCommits` is
+named (`unknown`, with `reason`) and step 4b offered; then, either way, `next: return` → step 5, and
+step 2.
 **Done when:** the pending step is chosen, or there is none.
 
 ### 2. Read what accumulated, and ask "release or habit?" at exactly one
 ```bash
 git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
 git -C <primary checkout from step 1> describe --tags --abbrev=0 origin/<releaseBranch>
-git -C <primary checkout from step 1> log --oneline --merges <last-tag>..origin/<base>
+git -C <primary checkout from step 1> log --oneline --merges <last-tag>..origin/<base> --invert-grep --grep='^Merge pull request #[0-9]* from [^/]*/<releaseBranch>$'
 ```
-The third lists every spec PR merged into the integration branch since that tag, counted where
-specs land (`develop`): on `main` a promote is one merge whatever it carries. Under the trunk flow `<base>` is the
+The third lists the spec PRs merged into `develop` since that tag, the back-merge left out. Under the trunk flow `<base>` is the
 primary and the count reads as before. **No tag yet** → the range is the
 whole history; treat the count as "since the beginning". **Zero** → nothing to publish; report that
 and stop. **Exactly one** → ask, once, on a decision sheet ([specs-develop/questions.md](/quenching/references/specs-develop/questions.md) §1; A habit-stop recommended, B release): "the primary branch carries one PR

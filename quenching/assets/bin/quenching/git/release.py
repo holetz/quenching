@@ -167,9 +167,9 @@ def _primary_checkout(repo: str, primary: str) -> str | None:
     return None
 
 
-def person_push(repo: str, primary: str, version: str, remote: str) -> str | None:
-    """The line a person pastes, from any directory, to send the release: None when no checkout
-    is on `primary`, where the push would only be refused."""
+def person_push(repo: str, primary: str, version: str, remote: str, action: str = "push") -> str | None:
+    """The line a person pastes, from any directory, to send the release (or to `tag` it again):
+    None when no checkout is on `primary`, where either would only be refused."""
     checkout = _primary_checkout(repo, primary)
     if checkout is None:
         return None
@@ -178,7 +178,7 @@ def person_push(repo: str, primary: str, version: str, remote: str) -> str | Non
     running = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cq")
     cq = next((path for path in own if os.path.isfile(path)), running)
     enter = ["cd", "/d", checkout] if os.name == "nt" else ["cd", checkout]
-    push = [sys.executable, cq, "git", "release", "push", version,
+    push = [sys.executable, cq, "git", "release", action, version,
             *([] if remote == "origin" else ["--remote", remote])]
     return f"{shell_line(enter)} && {shell_line(push)}"
 

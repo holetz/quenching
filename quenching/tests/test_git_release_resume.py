@@ -148,9 +148,9 @@ class TheWholeWay(unittest.TestCase):
         self.flow.spec("plan/8-b", {"b.txt": "b\n"})   # the integration branch moves on
         pushed = self.cq("release", "status")
         seen = self.publish_signal(pushed)
-        self.assertEqual(("publish", "missing", "1.1.0", 0),
+        self.assertEqual(("return", "missing", "1.1.0", 1),
                          (pushed["next"], seen.get("release"), seen.get("pending"),
-                          seen["commitsAfter"]), pushed)
+                          seen.get("newCommits")), pushed)
 
         self.assertEqual("create", self.cq("release", "publish", "1.1.0")["action"])
         published = self.cq("release", "status")
@@ -216,6 +216,88 @@ class TheProviderIsAsked(status.Release):
         seen = self.signal(payload, "publish")
         self.assertEqual(("publish", "missing", "1.0.0"),
                          (payload["next"], seen.get("release"), seen.get("pending")))
+
+
+class AnOldReleaseNeverHoldsTheNewOne(status.Release):
+    """1.0.0 is out and back in develop, yet the provider does not show its release."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(status.INTEGRATION)
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        git(self.repo, "tag", "-a", "1.0.0", "-m", "1.0.0", "main")
+        git(self.repo, "push", "-q", "origin", "1.0.0")
+        self.flow.back_merge()
+
+    def answer(self, reply) -> tuple[str | None, dict]:
+        with mock.patch.object(release, "_provider_of", return_value="github"), \
+                mock.patch.object(release, "_gh", lambda *a, stdin=None: reply):
+            payload = self.status()
+        return payload["next"], self.signal(payload, "publish")
+
+    def test_new_work_goes_on_and_the_old_release_is_still_named(self):
+        for reply, state in (((1, "", "release not found"), "missing"), ((1, "", "HTTP 401"), "unknown")):
+            with self.subTest(state=state):
+                after, seen = self.answer(reply)
+                self.assertEqual(("publish", 0), (after, seen.get("newCommits")))
+        self.flow.spec("plan/7-a", {"a.txt": "a\n"})
+        for reply, state in (((1, "", "release not found"), "missing"), ((1, "", "HTTP 401"), "unknown")):
+            with self.subTest(state=state):
+                after, seen = self.answer(reply)
+                self.assertEqual(("promote", state, "1.0.0", 1),
+                                 (after, seen.get("release"), seen.get("pending"), seen.get("newCommits")))
+
+
+class ATagThatStayedBehind(status.Release):
+    """A release tagged here and not on the remote is never lost."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure({"releaseBranch": "main"})
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        git(self.repo, "tag", "-a", "1.9.0", "-m", "1.9.0", "main")
+        git(self.repo, "push", "-q", "origin", "1.9.0")
+        git(self.repo, "checkout", "-q", "main")
+        self.flow.write("bump.txt", "1.10.0\n")
+        self.flow.commit("release: 1.10.0")
+        git(self.repo, "tag", "-a", "1.10.0", "-m", "release: 1.10.0")
+
+    def publish(self) -> tuple[str | None, dict]:
+        payload = self.status()
+        return payload["next"], self.signal(payload, "publish")
+
+    def move_the_remote(self) -> None:
+        other = os.path.join(self.flow.root, "other")
+        git(self.flow.root, "clone", "-q", "-b", "main", self.flow.bare, other)
+        git(other, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q",
+            "--allow-empty", "--no-verify", "-m", "someone else")
+        git(other, "push", "-q", "origin", "main")
+
+    def test_a_remote_that_moved_keeps_the_tag_named_with_the_way_out(self):
+        self.move_the_remote()
+        for merged in (False, True):
+            with self.subTest(merged=merged):
+                if merged:
+                    git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge main", "origin/main")
+                after, seen = self.publish()
+                self.assertEqual(("publish", "1.10.0", None), (after, seen.get("unpushed"), seen.get("push")))
+                self.assertIn("tag -d 1.10.0", seen["blocked"])
+                self.assertIn("git release tag 1.10.0", seen["blocked"])
+                self.assertIn("person", seen["blocked"])
+        self.assertEqual("1.10.0\n1.9.0\n", git(self.repo, "tag", "-l"))   # nothing moved or deleted
+        git(self.repo, "tag", "-d", "1.10.0")
+        git(self.repo, "tag", "-a", "1.10.0", "-m", "release: 1.10.0")
+        self.assertIn("git release push 1.10.0", self.publish()[1].get("push", ""))
+
+    def test_it_is_named_whatever_the_local_primary_points_at(self):
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        self.assertEqual("1.10.0", self.publish()[1].get("unpushed"))
+
+    def test_an_old_leftover_the_remote_history_holds_is_not_a_release_under_way(self):
+        git(self.repo, "tag", "-d", "1.10.0")
+        git(self.repo, "reset", "-q", "--hard", "origin/main")
+        git(self.repo, "tag", "-a", "0.1.0", "-m", "old", "main")
+        self.assertNotIn("unpushed", self.publish()[1])
 
 
 class TheHandedCommand(unittest.TestCase):

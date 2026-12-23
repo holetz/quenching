@@ -46,8 +46,7 @@ that failed included: an empty answer is never read as a stage done. The window 
 whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
 type is refused, never read as the trunk flow: an `integrationBranch` or `releaseBranch` that is not
 text answers `git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
-the git alone answers, and a tagged primary tip still waiting for its push, provider release or
-back-merge is `next`, whatever the integration branch received since.
+the git alone answers; a release awaiting push or back-merge is `next`.
 
 **What reopens a promotion.** `waiting` lists the members with a commit still to reach the primary: a
 reopened spec, a fix, a revert. `reverted` names those with a revert in their history; the flow stops on
@@ -55,10 +54,10 @@ them, because `released.date` on a spec that never reached the primary is a fals
 promotes the spec by hand or takes it out of the release. A copy that came out empty is settled by an
 empty commit with its trailer.
 
-**The publication is asked, never inferred.** On GitHub `publish` is done only when `gh` shows the
-release; `gh` missing or failing is `unknown`, not done. A local tag the remote lacks is `unpushed`
-and carries the command a person runs from any directory. The flow stamps `released.version` after
-the provider answered, so members `unstamped` behind a tag are a publication still pending.
+**The publication is asked, never inferred.** On GitHub `publish` needs `gh` to show the release;
+missing or failing is `unknown`. With `newCommits`, an old one is asked about, not waited for. An
+`unpushed` tag carries the push line or a person's decision: no flow moves or deletes a tag. A tag
+with members `unstamped` is still pending.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
 composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members
