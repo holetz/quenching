@@ -96,7 +96,9 @@ def _units(members: list[dict]) -> dict[str, tuple[str, bool]]:
     for m in members:
         if m.get("release"):
             continue
-        found.update(m.get("stories") or {m["spec"] or m["label"]: (m["state"], m["state"] != "done" and _blocked(m))})
+        below = m.get("stories")
+        found.update({m["spec"] or m["label"]: (m["state"], m["state"] != "done" and _blocked(m))}
+                     if below is None else below)
     return found
 
 
@@ -234,7 +236,12 @@ class Portfolio(Panel):
             under = stories_of.get(m["spec"] or "", ())
             states = {s: "done" if s not in specs else _state(
                 {"status": None, "stage": specs[s].get("stage"), "spec": s}, specs) for s in under}
-            m["stories"] = {s: (state, state == "blocked") for s, state in states.items()}
+            m["stories"] = ({s: (state, state == "blocked") for s, state in states.items() if s not in releases}
+                            if under else None)
+            m["carried"] = {s: state for s, state in states.items() if s in releases}
+        # The releases the epic holds, its own and those of its features: no count takes them, health does.
+        carried = {s: state for m in members for s, state in m["carried"].items()}
+        carried.update({m["spec"]: m["state"] for m in members if m["release"]})
         dated = [spans[m["spec"]] for m in members if m["spec"] and m["spec"] in spans]
         dates = {"start": min(s["start"] for s in dated), "end": max(s["end"] for s in dated)} if dated else None
         segments = _count([state for state, _ in _units(members).values()])
@@ -242,9 +249,10 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] != "done")
         due = _day(summary.get("due"))
-        health = ("late" if late else "risk" if segments["blocked"] else
+        health = ("late" if late else "risk" if segments["blocked"] or "blocked" in carried.values() else
                   "on-time" if due or targets else "undated")
-        return {**base, "segments": segments, "health": health, "due": due or (targets[0] if targets else None),
+        return {**base, "segments": segments, "health": health,
+                "open_releases": sum(1 for state in carried.values() if state != "done"), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
@@ -305,14 +313,14 @@ class Portfolio(Panel):
         inside = members | {spec for spec, listed in composites.items()
                             if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
         stories_of = self._stories_of(composites)
+        releases = self._releases(composites)
         for row in rows:
             own = [m["spec"] for m in row["members"] if m["spec"]]
             below = [s for f in own for s in stories_of.get(f, ())]
-            releases = self._releases(composites)
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
             stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
             row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
-                           "stories": len(stories), "releases": len(releases.intersection(own))}
+                           "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
             row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
@@ -333,7 +341,8 @@ class Portfolio(Panel):
                 else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
-                "stories": len(below) if s.get("level") == "feature" else None,
+                "stories": len(set(below) - releases) if s.get("level") == "feature" else None,
+                "releases": len(releases.intersection(below)),
             })
         people, teams = marcos.people_names(config), marcos.team_names(config)
         for item in (*rows, *loose):

@@ -56,7 +56,7 @@ function EpicGraph({ epic }) {
 
 function Member({ m, plain }) {
   return html`<div class="member" data-member=${m.label}>
-    <span><span class="marco-id"><code>${m.spec || m.label}</code><${TypeTag} id=${m.type_id} name=${m.type} /></span>${m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${m.title}</a>` : html`<strong>${m.title}</strong>`}
+    <span><span class="marco-id"><code>${m.spec || m.label}</code>${m.level === "release" ? html`<${LevelTag} level="release" />` : null}<${TypeTag} id=${m.type_id} name=${m.type} /></span>${m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${m.title}</a>` : html`<strong>${m.title}</strong>`}
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
     <span data-test="member-state"><${StepPill} step=${m.lane} /></span>
     <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done ? "" : "Sem responsável")}</span>
@@ -72,14 +72,15 @@ const range = (a, b) => (a ? (a === b ? dayMonth(a) : `${dayMonth(a)} a ${dayMon
 
 // Uma feature (ou o grupo das stories sem feature) que abre as suas stories.
 function Feature({ id, kicker, title, lane, stories, team, dates, open, selected, onToggle, onPick, onAdd }) {
-  const done = stories.filter((s) => s.done).length;
-  const share = stories.length ? Math.round((done / stories.length) * 100) : 0;
+  const work = stories.filter((s) => s.level !== "release");
+  const done = work.filter((s) => s.done).length;
+  const share = work.length ? Math.round((done / work.length) * 100) : 0;
   return html`<div class=${"wave" + (selected ? " selected" : "")} data-feature=${id}>
       <button type="button" class="fold" aria-expanded=${open} aria-label=${`${open ? "Recolher" : "Abrir"} ${title}`} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       <button type="button" class="wave-pick" aria-pressed=${selected} onClick=${onPick}>
         <span><span class="kicker">${kicker}</span><strong>${title}</strong></span>
         <${StepPill} step=${lane} />
-        <span><${SegBar} parts=${parts(stories)} thin /><span class="sub">${done} de ${plural(stories.length, "story", "stories")} · ${share}%</span></span>
+        <span><${SegBar} parts=${parts(work)} thin /><span class="sub">${done} de ${plural(work.length, "story", "stories")} · ${share}%</span></span>
         <span class="sub">${team ? html`<strong>${team}</strong><br />` : null}${dates}</span></button>
       ${onAdd ? html`<button type="button" class="btn btn-small" onClick=${onAdd}>+ story</button>` : null}</div>
     ${open ? stories.map((s) => html`<${Member} m=${s} key=${s.label} />`) : null}`;
@@ -106,8 +107,8 @@ function Teams({ teams }) {
       <span class="note">stories por time e quem está tocando · a carga de cada pessoa fica no Gantt, visão Carga</span></header>
     <div class="epic-teams">${teams.map((t) => html`<div class=${"epic-team" + (t.busy.length ? " busy" : "")} key=${t.name}>
       <strong>${t.name}${t.lead ? " · lidera" : ""}</strong>
-      <span>${plural(t.total, "story", "stories")} · ${plural(t.done, "concluída", "concluídas")}</span>
-      <span class="team-track"><span style=${{ width: Math.round((t.done / t.total) * 100) + "%" }}></span></span>
+      <span>${plural(t.total, "story", "stories")} · ${plural(t.done, "concluída", "concluídas")}${t.releases ? ` · ${plural(t.releases, "release", "releases")}` : ""}</span>
+      <span class="team-track"><span style=${{ width: (t.total ? Math.round((t.done / t.total) * 100) : 0) + "%" }}></span></span>
       <span class="note">${t.people.join(", ")}</span>
       ${t.busy.map((p) => html`<a href="#/portfolio/gantt">${p.name} está em ${p.epics} épicos nesta semana (limite ${p.limit}) · ver carga</a>`)}</div>`)}</div><//>`;
 }
@@ -165,15 +166,17 @@ export function EpicView({ id, tick }) {
   const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: `FEATURE ${String(n + 1).padStart(2, "0")}`, title: f.title, lane: f.lane, stories: f.stories, team: f.team, dates: range(f.start, f.end), feature: f })),
     ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories), stories: e.loose_stories, team: "", dates: "" }] : [])];
   const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done") || e.features[0];
-  const stories = groups.flatMap((g) => g.stories);
-  const byDue = stories.filter((s) => !s.done).flatMap((s) => s.milestones).filter((m) => m.due).sort((x, y) => x.due.localeCompare(y.due))[0];
+  const listed = groups.flatMap((g) => g.stories);
+  const stories = listed.filter((s) => s.level !== "release");
+  const releases = new Set([...e.releases, ...listed.filter((s) => s.level === "release")].map((s) => s.spec)).size;
+  const byDue = [...listed, ...e.releases].filter((s) => !s.done).flatMap((s) => s.milestones).filter((m) => m.due).sort((x, y) => x.due.localeCompare(y.due))[0];
   const doneFeatures = e.features.filter((f) => f.done).length;
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
       badges=${html`<${Tag} tone="dark" data-test="epic-level">${(LEVEL_WORD[e.level] || "Épico").toUpperCase()}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
         ${health ? html`<${Pill} tone=${health[1]}>${health[0]}<//>` : null}
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="dark">${e.team} lidera<//>` : null}
         ${e.teams.filter((t) => !t.lead).map((t) => html`<${Tag} tone="outline">${t.name}<//>`)}`}
-      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(e.features.length, "feature", "features"), plural(stories.length, "story", "stories"), e.releases.length ? plural(e.releases.length, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
+      lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(e.features.length, "feature", "features"), plural(stories.length, "story", "stories"), releases ? plural(releases, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
       actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${e.writable ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
           <button type="button" class="btn" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>Nova story</button>` : null}
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>

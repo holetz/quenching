@@ -71,10 +71,11 @@ function groupsOf(data, mode, filters) {
   const featureRow = (id) => {
     const f = items[id], own = features.get(id) || [];
     const range = span([...own, f]);
-    const done = own.filter((s) => s.state === "done").length;
+    const work = own.filter((s) => s.level !== "release");
+    const done = work.filter((s) => s.state === "done").length;
     const state = own.length ? stateOf(own) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
-      tasks: own.length ? { done, total: own.length } : f.tasks }, sub: ["Feature", STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
+      tasks: work.length ? { done, total: work.length } : f.tasks }, sub: ["Feature", STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? "Release" : "Story", i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
   const rowsOf = (members) => members.filter((i) => i && i.level !== "epic" && keep(i))
@@ -126,7 +127,7 @@ function alsoText(data, id, here) {
 // ---- carga ------------------------------------------------------------------------------------------------------
 
 function loadRows(data, count, filters) {
-  const items = Object.values(data.items).filter((i) => i.start && i.state !== "done" && i.person && i.level !== "release"
+  const items = Object.values(data.items).filter((i) => i.start && i.state !== "done" && i.person
     && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
   const byTeam = new Map();
   items.forEach((i) => {

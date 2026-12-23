@@ -91,7 +91,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
 const COUNTS = [
   ["waits", (n) => (n === 1 ? "1 decisão espera por você" : `${n} decisões esperam por você`), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", (n) => plural(n, "reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
-  ["blocked", (n) => plural(n, "story bloqueada", "stories bloqueadas"), (c) => c.blocked && c.level !== "release", "specs bloqueadas"],
+  ["blocked", (n) => plural(n, "spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
   ["build", (n) => `${n} em execução`, (c) => c.lane === "build", "specs em execução"],
 ];
 
