@@ -128,6 +128,17 @@ class Undone(unittest.TestCase):
         self.revert(fix)
         self.assertEqual(({}, []), self.read()[:2])
 
+    def test_a_path_git_would_quote_does_not_hide_a_revert(self):
+        names = ["ção.md", 'a "quoted".md', "a\ttab.md"]
+        c = self.flow.spec("plan/103-c", dict.fromkeys(names, "c\n"))
+        self.assertEqual(sorted(names), self.flow.inventory(MERGE)["specs"][-1]["paths"])
+        self.revert(self.promote(), "-m", "1")
+        for message in ("take the release back", 'Revert "part of it"'):
+            with self.subTest(message=message):
+                edited = self.amend(message)
+                self.assertEqual([(edited, ["101", "102", "103"])], self.read()[1])
+        self.assertTrue(c)
+
     def test_a_revert_that_names_no_commit_is_a_doubt(self):
         self.revert(self.promote(), "-m", "1")
         for message in ('Revert "Merge pull request #2 from x/develop"', "take the release back",

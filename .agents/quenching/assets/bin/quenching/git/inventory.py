@@ -39,7 +39,7 @@ import re
 from datetime import datetime, timezone
 
 from quenching.common.config import GitFlowRefusal, load_config, resolve_promotion
-from quenching.common.git import _git, _git_run
+from quenching.common.git import _git, _git_run, path_text
 from quenching.common.output import OK, REFUSAL, emit, emit_err
 from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec
 
@@ -47,6 +47,7 @@ TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 _REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
 _WORK_ITEMS_RE = re.compile(r"Related work items:\s*#(\d+)")
+_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _SAYS_REVERT_RE = re.compile(r"^(revert\b|This reverts )", re.I | re.M)
 _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge commit; "
                   "a commit of one parent is never promoted")
@@ -115,21 +116,29 @@ def _in_clone(repo: str, name: str) -> bool:
 def _commits(repo: str, *revs: str) -> tuple[list[dict], list[str]]:
     """`(non-merge commits, merge shas)` of `revs`, a parent before its child; each commit with its
     paths."""
-    out = _read(repo, "log", "--reverse", "--topo-order", "--name-only",
-                "--format=%x1e%H%x1f%P%x1f%s%x1d", *revs, "--")
+    # `-z`: a path is read as it is, never quoted. Two empty fields, which no path is, open a commit
+    code, out, err = _git_run(repo, "log", "-z", "--reverse", "--topo-order", "--name-only",
+                              "--format=%x00%x00%H%x00%P%x00%s", *revs, "--", raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
+    fields = out.split("\0")
     rows, merges = [], []
-    for record in out.split("\x1e"):
-        if not record.strip():
+    at = 0
+    while at + 4 < len(fields):
+        if fields[at] or fields[at + 1] or not _SHA_RE.fullmatch(fields[at + 2]):
+            at += 1
             continue
-        head, _, names = record.partition("\x1d")
-        fields = head.split("\x1f")
-        if len(fields) < 3 or not fields[0]:
+        sha, parents, subject = fields[at + 2:at + 5]
+        at += 5
+        names = []
+        while at < len(fields) and fields[at]:
+            names.append(path_text(fields[at].lstrip("\n")))
+            at += 1
+        if len(parents.split()) > 1:
+            merges.append(sha)
             continue
-        if len(fields[1].split()) > 1:
-            merges.append(fields[0])
-            continue
-        rows.append({"sha": fields[0], "subject": fields[2],
-                     "paths": [n for n in names.splitlines() if n.strip()]})
+        subject = subject.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+        rows.append({"sha": sha, "subject": subject, "paths": [n for n in names if n]})
     return rows, merges
 
 
@@ -295,14 +304,20 @@ def _history(repo: str, tip: str) -> dict[str, dict]:
 def _changes(repo: str, stdin: str, *argv: str) -> dict[str, set]:
     """Of each commit listed, the `(path, old blob, new blob)` it changes, a merge against its first
     parent."""
-    out = _read(repo, "log", "--no-renames", "--diff-merges=first-parent", "--raw", "--no-abbrev",
-                "--format=%x1e%H", *argv, stdin=stdin)
-    found = {}
-    for record in out.split("\x1e")[1:]:
-        head, _, raw = record.partition("\n")
-        found[head] = {(path, fields[2], fields[3])
-                       for line in raw.split("\n") if line.startswith(":")
-                       for meta, _, path in [line.partition("\t")] for fields in [meta.split()]}
+    code, out, err = _git_run(repo, "log", "-z", "--no-renames", "--diff-merges=first-parent", "--raw",
+                              "--no-abbrev", "--format=%x00%x00%H", *argv, stdin=stdin, raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
+    found: dict[str, set] = {}
+    commit, fields = "", iter(out.split("\0"))
+    for field in fields:
+        meta = field.lstrip("\n")
+        if meta.startswith(":"):
+            _, _, old, new, _ = meta.split()
+            found[commit].add((next(fields), old, new))
+        elif _SHA_RE.fullmatch(meta):
+            commit = meta
+            found[commit] = set()
     return found
 
 
