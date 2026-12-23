@@ -95,6 +95,15 @@ class SpecBackend:
     def remove_artifact(self, spec_id: str | int | None, name: str) -> str:
         raise BackendRefusal(artifact_unsupported(self.name))
 
+    # -- elements (`quenching.specs.elements`; only the git store holds them) -- #
+    def list_elements(self, kind: str) -> tuple[list[dict], list[str]]:
+        """`(elements, unreadable ids)` of one kind."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
+    def update_element(self, kind: str, ident: str, change, sync: bool = True) -> None:
+        """Write one element and the configuration with it, as `change` returns them."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the activity feed (only the git store records one) -------------------- #
     def list_events(self, since: str | None = None,
                     until: str | None = None) -> tuple[list[dict], int]:
@@ -159,6 +168,12 @@ def artifact_owner(spec_id: str | int | None) -> str:
 def artifact_unsupported(backend: str) -> dict:
     return {"code": "sp-artifact-unsupported", "exit": 2,
             "message": f"the '{backend}' backend holds no spec artifacts; only the git store "
+                       "does, and nothing was written"}
+
+
+def elements_unsupported(backend: str) -> dict:
+    return {"code": "sp-element-unsupported", "exit": 2,
+            "message": f"the '{backend}' backend holds no store elements; only the git store "
                        "does, and nothing was written"}
 
 

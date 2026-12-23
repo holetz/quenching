@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772
 maintainer: quenching
 ---
 
@@ -30,8 +30,8 @@ each on:
 | --- | --- | --- |
 | `select` | `shared.git.promotion: selective` | the release spec has members, or one spec was given |
 | `test` | `specs.release.testCost` or `run` | `test-cost.json` exists, `testCost` has `by` and `actual` (only `run` declared: `verdict: pass`), and no member is reopened; or the members are already promoted |
-| `promote` | the integration flow | every member has `released.date`; with no spec, the primary holds the integration branch's content |
-| `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote, or no commit of the primary follows its last version tag |
+| `promote` | the integration flow | every member has `released.date` and none has a commit waiting on the integration branch, reverted there or not; with no spec, the primary holds the integration branch's content |
+| `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote; with no spec, no commit of the primary follows its last version tag |
 | `return` | the integration flow | the integration branch holds the primary, the window of this release is closed and the release spec is archived |
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
@@ -43,9 +43,19 @@ publishes and returns. `test` needs the integration flow and a store that holds 
 is done only when every enabled stage before it is, so the last release's tag never reads as this
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
-whichever remote the release uses. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
+whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
+type is refused (`git-release-config-invalid`), never read as the trunk flow. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers, and what reaches the integration branch after the promote reads as a promote
 still open.
+
+**What reopens a promotion.** `waiting` lists the members with a commit still to reach the primary: a
+reopened spec, a fix, a revert. `reverted` names those with a revert in their history; the flow stops on
+them, because `released.date` on a spec that never reached the primary is a false record. The human
+promotes the spec by hand or takes it out of the release. A copy that came out empty is settled by an
+empty commit with its trailer.
+
+**The version is stamped last.** `released.version` goes on the members only after the provider has the
+release, or has none to offer, so a tag with members `unstamped` is a publication still pending.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
 composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members

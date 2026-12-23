@@ -13,6 +13,8 @@ when it gets its row.
   `external` (leaves the machine: `openWorldHint`, `destructiveHint` where the row says so). The
   class is what a sub-agent grant is given by.
 * Absent pillar: a row whose pillar is not present in this process is not published at all.
+* Error: a `read` is an error only above exit 1 (1 is findings); any other class also on
+  `ok: false`, unless the row's `waits` names the payload's `reason`.
 * Dispatch: in-process, through the `cq` router's own `main`, with the workspace as cwd; a verb
   that declares `--json` answers with its payload, any other with `{ok, exit, text}`.
 """
@@ -65,6 +67,7 @@ class Row(NamedTuple):
     hidden: frozenset = frozenset()   # parser dests the tool never publishes
     open_world: bool = False          # a read row whose verb reads the remote: `openWorldHint`
     source: str | None = None         # the dest the tool requires: the CLI's default is stdin
+    waits: frozenset = frozenset()    # `reason`s of an `ok: false` that only says "not yet"
 
 
 def _rows(pillar: str, cls: str, *paths: str) -> dict[str, Row]:
@@ -88,7 +91,8 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "push", "pr create", "pr record"),
     # `spec` stamps the `merge` record once the PR merged, as the CLI's `--spec` does: the
     # record is not a gated decision (the approval already covers the close-out).
-    "git_pr_merge": Row("git", ("pr", "merge"), "external", True),
+    "git_pr_merge": Row("git", ("pr", "merge"), "external", True,
+                        waits=frozenset({"pending"})),
     "git_worktree_retire": Row("git", ("worktree", "retire"), "write", True),
     "git_prune": Row("git", ("prune",), "external", True),
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
@@ -629,7 +633,9 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
                 "message": err or out.strip() or "the verb answered with no JSON"}, True
     if not isinstance(payload, dict):
         payload = {"ok": code <= 1, "result": payload}
-    return server.guard(payload, hint), code > 1 or payload.get("ok") is False
+    refused = (row.cls != "read" and payload.get("ok") is False
+               and payload.get("reason") not in row.waits)
+    return server.guard(payload, hint), code > 1 or refused
 
 
 class CatalogSurface:

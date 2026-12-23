@@ -57,6 +57,21 @@ class EffectiveConfig(unittest.TestCase):
         self.assertEqual(("user", "make user"), (rows["shared.worktreeSetup"]["source"],
                                                  rows["shared.worktreeSetup"]["value"]))
 
+    def test_a_declared_block_without_a_default_is_listed_leaf_by_leaf(self):
+        self.user.write_text(json.dumps({"shared": {"git": {"releaseBranch": "prod"}}}))
+        self._repo({"shared": {"git": {"integrationBranch": "develop",
+                                       "hotfix": {"preflight": []}},
+                               "workspace": {"vscode": True}}})
+        rows, _ = self._rows()
+        self.assertEqual(("develop", "repository"),
+                         (rows["shared.git.integrationBranch"]["value"],
+                          rows["shared.git.integrationBranch"]["source"]))
+        self.assertEqual(True, rows["shared.workspace.vscode"]["value"])
+        # a catalog stays whole, and the repository block still replaces the user's
+        self.assertEqual({"preflight": []}, rows["shared.git.hotfix"]["value"])
+        self.assertNotIn("shared.git", rows)
+        self.assertNotIn("shared.git.releaseBranch", rows)
+
     def test_user_autonomy_block_is_attributed_to_user(self):
         self.user.write_text(json.dumps({"shared": {"autonomy": {"maxWorkers": 5}}}))
         rows, _ = self._rows()
@@ -126,6 +141,13 @@ class LocalProvenance(EffectiveConfig):
         self.assertEqual("repository", rows["shared.worktreeSetup"]["source"])
         self.assertTrue(any("shared.worktreeSetup" in w for w in payload["warnings"]))
         self.assertIn("local", [layer["name"] for layer in payload["layers"]])
+
+    def test_a_nested_either_key_the_repository_declares_beats_local(self):
+        self._repo({"shared": {"okfValidate": {"warnAsError": True}}})
+        self._local({"shared": {"okfValidate": {"warnAsError": False}}})
+        rows, _ = self._rows()
+        self.assertEqual((True, "repository"), (rows["shared.okfValidate.warnAsError"]["value"],
+                                                rows["shared.okfValidate.warnAsError"]["source"]))
 
 
 if __name__ == "__main__":

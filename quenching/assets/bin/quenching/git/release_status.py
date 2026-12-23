@@ -8,11 +8,12 @@ leave behind, so any session resumes a release from the answer.
 * `test` (`specs.release.testCost` or `run`, under the integration flow, on a store that holds
   artifacts): `test-cost.json`, `testCost.by`, and `testCost.actual` (without a declared
   `testCost`, `verdict: pass`); no member reopened. A release already promoted counts as tested.
-* `promote` (integration flow): every member carries `released.date`; without a spec, the primary
-  holds what the integration branch carries.
+* `promote` (integration flow): every member carries `released.date` and none has a commit waiting on
+  the integration branch, `reverted` there or not; without a spec, the primary holds what the
+  integration branch carries.
 * `publish` (`specs.release.publish`, else `CHANGELOG.md` on the base or the primary): every
-  member's `released.version` is a tag of the remote, or nothing on the primary follows its last
-  version tag.
+  member's `released.version`, stamped once the provider has the release, is a tag of the remote;
+  without a spec, nothing on the primary follows its last version tag.
 * `return` (integration flow): the integration branch holds the primary, the release's window is
   closed and the release spec is archived.
 
@@ -20,9 +21,10 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
-It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives) and the
-store; it writes nothing else. A git call that fails is a refusal, never an answer: an empty output
-read as "no commit after the tag" would call a release over.
+It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives; a clone
+without that remote has none) and the store; it writes nothing else. A branch flow declared with a
+wrong type is refused, never read as the trunk flow. A git call that fails is a refusal, never an
+answer: an empty output read as "no commit after the tag" would call a release over.
 
 Exit 0 ok · 1 the configuration asks for a stage that cannot run (`findings`) · 2 refusal."""
 from __future__ import annotations
@@ -177,23 +179,24 @@ def _enabled(repo: str, remote: str, flow: dict, promotion: str,
 
 
 def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg: dict, flow: dict,
-             config: dict, conductor: dict | None) -> dict[str, tuple[bool, dict]]:
+             config: dict, conductor: dict | None, windowed: bool) -> dict[str, tuple[bool, dict]]:
     """`{stage: (its own signal is there, what was seen)}`, whatever is enabled."""
     heads, tags = refs
     release, base = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
-    opened = window.read(repo)[1] if flow["flow"] == "integration" else None
+    opened = window.read(repo)[1] if windowed and flow["flow"] == "integration" else None
     holder = opened["spec"] if opened else None
     members = conductor["members"] if conductor else []
     ids = [row["spec"] for row in members]
+    inventory = build_inventory(repo, cfg, flow, remote) if members else {"specs": [], "reverted": []}
     pending = {row["spec"]: {c["sha"] for c in row["commits"]}
-               for row in build_inventory(repo, cfg, flow, remote)["specs"]
-               if row["spec"] in ids} if members else {}
+               for row in inventory["specs"] + inventory["reverted"] if row["spec"] in ids}
     branch, missing = _promotion_branch(repo, remote, flow, heads, pending)
 
     signals = {"select": (bool(members), {"members": ids})}
     if members:
-        promoted = all(row["date"] for row in members)
+        promoted = not pending and all(row["date"] for row in members)
         seen = {"branch": branch, "missing": missing, "waiting": sorted(pending),
+                "reverted": [row["spec"] for row in inventory["reverted"] if row["spec"] in pending],
                 "pr": record_of(conductor["info"], "pr").get("url") if conductor["composite"] else None,
                 "unreleased": [row["spec"] for row in members if not row["date"]]}
     else:
@@ -219,7 +222,8 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
 
     tag, after = _last_tag(repo, release, tags)
     versions = [row["version"] for row in members]
-    signals["publish"] = (after == 0 or bool(versions) and all(v in tags for v in versions),
+    published = bool(versions) and all(v in tags for v in versions) if conductor else after == 0
+    signals["publish"] = (published,
                           {"tag": tag, "commitsAfter": after,
                            "unstamped": [row["spec"] for row in members if not row["version"]]})
 
@@ -236,13 +240,18 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     config, error = load_release_stages(repo)
     if config is None:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
-    if remote not in _ask(repo, "remote")[1].split():
+    cfg = load_config(repo, detect_provider_info=False)
+    malformed = window._malformed_flow(cfg)
+    if malformed:
+        raise StatusRefusal("git-release-config-invalid", f"{cfg['path']}: {malformed}",
+                            remedy="fix the declaration; the branch flow cannot be told from it")
+    remotes = _ask(repo, "remote")[1].split()
+    if remote not in remotes:
         raise StatusRefusal("git-release-remote-unknown", f"no remote named {remote!r}")
     refs = _remote_refs(repo, remote)   # before the fetch, so every branch read here is fetched
     code, _out, err = _git_run(repo, "fetch", "--quiet", "--no-tags", "--", remote)
     if code != 0:
         raise StatusRefusal("git-release-fetch-failed", f"could not fetch {remote}: {err.strip()}")
-    cfg = load_config(repo, detect_provider_info=False)
     flow = branch_flow(repo, cfg, remote=remote)
     promotion = resolve_promotion(cfg, flow)
     if not _git(repo, "rev-parse", "--verify", "--quiet",
@@ -252,7 +261,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
                             remedy="declare shared.git.releaseBranch")
     enabled, findings = _enabled(repo, remote, flow, promotion, config)
     conductor = _conductor(repo, spec) if spec else None
-    signals = _signals(repo, remote, refs, cfg, flow, config, conductor)
+    signals = _signals(repo, remote, refs, cfg, flow, config, conductor, window.REMOTE in remotes)
     stages, reached = [], True
     for name, (on, why) in enabled.items():
         own, seen = signals[name]
