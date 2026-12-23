@@ -207,6 +207,8 @@ class GitBackend(SpecBackend):
         self.tracking_ref = f"refs/remotes/{remote}/{branch}"
         self.pending_ref = f"{PENDING_PREFIX}{branch}"
         self._fetched_at: float | None = None
+        self._refused_at: float | None = None   # wall clock of the last fetch that failed
+        self._saw_branch = False                # this process's last fetch or push left a ref
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
         self._parents: dict[str, str | None] = {}
@@ -372,12 +374,14 @@ class GitBackend(SpecBackend):
                 # fetch rereads the ref; a second failure of any kind surfaces below.
                 code, _, err = self._git(*argv)
         self._fetched_at = time.monotonic()
+        self._saw_branch = code == 0
         if code != 0:
             if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
                 self._touch_cache()
                 self.read_refusal = None
                 return None
+            self._refused_at = time.time()
             raise _refusal("sp-git-fetch-failed",
                            f"could not fetch branch '{self.branch}' from '{self.remote}': "
                            f"{err.strip() or code}", remote=self.remote)
@@ -515,6 +519,7 @@ class GitBackend(SpecBackend):
         else:
             ref = None
         # No pushed tip and no answer from the remote: what it declares is unknown.
+        self._lift_refusal()
         unread = bool(self.read_refusal) and ref != self.tracking_ref
         sign = self._remote_sign() if unread else None
         self.never_reached = unread and sign is None
@@ -550,15 +555,33 @@ class GitBackend(SpecBackend):
         body = body[len(COMMIT_PREFIX):] if body.startswith(COMMIT_PREFIX) else body
         return [op.strip() for op in body.split(";") if op.strip()]
 
-    def _cache_fresh(self) -> bool:
+    def _cache_stamp(self) -> float | None:
+        """When a process of this clone last fetched or pushed with success, or None."""
         try:
             with open(self._cache_file, encoding="utf-8") as handle:
                 value = json.load(handle)
         except (OSError, ValueError):
-            return False
-        return (isinstance(value, dict) and value.get("version") == CACHE_VERSION
-                and isinstance(value.get("fetchedAt"), (int, float))
-                and time.time() - value["fetchedAt"] <= FETCH_TTL_S)
+            return None
+        if not isinstance(value, dict) or value.get("version") != CACHE_VERSION:
+            return None
+        stamp = value.get("fetchedAt")
+        return stamp if isinstance(stamp, (int, float)) else None
+
+    def _cache_fresh(self) -> bool:
+        stamp = self._cache_stamp()
+        return stamp is not None and time.time() - stamp <= FETCH_TTL_S
+
+    def _lift_refusal(self, pushed: bool = False) -> None:
+        """Drop a fetch refusal once the remote answered after it: a push of this process
+        (`pushed`), or a fetch or push of any process, which the shared cache records. Reading
+        the local refs proves nothing, and neither does an older cache entry."""
+        if not self.read_refusal or self.read_refusal.get("code") != "sp-git-fetch-failed":
+            return
+        if not pushed:
+            stamp = self._cache_stamp()
+            if stamp is None or self._refused_at is None or stamp <= self._refused_at:
+                return
+        self.read_refusal = None
 
     def _touch_cache(self) -> None:
         try:
@@ -580,6 +603,7 @@ class GitBackend(SpecBackend):
         """`(tip, pending, refusal code)` as they stand, read without the network: it changes
         exactly when a read would answer differently."""
         self._tip_memo = None
+        self._lift_refusal()
         return (*self._heads(), (self.read_refusal or self.element_refusal or {}).get("code"))
 
     def refresh_remote(self) -> None:
@@ -597,6 +621,7 @@ class GitBackend(SpecBackend):
     def read_notice(self) -> dict | None:
         """What to tell a reader while the last store read stands refused, or a ref of the store
         went unread; None otherwise."""
+        self._lift_refusal()
         err = self.read_refusal or self.element_refusal
         if not err:
             unread = self.tip_unread or self.pending_unread
@@ -620,8 +645,8 @@ class GitBackend(SpecBackend):
 
     def _tip(self) -> str | None:
         """The tip a read sees: no fetch while this process fetched or wrote within the TTL or
-        the cache is fresh, and none at all under `QUENCHING_SPECS_NO_FETCH` (the local ref as it
-        stands). The tip is memoized for `TIP_MEMO_S` only, so one read pass resolves it once and
+        the cache is fresh, unless there is no local ref to answer from (`_heads`), and none at
+        all under `QUENCHING_SPECS_NO_FETCH` (the local ref as it stands). The tip is memoized for `TIP_MEMO_S` only, so one read pass resolves it once and
         a long-lived process (the portal) still sees a commit made outside it; any write clears
         the memo so the next read sees the new tip."""
         return self._heads()[0]
@@ -631,17 +656,27 @@ class GitBackend(SpecBackend):
         memo = getattr(self, "_tip_memo", None)
         if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
             return memo[1], memo[2]
-        if not (self._fetched_fresh() or os.environ.get(NO_FETCH_ENV, "") not in ("", "0")
-                or self._cache_fresh() or not self.fetch_on_read):
+        may_fetch = self.fetch_on_read and os.environ.get(NO_FETCH_ENV, "") in ("", "0")
+        own = self._fetched_fresh()
+        cached = may_fetch and not own and self._cache_fresh()
+        if may_fetch and not own and not cached:
             self._fetch(resolve=False)
-        self._seen_pending, self.pending_unread = None, None
-        tip = self._local_tip()
-        pending = self._seen_pending[0] if self._seen_pending else self._pending_for_read()
+        tip, pending = self._local_heads()
+        # With no local ref, a freshness this clone's refs do not bear out is not trusted: the
+        # directory may have been cloned again, and an empty store has no role policy.
+        if may_fetch and tip is None and pending is None and (cached or own and self._saw_branch):
+            self._fetch(resolve=False)
+            tip, pending = self._local_heads()
         # An unanswered read is never memoized: a write inside the window would trust the None.
         self._tip_memo = None if self.pending_unread or self.tip_unread \
             else (time.monotonic(), tip, pending)
         self._memo_own = False
         return tip, pending
+
+    def _local_heads(self) -> tuple[str | None, str | None]:
+        self._seen_pending, self.pending_unread = None, None
+        tip = self._local_tip()
+        return tip, self._seen_pending[0] if self._seen_pending else self._pending_for_read()
 
     # -- the read model -------------------------------------------------------- #
     def _snapshot(self, tip: str | None) -> "_Tree":
@@ -1728,6 +1763,7 @@ class GitBackend(SpecBackend):
                 code, said = self._push(None, commit)
                 history = "appended"
             if code == 0:
+                self._lift_refusal(pushed=True)
                 self._close(pending, commit, tip)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
@@ -1784,6 +1820,7 @@ class GitBackend(SpecBackend):
                                    pushed, observed or "")
             if code == 0:
                 self._fetched_at = time.monotonic()
+                self._saw_branch = True
                 self._touch_cache()
         if sent is None:
             return
@@ -2212,6 +2249,6 @@ def branch_config(root: str) -> dict:
 
 def refused_read(root: str) -> dict | None:
     """The `read_notice` of the repository's store, when this process opened one and a read of it
-    stands refused until a later fetch answers; None otherwise."""
+    stands refused until the remote answers after it (`_lift_refusal`); None otherwise."""
     backend = _STORES.get((os.path.abspath(find_repo_root(root)), ""))
     return backend.read_notice() if backend else None

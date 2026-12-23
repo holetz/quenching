@@ -425,6 +425,99 @@ class NeverRead(GitStoreFixture):
                 self.assertEqual((2, "sp-role-policy-unread"), (code, payload.get("code")), payload)
                 self.assertIn("HEAD has a commit and no reflog", payload["message"])
 
+    def test_a_clone_made_again_at_the_same_path_does_not_trust_the_fetch_cache(self):
+        seed = self.checkout("seed")
+        store = GitBackend(seed)
+        store.create_spec("plans", DOC)
+        store.write_config({"people": PEOPLE,
+                            "rolePolicy": {"mode": "enforce", "actions": {"capture": ["po"]}}})
+        store.push()
+        _sh(seed, "commit", "--quiet", "--allow-empty", "-m", "seed")
+        _sh(seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+        path = os.path.join(self.tmp, "b")
+
+        def clone():
+            shutil.rmtree(path, True)
+            _sh(self.tmp, "clone", "--quiet", "--single-branch", "--branch", "main", self.remote,
+                path)
+            os.makedirs(os.path.join(path, ".agents"))
+            shutil.copy(os.path.join(seed, ".agents", "quenching.json"),
+                        os.path.join(path, ".agents"))
+
+        def forbidden(said):
+            code, payload = said
+            self.assertEqual((2, "sp-role-forbidden"), (code, payload.get("code")), payload)
+
+        clone()
+        forbidden(self.capture(path, "x"))                  # leaves a fresh fetch cache
+        clone()
+        forbidden(self.capture(path, "y"))
+        for name, ask in (("portal", lambda: store_loan.verb(path, ["new", "z"])),
+                          ("own fetch memo", None)):
+            with self.subTest(name):
+                if ask is None:                             # a long-lived process, ref gone
+                    backend = GitBackend(path)
+                    backend.read_config()
+                    _sh(path, "update-ref", "-d", backend.tracking_ref)
+                    backend._tip_memo = None
+                    self.assertIn("rolePolicy", backend.read_config())
+                else:
+                    clone()
+                    forbidden(ask())
+
+    def test_a_fetch_refusal_stands_until_the_remote_answers_after_it(self):
+        path = self.checkout("a")
+        seed = GitBackend(path)
+        seed.create_spec("plans", DOC)
+        seed.push()
+        held = GitBackend(path)                             # the one a long-lived server keeps
+
+        def refused():
+            shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)
+            held._fetched_at = held._tip_memo = None
+            self.refuse_fetches(path)
+            held._touch_cache()                             # older than the refusal below
+            time.sleep(0.01)
+            held.refresh_remote()
+            _sh(path, "config", "--unset", "remote.origin.uploadpack")
+            self.assertIsNotNone(held.read_notice())
+
+        with self.subTest("an older cache entry and a local read prove nothing"):
+            refused()
+            held._tip_memo = None
+            held.read_spec(1)
+            self.assertIsNotNone(held.read_notice())
+            self.assertEqual("sp-git-fetch-failed", held.index_signature()[-1])
+        with self.subTest("another process fetched"):
+            time.sleep(0.01)
+            GitBackend(path).refresh_remote()
+            self.assertIsNone(held.index_signature()[-1])
+            self.assertIsNone(held.read_notice())
+        with self.subTest("its own push"):
+            refused()
+            with mock.patch.object(held, "_touch_cache"):
+                held.create_spec("plans", DOC)
+                held.push()
+            self.assertIsNone(held.read_notice())
+        with self.subTest("a refusal no fetch answers stays"):
+            held.read_refusal = {"code": "sp-git-failed", "message": "an object is missing"}
+            GitBackend(path).refresh_remote()
+            self.assertIsNotNone(held.read_notice())
+
+    def test_reads_with_a_local_ref_and_a_fresh_cache_do_not_fetch(self):
+        path = self.checkout("a")
+        store = GitBackend(path)
+        store.create_spec("plans", DOC)
+        store.push()
+        real, fetches = GitBackend._git, []
+
+        def git(backend, *argv, **kw):
+            fetches.extend(a for a in argv[:1] if a == "fetch")
+            return real(backend, *argv, **kw)
+        with mock.patch.object(GitBackend, "_git", git):
+            GitBackend(path).read_spec(1)
+        self.assertEqual([], fetches)
+
     def test_a_new_repository_and_offline_work_with_a_local_ref_go_on(self):
         path = self.checkout("a")
         code, payload = self.capture(path, "first")          # the remote answers: no store yet
