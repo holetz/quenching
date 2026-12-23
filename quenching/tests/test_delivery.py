@@ -151,8 +151,10 @@ class DeliveryResults(unittest.TestCase):
                     self.assertTrue(job["release"])
                     codes = {finding["code"] for finding in payload["findings"]}
                     self.assertIn("delivery-setup-missing", codes)
-                    if provider != "gitlab":
+                    if provider == "github":
                         self.assertIn("delivery-checkout-missing", codes)
+                    else:
+                        self.assertNotIn("delivery-checkout-missing", codes)
 
     def _job_findings(self, steps: str) -> dict[str, str]:
         payload, _ = self._run({
@@ -408,6 +410,28 @@ class DeliveryResults(unittest.TestCase):
     def test_an_azure_pipeline_of_phases_exposes_its_jobs(self):
         workflow, findings = self._azure("phases:\n- phase: a\n- phase: b\n  dependsOn: a\n")
         self.assertEqual((["a", "b"], []), (workflow["jobs"], findings))
+
+    def test_an_azure_job_checks_out_by_default_and_a_deployment_does_not(self):
+        job = "jobs:\n- job: a\n  steps:\n"
+        deployment = ("jobs:\n- deployment: a\n  strategy:\n    runOnce:\n      deploy:\n"
+                      "        steps:\n")
+        run = "  - script: make\n"
+        deploy = "        - script: make\n"
+        for name, body, missing in (
+                ("job", job + run, False),
+                ("top-level steps", "steps:\n- script: make\n", False),
+                ("none", job + "  - checkout: none\n" + run, True),
+                ("flow none", job + "  - {checkout: 'none'}\n" + run, True),
+                ("another repository", job + "  - checkout: tools\n" + run, True),
+                ("none in a template", job + "  - template: skip.yml\n" + run, True),
+                ("deployment", deployment + deploy, True),
+                ("deployment with self", deployment + "        - checkout: self\n" + deploy, False),
+                ("deployment with self in a template",
+                 deployment + "        - template: own.yml\n" + deploy, False)):
+            with self.subTest(name):
+                _workflow, findings = self._azure(
+                    body, skip="steps:\n- checkout: none\n", own="steps:\n- checkout: self\n")
+                self.assertEqual(missing, "delivery-checkout-missing" in [f[0] for f in findings])
 
     def test_azure_named_jobs_prove_dependency_chain(self):
         payload, code = self._run({

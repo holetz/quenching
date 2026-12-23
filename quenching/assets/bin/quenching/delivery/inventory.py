@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from quenching.common.azure_yaml import UNKNOWN, classify, is_dynamic, line_templates, local_ref
@@ -18,6 +19,8 @@ _LIST = re.compile(r"^\s*-\s*([^\s#]+)")
 _AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment|phase):\s*([^\s#]+)")
 _AZURE_NAME = re.compile(r"""(?:^\s*-\s+|[{,]\s*)["']?(?:stage|job|deployment|phase)["']?\s*:[ \t]*"""
                          r"""((?:\$\{\{.*?\}\}|[^\n,}])*)""", re.M)
+_AZURE_DEPLOYMENT = re.compile(r"^\s*-\s*deployment:")
+_AZURE_CHECKOUT = re.compile(r"""(?:^\s*-\s*|\{\s*)["']?checkout["']?\s*:\s*["']?([\w.\-]+)""")
 _AZURE_STAGE = re.compile(r"^\s*-\s*stage:\s*([^\s#]+)")
 _AZURE_RUNTIME_TASKS = {
     "UsePythonVersion": "python",
@@ -205,6 +208,28 @@ def _azure_runtime_values(lines: list[str]) -> list[str]:
                 if value:
                     runtimes.append(f"{language}:{value}")
     return runtimes
+
+
+def _azure_checkouts(root: Path, relative: str, lines: list[str], seen: set[str]) -> list[str]:
+    """What each `checkout:` step of a job names, the steps of the templates it includes counted."""
+    found = [match.group(1).lower() for line in lines if (match := _AZURE_CHECKOUT.search(line))]
+    for line in lines:
+        for value in line_templates(line):
+            ref = None if is_dynamic(value) else local_ref(relative, value)
+            text = _read(root / ref)[0] if ref and ref not in seen else None
+            if text is not None:
+                seen.add(ref)
+                found += _azure_checkouts(root, ref, text.splitlines(), seen)
+    return found
+
+
+def _azure_has_source(root: Path, relative: str, lines: list[str]) -> bool:
+    """Azure's default: a job with no `checkout` step checks out `self`, a deployment job does not
+    (learn.microsoft.com/azure/devops/pipelines/yaml-schema/steps-checkout)."""
+    checkouts = _azure_checkouts(root, relative, lines, set())
+    if checkouts:
+        return "self" in checkouts
+    return not (lines and _AZURE_DEPLOYMENT.match(lines[0]))
 
 
 def _provider_job_blocks(lines: list[str], kind: str) -> list[tuple[str, list[str]]]:
@@ -406,9 +431,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         downloads=_download_dirs(lines),
         actions=actions,
         checkout=any(action.startswith("actions/checkout@") for action in actions)
-        or kind == "gitlab-ci"
-        or kind == "azure-pipelines" and any(
-            re.match(r"^\s*-\s*checkout:\s*self(?:\s|$)", line) for line in lines),
+        or kind == "gitlab-ci",
         setup=any(re.match(r"^(?:[^/@]+/)?setup-", action) for action in actions)
         or any(_RUSTUP_SETUP.search(command) for command in commands)
         or kind == "gitlab-ci" and any(re.match(r"^\s*(?:image|before_script):", line)
@@ -486,6 +509,10 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
     job_blocks = _provider_job_blocks(lines, kind)
     templates, included, unread = (_azure_included(root, relative, lines)
                                    if kind == "azure-pipelines" else ([], set(), []))
+    details = tuple(_job(block, name, kind) for name, block in job_blocks)
+    if kind == "azure-pipelines":
+        details = tuple(replace(job, checkout=_azure_has_source(root, relative, block))
+                        for job, (_name, block) in zip(details, job_blocks))
     jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
     return Workflow(
         relative,
@@ -495,7 +522,7 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         triggers=_triggers(lines, kind),
         jobs=jobs,
         stages=_list_values(lines, "stages"),
-        job_details=tuple(_job(block, name, kind) for name, block in job_blocks),
+        job_details=details,
         permissions=_values_after(lines, "permissions"),
         permission_grants=_permission_grants(lines),
         included=tuple(sorted(included)),
