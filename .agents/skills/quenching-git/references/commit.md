@@ -65,7 +65,7 @@ git_write(verb="commit", subject=<subject>, root=<worktree>)
 ```
 The verb reports the `sha`, the `subject` git recorded and `subjectMatches`; exit 1 is git refusing
 the commit (a hook, an identity) with HEAD unchanged, or `head-unclear` (HEAD moved some other
-way: a hook replaced the subject, say), exit 2 a blank subject or an empty index.
+way: a reset or a checkout in a hook, say), exit 2 a blank subject or an empty index.
 Execute immediately after the staged-diff and hygiene checks; a resolvable omitted subject does
 not add a confirmation question. The command passes no `paths`, so the existing index is committed
 as it stands — it never stages files, amends history, or bypasses hooks.

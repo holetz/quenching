@@ -102,7 +102,7 @@ is staged.
 | --- | --- | --- |
 | a refusal before the commit | 2 | HEAD, the index and the task as they were |
 | git or a hook rejects the commit | 1 | HEAD and the task as they were; the index put back byte for byte |
-| HEAD moved some other way, or cannot be read (`head-unclear`) | 1 | nothing undone, nothing ticked; the payload says what HEAD was and is and how to look and tick |
+| HEAD moved some other way, or cannot be read (`head-unclear`) | 1 | nothing undone, nothing ticked; the payload says what HEAD was and is and how to look and tick (a rewritten subject under `--spec` carries `sha` and `retry`) |
 | the tick (`tick-failed`) | 1 | the commit; the payload carries `sha`, `subject` and `retry`, which only ticks |
 | anything else that raises (`after-commit-failed`) | 1 | the commit; the message says whether the task was ticked, and `retry` ticks it |
 
@@ -134,8 +134,10 @@ accepted together or alone by the same `task --check`; neither is a replacement 
 Whether the call committed is read from HEAD before and after, never from how `git commit` ended,
 and git runs with no environment or configuration of the call's own. Unmoved: nothing was committed
 and the index goes back. A commit on the same ref, with the old HEAD as first parent (every parent,
-in a merge) and the subject asked for, amended or not, is this call's. Anything else is
-`head-unclear`: a replaced subject, another commit, a reset, a checkout. An interrupt after the
+in a merge) and the subject asked for, amended or not, is this call's. When only the subject differs
+after a `git commit` that succeeded, a hook rewrote it: a call without a task answers `ok` with
+`subjectMatches: false`; with one, the task stays unticked and the message names the call that ticks
+it. Anything else is `head-unclear`: another commit, a reset, a checkout. An interrupt after the
 commit answers as any other failure and exits 130. Known limit: a concurrent commit with the same
 parent and subject cannot be told apart.
 

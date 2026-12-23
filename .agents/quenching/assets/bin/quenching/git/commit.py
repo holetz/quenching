@@ -11,6 +11,9 @@ path outside them. A refusal or a commit git rejects puts the index back as it w
 Whether this call committed is read from HEAD before and after, never from how `git commit` ended:
 unmoved, nothing was committed; moved to a commit on the same ref, over the old HEAD, with the
 subject asked for, that is it; moved any other way (`head-unclear`), nothing is undone or ticked.
+When only the subject differs after a `git commit` that succeeded, a hook rewrote it: a plain call
+answers `ok` with `subjectMatches: false`, a `--spec` call leaves the task unticked and names the
+call that ticks it.
 
 `--spec` with `--task` ticks the task with the recorded subject and sha once the commit exists;
 whatever the tick would refuse is refused before anything is staged.
@@ -156,19 +159,22 @@ def _merge_heads() -> list[str]:
         return []
 
 
-def _is_this_commit(before: tuple[str, str], after: tuple[str, str], merged: list[str],
-                    subject: str) -> bool:
-    """Whether the new HEAD is the commit this call asked for, amended or not: the same ref, the
-    old HEAD as first parent (every parent, in a merge) and the subject asked for."""
+def _placed_subject(before: tuple[str, str], after: tuple[str, str],
+                    merged: list[str]) -> str | None:
+    """The subject of the new HEAD when it sits where this call's commit would: the same ref and
+    the old HEAD as first parent (every parent, in a merge). None anywhere else."""
     shown = _git("log", "-1", "--format=%P%x00%s", after[1])
     if after[0] != before[0] or shown.returncode != 0:
-        return False
+        return None
     parents, _, recorded = shown.stdout.rstrip("\n").partition("\0")
-    wanted = " ".join(subject.split("\n\n")[0].split())
-    if wanted not in " ".join(recorded.split()):     # a hook may add to the subject
-        return False
     old = [before[1]] if before[1] else []
-    return parents.split() == old + merged if merged else parents.split()[:1] == old
+    over = parents.split() == old + merged if merged else parents.split()[:1] == old
+    return recorded if over else None
+
+
+def _asked(subject: str, recorded: str) -> bool:
+    """Whether `recorded` carries the subject asked for; a hook may add to it."""
+    return " ".join(subject.split("\n\n")[0].split()) in " ".join(recorded.split())
 
 
 def _where(head: tuple[str, str] | None) -> str:
@@ -178,9 +184,11 @@ def _where(head: tuple[str, str] | None) -> str:
 
 
 def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, str] | None,
-             done: subprocess.CompletedProcess | None, interrupted: bool) -> int:
+             done: subprocess.CompletedProcess | None, interrupted: bool,
+             changed: str | None = None) -> int:
     """HEAD moved in a way that is not this call's commit, or cannot be read: nothing is undone
-    and nothing is ticked; say what HEAD was and is, and how to look and finish."""
+    and nothing is ticked; say what HEAD was and is, and how to look and finish. `changed` is the
+    subject a hook gave the commit of a `--spec` call, when only that differs."""
     from quenching.common.workspace import CQ
 
     branch = before[0].removeprefix("refs/heads/")
@@ -196,7 +204,13 @@ def _unclear(args, spec: str | None, before: tuple[str, str], after: tuple[str, 
     payload = {"ok": False, "reason": "head-unclear", "inspect": inspect}
     for name, head in (("headBefore", before), ("headAfter", after)):
         payload[name] = None if head is None else {"ref": head[0], "sha": head[1]}
-    if spec is not None:
+    if spec is not None and changed is not None:
+        ident = args.task.strip()
+        payload.update(spec=spec, task=ident, sha=after[1], subject=changed)
+        message = (f"committed {after[1][:7]}, but a hook changed the subject to '{changed}', so "
+                   f"task {ident} is not ticked and nothing was undone. Do not commit again; "
+                   f"tick it with: {_tick_call(payload, spec, ident)}")
+    elif spec is not None:
         ident = args.task.strip()
         call = shell_line([CQ, "specs", "task", spec, "--check", ident,
                            "--subject", args.subject.strip()])
@@ -395,12 +409,18 @@ def cmd_commit(args) -> int:
                       "look in `git reflog`")
         return emit_err(args.json, {"message": f"git commit failed: {detail}", "exit": FINDINGS})
     try:
-        ours = after is not None and _is_this_commit(before, after, merged, subject)
+        recorded = None if after is None else _placed_subject(before, after, merged)
     except KeyboardInterrupt as exc:
         interrupted = exc
-        ours = after is not None and _is_this_commit(before, after, merged, subject)
+        recorded = None if after is None else _placed_subject(before, after, merged)
+    ours = recorded is not None and _asked(subject, recorded)
+    # A hook may rewrite the subject; only a `git commit` that succeeded vouches for that commit.
+    changed = not ours and recorded is not None and done is not None and done.returncode == 0
+    if changed and spec is None:
+        ours = True
     if not ours:
-        return _unclear(args, spec, before, after, done, interrupted is not None)
+        return _unclear(args, spec, before, after, done, interrupted is not None,
+                        recorded if changed else None)
     sha = after[1]
     payload = {"ok": True, "sha": sha, "subject": subject}
     try:

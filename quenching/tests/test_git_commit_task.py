@@ -272,11 +272,37 @@ class Interrupted(CommitCase):
                 self.assertEqual(f"checkout: moving from plan/1-x to {target.split()[-1]}",
                                  self.reflog())
 
-    def test_a_replaced_subject_is_unclear(self):
-        self.hook("commit-msg", 'echo replaced > "$1"')
+    def test_a_rewritten_subject_answers_a_plain_call_as_develop_does(self):
+        self.hook("commit-msg", 'echo "T-1 rewritten" > "$1"')
+        code, out = self.commit(*self.ARGS[:2])
+        self.assertEqual((0, {"ok": True, "sha": self.head(), "subject": "T-1 rewritten",
+                              "subjectMatches": False, "paths": ["a.txt"]}), (code, out))
+
+    def test_a_rewritten_subject_leaves_the_task_and_names_the_call_that_ticks_it(self):
+        self.hook("commit-msg", 'echo "T-1 rewritten" > "$1"')
         code, out = self.commit(*self.ARGS)
-        self.assert_unclear(code, out)
-        self.assertEqual(self.head(), out["headAfter"]["sha"])
+        self.assertEqual((1, "head-unclear", " "), (code, out["reason"], self.task()["state"]), out)
+        self.assertIn("a hook changed the subject", out["message"])
+        self.assertEqual(f".agents/quenching/bin/cq specs task 1 --check 1.1 --subject "
+                         f"'T-1 rewritten' --commit {self.head()}", out["retry"])
+        self.assertIn(out["retry"], out["message"])
+
+    def test_a_failed_git_commit_never_vouches_for_a_rewritten_subject(self):
+        self.hook("pre-commit", f"{self.other_commit()}; exit 1")
+        code, out = self.commit(*self.ARGS[:2])
+        self.assertEqual((1, "head-unclear"), (code, out["reason"]), out)
+
+    def test_a_plain_call_over_another_parent_a_reset_or_a_checkout_stays_unclear(self):
+        self.write("seed.txt", "two\n")
+        git(self.repo, "commit", "-qam", "second")
+        git(self.repo, "branch", "side")
+        for hook in (self.other_commit(), 'git reset -q --soft "HEAD~2"', "git checkout -q side"):
+            with self.subTest(hook):
+                git(self.repo, "checkout", "-qf", "plan/1-x")
+                self.write("a.txt", f"{hook}\n")
+                self.hook("post-commit", hook)
+                code, out = self.commit(*self.ARGS[:2])
+                self.assertEqual((1, "head-unclear"), (code, out["reason"]), out)
 
     def test_a_head_that_cannot_be_read_leaves_the_index_and_says_so(self):
         self.hook("pre-commit", "exit 1")
