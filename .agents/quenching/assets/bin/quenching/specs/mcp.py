@@ -227,14 +227,16 @@ def _section(args: dict) -> list[str]:
 
 def _next(args: dict) -> list[str]:
     epic, spec = _id(args, "epic"), _id(args, "spec")
-    if epic and spec:
-        raise ToolArgs("give `epic` or `spec`, not both")
+    milestone = _text(args, "milestone", False)
+    if sum(x is not None and x != "" for x in (epic, spec, milestone)) > 1:
+        raise ToolArgs("give one of `epic`, `spec` or `milestone`")
     scope = _scope(args)
-    if scope and (epic or spec):
+    if scope and (epic or spec or milestone):
         raise ToolArgs("`team`, `area`, `owner` and `assignee` narrow the front only")
-    if epic:
+    if epic or milestone:
         limit, offset = _page(args)
-        return ["next", "--epic", epic, "--limit", str(limit), "--offset", str(offset),
+        asked = ["--epic", epic] if epic else ["--milestone", milestone]
+        return ["next", *asked, "--limit", str(limit), "--offset", str(offset),
                 *(["--autonomous"] if args.get("autonomous") else [])]
     if spec:
         return ["next", "--spec", spec]
@@ -324,12 +326,13 @@ TOOLS: dict[str, tuple] = {
                  "scope": {"type": "string", "enum": list(SCOPES)}}, ["spec"]), _section, None),
     "specs_next": (
         "The next action of one spec (`spec`, composition-aware: a ready task, else the ready "
-        "members), the member specs of a composite ready to run now (`epic`), or the ranked "
-        "front of every active spec (neither), paged; `team`, `area`, `owner`, `assignee` "
+        "members), the specs of a composite (`epic`) or of a `milestone` ready to run now and "
+        "those left out with why, or the ranked "
+        "front of every active spec (none), paged; `team`, `area`, `owner`, `assignee` "
         "narrow the front to a scope.",
-        _schema({"spec": SPEC, "epic": SPEC, **PAGE, **SCOPE,
+        _schema({"spec": SPEC, "epic": SPEC, "milestone": {"type": "string"}, **PAGE, **SCOPE,
                  "autonomous": {"type": "boolean", "description":
-                                "with `epic`: also the members to develop first (needsDevelop)"}}),
+                                "with `epic`/`milestone`: also the specs below approved"}}),
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",

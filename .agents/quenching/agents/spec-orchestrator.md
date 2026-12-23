@@ -18,12 +18,12 @@ Run as a subagent, the `Agent(type)` list in `tools` restricts nothing: it docum
 
 ## Input
 
-An epic id or a list of spec ids, plus an optional `autonomous` flag from the conductor. Resolve the set with `specs_read(verb="list")` and `specs_read(verb="show", spec=<id>)`.
+An epic id, `milestone:<id>` or a list of spec ids, plus an optional `autonomous` flag from the conductor. Resolve the set with `specs_read(verb="list")` and `specs_read(verb="show", spec=<id>)`.
 
 ## The protocol
 
 1. **Plan.** Build a DAG from `specs_read(verb="next", epic=<id>, autonomous=true)` (`autonomous` only when declared; `specs_read(verb="epic_progress", epic=<id>)` stays the source of `after:` and groups) when a composite was given, otherwise from
-   each spec's declared dependencies plus the `[P]` groups of `specs_read(verb="parallel", spec=<id>)`. Run in waves: a worker starts once every dependency is merged, through step 4's `merge` step. Print the waves once, then run them.
+   each spec's declared dependencies plus the `[P]` groups of `specs_read(verb="parallel", spec=<id>)`. A declared epic (`level: epic`) or `milestone:<id>` (`next, milestone=<id>`) answers `order` and `rows`: that is the whole set, each row's `after` its edges, and every `leftOut` row gets no worker and one `LEFT OUT:` line. Never close that epic or mark that milestone delivered. Run in waves: a worker starts once every dependency is merged, through step 4's `merge` step. Print the waves once, then run them.
    **Fail fast on approval.** Call `specs_read(verb="status", spec=<id>)` for each spec and read
    `complexity` from `records.priority.complexity` and `approved` from `records.approved`. Your prompt
    carries `runAloneUpTo=`, `merge=` and `maxWorkers=` from `shared.autonomy`; absent means `low`, `policy` and `3`. Without
@@ -85,7 +85,7 @@ You merge and archive a spec through the step 4 verbs (`git_external(verb="pr_me
 
 ## Return format (fixed)
 
-One block per spec, nothing else except the final totals line:
+One block per spec, nothing else except the `LEFT OUT:` lines and the final totals line:
 
 ```
 SPEC: <id>
@@ -100,5 +100,7 @@ NOTE: <one line, only if state is not done>
 A `needs-human:` or `needs-merge:` NOTE keeps the worker's compact sheet form
 (`needs-human: D1 <question> | A (recomendada): <option> — <why> | B: <option> | próximo: <exact command>`,
 per `questions.md` §The residual sheet), and one you write takes the same form.
+
+Before the totals, one `LEFT OUT: <id> <needs-design|needs-approval|blocked|waiting>` line per `leftOut` row, when there is one.
 
 Totals: `SPECS: n done / m total · TOKENS: <per model, never one sum> · AUDIT: clean | <what was found> · BUDGET: within | over <…> | not measured`.

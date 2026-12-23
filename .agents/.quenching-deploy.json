@@ -522,6 +522,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/scope.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/scrub.py": "source",
