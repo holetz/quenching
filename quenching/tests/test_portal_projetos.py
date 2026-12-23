@@ -76,6 +76,27 @@ class Screen(ProjectCase):
         self.assertLess(time.monotonic() - started, 10.0)
 
 
+class Abandoned(ProjectCase):
+    def test_a_project_keeps_the_stories_of_an_abandoned_feature_in_their_epic(self):
+        store_loan.verb(self.root, ["section", self.feature, "Outcome", "--write"], "x\n")
+        self.assertTrue(self.cli("promote", self.feature, "--to", "archive", "--outcome", "abandoned", "--force")["ok"])
+        self.assertIn(self.story, {str(s["id"]) for s in self.cli("projects", "programa")["specs"]})
+        items = self.panel.gantt(self.ctx, {"project": "programa"})["items"]
+        self.assertEqual(items[self.story]["features"], [self.feature])
+        self.assertEqual(items[self.feature]["state"], "dropped")
+
+    def test_a_story_moved_to_a_feature_outside_the_project_does_not_come_back_to_the_epic(self):
+        home = self.add(fixture.spec("Novo lar", tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        store_loan.verb(self.root, ["section", self.feature, "Outcome", "--write"], "x\n")
+        self.assertTrue(self.cli("promote", self.feature, "--to", "archive", "--outcome", "abandoned", "--force")["ok"])
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            project = {"id": "programa", "name": "P", "epics": [self.epic], "specs": [self.story]}
+            json.dump({"specs": {**fixture.CONFIG["specs"], "projects": [project]}}, handle)
+        items = self.panel.gantt(self.ctx, {"project": "programa"})["items"]
+        self.assertNotIn(home, items)
+        self.assertEqual(items[self.story]["features"], [home])
+
+
 class Filter(ProjectCase):
     def test_every_listing_narrows_to_the_specs_of_the_project(self):
         scope = {str(s["id"]) for s in self.cli("projects", "solto")["specs"]}

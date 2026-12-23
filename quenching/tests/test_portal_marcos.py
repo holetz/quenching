@@ -371,6 +371,69 @@ class Abandoned(MarcosCase):
         left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
         self.assertEqual(left, totals["remaining"])
 
+    def test_an_abandoned_feature_keeps_its_stories_in_the_milestone(self):
+        live = self.add(spec("Viva"))
+        self.cli("link", "add", self.feature, live)
+        self.close(self.story, "done")
+        self.close(self.feature, "abandoned")
+
+        own = {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]}
+        self.assertFalse({self.story, live} & own, "the abandoned feature's own link brings nothing")
+        self.assertEqual(self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"],
+                         self.cli("milestones", "primeiro")["totals"])
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
+        answer = self.cli("milestones", "primeiro")
+        rows = {str(r["id"]) for r in answer["specs"]}
+        self.assertLessEqual({self.story, live}, rows)
+        self.assertNotIn(self.feature, rows)
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (1, 3))
+
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["lane"], "dropped")
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["trail"][-1]["title"], "Abandonada")
+
+    def test_a_story_moved_to_a_live_feature_leaves_the_abandoned_one(self):
+        home = self.add(spec("Novo lar", tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        self.close(self.feature, "abandoned")
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
+        self.assertNotIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+        data = self.panel.portfolio(self.ctx, {})
+        (row,) = data["rows"]
+        self.assertEqual(sum(row["segments"].values()), 1)
+        self.assertIn(home, {s["id"] for s in data["loose"]})
+        (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+        self.assertEqual(feature["stories"], [])
+
+    def test_a_release_or_an_autopilot_composite_is_no_new_home(self):
+        for title, delivered, closed in (("Release 2026-12-01", True, False), ("Release 2026-12-01", True, True),
+                                         ("Release 2026-12-01", False, False), ("Release 2026-12-01", False, True),
+                                         ("Autopilot 2026-12-01 — rodada 3", False, False)):
+            with self.subTest(title=title, delivered=delivered, closed=closed):
+                self.setUp()
+                lister = self.add(spec(title, tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+                if delivered:
+                    self.close(self.story, "done")
+                if closed:
+                    self.close(lister, "done")
+                self.close(self.feature, "abandoned")
+                self.cli("milestone", self.epic, "--add", "primeiro")
+
+                self.assertIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+                left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
+                self.assertEqual(left, self.cli("milestones", "primeiro")["totals"]["remaining"])
+                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (int(delivered), 2))
+                (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+                self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
+                self.assertIn(self.feature, self.panel.gantt(self.ctx, {})["items"][self.story]["features"])
+
+    def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
+        self.close(self.base, "abandoned")
+        (dep,) = self.tasks.spec(self.ctx, {"id": self.story})["depends_on"]
+        self.assertEqual((dep["id"], dep["lane"]), (self.base, "dropped"))
+
     def test_a_loose_feature_does_not_count_its_abandoned_story(self):
         gone = self.add(spec("Desistida"))
         other = self.add(spec("Solta", tasks=f"\n## Tasks\n\n- [ ] S1 Um — spec: #{gone}\n"))

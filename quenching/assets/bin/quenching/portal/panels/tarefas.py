@@ -22,7 +22,7 @@ from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel
 from quenching.portal.panels import marcos, projetos
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                             abandoned, delivered, partial as unfinished)
+                                             abandoned, delivered, moved, partial as unfinished)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -588,8 +588,10 @@ class Tarefas(Panel):
                      for c in composites.get(str(f["epic"])) or () if c["level"] == "epic"]
             if above:
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
+        gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         return {
-            "lane": lane(status.get("stage"), marked(records)), "trail": self._trail(status, records),
+            "lane": "dropped" if gone else lane(status.get("stage"), marked(records)),
+            "trail": self._trail(status, records, gone),
             "epic": epic, "created": str(status.get("date") or ""),
             "commits": len({c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}),
             "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
@@ -623,7 +625,7 @@ class Tarefas(Panel):
         }
 
     @staticmethod
-    def _trail(status: Mapping[str, Any], records: Mapping[str, Any]) -> list[dict[str, str]]:
+    def _trail(status: Mapping[str, Any], records: Mapping[str, Any], gone: bool) -> list[dict[str, str]]:
         """The steps of one spec, each `done`, `current` or `todo`, with the date its record carries or, on the build,
         the tasks done; an empty note is a date the store does not hold."""
         at = lane(status.get("stage"), marked(records))
@@ -640,7 +642,8 @@ class Tarefas(Panel):
         for name, title in LANES:
             here = order.index(name) - order.index(at)
             state = "done" if here < 0 or at == "done" else "current" if here == 0 else "todo"
-            found.append({"step": name, "title": title, "state": state, "note": notes[name] if here <= 0 else ""})
+            found.append({"step": name, "title": "Abandonada" if gone and name == "done" else title, "state": state,
+                          "note": notes[name] if here <= 0 else ""})
         return found
 
     def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict]) -> dict[str, list[dict]]:
@@ -651,13 +654,17 @@ class Tarefas(Panel):
             return {"depends_on": [], "dependents": []}
         steps = {r["id"]: "blocked" if r["stage"] == "blocked" else r["lane"] for r in rows}
 
-        def row(other: str) -> dict[str, str]:
-            node = nodes.get(other) or {}
-            return {"id": other, "title": str(node.get("title") or ""),
-                    "lane": steps.get(other) or ("done" if node.get("phase") == "archive" else "")}
+        needs = [str(d) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()]
+        waiting = [i for i, n in nodes.items() if spec_id in map(str, n.get("dependsOn") or ())]
+        closed = {i for i in (*needs, *waiting) if (nodes.get(i) or {}).get("phase") == "archive"}
+        everything = self._everything(ctx) if closed else {}
 
-        return {"depends_on": [row(str(d)) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()],
-                "dependents": [row(i) for i, n in nodes.items() if spec_id in map(str, n.get("dependsOn") or ())]}
+        def row(other: str) -> dict[str, str]:
+            done = "dropped" if abandoned(everything.get(other) or {}) else "done"
+            return {"id": other, "title": str((nodes.get(other) or {}).get("title") or ""),
+                    "lane": steps.get(other) or (done if other in closed else "")}
+
+        return {"depends_on": [row(d) for d in needs], "dependents": [row(i) for i in waiting]}
 
     def epics(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """The open declared epics."""
@@ -743,6 +750,8 @@ class Tarefas(Panel):
                                  marcos.team_names(config))
         archived = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
+        composites = self._composites(ctx) or {}
+
         def story(member: dict) -> dict:
             spec = member["spec"]
             row = rows.get(spec) or archived.get(spec) or {}
@@ -775,6 +784,8 @@ class Tarefas(Panel):
                 if item.get("spec") is None:
                     continue
                 child = str(item["spec"])
+                if moved(child, spec, composites, archived):
+                    continue
                 row = rows.get(child) or {}
                 done = item.get("status") == "done"
                 inside.append(story({

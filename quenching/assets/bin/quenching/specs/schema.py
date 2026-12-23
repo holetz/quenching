@@ -36,6 +36,12 @@ def is_done(fm: dict) -> bool:
     return outcome == "done" or (not outcome and bool(fm.get("merge")))
 
 
+def is_abandoned(phase: object, outcome: object) -> bool:
+    """Whether a spec was given up: archived with an `outcome` other than `done`. It leaves every
+    total, of what is done and of what there is to do; the specs it lists keep their own state."""
+    return phase == "archive" and str(outcome or "").strip() not in ("", "done")
+
+
 # The four strategies `/quenching-specs conclude` offers. Two of them create no merge commit, so the
 # record has no subject to name and carries an explicit none instead — a fact about the
 # strategy, not a gap in the record.
