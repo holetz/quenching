@@ -17,9 +17,9 @@ itself; for `abandoned` there is no handoff to make.
 After step 5 no authored content is committed: step 6 writes only the spec store, and this step's own writes are the base merge, a `[fix-preexistente]` commit and the PR.
 
 **First the gate: re-run what the repo's `## Validation` names, at the scope set below, on the WORK BRANCH, before
-merging.** **One closing gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run it, so this is the only run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.
+merging.** Run it from the checkout that carries the work. **One closing gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run it, so this is the only run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.
 
-**A failing check stops the handoff.** Report which check failed and what it printed, leave the branch unmerged, and let the human fix it on the branch; then this command is re-run.
+**A failing check stops the handoff.** Report which check failed and what it printed, leave the branch unmerged, and let the human fix it there; then this command is re-run.
 
 **A red that is not this spec's has its own route**, per `/docs/standards/workflows/task-execution.md`
 §Pre-existing errors: reproduce it in the base worktree (`.quenching/red`, removed before returning).
