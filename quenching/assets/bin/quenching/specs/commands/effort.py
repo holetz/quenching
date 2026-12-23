@@ -12,7 +12,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, scalar_break,
+from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email, scalar_break,
                                           set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
 
@@ -40,13 +40,18 @@ def _pinned_refusal(args, out: Emitter, info: dict, records: list[str]) -> int |
     for name in records:
         held = fm.get(name)
         if effort.pinned(held):
+            by, why = _shown(held.get("by")), _shown(held.get("why"))
             return _refuse(args, out, "sp-effort-pinned",
-                           f"`{name}` was fixed by a person ({held.get('by')}, "
-                           f"{held.get('date')}): {held.get('why')}. An agent does not replace "
-                           f"it; with that person's word in the conversation, pass --by "
-                           f"{effort.SPOKEN_BY}", id=info["id"], record=name,
-                           by=held.get("by"), why=held.get("why"), date=held.get("date"))
+                           f"`{name}` was fixed by a person ({by}, {held.get('date')}): {why}. "
+                           f"An agent does not replace it; with that person's word in the "
+                           f"conversation, pass --by {effort.SPOKEN_BY}", id=info["id"],
+                           record=name, by=by, why=why, date=held.get("date"))
     return None
+
+
+def _shown(value):
+    """A stored text as it is repeated: a value written before the e-mail check may hold one."""
+    return redact_email(value) if isinstance(value, str) else value
 
 
 def _removal(name: str, held: dict, by: str, why: str) -> str:
@@ -54,7 +59,7 @@ def _removal(name: str, held: dict, by: str, why: str) -> str:
     fields = ("minutes",) if name == effort.AGENT_RECORD else effort.PARTS
     value = ", ".join(f"{k} {held.get(k)}" for k in fields)
     return (f"- effort: withdrew `{name}` ({value}; fixed via {held.get('via')} by "
-            f"{held.get('by')} on {held.get('date')}: {held.get('why')}) — by {by} on "
+            f"{_shown(held.get('by'))} on {held.get('date')}: {_shown(held.get('why'))}) — by {by} on "
             f"{iterations.today()}: {why}")
 
 

@@ -242,6 +242,32 @@ class TheVerb(unittest.TestCase):
         self.assertEqual((2, "sp-effort-bad-why"), (code, obj["code"]))
         self.assertEqual(("15", ""), (self.record("humanEffort")["decide"], self.discoveries()))
 
+    def test_an_old_reason_with_an_e_mail_is_not_repeated(self):
+        address = "ana.souza@example.test"
+        old = SPEC.replace("title: One\n", "title: One\nagentEffort: {minutes: 5, via: human, "
+                           f'by: human-in-context, why: "ask {address}", date: 2026-12-01}}\n')
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"], old)
+        with self.as_agent():
+            code, obj = self.effort(agent=9, why="mine")
+        self.assertEqual((2, "sp-effort-pinned", "ask <e-mail>"), (code, obj["code"], obj["why"]))
+        self.assertNotIn(address, json.dumps(obj))
+        self.assertEqual(0, self.effort(clear=True, why="redo")[0])
+        self.assertIn("ask <e-mail>", self.discoveries())
+        self.assertNotIn(address, self.backend.read_specs(["1"])["1"]["text"])
+
+    def test_negative_minutes_answer_the_verbs_code_through_the_cli_and_the_mcp(self):
+        surface = mcp_cli.surface()
+        for flags, code in (({"agent": -5}, "sp-effort-bad-value"),
+                            ({"agent": "-5"}, "sp-effort-bad-value"),
+                            ({"decide": -5, "review": 0, "act": 0}, "sp-effort-bad-band")):
+            with self.subTest(flags=flags):
+                payload, failed = surface.call_tool("specs_write", {
+                    "verb": "effort", "spec": "1", "why": "w", **flags}, self.root, None)
+                self.assertEqual((True, code), (failed, payload["code"]))
+        parser, _ = cli.build_parser()
+        self.assertEqual(-5, parser.parse_args(["effort", "1", "--agent", "-5"]).agent)
+        self.assertIsNone(self.record("agentEffort"))
+
     def test_the_agents_minutes_have_a_ceiling(self):
         code, obj = self.effort(agent=effort.AGENT_MAX + 1, why="w")
         self.assertEqual((2, "sp-effort-bad-value"), (code, obj["code"]))

@@ -49,8 +49,10 @@ def _bounded(low: int, high: int):
 
 
 def _digits(value: str) -> int:
-    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000."""
-    if not (value.isascii() and value.isdigit()):
+    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000. A
+    leading `-` passes: the verb refuses a negative value with its own code."""
+    digits = value.removeprefix("-")
+    if not (digits.isascii() and digits.isdigit()):
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number written in digits")
     return int(value)
 
