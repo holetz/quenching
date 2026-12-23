@@ -98,11 +98,18 @@ copies, which the range no longer lists.
 **A copy in part** (`selective` only; `merge` mode trusts the trailer, whole or not). A trailer proves
 a commit promoted when some copy naming it is **whole**: path by path, it adds and removes all the
 lines the source does. Context and line numbers do not count, more than the source did is not a part
-left out, a `shared.git.generated` path is not compared, one copy of several commits counts their net
-effect, several copies of one commit add up, and an empty commit is a person's declaration. Otherwise
-the commit is in doubt: `doubts[{sha, primary[], paths[]}]` names the copies and the paths left out,
-and nothing promotes it again by itself. The remedy declares it, or a person brings what is missing
-with the same trailer line.
+left out, several copies of one commit add up, and an empty commit is a person's declaration (an empty
+merge is not). One copy of several commits counts their net effect, and only a commit that owns a line
+the copy lacks is in doubt. A path that is the same at both tips has nothing left to promote, and a
+`shared.git.generated` path is not compared: a glob that matches every path hides every part, and the
+inventory says so in `warnings`. Otherwise the commit is in doubt: `doubts[{sha, primary[], paths[]}]`
+names the copies and the paths left out, and nothing promotes it again by itself. The remedy declares
+it, or a person brings what is missing with the same trailer line.
+
+The limits of the comparison: lines are counted, not placed, so the same line added elsewhere counts
+as brought, and so does a copy of several commits that drops a move made by two of them. A part lost
+on both branches, as when a back-merge takes the primary's side over it, is the same at both tips and
+raises nothing.
 
 **A doubt.** Under `selective` an equal patch alone proves nothing. A pending commit is in doubt when a
 primary commit that it does not descend from has the same diff, compared byte for byte, whitespace
@@ -144,7 +151,7 @@ reworded without the word and not an exact inverse is not recognised.
 
 The payload is `{promotion, flow,
 remote, integrationBranch, releaseBranch, range, specs, doubtful, unowned, unownedDoubtful,
-reverted, undone, undoneDoubtful}`; each spec is
+reverted, undone, undoneDoubtful}` (`warnings[{code, message, globs}]` only when there is one); each spec is
 `{spec, identifiedBy, merge, merges[{sha, pr, subject, date}], entered, ageDays, commits[{sha,
 at, subject}], promotedCommits, paths, probableDependencies[{spec, paths}]}`, in entry order; `at` is
 the commit's place in the integration's own order. A probable dependency is another listed spec that
