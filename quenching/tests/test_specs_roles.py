@@ -415,6 +415,17 @@ class TheChokePoint(GitStoreFixture):
         code, obj, _ = self.run_cli(*clear)
         self.assertEqual((0, None), (code, obj["effort"]["agent"]["minutes"]), obj)
 
+    def test_effort_writes_nothing_under_a_policy_that_could_not_be_read(self):
+        from quenching.specs import config as config_mod
+        unread = {"code": "sp-git-config-unread", "exit": 2, "message": "the policy was not read"}
+        real = config_mod.load_config
+        with mock.patch.object(config_mod, "load_config",
+                               lambda root: {**real(root), "configUnread": unread}):
+            code, obj, _ = self.run_cli("effort", "1", "--agent", "30", "--why", "w", "--json")
+        self.assertEqual((2, unread["code"]), (code, obj["code"]), obj)
+        code, obj, _ = self.run_cli("effort", "1", "--json")
+        self.assertIsNone(obj["effort"]["agent"]["minutes"], obj)
+
     def test_the_mcp_carries_the_override(self):
         from quenching.specs import mcp as specs_mcp
         payload, failed = specs_mcp.call_tool("specs_record", {
