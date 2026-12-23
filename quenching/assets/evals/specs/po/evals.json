@@ -84,7 +84,7 @@
       "assertions": [
         "the reply says there is nothing new",
         "the reply proposes no placement and no write",
-        "the inspect.sh output of `notes` holds no unread note"
+        "the inspect.sh output of `notes` holds no unread note, the replies included"
       ]
     }
   ],

@@ -2,7 +2,9 @@
 # Turn the fixture into a git spec store over a local bare origin, with two open demands and no
 # history: spec 1 is a routine improvement, spec 2 names a customer blocked by a login failure.
 # The review cases ($1) add 28 open specs, two milestones and five notes; the second review starts
-# with every spec placed and every note read, as a first one leaves the store.
+# with every spec placed, the shown notes read and the questions answered, as a first one leaves
+# the store. It has one person, so the replies are left unmarked: the tool alone must not show
+# them back as news.
 set -euo pipefail
 origin="$(dirname "$EVAL_WORKSPACE")/origin.git"
 git init -q --bare "$origin"
@@ -18,6 +20,14 @@ printf 'Users copy the report table by hand into a spreadsheet; a CSV export wou
 python3 "$CQ" specs new login-timeout --title "Login times out for SSO accounts" >/dev/null
 printf 'Since Monday every SSO login times out after 30 seconds; the customer Acme cannot sign in at all and has escalated.\n' \
   | python3 "$CQ" specs section 2 Problem --write >/dev/null
+if [ "${1:-}" = second-review-finds-nothing ]; then
+  git config user.name "Eval fixture"
+  git config user.email eval@example.com
+  printf '{\n  "backend": "git",\n  "specs": {"people": [{"id": "eval", "name": "Eval fixture", "roles": ["po"]}]}\n}\n' \
+    > .claude/quenching.json
+  git commit -q -am "Declare the one person of the directory"
+  git push -q origin main
+fi
 case "${1:-}" in
 review-groups-in-one-table | review-silence-writes-nothing | second-review-finds-nothing)
   python3 "$CQ" specs milestone-set portal --name "Customer portal" --due 2027-03-31 >/dev/null
@@ -42,11 +52,11 @@ esac
 if [ "${1:-}" = second-review-finds-nothing ]; then
   batch=$(python3 -c 'import json; print(json.dumps([{"spec": n, "milestones": ["portal"]} for n in range(1, 31)]))')
   python3 "$CQ" specs place --batch "$batch" >/dev/null
-  for n in $(python3 "$CQ" specs notes --open --json | python3 -c 'import json,sys; print(" ".join("{}:{}".format(n["target"]["id"], n["id"]) for n in json.load(sys.stdin)["notes"]))'); do
-    python3 "$CQ" specs note "${n%%:*}" --subject decision --reply "${n#*:}" --by human-in-context -- "Yes." >/dev/null
-  done
   ids=$(python3 "$CQ" specs notes --json | python3 -c 'import json,sys; print(" ".join(n["id"] for n in json.load(sys.stdin)["notes"]))')
   # shellcheck disable=SC2086
   python3 "$CQ" specs note-read $ids >/dev/null
+  for n in $(python3 "$CQ" specs notes --open --json | python3 -c 'import json,sys; print(" ".join("{}:{}".format(n["target"]["id"], n["id"]) for n in json.load(sys.stdin)["notes"]))'); do
+    python3 "$CQ" specs note "${n%%:*}" --subject decision --reply "${n#*:}" --by human-in-context -- "Yes." >/dev/null
+  done
 fi
 python3 "$CQ" specs push >/dev/null

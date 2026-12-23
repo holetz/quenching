@@ -491,7 +491,10 @@ read mark per person.
   bytes that are not UTF-8, a field of the wrong type) is skipped and counted (`skipped`), stays
   in its file and never stops a read or a push.
 - **Reading, per person.** A mark `{id, at, note, reader, agent}` per note and person, in
-  `specs/artifacts/_reads/<clone>.jsonl`. Unread is the absence of a mark, with no cut-off date, so
+  `specs/artifacts/_reads/<clone>.jsonl`. A person's own note, and the answer they gave through
+  `human-in-context`, are never unread for that person; their agent's other notes are, and other
+  people see all of it as news. With no people directory `author` is null and only the mark says
+  so, so the review marks the replies it wrote too. Unread is otherwise the absence of a mark, with no cut-off date, so
   a note pushed late is still new. The reader is the person `resolve_actor` finds in `specs.people`;
   with no people the store has one reader (`store`), and the payload says `single`. With people and
   an unknown identity, reading works and marking is refused (`sp-note-no-reader`). Reading never
@@ -877,7 +880,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal (spec 2795)
   uses the same verb.
 - **Read marks belong to the review.** After the person answers, the review marks, with
-  `note_read`, the ids of the notes it showed and no other; what was put off stays unread. An
+  `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
   open question closes only with the person's literal answer (§Notes).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`

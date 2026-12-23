@@ -99,7 +99,7 @@ def _news(root: str, ctx: dict, infos: list[dict]) -> dict:
     reader, _ = _reader(root, cfg)
     if reader:
         marks = model.read_marks(backend.read_log("reads"), reader)
-        out["unread"] = sum(n["id"] not in marks for n in notes)
+        out["unread"] = sum(model.is_unread(n, marks, reader) for n in notes)
     out["open"] = len(model.open_ids(notes))
     return out
 

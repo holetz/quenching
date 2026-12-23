@@ -229,9 +229,11 @@ it before §Cadence review.
    `specs_write(verb="note", target=…, subject=…, reply=<id>, by="human-in-context", text=…)`. The
    `text` is the person's literal answer from this conversation, on that question; a paraphrase, an
    inference, a default or a silence writes no reply, and an `autonomous` run never writes one.
+   The tool cannot check this: it records the declaration as given, so this rule is what holds it.
 6. **Mark read what was shown**, after the person answered:
-   `specs_write(verb="note_read", ids=[…])`, with the ids of the notes this round showed and no
-   other. What the person put off is left unmarked and returns in the next review. Only this
+   `specs_write(verb="note_read", ids=[…])`, with the ids of the notes this round showed and of the
+   replies it wrote in step 5 (with no people directory nothing else says those are the person's),
+   and no other. What the person put off is left unmarked and returns in the next review. Only this
    playbook marks notes; the mark records `agent: true`.
 
 No answer to the table means nothing is written and nothing is marked.

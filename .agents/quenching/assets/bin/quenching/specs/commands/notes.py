@@ -172,7 +172,7 @@ def cmd_notes(args, root: str, out: Emitter) -> int:
     unanswered = model.open_ids(every)
     wanted = [(kind, value.removeprefix("#")) for kind in model.TARGETS
               if (value := getattr(args, kind, None))]
-    rows = [{**n, "unread": n["id"] not in marks, "open": n["id"] in unanswered}
+    rows = [{**n, "unread": model.is_unread(n, marks, reader), "open": n["id"] in unanswered}
             for n in every
             if (not since or n["at"] >= since)
             and (not args.subject or n["subject"] == args.subject)

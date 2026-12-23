@@ -109,7 +109,7 @@ verb, value), each row refused or left, every `insufficient-history` met, and th
 
 ## Invariants
 
-- The human's OK on the table that shows the write comes first, and a write is a row that table showed; §What is new for you adds two that follow the answer: a reply in the person's words and the read mark of what was shown.
+- The human's OK on the table that shows the write comes first, and a write is a row that table showed; §What is new for you adds two that follow the answer: a reply in the person's words and the read mark of what was shown and replied.
 - Every number comes from a payload of this conversation; `insufficient-history` is said as such.
 - `priority` and `approved` belong to `triage` and `develop`; `execute`, `conclude`, a push and a merge are other flows'.
 - A write carries no e-mail and no override the human did not state.

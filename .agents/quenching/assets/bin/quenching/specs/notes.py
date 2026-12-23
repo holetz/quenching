@@ -2,7 +2,8 @@
 
 A note is `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`; `target` is
 `{kind: spec|milestone|project, id}`. A read mark is `{id, at, note, reader, agent}`: a note is unread
-for a reader who has no mark of it, so a note that arrives late is still new. Both are lines of
+for a reader who has no mark of it, so a note that arrives late is still new; their own note, or
+their answer given in the chat, is never unread for them (`is_unread`). Both are lines of
 the store's append-only logs (`GitBackend.append_log`); a note is never edited or deleted.
 
 A `question` or a `decision` stays open until a person replies to it, and that reply is not itself
@@ -109,6 +110,14 @@ def open_ids(notes: list[dict]) -> set[str]:
     held = answered(notes)
     return {n["id"] for n in notes
             if n["subject"] in ASKS and n["id"] not in held and not _answers(n)}
+
+
+def is_unread(note: dict, marks: set[str], reader: str | None) -> bool:
+    """News to `reader`: no mark of theirs, and not their own word. Their agent's notes are news
+    unless they carry the person's answer."""
+    own = reader is not None and note.get("author") == reader \
+        and (not note.get("agent") or note.get("by") == SPOKEN_BY)
+    return note["id"] not in marks and not own
 
 
 def is_target(note: dict, kind: str, ident: str) -> bool:

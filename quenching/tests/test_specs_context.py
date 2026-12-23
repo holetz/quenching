@@ -201,6 +201,8 @@ class TheVerb(Fixture):
         type(self.backend).read_log = lambda _, kind: ["\n".join(notes if kind == "notes"
                                                                   else reads)]
         self.addCleanup(delattr, type(self.backend), "read_log")
+        own = {**json.loads(notes[1]), "id": "n2", "author": "ana", "agent": False}
+        notes.append(json.dumps(own))            # the reader's own word is no news
         obj = self.call()[1]
         self.assertEqual({"unplaced": 3, "unread": 1, "open": 1}, obj["news"])
         self.assertNotIn("secret text", json.dumps(obj))

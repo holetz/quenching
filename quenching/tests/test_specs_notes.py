@@ -98,7 +98,7 @@ class Store(GitStoreFixture):
 class Reading(Store):
     def test_a_note_sent_late_is_still_unread(self):
         b = self.repo("b", PEOPLE)
-        friday = self.note(self.a, "1", "written friday")
+        friday = self.note(self.a, "1", "written friday", actor="bruno")
         sunday = self.note(b, "2", "seen sunday")
         self.push(b)
         self.assertEqual(0, self.run_cli(b, "note-read", sunday["id"], "--json")[0])
@@ -115,7 +115,7 @@ class Reading(Store):
         self.assertEqual(([], [note["id"]]), (again["marked"], again["already"]))
 
     def test_reading_never_marks(self):
-        self.note(self.a, "1", "hello")
+        self.note(self.a, "1", "hello", actor="bruno")
         self.texts(self.a, agent=True)
         self.assertEqual(["hello"], self.texts(self.a, "--unread"))
 
@@ -134,7 +134,7 @@ class Reading(Store):
         self.assertEqual([], self.texts(self.a, "--unread"))
 
     def test_an_unknown_id_marks_nothing(self):
-        note = self.note(self.a, "1", "hello")
+        note = self.note(self.a, "1", "hello", actor="bruno")
         code, got = self.run_cli(self.a, "note-read", note["id"], "nope", "--json")
         self.assertEqual((2, "sp-note-unknown"), (code, got["code"]))
         self.assertEqual(["hello"], self.texts(self.a, "--unread"))
@@ -403,6 +403,32 @@ class Replies(Store):
         asked = self.note(self.a, "1", "first", "question")
         self.note(self.a, "1", "and which one?", "question", "--reply", asked["id"], agent=True)
         self.assertEqual(["first", "and which one?"], self.open_texts())
+
+
+class OwnWords(Store):
+    """A person's own note, or the answer they gave in the chat, is not news to them."""
+
+    def test_the_review_leaves_nothing_unread_for_who_answered(self):
+        asked = self.note(self.a, "1", "which?", "question", actor="bruno", agent=True)
+        shown = self.texts(self.a, "--unread")
+        self.assertEqual(["which?"], shown)
+        self.note(self.a, "1", "this one", "decision", "--reply", asked["id"], "--by",
+                  "human-in-context", agent=True)
+        self.assertEqual(0, self.run_cli(self.a, "note-read", asked["id"], "--json")[0])
+        self.assertEqual([], self.texts(self.a, "--unread"))
+        self.assertEqual(["which?", "this one"],
+                         self.texts(self.a, "--unread", actor="bruno"))
+
+    def test_a_note_in_the_person_s_own_hand_is_not_news_and_their_agent_s_is(self):
+        self.note(self.a, "1", "mine")
+        self.note(self.a, "1", "my agent's", agent=True)
+        self.assertEqual(["my agent's"], self.texts(self.a, "--unread"))
+        self.assertEqual(["mine", "my agent's"], self.texts(self.a, "--unread", actor="bruno"))
+
+    def test_with_no_directory_nothing_says_whose_a_note_is(self):
+        self.configure(self.a, [])
+        self.note(self.a, "1", "hello")
+        self.assertEqual(["hello"], self.texts(self.a, "--unread"))
 
 
 class Status(Store):
