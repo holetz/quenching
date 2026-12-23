@@ -44,8 +44,8 @@ is done only when every enabled stage before it is, so the last release's tag ne
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
 whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
-type is refused, never read as the trunk flow: a `releaseBranch` that is not text answers
-`git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
+type is refused, never read as the trunk flow: an `integrationBranch` or `releaseBranch` that is not
+text answers `git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers, and what reaches the integration branch after the promote reads as a promote
 still open.
 

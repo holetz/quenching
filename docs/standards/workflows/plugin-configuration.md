@@ -345,9 +345,9 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   cut from the primary (`cq git inventory`, `cq git promotion-branch`). `selective` without
   `integrationBranch` refuses `git-promotion-needs-integration` (exit 2); `cq git base` reports it
   as `promotion` ([branching.md](../git/branching.md) §The selective promotion). A `promotion`
-  other than these two, or a `releaseBranch` that is not text, is never read as the default: the
-  flow reader refuses `git-config-value-invalid` (exit 2), naming the key, the expected type and
-  the file; `null` and absent are the default.
+  other than these two, or an `integrationBranch` or `releaseBranch` that is not text, is never read
+  as the default: the flow reader refuses `git-config-value-invalid` (exit 2), naming the key, the
+  expected type and the file; `null`, absent and empty text are the default.
 - `shared.git.generated` — globs of the files a command regenerates; a selective promotion keeps
   the branch's version on a conflict there and regenerates them in the same commit. Absent:
   nothing is regenerated.
