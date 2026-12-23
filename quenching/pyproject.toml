@@ -13,6 +13,22 @@ dependencies = []
 quenching-mcp = "quenching_plugin.launch:mcp"
 cq = "quenching_plugin.launch:cq"
 
+# `uv run` from this folder must not install the project: hatchling refuses an editable install over the
+# wheel's `sources` rewrite. The wheel and `uvx --from` still build from `[build-system]`.
+[tool.uv]
+package = false
+
+# A copy of the root `dev` group, so `uv run pytest` works from here; a test keeps the two equal.
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "coverage>=7.0",
+  "pytest-randomly>=3.15",
+  "ruff>=0.6",
+  "pytest-cov>=6.0",
+  "pytest-xdist>=3.6",
+]
+
 [tool.hatch.version]
 path = "VERSION"
 pattern = "(?P<version>.+)"
