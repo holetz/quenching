@@ -41,20 +41,21 @@ def _approvers(cfg: dict) -> list[str]:
     return [p["id"] for p in cfg.get("people") or [] if allowed & set(p.get("roles") or ())]
 
 
-def spec_waits(info: dict) -> list[tuple[str, str]]:
-    """`(kind, reason)` an open spec's own document asks for; a blocked one asks for nothing
-    else."""
+def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
+    """`(kind, reason, extra)` an open spec's own document asks for; a blocked one asks for
+    nothing else."""
     malformed = malformed_tasks(info.get("text") or "")
     blocked = [t for t in info.get("tasks") or [] if t.get("blocked")]
     if malformed:
-        return [("blocked", f"line {malformed[0]['line']} is not read as a task: "
-                            f"{malformed[0]['text']}")]
+        line = {"line": malformed[0]["line"], "text": _text(malformed[0]["text"])}
+        return [("blocked", f"line {line['line']} is not read as a task: {line['text']}",
+                 {"malformed": line})]
     if blocked:
-        return [("blocked", f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}")]
+        return [("blocked", f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}", {})]
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":
-        return [("approval", "ready and not approved")]
+        return [("approval", "ready and not approved", {})]
     return []
 
 
@@ -67,12 +68,12 @@ def entries(infos: dict[str, dict], notes: list[dict], cfg: dict) -> list[dict]:
         fm = info.get("frontmatter") or {}
         if info.get("phase") != "plans":
             continue
-        for kind, reason in spec_waits(info):
+        for kind, reason, extra in spec_waits(info):
             people_of[key, kind] = _approvers(cfg) if kind == "approval" \
                 else _responsible(info, cfg)
             found.append({"spec": key, "kind": kind, "since": str(info.get("date") or ""),
                           "reason": reason, "title": fm.get("title", ""),
-                          "minutes": _minutes(info), "people": people_of[key, kind]})
+                          "minutes": _minutes(info), "people": people_of[key, kind], **extra})
     pending = open_ids(notes)
     owners = {m["id"]: m.get("owner") for m in cfg.get("milestones") or []}
     for note in notes:
