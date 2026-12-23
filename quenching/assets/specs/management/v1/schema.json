@@ -73,7 +73,10 @@
         "classOfService": {"enum": ["expedite", "fixed-date", "standard", "intangible", null], "description": "spec 758"},
         "due": {"$ref": "#/$defs/date"},
         "dueVia": {"type": ["string", "null"], "description": "where the effective `due` comes from: declared or milestone (spec 758)"},
-        "service": {"$ref": "#/$defs/service"}
+        "service": {"$ref": "#/$defs/service"},
+        "attention": {"type": "object", "description": "the recorded human attention, {minutes, origin, by}; only where one is recorded (spec 2802)"},
+        "agentMinutes": {"type": ["integer", "null"], "description": "agent minutes that break a WSJF tie, beside attention (spec 2802)"},
+        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"}
       },
       "additionalProperties": true
     },
@@ -81,7 +84,6 @@
       "type": "object",
       "required": ["checked", "blocked", "total"],
       "properties": {
-        "effort": {"$ref": "#/$defs/effortTotals"},
         "checked": {"type": "integer"},
         "blocked": {"type": "integer"},
         "total": {"type": "integer"}
@@ -195,6 +197,7 @@
       "description": "A composite spec (story, feature or epic) and its members.",
       "required": ["id", "title"],
       "properties": {
+        "effort": {"$ref": "#/$defs/effortTotals"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "level": {"type": "string"},
