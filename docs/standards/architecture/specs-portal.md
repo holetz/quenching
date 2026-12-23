@@ -142,8 +142,8 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
-  policy of its action, judged as the CLI judges it: a person's, unless the server itself runs inside an agent
-  (`store_loan.agent_run`), and then the agent's rule, for every write. Its refusal is a 403 carrying the
+  policy of its action (`guard_action(..., agent=False)`), a person's rule even where the server runs inside an
+  agent, since the agent's rule is never stricter; its refusal is a 403 carrying the
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
 

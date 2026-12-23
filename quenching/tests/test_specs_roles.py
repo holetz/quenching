@@ -474,11 +474,10 @@ class TheChokePoint(GitStoreFixture):
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
         move = json.dumps({"spec": 1, "before": 1, "version": ""}).encode()
-        status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers, move)   # a person runs it
-        self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
-        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # an agent runs it: past the role check
-            status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers, move)
-        self.assertEqual((409, "sp-portal-board-changed"), (status, json.loads(body)["code"]))
+        for agent in ("0", "1"):   # whoever runs the server, the portal's role check is a person's
+            with mock.patch.dict(os.environ, {roles.AGENT_ENV: agent}):
+                status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers, move)
+            self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]), agent)
         self.assertIsNone(self.priority())
 
 class TheReadVerb(unittest.TestCase):

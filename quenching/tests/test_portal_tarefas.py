@@ -688,7 +688,7 @@ class ApproveOverHttp(OverHttp):
         status, got = self.call("POST", "approve", {"spec": self.beta})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
 
-    def test_the_role_check_of_a_write_is_the_agents_where_an_agent_runs_the_server(self):
+    def test_the_role_check_of_a_write_stays_a_persons_where_an_agent_runs_the_server(self):
         verdicts = {}
         for agents in ("allow", "enforce"):
             cfg = {"people": [{"id": "dev", "roles": ["dev"]}],
@@ -700,9 +700,8 @@ class ApproveOverHttp(OverHttp):
                                    return_value={"actor": cfg["people"][0], "via": "env", "ambiguous": []}):
                     warning, refusal = store_loan.guard("prioritize", self.root)
                 verdicts[agents, name] = (warning or {}).get("why") or (refusal or {}).get("code")
-        self.assertEqual({("allow", "person"): "sp-role-forbidden", ("allow", "agent"): "agent",
-                          ("enforce", "person"): "sp-role-forbidden", ("enforce", "agent"): "sp-role-forbidden"},
-                         verdicts)
+        self.assertEqual(dict.fromkeys(((a, n) for a in ("allow", "enforce") for n in ("person", "agent")),
+                                       "sp-role-forbidden"), verdicts)
 
 
 class Writes(StoreCase):
