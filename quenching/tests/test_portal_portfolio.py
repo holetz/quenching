@@ -95,7 +95,7 @@ class Contract(StoreCase):
                          {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
                           "milestone-order": "prioritize",
                           "epic-link": "plan", "epic-new": "capture", "epic-team": "scope", "rank": "prioritize"})
-        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos"})
+        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))

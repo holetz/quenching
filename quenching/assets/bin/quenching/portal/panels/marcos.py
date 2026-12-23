@@ -247,6 +247,14 @@ def _due(body: Mapping[str, Any]) -> str:
     return text
 
 
+def element_id(value: object) -> str:
+    """`value` as the id of a store element, else a 404: an address that names none."""
+    text = str(value or "")
+    if not _ELEMENT.match(text):
+        raise Refused(404, "sp-unknown-project", "id inválido")
+    return text
+
+
 def milestone_id(value: object) -> str:
     text = str(value or "").strip()
     if not _ID.match(text):
