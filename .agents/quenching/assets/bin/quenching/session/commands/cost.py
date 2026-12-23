@@ -170,7 +170,8 @@ def _n(usage: dict, key: str) -> int:
 
 
 def aggregate(directory: Path, descendants_of: str | None = None, nested: bool = False,
-              since: datetime | None = None, latest: bool = False) -> dict:
+              since: datetime | None = None, latest: bool = False,
+              root: str | None = None) -> dict:
     anomalies: list = []
     groups: dict = {}
     if latest:
@@ -207,7 +208,7 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
         for k in ("requests", "input", "cacheRead", "cacheWrite", "output"):
             m[k] += g[k]
     from quenching.session.commands.context import effective_budgets  # context imports this module
-    agents = agent_peaks(transcripts, effective_budgets(Path.cwd()))
+    agents = agent_peaks(transcripts, effective_budgets(root or Path.cwd()))
     return {"groups": rows, "byModel": sorted(models.values(), key=lambda m: m["model"]),
             "agents": agents, **over_budget(agents),
             "anomalies": anomalies}
@@ -494,7 +495,7 @@ def _cost_copilot(args) -> int:
     if not rows:
         return refuse({"code": "se-no-requests", "message": f"no Copilot request with usage under {session}"},
                       args.json)
-    budgets = effective_budgets(Path.cwd())
+    budgets = effective_budgets(getattr(args, "root", None) or Path.cwd())
     groups, models = _copilot_rows(rows, agents)
     measured = _copilot_agents(rows, agents, budgets)
     out = {"groups": groups, "byModel": models, "agents": measured,
@@ -536,7 +537,7 @@ def cmd_cost(args) -> int:
                                f"`{marker}` in a `session cost` call", "cost", args.transcript, *options)
         descendants_of = _agent_id(found)
     out = aggregate(directory, descendants_of, getattr(args, "nested", False), since,
-                    getattr(args, "latest_orchestrator", False))
+                    getattr(args, "latest_orchestrator", False), getattr(args, "root", None))
     if out.get("noOrchestrator"):
         return refuse({"code": "se-no-orchestrator",
                        "message": f"--latest-orchestrator: no orchestrator agent under {directory}"}, args.json)
