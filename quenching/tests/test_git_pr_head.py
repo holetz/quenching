@@ -82,9 +82,10 @@ class PrCreateHead(unittest.TestCase):
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}), \
                 mock.patch.object(pull, "_gh", side_effect=self.fake_gh), \
                 mock.patch.object(pull, "_az", side_effect=self.fake_az), \
-                mock.patch.object(pull.time, "sleep") as self.sleep, \
+                mock.patch.object(pull, "time") as clock, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = pull.cmd_pr(args)
+        self.sleep = clock.sleep   # `pull`'s own clock: the global one also paces `subprocess`
         return code, json.loads(out.getvalue())
 
     def verbs(self):
