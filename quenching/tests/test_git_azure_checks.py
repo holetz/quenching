@@ -60,6 +60,13 @@ class AzurePrChecks(unittest.TestCase):
         _, payload = self.read(policies=[_policy("approved", expired=True)])
         self.assertEqual(payload["results"][0]["result"], "pending")
 
+    def test_a_build_policy_is_named_by_itself_so_another_one_never_reads_as_the_gate(self):
+        lint = _policy("approved")
+        lint["configuration"]["type"]["displayName"] = "Build"
+        lint["configuration"]["settings"] = {"displayName": "lint"}
+        _, payload = self.read(policies=[lint])
+        self.assertEqual(payload["results"], [{"name": "lint", "result": "pass"}])
+
     def test_unreadable_policies_are_an_error_with_the_az_message(self):
         rc, payload = self.read(code=1)
         self.assertEqual(rc, 0, payload)

@@ -97,6 +97,20 @@ class Abandoned(ProjectCase):
         self.assertEqual(items[self.story]["features"], [home])
 
 
+    def test_a_story_a_live_epic_lists_brings_back_no_abandoned_holder(self):
+        other = self.add(fixture.spec("Outro programa", "level: epic\n",
+                                      f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        store_loan.verb(self.root, ["section", self.feature, "Outcome", "--write"], "x\n")
+        self.assertTrue(self.cli("promote", self.feature, "--to", "archive", "--outcome", "abandoned", "--force")["ok"])
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            project = {"id": "programa", "name": "P", "epics": [other]}
+            json.dump({"specs": {**fixture.CONFIG["specs"], "projects": [project]}}, handle)
+        data = self.panel.gantt(self.ctx, {"project": "programa"})
+        self.assertIn(self.story, data["items"])
+        self.assertNotIn(self.feature, data["items"])
+        self.assertNotIn(self.epic, [e["id"] for e in data["epics"]])
+
+
 class Filter(ProjectCase):
     def test_every_listing_narrows_to_the_specs_of_the_project(self):
         scope = {str(s["id"]) for s in self.cli("projects", "solto")["specs"]}

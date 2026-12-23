@@ -340,9 +340,11 @@ def _merge(args) -> int:
                        "message": f"--wait must be between 0 and {WAIT_MAX_S} seconds"}, args.json)
     if azure:
         return merge_azure(args, azure)
-    def already_merged() -> int:
+    def already_merged(proof: dict | None = None) -> int:
         return _merged(args, {"ok": True, "url": args.url, "number": int(match.group(1)),
-                              "alreadyMerged": True}, f"already merged {args.url}")
+                              "alreadyMerged": True,
+                              **({"provenBackMerge": proof} if proof else {})},
+                       f"already merged {args.url}")
 
     if _is_merged(args.url):
         return already_merged()
@@ -398,14 +400,14 @@ def _merge(args) -> int:
     judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
     if judged and now_base and now_base != judged:
         if _is_merged(args.url):
-            return already_merged()
+            return already_merged(payload.get("provenBackMerge"))
         payload.update(reason="merge-state", message=f"base {judged} -> {now_base}")
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     code, out, err = _gh("pr", "merge", args.url, "--merge", f"--match-head-commit={head}")
     if code != 0:
         if _is_merged(args.url):
-            return already_merged()
+            return already_merged(payload.get("provenBackMerge"))
         payload.update(reason="merge-refused", message=(err or out).strip())
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
