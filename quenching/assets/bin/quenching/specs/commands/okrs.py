@@ -279,7 +279,7 @@ def _refuse_locked(ident: str, stored, result: dict, linked: dict | None) -> Non
     broken = sorted(spec for spec, doc in docs.items() if doc is None)
     if not message and broken and locked_change(stored, result, broken):
         message = (f"the `{ARTIFACT}` of spec(s) {', '.join(f'#{s}' for s in broken)} cannot be "
-                   "read, so whether they contribute to this key result is unknown: fix it first")
+                   "read, so whether they contribute to this key result is unknown: repair it on the store branch")
         held = broken
     if message:
         raise BackendRefusal(_refusal("sp-okr-locked", f"objective `{ident}` was not written: "
@@ -351,7 +351,8 @@ def cmd_okr_link(args, root: str, out: Emitter) -> int:
         doc = contributions(artifact)
         if doc is None:
             refuse("sp-okr-invalid", f"the `{ARTIFACT}` of spec {ident} is not "
-                   "`{contributions, history}`: fix or remove it first")
+                   "`{contributions, history}`: it was written outside `okr-link`, so repair it "
+                   "on the store branch")
         rows = doc["contributions"]
         row = next((r for r in rows if is_contribution(r, okr, kr)), None)
         if remove:

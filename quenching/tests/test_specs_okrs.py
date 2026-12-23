@@ -744,6 +744,29 @@ class Link(VerbFixture):
         self.assertEqual((2, "sp-okr-invalid"), (code, said.get("code")), said)
         self.assertEqual(tip, self.remote_tip())
 
+    def test_the_generic_artifact_verbs_leave_the_contributions_alone(self):
+        self.link(*self.VALUE, "--why", "w")
+        held = GitBackend(self.path).read_artifact(self.spec, "okr.json")
+        source = os.path.join(self.path, "forged.json")
+        with open(source, "w", encoding="utf-8") as fh:
+            json.dump({"contributions": [{"okr": "o1", "kr": "tempo", "status": "valued",
+                                          "value": 999}], "history": []}, fh)
+        tip = self.remote_tip()
+        for code, said in (
+                self.cli("artifact", "write", "--name", "okr.json", "--spec", self.spec, "--from", source),
+                self.cli("artifact", "rm", "--name", "okr.json", "--spec", self.spec),
+                self.cli("artifact", "write", "--name", "okr.json", "--from", source)):
+            self.assertEqual((2, "sp-artifact-reserved"), (code, said.get("code")), said)
+            self.assertIn("okr-link", said["message"])
+        for verb, args in (("artifact_write", {"from_path": source}), ("artifact_rm", {})):
+            failed, said = self.mcp("specs_write", verb, spec=self.spec, name="okr.json", **args)
+            self.assertEqual((True, "sp-artifact-reserved"), (failed, said.get("code")), said)
+        self.assertEqual((tip, held), (self.remote_tip(), GitBackend(self.path).read_artifact(
+            self.spec, "okr.json")))
+        self.assertEqual(0, self.cli("artifact", "read", "--name", "okr.json", "--spec", self.spec)[0])
+        self.assertEqual(0, self.cli("artifact", "write", "--name", "notes.json", "--spec", self.spec,
+                                     "--from", source)[0])
+
     def test_a_secret_in_the_evidence_is_refused(self):
         token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
         code, said = self.link(*self.VALUE[:-1], f"curl -H {token}", "--why", "w")

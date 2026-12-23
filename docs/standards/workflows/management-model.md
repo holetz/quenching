@@ -443,7 +443,9 @@ concludes the spec and count at once; a person corrects or retires one at any ti
 - **Where it lives.** `{okr, kr, status, value, unit, basis, evidence, why, by, agent, at}` in the
   spec's `okr.json` artifact, with a `history` row per change, and the counts in its `okr` record
   (`linked`, `measured`, `estimated`, `pending`, `date`), which only `okr-link` writes. A record
-  holds no list, so the two are the pair `testCost` also uses.
+  holds no list, so the two are the pair `testCost` also uses. The name `okr.json` is reserved:
+  `artifact write` and `rm` refuse it (`sp-artifact-reserved`), so no write skips the checks
+  below. Sync between clones carries it as any artifact.
 - **The origin of a number.** A value takes its `evidence` (`sp-okr-no-evidence`), the unit of the
   result (`sp-okr-unit`: nothing is converted) and a `basis`. Measured and estimated totals are
   never summed together. A value is at most 10^15 in size; a stored one with no evidence, past
