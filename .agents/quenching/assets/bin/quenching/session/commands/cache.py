@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,9 +33,6 @@ MIRROR_FLOOR = 1000
 MIRROR_SHARE = 0.8
 MIRROR_WINDOW = 60
 SKILL_KEY = "core/skill-guidance"
-# A spec runner is briefed with `Spec: <id>` and works on the spec's branch.
-SPEC_SCAN = 60
-SPEC_RE = re.compile(r"(?:\bSpec:\s*#?|\bplan/)(\d+)\b")
 # Equivalent cost in input tokens: what a request weighs at the published 5-minute multipliers.
 EQ_READ = 0.1
 EQ_WRITE = 1.25
@@ -79,41 +75,6 @@ def _host(path: Path) -> str:
     return ""
 
 
-def _claude_spec(path: Path) -> str:
-    """The spec a Claude Code transcript worked on: the branch it ran on, else its first prompt.
-
-    A subagent transcript inherits its parent session's spec. Only the id is taken, never content."""
-    from quenching.common.workref import branch_spec
-    try:
-        with path.open(encoding="utf-8", errors="replace") as fh:
-            for n, line in enumerate(fh):
-                if n >= SPEC_SCAN:
-                    break
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                branch = str(rec.get("gitBranch") or "")
-                if spec := branch_spec(branch):
-                    return spec
-                found = SPEC_RE.search(branch)
-                if found is None and rec.get("type") == "user":
-                    msg = rec.get("message")
-                    content = msg.get("content") if isinstance(msg, dict) else None
-                    if isinstance(content, list):
-                        content = " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
-                    found = SPEC_RE.search(content) if isinstance(content, str) else None
-                if found:
-                    return found[1]
-    except OSError:
-        pass
-    if path.parent.name == "subagents":
-        return _claude_spec(path.parent.parent.with_suffix(".jsonl"))
-    return ""
-
-
 def bare(agent: str) -> str:
     return agent.rsplit(":", 1)[-1].removeprefix("quenching-")
 
@@ -125,7 +86,8 @@ def bucket(minutes: float) -> str:
 def _claude_file(path: Path, role: str, agent: str, anomalies: list) -> list:
     out = []
     host = _host(path)
-    spec = _claude_spec(path)
+    from quenching.session.spec_sessions import claude_spec    # keep it off the import path
+    spec = claude_spec(path)
     for model, usage, when, _ in _requests(path, anomalies).values():
         if model == SYNTHETIC:
             continue
@@ -251,7 +213,8 @@ def opencode_requests(path: Path, directory: Path | None, anomalies: list) -> tu
                               "message": "no OpenCode session tables this reader knows"})
             return [], []
         reqs = []
-        specs = _opencode_specs(db, tables, sessions)
+        from quenching.session.spec_sessions import opencode_specs
+        specs = opencode_specs(db, tables, {sid: row[0] for sid, row in sessions.items()})
         for table in kept:
             for sid, created, model, inp, read, write, output, reasoning in db.execute(QUERIES[table]):
                 if sid not in sessions or not _inside(sid, sessions, directory):
@@ -265,26 +228,6 @@ def opencode_requests(path: Path, directory: Path | None, anomalies: list) -> tu
         return reqs, _listings(db, tables, sessions, directory)
     finally:
         db.close()
-
-
-def _opencode_specs(db: sqlite3.Connection, tables: set, sessions: dict) -> dict:
-    """session id -> spec id, from the first user prompt; a subagent inherits its root's."""
-    own: dict = {}
-    if "session_message" in tables:
-        query = ("SELECT session_id, json_extract(data, '$.text') FROM session_message "
-                 "WHERE type = 'user' ORDER BY session_id, seq")
-        for sid, text in db.execute(query):
-            if sid not in own:
-                found = SPEC_RE.search(text) if isinstance(text, str) else None
-                own[sid] = found[1] if found else ""
-    out: dict = {}
-    for sid in sessions:
-        seen, cur = set(), sid
-        while cur in sessions and cur not in seen and not own.get(cur):
-            seen.add(cur)
-            cur = sessions[cur][0]
-        out[sid] = own.get(cur, "")
-    return out
 
 
 def _listings(db: sqlite3.Connection, tables: set, sessions: dict, directory: Path | None) -> list:
