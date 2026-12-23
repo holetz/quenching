@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
@@ -366,6 +367,87 @@ class Abandoned(MarcosCase):
         self.close(gone, "abandoned")
         loose = {s["id"]: s for s in self.panel.portfolio(self.ctx, {})["loose"]}
         self.assertEqual(loose[other]["stories"], 0)
+
+
+class Leadership(git_store.GitStoreFixture):
+    """Order, reason, history and impediments over the git store, the only one that holds milestone elements."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = find_repo_root(os.path.realpath(self.clone("a")))
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"backend": "git"}, handle)
+        self.ctx = pm.PortalContext(self.root, "p")
+        self.panel = portfolio.Portfolio(loan=store_loan)
+        self.cli("milestone-set", "a", "--name=Primeiro", "--due=2099-01-10")
+        self.cli("milestone-set", "b", "--name=Segundo", "--due=2099-02-10", "--motive=O contrato vence")
+
+    def cli(self, *argv):
+        code, payload = store_loan.verb(self.root, list(argv))
+        self.assertEqual(code, 0, payload)
+        return payload
+
+    def read(self, ident="a"):
+        return self.panel.marcos(self.ctx, {"id": ident})
+
+    def test_the_cards_follow_the_leadership_order_and_the_write_moves_them(self):
+        data = self.read()
+        self.assertEqual([m["id"] for m in data["milestones"]], ["a", "b"])
+        self.panel.milestone_order(self.ctx, {"order": ["b", "a"], "version": data["version"]})
+        after = self.read()
+        self.assertEqual([(m["id"], m["order"], m["motive"]) for m in after["milestones"]],
+                         [("b", 1, "O contrato vence"), ("a", 2, None)])
+        self.assertNotEqual(after["version"], data["version"])
+
+    def test_an_order_made_over_a_stale_screen_is_a_409_and_writes_nothing(self):
+        version = self.read()["version"]
+        self.cli("milestone-order", "b,a")
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
+        self.assertEqual([m["id"] for m in self.read()["milestones"]], ["b", "a"])
+
+    def test_a_bad_order_refuses_before_any_verb(self):
+        for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):
+            with self.subTest(order=order), self.assertRaises(pm.Refused) as caught:
+                self.panel.milestone_order(self.ctx, {"order": order, "version": "x"})
+            self.assertEqual(caught.exception.status, 422)
+
+    def test_a_lost_race_of_the_store_is_a_409(self):
+        class Lost:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "milestone-set":
+                    return 2, {"ok": False, "code": "sp-git-stale-write", "message": "mudou"}
+                return store_loan.verb(root, argv, stdin)
+
+        with self.assertRaises(pm.Refused) as caught:
+            portfolio.Portfolio(loan=Lost()).milestone_date(
+                self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x"})
+        self.assertEqual(caught.exception.status, 409)
+
+    def test_a_new_date_needs_a_reason_and_the_history_shows_the_old_one(self):
+        with self.assertRaises(pm.Refused):
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01"})
+        self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "Fornecedor atrasou"})
+        newest = self.read()["selected"]["history"][0]
+        self.assertEqual((newest["label"], newest["from"], newest["to"], newest["why"]),
+                         ("Data", "2099-01-10", "2099-03-01", "Fornecedor atrasou"))
+        self.assertEqual(newest["who"], "fixture")
+
+    def test_what_impedes_a_milestone_is_what_the_verb_answers(self):
+        backend = backends_mod.open_backend(self.root)[0]
+        backend.create_spec("plans", spec("Travada", "milestones: [a]\n",
+                                          "\n## Tasks\n\n- [!] 1. um — blocked: x\n"))
+        data = self.read()
+        verb = self.cli("milestones", "a")["impediments"]
+        self.assertEqual([(i["spec"], i["why"]) for i in data["selected"]["impediments"]],
+                         [(str(i["id"]), i["why"]) for i in verb])
+        self.assertEqual(len(verb), 1)
+        self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 1, "b": 0})
 
 
 if __name__ == "__main__":

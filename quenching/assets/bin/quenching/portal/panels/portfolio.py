@@ -24,6 +24,8 @@ CQ = "cq specs"
 ZOOMS = ("week", "month")
 #: The history behind the indicators moves by the day: one reading serves this many seconds.
 FLOW_SECONDS = 600.0
+#: A refusal code naming a write that lost a race: the page reloads and asks again.
+CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 #: The words of an epic's health, heaviest first.
 HEALTH = ("late", "risk", "on-time", "undated")
 
@@ -178,7 +180,11 @@ class Portfolio(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            raise Refused(422, name, str(payload.get("message") or payload.get("error") or name))
+            message = str(payload.get("message") or payload.get("error") or name)
+            # `sp-scope-conflict` and friends are bad requests, not a lost race.
+            if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
+                raise Refused(409, name, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
+            raise Refused(422, name, message)
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
@@ -301,6 +307,7 @@ class Portfolio(Panel):
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
@@ -373,8 +380,10 @@ class Portfolio(Panel):
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [marcos.card(m) for m in milestones.list]
+        cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
+                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
+                "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
@@ -416,6 +425,8 @@ class Portfolio(Panel):
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
+            "motive": current["motive"], "text": current["text"],
+            "history": marcos.history(current, people), "impediments": marcos.impediments(current),
             "shared": marcos.shared(milestones, current["id"]),
             "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
         }
@@ -428,6 +439,10 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
+
+    def milestone_order(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.reorder(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
