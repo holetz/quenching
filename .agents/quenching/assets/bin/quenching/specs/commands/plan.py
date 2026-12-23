@@ -26,6 +26,7 @@ from quenching.specs.iterations import (_day, declared_milestones, done_when, mi
                                         spec_plan, unread_milestone)
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
+from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
@@ -351,13 +352,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def write(current: dict | None, specs: dict):
             # Runs again over a newer view after a lost push: everything is read from it.
             listed = specs.get("milestones")
+            if listed is None:
+                listed = cfg["fileDeclared"].get("milestones")
             problem = declared_problem("milestones", listed)
-            if listed is None:     # the list in effect; no list at all is in the planIssues
-                listed = cfg["declaredMilestones"]
-                problem = declared_problem("milestones", listed) if listed else next(
-                    ("`specs.milestones` of the repository file is not a list of objects: it "
-                     "was left as it is" for i in cfg["planIssues"]
-                     if i["code"] == "sp-milestone-malformed"), None)
             said.pop("declared", None)
             if problem:
                 said["declared"] = problem
@@ -367,6 +364,8 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             without = None if entry is None else \
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
             if remove:
+                if current is None and entry is None:
+                    raise _gone(ident, cfg)
                 return None, without
             said.pop("discarded", None)        # this runs again after a lost push
             before, item, replaced, listed_as = _element_edit(
@@ -386,7 +385,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def apply(specs: dict) -> dict:
             # A list the branch does not hold yet is seeded from the one in effect, never emptied.
             listed = specs.get("milestones")
-            listed = cfg["declaredMilestones"] if listed is None else listed
+            if listed is None:
+                listed = cfg["fileDeclared"].get("milestones")
+                listed = [] if listed is None else listed
             if not isinstance(listed, list):
                 raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed", "exit": 2,
                                       "message": declared_problem("milestones", listed)})
@@ -399,13 +400,20 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                     said["replaced"] = {k: entry[k] for k, v in new.items()
                                         if entry.get(k) not in (None, v)}
                     entries.append({k: v for k, v in {**entry, **new}.items() if v is not None})
+            if not any(_is_entry(e, ident) for e in listed):
+                raise _gone(ident, cfg)
             return {**specs, "milestones": entries}
 
         backend.update_config(apply)
     if remove:
+        linked, unread = _projects_linking(backend, root, ident)
         out.emit(args.json, {"ok": True, "removed": ident,
-                             **({"declared": said["declared"]} if "declared" in said else {})},
-                 f"milestone {ident}: removed")
+                             **({"declared": said["declared"]} if "declared" in said else {}),
+                             **({"linkedBy": linked} if linked else {}),
+                             **({"unreadableProjects": unread} if unread else {})},
+                 f"milestone {ident}: removed"
+                 + (f"\n  still linked by project(s): {', '.join(linked)}" if linked else "")
+                 + (f"\n  projects not read: {', '.join(unread)}" if unread else ""))
         return 0
     item = next(m for m in load_config(root)["milestones"] if m["id"] == ident)
     item = {**item, "state": milestone_state(item)}
@@ -416,6 +424,19 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                           for k, v in said.get("discarded", {}).items()]
                        + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
+
+
+def _gone(ident: str, cfg: dict) -> BackendRefusal:
+    """The refusal for a milestone the newer view no longer has, whatever this clone read."""
+    held = [m for m in cfg["milestones"] if m["id"] != ident]
+    return BackendRefusal({**unknown("milestone", ident, {**cfg, "milestones": held}), "exit": 2})
+
+
+def _projects_linking(backend, root: str, ident: str) -> tuple[list[str], list[str]]:
+    """`(projects that link the milestone, project elements nobody could read)`."""
+    from quenching.specs.commands.projects import read_projects   # it imports this module
+    items, unreadable, _ = read_projects(backend, load_config(root))
+    return [p["id"] for p in items if ident in links(p, "milestones")], unreadable
 
 
 def _element_edit(current: dict | None, entries: list[dict], ident: str, edited, *, at: str,
@@ -488,7 +509,8 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
         held = specs.get("milestones")
         # What this clone read is stale by now: it stands in only where the newer view declares
         # nothing, and a value that is no list is never written over.
-        listed = cfg["declaredMilestones"] if held is None else held
+        listed = cfg["fileDeclared"].get("milestones") if held is None else held
+        listed = [] if listed is None else listed
         problem = declared_problem("milestones", listed)
         if problem:
             said["declared"] = problem
@@ -502,7 +524,7 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
                     raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed",
                                           "exit": 2, "message": f"`{ident}` has no element: "
                                           f"{problem}"})
-                raise BackendRefusal({**unknown("milestone", ident, cfg), "exit": 2})
+                raise _gone(ident, cfg)
             _, item, _, leftover = _element_edit(
                 current.get(ident), entries, ident, lambda before: {"order": place}, at=at,
                 actor=author, agent=agent, why=why)

@@ -419,7 +419,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "azurePlacement": {}, "azureColumns": {}, "subjects": {}, "tagCatalog": {},
            "workItemTypes": {}, "people": [], "teams": [], "directoryIssues": [],
            "areas": [], "areaIssues": [],
-           "iterationsDeclared": False, "milestones": [], "declaredMilestones": [],
+           "iterationsDeclared": False, "milestones": [], "fileDeclared": {},
            "planIssues": [],
            "okrs": [], "projects": [],
            "classesOfService": read_policy({})[0], "serviceIssues": [],
@@ -438,6 +438,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     if refusal:
         out["storeRefusal"] = refusal
     obj = raw
+    # What the repository file declares, before the store branch is laid over it: the only list a
+    # write may fall back on, since a list read from the branch may be stale by then.
+    out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
     _read_backend(out, obj, values, root)
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
@@ -463,9 +466,6 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         from quenching.specs.backends.git import branch_elements   # deferred, like branch_config
         held, unreadable = branch_elements(root, "milestone")
     united, element_issues = with_elements(values, held, unreadable)
-    # What `specs.milestones` itself declares, which `milestone-set` rewrites.
-    listed = values.get("milestones")
-    out["declaredMilestones"] = listed if isinstance(listed, list) else []
     out["milestones"], out["planIssues"] = read_milestones(united, out["teams"])
     out["planIssues"] += element_issues
     # What `specs.okrs` declares, as is: the elements are read by the verbs that need them.
