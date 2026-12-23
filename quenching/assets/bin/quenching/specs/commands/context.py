@@ -79,6 +79,31 @@ def _activity(root: str, scope: dict, person: str | None, day: str) -> dict:
     return {"status": "ok", "since": obj["since"], **cx.activity_summary(obj["events"])}
 
 
+def _news(root: str, ctx: dict, infos: list[dict]) -> dict:
+    """What is new, as counts: the unplaced specs of the scope and the store's notes, unread for
+    the current person and open. `None` is unknown (no reader, a store with no notes, a project
+    nobody could read), never zero."""
+    from quenching.specs import notes as model
+    from quenching.specs.backends.base import SpecBackend
+    from quenching.specs.commands.notes import _reader
+    from quenching.specs.commands.read import unplaced
+    from quenching.specs.milestone_scope import ScopeIndex
+    cfg, backend = ctx["cfg"], ctx["backend"]
+    held = {str(i["id"]): i for i in ctx["store"]["open"] + ctx["store"]["archived"]}
+    free, _ = unplaced(backend, cfg, ctx["reach"] or ScopeIndex(held, cfg))
+    out = {"unplaced": None if free is None else sum(str(i["id"]) in free for i in infos),
+           "unread": None, "open": None}
+    if type(backend).read_log is SpecBackend.read_log:
+        return out
+    notes = model.parse_notes(backend.read_log("notes"))
+    reader, _ = _reader(root, cfg)
+    if reader:
+        marks = model.read_marks(backend.read_log("reads"), reader)
+        out["unread"] = sum(n["id"] not in marks for n in notes)
+    out["open"] = len(model.open_ids(notes))
+    return out
+
+
 def cmd_context(args, root: str, out: Emitter) -> int:
     budget = cx.clamp_budget(getattr(args, "budget", None))
     if budget is None:
@@ -135,6 +160,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
                      **({"window": window} if window else {}),
                      **cx.integration_risks(fc.integration_alert(
                          calendar, archived, ctx["store"], policy, day))},
+           "news": _news(root, ctx, infos),
            "activity": _activity(root, scope, person, day),
            "tools": cx.CHAT_TOOLS}
     obj = cx.fit(obj, budget)
@@ -161,6 +187,8 @@ def _text(obj: dict) -> str:
                     if "overAge" in risks else "")
                  + (f" · release due (next {risks['nextRelease']})"
                     if risks.get("releaseDue") else ""))
+    lines.append("  new: " + " · ".join(f"{'?' if v is None else v} {k}"
+                                        for k, v in obj["news"].items()))
     window = risks.get("window")
     if window:
         lines.append(f"  release window: {window['release']} open for {window['ageDays']} day(s), "

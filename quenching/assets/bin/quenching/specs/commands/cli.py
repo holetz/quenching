@@ -260,6 +260,9 @@ def _add_read(sub) -> None:
     sp.add_argument("--milestone", help="only its scope")
     sp.add_argument("--project", help="only its scope")
     sp.add_argument("--type", help="only this type")
+    sp.add_argument("--unplaced", action="store_true",
+                    help="only the open specs with no milestone, project or due, direct or "
+                         "inherited")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
