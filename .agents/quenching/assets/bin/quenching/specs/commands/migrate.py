@@ -132,12 +132,14 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     infos, unreadable = read_front(source)
     items = [(int(i["id"]), i["phase"], reassemble(i)) for i in infos]
     provider = {"github": "github", "azure-boards": "azure-boards"}.get(source.name, "none")
-    config = migration_config(source_namespace, target.read_config(), provider)
+    own = target.read_config()
+    config = migration_config(source_namespace, own, provider)
     # A milestone, an objective or a project the branch already holds as an element is not
     # copied back as an entry.
     for key, kind in ELEMENT_LISTS:
         held = {e["id"] for e in held_elements(target, kind)}
-        if held and isinstance(config.get(key), list):
+        # A list the branch holds itself stays as it is: only the source's entries are left out.
+        if held and key not in own and isinstance(config.get(key), list):
             config[key] = [m for m in config[key]
                            if not (isinstance(m, dict) and str(m.get("id")).strip() in held)]
     open_ids = [i for i, phase, _ in items if phase == "plans"]

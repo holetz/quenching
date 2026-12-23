@@ -147,5 +147,36 @@ class Loss(Store):
             self.assertIn("notes: 2" if accept else "2 notes", said)
 
 
+class Import(Store):
+    def test_an_import_overwrites_nothing_the_branch_holds(self):
+        target = self.backend()
+        self.fill(target)
+        target._store(lambda view: ({"quenching.json": json.dumps(
+            {"other": {"kept": True}, "specs": {"people": [{"id": "ana"}]}})}, None), "config")
+        before = {line.split("\t")[1]: line.split()[2]
+                  for line in self.snapshot_of().splitlines()}
+        target.import_specs([(9, "plans", canonical._case_doc("Nine"))],
+                            config={"card": {"provider": "none", "at": "capture"}})
+        after = {line.split("\t")[1]: line.split()[2] for line in self.snapshot_of().splitlines()}
+        for path, blob in before.items():
+            if path in ("quenching.json", "specs/.next-id") or path.startswith("specs/events/"):
+                continue
+            self.assertEqual(blob, after[path], path)
+        held = json.loads(self.remote_file("quenching.json"))
+        self.assertEqual({"kept": True}, held.get("other"))
+
+    def test_entries_the_branch_lists_stay_listed(self):
+        target = self.backend()
+        target.update_element("milestone", "m1", lambda current, specs: (
+            {"id": "m1", "name": "One"},
+            {**specs, "milestones": [{"id": "m1", "due": "2026-12-31"}]}))
+        source = mock.Mock()
+        source.name = "github"
+        source.list_specs.return_value = []
+        report = migrate_mod.migrate(source, target, {}, write=True)
+        self.assertEqual([{"id": "m1", "due": "2026-12-31"}],
+                         report["branchConfig"]["milestones"])
+
+
 if __name__ == "__main__":
     unittest.main()

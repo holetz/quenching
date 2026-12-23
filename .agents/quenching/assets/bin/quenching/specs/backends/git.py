@@ -1176,7 +1176,7 @@ class GitBackend(SpecBackend):
         and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
         batch, because a migration must never overwrite what the branch already holds.
         `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit. Returns the paths written."""
+        `quenching.json` in the SAME commit; the file's other keys stay. Returns the paths written."""
         items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
                  for spec_id, phase, text in items]
 
@@ -1198,8 +1198,10 @@ class GitBackend(SpecBackend):
                                f"documents for spec(s) {', '.join(map(str, conflicts))}; "
                                "nothing was written", ids=conflicts)
             if config is not None:
-                rendered = json.dumps({"specs": config}, indent=2, ensure_ascii=False) + "\n"
-                if self._config_text(snapshot) != rendered:
+                held_text = self._config_text(snapshot)
+                rendered = json.dumps({**self._config_document(snapshot), "specs": config},
+                                      indent=2, ensure_ascii=False) + "\n"
+                if held_text != rendered:
                     changes[CONFIG_PATH] = rendered
             if any(path != CONFIG_PATH for path in changes):
                 try:
