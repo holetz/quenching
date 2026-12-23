@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import time
 
 from quenching.common.config import load_config, namespace
@@ -33,6 +34,9 @@ SKEW = datetime.timedelta(minutes=2)
 SNAPSHOT_TTL = 5.0
 # What a listing that only marks reservations accepts: the portal polls `list --full` every 30 s.
 LIST_TTL = 120.0
+# How much of each stream of a refused push a message carries: its last lines, each cut short.
+TAIL_LINES = 10
+LINE_MAX = 300
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -70,6 +74,37 @@ def claim_minutes(root: str) -> int:
 
     block = namespace(load_config(root), "shared").get("autonomy")
     return coerce_autonomy(block)[0]["claimMinutes"]
+
+
+def _tail(text: str) -> list[str]:
+    """The last lines of a stream of a refused push, masked before the cut, which would otherwise
+    leave half a secret or half an address standing."""
+    # deferred: only a refused push needs the masks, and most commands never push a claim
+    from quenching.common.leak import shown_error
+    from quenching.specs.parse.fields import redact_email
+
+    lines = [line.strip() for line in redact_email(shown_error(text)).splitlines()]
+    return [line[:LINE_MAX] for line in lines if line and line != "Done"][-TAIL_LINES:]
+
+
+def _pre_push_exit(trace: str) -> int | None:
+    """The exit code of a `pre-push` that failed, as git's own trace2 events of one push record it,
+    or `None`: not run, passed, or not recorded. Only the first process of the trace is read, so a
+    hook of a local remote, or of a push the hook itself runs, is never taken for this one."""
+    try:
+        with open(trace, encoding="utf-8", errors="replace") as fh:
+            events = [json.loads(line) for line in fh if line.strip()]
+    except (OSError, ValueError):
+        return None
+    hooks, sid = set(), events[0].get("sid") if events else None
+    for event in events:
+        if event.get("sid") != sid:
+            continue
+        if event.get("event") == "child_start" and event.get("hook_name") == "pre-push":
+            hooks.add(event.get("child_id"))
+        elif event.get("event") == "child_exit" and event.get("child_id") in hooks:
+            return event.get("code") or None
+    return None
 
 
 def machine_id(root: str) -> str:
@@ -186,6 +221,7 @@ class Store:
 
     def _swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
         ref = CLAIMS + str(spec_id)
+        refused_by = None
         if self.scope == "local":
             if new is None:
                 argv = ("update-ref", "-d", ref, *((expected,) if expected else ()))
@@ -194,17 +230,21 @@ class Store:
             code, out, err = _git_run(self.root, *argv)
         else:
             lease = f"--force-with-lease={ref}:{expected or ''}"
-            code, out, err = _git_run(self.root, "push", "--quiet", "--porcelain", lease,
-                                      "--", self.remote, f"{new or ''}:{ref}")
+            with tempfile.TemporaryDirectory(prefix="quenching-push-") as tmp:
+                trace = os.path.join(tmp, "trace2.json")
+                code, out, err = _git_run(self.root, "push", "--quiet", "--porcelain", lease,
+                                          "--", self.remote, f"{new or ''}:{ref}",
+                                          env={**os.environ, "GIT_TRACE2_EVENT": trace})
+                refused_by = _pre_push_exit(trace) if code != 0 else None
         if code == 0:
             return True
         # Refused: the swap lost when the ref no longer holds what was expected (another writer
         # moved it); a ref still at the expected value means git refused for another reason.
         if self.heads(spec_id).get(str(spec_id)) != expected:
             return False
-        lines = [line for line in f"{out}\n{err}".splitlines()
-                 if line.startswith("!") or "error" in line or "fatal" in line]
-        raise ClaimError(f"git could not move {ref}: {' '.join(lines).strip() or err.strip()}")
+        said = " | ".join(_tail(out) + _tail(err))
+        why = f"the pre-push hook refused the push (exit {refused_by}): " if refused_by else ""
+        raise ClaimError(f"git could not move {ref}: {why}{said}")
 
 
 def view(lease: dict, me: str, at: datetime.datetime, terminal: bool = False) -> dict:

@@ -360,5 +360,69 @@ class Snapshot(ClaimFixture):
         self.assertTrue(claims.reading(snap, "3")["mine"])
 
 
+# Assembled at run time: the literal would be a finding of the leak gate in this very file.
+TOKEN = "ghp_" + "a1B2" * 9
+ADDRESS = "someone" + "@" + "private.example.org"
+
+
+@unittest.skipIf(os.name == "nt", "the fixture hooks are sh scripts")
+class RefusedByAHook(ClaimFixture):
+    def setUp(self):
+        super().setUp()
+        self.a = self.clone("a")
+
+    def hook(self, repo_hooks: str, name: str, body: str) -> None:
+        path = os.path.join(repo_hooks, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def pre_push(self, body: str) -> None:
+        self.hook(os.path.join(self.a, ".git", "hooks"), "pre-push", body)
+
+    def refused(self) -> str:
+        code, got = self.claim(self.a, "acquire", "7", "--session", "s1")
+        self.assertEqual((2, "sp-claim-git"), (code, got["code"]))
+        return got["message"]
+
+    def test_the_message_says_pre_push_refused_and_carries_the_end_of_its_output(self):
+        self.pre_push("echo 'SyntaxError: invalid syntax' >&2\nexit 3")
+        message = self.refused()
+        self.assertIn("SyntaxError: invalid syntax", message)
+        self.assertIn("the pre-push hook refused the push (exit 3)", message)
+
+    def test_only_the_end_of_a_long_output_is_carried(self):
+        self.pre_push("i=0; while [ $i -lt 200 ]; do echo \"noise $i.\"; i=$((i+1)); done\nexit 1")
+        message = self.refused()
+        self.assertIn("noise 199.", message)
+        self.assertNotIn("noise 0.", message)
+
+    def test_secrets_and_addresses_of_either_stream_are_masked(self):
+        self.pre_push(f"echo 'out {TOKEN} {ADDRESS}'\necho 'err {TOKEN} {ADDRESS}' >&2\nexit 1")
+        message = self.refused()
+        self.assertNotIn(TOKEN, message)
+        self.assertNotIn(ADDRESS, message)
+        self.assertIn("out *** <e-mail>", message)
+        self.assertIn("err *** <e-mail>", message)
+
+    def test_a_refusal_of_the_server_is_not_laid_on_pre_push(self):
+        self.hook(os.path.join(self.remote, "hooks"), "pre-receive",
+                  "echo 'the server says no' >&2\nexit 1")
+        self.pre_push("exit 0")
+        message = self.refused()
+        self.assertIn("the server says no", message)
+        self.assertNotIn("the pre-push hook refused", message)
+
+    def test_a_lost_race_keeps_its_own_answer_when_the_hook_fails_too(self):
+        b = self.clone("b")
+        # The other machine takes the claim while this push sits in its hook, which then fails.
+        self.claim(b, "acquire", "8", "--session", "s2")
+        _sh(self.remote, "update-ref", "refs/other", "refs/quenching/claims/8")
+        self.pre_push(f"git --git-dir='{self.remote}' update-ref refs/quenching/claims/7 "
+                      "refs/other\nexit 1")
+        code, got = self.claim(self.a, "acquire", "7", "--session", "s1")
+        self.assertEqual((1, "lost"), (code, got["reason"]))
+
+
 if __name__ == "__main__":
     unittest.main()
