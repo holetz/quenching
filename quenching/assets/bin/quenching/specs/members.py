@@ -7,6 +7,7 @@ either repository's `.git`. A store that cannot be read makes its keys `unreadab
 `missing`: a network failure is not a defect of the epic."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -24,6 +25,60 @@ _TAIL_RE = re.compile(
     r"(?P<sep>[/:\\])(?P<owner>[^/:\\]+)(?P<mid>[/\\])(?P<repo>[^/\\]+?)(?P<git>\.git)?[/\\]?$")
 
 _FOREIGN: dict[str, GitBackend] = {}
+# True in a long-lived server that renews the foreign stores itself (`renew_in_background`).
+_RENEWED = False
+_SIGNATURES: dict[str, tuple] = {}  # url -> the signature last taken, so a check runs no git
+_OPENED: dict | None = None     # url -> signature of each store read under `recording`
+
+
+def renew_in_background() -> None:
+    """From now on a foreign store already read is never fetched by a read: `refresh_foreign`
+    renews it, and a read of one that stands refused answers `unreadable`."""
+    global _RENEWED
+    _RENEWED = True
+
+
+def refresh_foreign() -> None:
+    for url, store in list(_FOREIGN.items()):
+        if not store.fetch_on_read:     # one whose first read is running fetches on its own
+            store.refresh_remote()
+            _sign(url, store)
+
+
+def _sign(url: str, store: GitBackend) -> tuple:
+    _SIGNATURES[url] = signature = store.index_signature()
+    return signature
+
+
+def foreign_signature(url: str) -> tuple | None:
+    """What a read of the foreign store at `url` depends on; None when it is not open. A store
+    this process renews answers the signature of its last renewal or read, without running git."""
+    store = _FOREIGN.get(url)
+    if store is None:
+        return None
+    if not store.fetch_on_read and url in _SIGNATURES:
+        return _SIGNATURES[url]
+    try:
+        return _sign(url, store)
+    except BackendRefusal as refused:
+        return (refused.err.get("code"),)
+
+
+@contextlib.contextmanager
+def recording():
+    """Collect `{url: signature}` of the foreign stores read inside, each signature taken BEFORE
+    the read, so a renewal in between never pairs an old answer with a new signature."""
+    global _OPENED
+    held, _OPENED = _OPENED, {}
+    try:
+        yield _OPENED
+    finally:
+        _OPENED = held
+
+
+def _record(url: str, signature: tuple) -> None:
+    if _OPENED is not None:
+        _OPENED.setdefault(url, signature)
 
 
 def origin_url(root: str | None) -> str | None:
@@ -87,13 +142,25 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
             target = None
         store = _foreign(find_repo_root(root or os.getcwd()), target) if target else None
         got = None
-        if store is not None and not (no_fetch and not store.has_local_ref()):
+        if store is not None:
+            # A renewal that failed leaves the old mirror behind: it is not read as good.
+            refused_before = _RENEWED and store.read_refusal
             try:
-                got = store.read_specs(sorted(set(wanted.values())))
-            except BackendRefusal:
-                # A failed fetch still counts as fresh to this instance, which would then read
-                # an empty mirror as "missing": the next read starts from a new one.
-                _FOREIGN.pop(target, None)
+                if _OPENED is not None:
+                    _record(target, _sign(target, store))
+                if not (refused_before or no_fetch and not store.has_local_ref()):
+                    got = store.read_specs(sorted(set(wanted.values())))
+            except BackendRefusal as refused:
+                _record(target, (refused.err.get("code"),))
+                if _RENEWED:        # kept, so only the renewal goes to the network again
+                    store.read_refusal = refused.err
+                    _sign(target, store)
+                else:
+                    # A failed fetch still counts as fresh to this instance, which would then
+                    # read an empty mirror as "missing": the next read starts from a new one.
+                    _FOREIGN.pop(target, None)
+            if _RENEWED:
+                store.fetch_on_read = False
         if got is None:
             unreadable.update(wanted)
         members.update({key: (got or {}).get(spec_id) for key, spec_id in wanted.items()})

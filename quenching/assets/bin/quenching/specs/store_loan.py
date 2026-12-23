@@ -13,7 +13,7 @@ import sys
 import threading
 
 from quenching.common.dates import today
-from quenching.specs import claims, roles
+from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
@@ -24,7 +24,7 @@ _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "flow", "forecast", "list", "milestones", "rank", "schedule", "section", "show",
                     "status"})
-_ANSWERS: dict = {}    # (root, argv) -> (signature, payload as JSON)
+_ANSWERS: dict = {}    # (root, argv) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
 
@@ -69,12 +69,14 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         key = (root, tuple(argv))
         if signature is not None:
             kept = _ANSWERS.get(key)
-            if kept and kept[0] == signature:
-                return 0, json.loads(kept[1])
+            if kept and kept[0] == signature \
+                    and all(members.foreign_signature(url) == was for url, was in kept[1].items()):
+                return 0, json.loads(kept[2])
         held = sys.stdin
         sys.stdin = io.StringIO(stdin or "")
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
@@ -87,7 +89,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
             if len(_ANSWERS) >= MAX_ANSWERS:
                 _ANSWERS.clear()
-            _ANSWERS[key] = (signature, out.getvalue())
+            _ANSWERS[key] = (signature, foreign, out.getvalue())
     try:
         payload = json.loads(out.getvalue())
     except ValueError:
@@ -129,6 +131,23 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     return stop
 
 
+def keep_foreign_fresh(every: float = REFRESH_SECONDS) -> threading.Event:
+    """Renew the stores of other repositories the reads opened, on their own daemon thread, so
+    that a remote that hangs never holds the project's own store; setting the event stops it."""
+    stop = threading.Event()
+
+    def renew() -> None:
+        while not stop.wait(every):
+            try:
+                members.refresh_foreign()
+            except Exception as exc:  # noqa: BLE001 — a failure keeps what is held
+                print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}",
+                      file=sys.__stderr__)
+
+    threading.Thread(target=renew, daemon=True, name="quenching-members-refresh").start()
+    return stop
+
+
 def pending_lookups() -> int:
     """How many PRs are still being asked for the first time."""
     lookups = deferred_lookups()
@@ -138,7 +157,9 @@ def pending_lookups() -> int:
 def serve_in_background(root: str, backend) -> None:
     """What a long-lived server turns on so no read waits on the network."""
     defer_lookups()
+    members.renew_in_background()
     keep_fresh(root, backend)
+    keep_foreign_fresh()
 
 
 def nested_heading(text: str) -> str | None:
