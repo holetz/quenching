@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 
+from quenching.common.output import printable
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST
@@ -230,6 +231,14 @@ _k("shared.git.hotfix", "object", None, "git", "project", "cq git hotfix-checks"
    ("Preflight do hotfix", "Objeto com `preflight`, uma lista de `{paths, run}`: quando um hotfix "
     "toca um glob de `paths`, o comando `run` é anunciado ao agente antes do PR para a primária; o "
     "`cq` nunca o executa. Ausente: nada é anunciado."))
+_k("shared.git.branchNaming", "enum", "plan", "git", "project",
+   "cq git conventions, read by every git flow",
+   ("Branch naming convention", "plan: plan/<id>-<handle>; semantic: <type>/<id>-<handle> branches, "
+    "<type>(<scope>): commit subjects and PR titles. A shared.gitConventions directive still wins."),
+   ("Convenção de nome de branch", "plan: plan/<id>-<handle>; semantic: branches <tipo>/<id>-<handle>, "
+    "assuntos de commit e títulos de PR <tipo>(<escopo>):. Uma diretiva de shared.gitConventions "
+    "ainda vence."),
+   choices=["plan", "semantic"])
 _k("shared.git.branchPattern", "string", None, "git", "project", "the guard-shell hook",
    ("Branch name pattern", "Regex a new branch name must match; the guard-shell hook warns on a "
     "branch created outside it. Unset: nothing is judged."),
@@ -409,7 +418,9 @@ for _name, _en, _pt in (
         ("milestones", "Milestones", "Marcos"),
         ("classesOfService", "Classes of service", "Classes de serviço"),
         ("flow", "Flow and forecast", "Fluxo e previsão"),
-        ("rolePolicy", "Role policy", "Política de papéis")):
+        ("rolePolicy", "Role policy", "Política de papéis"),
+        ("okrs", "Objectives", "Objetivos"),
+        ("projects", "Projects", "Projetos")):
     _k(f"specs.{_name}", "object", None, "specs", "project", "cq specs",
        (_en, "A structured catalog; edit in the file."),
        (_pt, "Um catálogo estruturado; edite no arquivo."))
@@ -522,15 +533,14 @@ def registry_leaves(document: dict) -> list[tuple[str, object]]:
     know is a leaf at the deepest path that holds a non-object."""
     out: list[tuple[str, object]] = []
 
-    def walk(prefix: str, value) -> None:
+    pending = list(reversed(document.items()))   # a stack: a document nests past the recursion limit
+    while pending:
+        prefix, value = pending.pop()
         if prefix in REGISTRY or not isinstance(value, dict) or not value:
             out.append((prefix, value))
-            return
-        for name, sub in value.items():
-            walk(f"{prefix}.{name}" if prefix else name, sub)
-
-    for name, value in document.items():
-        walk(name, value)
+            continue
+        pending.extend((f"{prefix}.{name}" if prefix else name, sub)
+                       for name, sub in reversed(value.items()))
     return out
 
 
@@ -569,7 +579,7 @@ def unknown_leaves(document: dict) -> list[str]:
                     or (name == "specs" and first == "store")):
                 continue
             out.append(key)
-    return sorted(out)
+    return sorted(printable(key) for key in out)
 
 
 def local_decision(key: str, project_declares: bool) -> tuple[bool, str | None]:

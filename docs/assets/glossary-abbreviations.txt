@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 5a663bd55c6df85b9207e9027553a61930196cf98313f257585f25fceae35095 -->
+<!-- source_sha256: 2b650fbb136538b85acf4b7382f88574e7da5efd9929bf8b102738632d30db2a -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -71,14 +71,16 @@
 *[Disabled gate]: a verification call commented out inside an entry point, treated as a finding rather than an off configuration because the disabled state has no explicit record.
 *[disabled gate]: a verification call commented out inside an entry point, treated as a finding rather than an off configuration because the disabled state has no explicit record.
 *[DTCG]: Design Tokens Community Group format used here as the 2025.10 source schema for /.design/tokens.json.
+*[Effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else it comes from the history, else there is no basis.
+*[effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else it comes from the history, else there is no basis.
 *[Empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[Entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
 *[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
-*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
-*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves.
+*[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
+*[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
 *[Fixture library]: the shared home for fixtures needed by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -103,12 +105,16 @@
 *[harness]: the whole environment around the model, mapped on quenching's fronts in the harness map; and the harness file, its instructions subsystem: AGENTS.md (legacy CLAUDE.md), pointing into /docs/. The term is not renamed.
 *[Hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
 *[hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
+*[Human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
+*[human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
 *[Impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[Integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
 *[integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
 *[Inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
 *[inventory]: what cq git inventory reads from git alone under the integration flow: the specs whose commits the integration branch carries and the primary does not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry date and age, commits, paths and probable dependencies, plus the unowned commits no spec names.
+*[Key result]: what an objective expects from a spec that contributes to it: a measure (a number in a fixed unit) or a participation (the link alone), with when a spec counts written for the agent that concludes it.
+*[key result]: what an objective expects from a spec that contributes to it: a measure (a number in a fixed unit) or a participation (the link alone), with when a spec counts written for the agent that concludes it.
 *[Language declaration]: the single line on a repo's
 *[language declaration]: the single line on a repo's
 *[Layer]: a declared, disjoint slice of a test suite whose reach and wall-clock budget describe what kind of verification it provides.
@@ -130,6 +136,7 @@
 *[moment]: the point on a spec's timeline a canonical section is read at, one value per section: decision (the human, weighing whether to build), build (the executor), close (/quenching-specs conclude).
 *[Normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
 *[normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
+<!-- explicit glossary abbr fallback: Objective (OKR) -->
 *[OKF]: Open Knowledge Format, the fixed-shape /docs/ bundle (homes, index.md listings, typed concept docs) this plugin ships and validates.
 *[Ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.
 *[ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.
@@ -159,6 +166,8 @@
 *[priced]: the boolean field sk-unscoped-bash carries in the JSON: the command body opens a line with the literal marker **Why \Bash\ is unrestricted here.**, outside a fence, or it does not.
 *[Probe]: the opening run of a front's own verifier (cq knowledge validate, cq specs doctor, cq components doctor) whose exit code decides whether an align inventories anything at all, making a no-op align cost a couple of tool calls; the same programs run again as the closing verification.
 *[probe]: the opening run of a front's own verifier (cq knowledge validate, cq specs doctor, cq components doctor) whose exit code decides whether an align inventories anything at all, making a no-op align cost a couple of tool calls; the same programs run again as the closing verification.
+*[Project]: a store element that links epics, features, milestones and loose specs, with an owner and a state; its scope is computed from the links, and it is no level of a spec.
+*[project]: a store element that links epics, features, milestones and loose specs, with an owner and a state; its scope is computed from the links, and it is no level of a spec.
 *[Projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[projection / storage]: the pair that decides whether a backend may map a canonical field onto a native construct.
 *[Promote]: the gated git mv that moves a spec from plans/ to archive/ without renaming it, stamping outcome: done | abandoned.

@@ -16,7 +16,35 @@ _LANE = {"captured": "triage", "proposed": "design", "designed": "design", "read
          "approved": "build", "executing": "build", "archive": "done"}
 _NUMBER = re.compile(r"^\s*(?:\d+[.)]\s*)?(?:Onda\s+\d+\s*[—–:-]\s*)?", re.IGNORECASE)
 
+_SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
+
 Verb = Callable[..., dict]
+
+
+def spec_ref(value: object, name: str = "id") -> str:
+    """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
+    text = str(value).strip().lstrip("#") if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+    if not text:
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+    if not _SPEC_REF.match(text):
+        raise Refused(422, "sp-portal-bad-input", f"`{name}` is not a valid spec id")
+    return text
+
+
+def partial(error: Refused, written: str) -> Refused:
+    """`error` of a write of several verbs, saying what the earlier ones already recorded: nothing is undone."""
+    return Refused(error.status, error.code,
+                   f"{error.message} — já gravado: {written}. Confira antes de tentar de novo.", error.extra)
+
+
+def delivered(row: Mapping[str, Any]) -> bool:
+    """Archived as `done` (or with no `outcome`) right now: an abandoned spec is no delivery."""
+    return row.get("phase") == "archive" and row.get("outcome") in (None, "done")
+
+
+def abandoned(row: Mapping[str, Any]) -> bool:
+    """Archived and not delivered: it leaves every total, of what is done and of what there is to do."""
+    return row.get("phase") == "archive" and not delivered(row)
 
 
 def marked(records: object) -> set[str]:

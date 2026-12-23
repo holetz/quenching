@@ -175,6 +175,10 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   state has no explicit record.
 - [**DTCG**](standards/architecture/design-front.md) — Design Tokens Community Group format used
   here as the 2025.10 source schema for `/.design/tokens.json`.
+- [**Effort**](standards/workflows/management-model.md) — a spec's two fields, never added: the
+  agent's time (`agentEffort`) and the [human attention](standards/workflows/management-model.md)
+  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else it
+  comes from the history, else there is no basis.
 - [**Empty-response honesty**](standards/quality/empty-response-honesty.md) — the obligation to
   separate, in an empty payload coming back from a third-party process, the answer that **never
   arrived** from the one that legitimately **holds nothing**: an exit 2 refusal at the reading choke
@@ -185,7 +189,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
   gathers features and loose stories, is not built and is closed by a person; never a work-item type.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
-  `## Tasks`, whatever the number of waves.
+  `## Tasks`, whatever the number of waves; a release spec is not one.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.
@@ -217,6 +221,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Hotfix**](standards/git/branching.md) — a spec built on a `hotfix/<id>-…` branch cut from the
   primary and merged into it under the full gate, stamped `released` at the merge and brought to the
   integration branch by the **Back-merge**.
+- [**Human attention**](standards/workflows/management-model.md) — the minutes a spec asks of a
+  person, declared in three parts (decide, review, act outside the system), each the ceiling of a
+  closed band up to 120.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
@@ -228,6 +235,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   the integration flow: the specs whose commits the integration branch carries and the primary does
   not yet (a cherry-pick trailer first, an equivalent patch second), each with its merge, entry
   date and age, commits, paths and probable dependencies, plus the `unowned` commits no spec names.
+- [**Key result**](standards/workflows/management-model.md) — what an objective expects from a spec
+  that contributes to it: a `measure` (a number in a fixed unit) or a `participation` (the link
+  alone), with `when` a spec counts written for the agent that concludes it.
 - [**Language declaration**](standards/agents/communication.md) — the single line on a repo's
 - [**Layer**](standards/architecture/proof-front.md) — a declared, disjoint slice of a test suite
   whose reach and wall-clock budget describe what kind of verification it provides.
@@ -257,6 +267,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Normalized script pattern**](standards/architecture/ops-front.md) — a stable vocabulary for
   routine project operations, derived from GitHub's pattern so contributors can use predictable
   names without learning each repository's internal layout.
+- [**Objective (OKR)**](standards/workflows/management-model.md) — a named goal with a period, an
+  owner and a state, and its key results; on the git store one element per objective, written by
+  `cq specs okr-set` and linked to no project and no milestone.
 - [**OKF**](documentation/okf-bundle.md) — Open Knowledge Format, the fixed-shape `/docs/` bundle
   (homes, `index.md` listings, typed concept docs) this plugin ships and validates.
 - [**Ops front**](standards/architecture/ops-front.md) — the plugin front that defines the canonical
@@ -317,6 +330,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   (`cq knowledge validate`, `cq specs doctor`, `cq components doctor`) whose exit code decides
   whether an align inventories anything at all, making a no-op align cost a couple of tool calls;
   the same programs run again as the closing verification.
+- [**Project**](standards/workflows/management-model.md) — a store element that links epics,
+  features, milestones and loose specs, with an owner and a state; its scope is computed from the
+  links, and it is no level of a spec.
 - [**Projection / storage**](standards/architecture/spec-backend.md) — the pair that decides whether
   a backend may map a canonical field onto a native construct.
 - [**Promote**](standards/workflows/plan-lifecycle.md) — the gated `git mv` that moves a spec from

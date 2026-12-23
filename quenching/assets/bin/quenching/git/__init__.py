@@ -15,7 +15,8 @@ import os
 import sys
 
 from quenching.common.config import GitFlowRefusal
-from quenching.common.output import REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option
+from quenching.common.output import (REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option,
+                                     fold_positional)
 from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.backmerge import cmd_back_merge
@@ -71,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
                                            "paths, probable dependencies, unowned commits")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
                     help="default: origin")
+    sp.add_argument("--doubts", action="store_true",
+                    help="list only the commits in doubt, one trailer line each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("promotion-branch", help="cut a branch from <remote>/<release> and "
@@ -105,8 +108,10 @@ def build_parser() -> argparse.ArgumentParser:
                                        "`quenching-specs:` marking")
     sp.add_argument("branch")
     change = sp.add_mutually_exclusive_group()
-    change.add_argument("--add", metavar="ID", help="merge one native spec ID into the marking")
-    change.add_argument("--remove", metavar="ID", help="remove one native spec ID from the marking")
+    change.add_argument("--add", metavar="ID",
+                        help="merge one native spec ID into the marking").spec_id = True
+    change.add_argument("--remove", metavar="ID",
+                        help="remove one native spec ID from the marking").spec_id = True
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("stale", help="branches merged or gone, and worktrees git still "
@@ -174,8 +179,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="add/retire: the remote whose base is fetched (default: origin); a remote "
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
-                    help="acquire/add: stamp this spec's `branch` record (base, work) once the "
-                         "worktree is taken; refused before any write when the spec does not own --branch")
+                    help="acquire/add/release: the spec taking the worktree, or the one the slot "
+                         "given back must hold. acquire/add stamp its `branch` record; refused before any write when the spec does not own --branch")
     sp.add_argument("--allow-open-deps", action="store_true", dest="allow_open_deps",
                     help="acquire: go on past an open `dependsOn`; needs --reason")
     sp.add_argument("--reason", metavar="TEXT",
@@ -187,8 +192,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="acquire --wait: give up after N minutes (default "
                          "shared.worktreeSlots.waitMinutes, 30)")
     sp.add_argument("--session", metavar="ID",
-                    help="acquire: the lock's session (default $OPENCODE_SESSION_ID or "
-                         "$CLAUDE_CODE_SESSION_ID; MCP: pass it)")
+                    help="acquire/release: the caller's session (default $OPENCODE_SESSION_ID "
+                         "or $CLAUDE_CODE_SESSION_ID; MCP: pass it)")
+    sp.add_argument("--force", action="store_true",
+                    help="release: give the slot back whoever holds it")
     sp.add_argument("--no-setup", action="store_true",
                     help="acquire/adopt/add: skip the declared `worktreeSetup` (default: it runs "
                          "once, after the link)")
@@ -204,13 +211,20 @@ def build_parser() -> argparse.ArgumentParser:
                          "<primary>/.vscode/quenching-slots.code-workspace)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
-    sp = sub.add_parser("commit", help="commit the existing index with the given subject — "
-                                        "never stages, amends or skips hooks")
+    sp = sub.add_parser("commit", help="commit with the given subject, staging only --path and "
+                                        "ticking --spec/--task — never amends or skips hooks")
     sp.add_argument("--subject", required=True, metavar="SUBJECT",
                     help="the commit subject, resolved by the caller")
     sp.add_argument("--body-file", metavar="PATH",
                     help="a file holding the commit body, put after a blank line "
                          "(provenance, co-authors); the subject check stays")
+    sp.add_argument("--path", action="append", dest="paths", metavar="PATH",
+                    help="stage exactly this path first; repeat for each")
+    sp.add_argument("--spec", metavar="ID",
+                    help="the spec whose --task is ticked once the commit exists")
+    sp.add_argument("--task", metavar="TASK", help="the task to tick; goes with --spec")
+    sp.add_argument("--renew", action="store_true",
+                    help="after the tick, renew the spec's reservation on the origin")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
@@ -226,8 +240,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="limit to this path; repeat for each")
     sp.add_argument("--max-count", type=int, default=50, metavar="N", help="log: commits shown")
     sp.add_argument("--name-only", action="store_true",
-                    help="diff and log: list the changed paths (payload `paths`); a revision git "
-                         "refuses answers ok: false")
+                    help="list the changed paths (payload `paths`); a revision git refuses answers "
+                         "ok: false")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("push", help="push one local branch to one remote under its own name, "
@@ -289,7 +303,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("view", help="read-only: one PR's number, state, base and head as the "
                                     "configured provider reports them")
-    pp.add_argument("--number", required=True, type=int, metavar="N", help="the PR's id")
+    pp.add_argument("--number", type=int, metavar="N", help="the PR's id")
+    pp.add_argument("--url", metavar="URL", help="the PR's URL, instead of the number")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
                                       "|error, their names and, for none, why")
@@ -399,7 +414,16 @@ def main(argv: list[str]) -> int:
     # `specs` takes the branch positionally; `--branch <b>` is folded into it, so both forms work.
     sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     verbs = {"specs": sub.choices["specs"]}
-    args = parser.parse_args(fold_option(argv, parser, verbs, "--branch"))
+    argv = fold_option(argv, parser, verbs, "--branch")
+    # The target of these verbs may come positionally; it becomes the option the parser declares.
+    def pr_target(value: str) -> str:
+        return "--number" if value.isdigit() else "--url"
+
+    for path, flag_of in ((("pr", "view"), pr_target), (("pr", "checks"), pr_target),
+                          (("pr", "merge"), lambda _: "--url"),
+                          (("push",), lambda _: "--branch")):
+        argv = fold_positional(argv, parser, path, flag_of)
+    args = parser.parse_args(argv)
     if not args.cmd:
         parser.print_usage(sys.stderr)
         return REFUSAL

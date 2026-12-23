@@ -9,7 +9,7 @@ from pathlib import Path
 
 import _paths  # noqa: F401
 from quenching.common import workref
-from quenching.session.commands.cache import _claude_spec
+from quenching.session.spec_sessions import claude_spec
 from quenching.specs.commands.next import _work_ref
 
 HOOKS = Path(__file__).resolve().parent.parent / "assets" / "hooks"
@@ -37,6 +37,11 @@ class BranchSpec(unittest.TestCase):
     def test_the_pointer_hook_repeats_the_same_types(self):
         body = (HOOKS / "spec-pointer.py").read_text(encoding="utf-8")
         listed = re.search(r"\(\?:plan\|([a-z|]+)\)/", body)
+        self.assertEqual(workref.TYPES, tuple(listed[1].split("|")))
+
+    def test_the_opencode_pointer_repeats_the_same_types(self):
+        body = (HOOKS.parents[2] / "integrations" / "opencode-guard" / "src" / "guard.ts").read_text(encoding="utf-8")
+        listed = re.search(r"\(\?:plan\|([a-z|]+)\)\\/", body)
         self.assertEqual(workref.TYPES, tuple(listed[1].split("|")))
 
 
@@ -76,7 +81,7 @@ class Readers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.jsonl"
             path.write_text(json.dumps({"type": "user", "gitBranch": "fix/640-x"}) + "\n")
-            self.assertEqual("640", _claude_spec(path))
+            self.assertEqual("640", claude_spec(path))
 
 
 if __name__ == "__main__":

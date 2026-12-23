@@ -80,6 +80,13 @@ class ObservedCostAtConclude(unittest.TestCase):
             self.assertIn(field, step)
             self.assertIn(field, meter_src)
 
+    def test_agent_time_is_measured_by_the_verb_before_the_archive(self):
+        step = workflow_steps(CONCLUDE)[4]["body"]
+        measure = assert_tool_call(self, step, "specs_write", verb="agent_time",
+                                   contains=("write=true",))
+        promote = assert_tool_call(self, step, "specs_write", verb="promote")
+        self.assertLess(step.index(measure), step.index(promote))
+
 
 if __name__ == "__main__":
     unittest.main()

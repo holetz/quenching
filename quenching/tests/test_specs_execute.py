@@ -221,16 +221,15 @@ class TaskExecutionContractTests(unittest.TestCase):
         flat_command = " ".join(command.split())
         reference = REFERENCE.read_text(encoding="utf-8")
 
-        # Structure: verify/stage -> commit -> spec tick order, and the published calls.
-        self.assertLess(command.index("git add <the task's declared files>"),
-                        command.index('git_write(verb="commit", subject="<subject>", root="<worktree>")'))
-        self.assertLess(command.index('git_write(verb="commit", subject="<subject>", root="<worktree>")'),
-                        command.index('specs_write(verb="task", spec=<spec-id>, action="check", task=<task-id>'))
-        assert_tool_call(self, flat_command, "specs_write", verb="task",
-                         contains=('action="check"', 'commit="<sha the commit reported>"'))
-        # Contract: the tick carries the sha the commit reported into the task record.
-        assert_contract(self, flat_command, 'commit="<sha the commit reported>"',
-                        reader="the specs task record schema")
+        # Structure: the verify gates one call that stages, commits and ticks, and the tool form
+        # of that call is published for a run with no shell.
+        self.assertLess(command.index("<the task's verify:>"),
+                        command.index(".agents/quenching/bin/cq git commit --path <file>"))
+        assert_tool_call(self, flat_command, "git_write", verb="commit",
+                         contains=("paths=[", "spec=<id>", "task=<t>"))
+        # Contract: the refusal token the runner branches on after a commit whose tick failed.
+        assert_contract(self, flat_command, "reason: tick-failed",
+                        reader="the `cq git commit` payload")
         self.assertNotIn("<the spec file>", reference)
 
     def test_execute_runs_enabled_hooks_and_reports_optional_failures(self):

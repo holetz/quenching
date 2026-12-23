@@ -17,13 +17,15 @@ from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_
                                              listing_suspect_message, open_github_backend)
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
-from quenching.specs.config import (BACKENDS, CONFIG_FILE, CONFIG_KEYS,
+from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     LEGACY_CONFIG_FILE,
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
 from quenching.specs.parse import derive_info
 from quenching.specs.selective import load_release_calendar
 from quenching.specs.milestone_scope import load_scope
+from quenching.specs.okrs import issues
+from quenching.specs import projects
 from quenching.specs.service import spec_service
 
 
@@ -78,8 +80,10 @@ def _service_findings(root: str, cfg: dict) -> list[dict]:
                                      due=due, remedy="pull it now: `cq specs rank` puts it "
                                                      "right after the expedite ones"))
         if cls == "fixed-date" and not due:
+            lacks = ("and its due is unknown: a milestone could not be read"
+                     if service["dueReason"] == "milestone-unread" else "with no due")
             findings.append(_finding("sp-fixed-date-no-due", "warn",
-                                     f"spec {sid} is fixed-date with no due", path=str(sid),
+                                     f"spec {sid} is fixed-date {lacks}", path=str(sid),
                                      remedy=f"`cq specs due {sid} <YYYY-MM-DD>`, or a milestone "
                                             f"with a due"))
     if leftover:
@@ -139,6 +143,33 @@ def _integration_findings(root: str, cfg: dict) -> list[dict]:
     return findings
 
 
+def _okr_findings(root: str, cfg: dict) -> list[dict]:
+    """What is wrong with the objectives (`quenching.specs.okrs`): the configured list, and the
+    store's elements where the store holds them."""
+    held, unreadable = [], []
+    if cfg["backend"] == "git":
+        backend, err = open_backend(root)
+        if not err:                   # what is left out is said by `read_notice`
+            held, unreadable = backend.read_elements("okr")
+    return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
+                     remedy=f"`cq specs okr-set {issue['id'] or '<id>'}` (git store), or edit "
+                            "`specs.okrs` / the file under `specs/artifacts/_okrs/`")
+            for issue in issues(cfg.get("okrs"), held, unreadable)]
+
+
+def _project_findings(root: str, cfg: dict) -> list[dict]:
+    """The same for the projects (`quenching.specs.projects`)."""
+    held, unreadable = [], []
+    if cfg["backend"] == "git":
+        backend, err = open_backend(root)
+        if not err:
+            held, unreadable = backend.read_elements("project")
+    return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
+                     remedy=f"`cq specs project-set {issue['id'] or '<id>'}` (git store), or edit "
+                            "`specs.projects` / the file under `specs/artifacts/_projects/`")
+            for issue in projects.issues(cfg.get("projects"), held, unreadable)]
+
+
 def cmd_config(args, root: str, out: Emitter) -> int:
     """The workspace's declared parameters, as data. Exit 0 even with nothing declared —
     a missing config is the normal case, and `doctor` is where a malformed one is judged."""
@@ -169,7 +200,9 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    out.emit(args.json, {"ok": True, **front_fields(root), **cfg}, "\n".join(lines))
+    # `declaredMilestones` is `milestone-set`'s working copy, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k != "declaredMilestones"}
+    out.emit(args.json, {"ok": True, **front_fields(root), **shown}, "\n".join(lines))
     return 0
 
 
@@ -215,11 +248,22 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # edit of the file.
     for issue in (cfg.get("directoryIssues", []) + cfg.get("areaIssues", [])
                   + cfg.get("planIssues", []) + cfg.get("serviceIssues", [])
-                  + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])):
-        extra = {k: v for k, v in issue.items() if k not in ("code", "message")}
+                  + cfg.get("flowIssues", []) + cfg.get("roleIssues", [])
+                  + cfg.get("typeIssues", [])):
+        extra = {k: v for k, v in issue.items() if k not in ("code", "message", "remedy")}
         findings.append(_finding(issue["code"], "warn", issue["message"], path=CONFIG_FILE,
-                                 remedy=f"fix `specs.{issue['key']}` in the store branch's "
-                                        f"quenching.json (or {name})", **extra))
+                                 remedy=issue.get("remedy") or
+                                 f"fix `specs.{issue['key']}` in the store branch's "
+                                 f"quenching.json (or {name})", **extra))
+    for key in RESERVED_TYPES:
+        if key in cfg.get("workItemTypes", {}):
+            findings.append(_finding(
+                "sp-type-epic-reserved", "warn",
+                f"`workItemTypes` declares `{key}`, which no new spec takes: the level is "
+                f"derived from the document (`level: {key}`); a spec already typed `{key}` "
+                f"still reads",
+                path=CONFIG_FILE, type=key,
+                remedy=f"remove `workItemTypes.{key}` once no spec needs its provider name"))
     if cfg.get("iterationsDeclared"):
         findings.append(_iterations_removed(
             f"{name} (or the store branch's quenching.json) declares `specs.iterations`, which "
@@ -385,6 +429,8 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                              remedy=GH_LISTING_SUSPECT_REMEDY))
     findings.extend(_service_findings(root, cfg))
     findings.extend(_integration_findings(root, cfg))
+    findings.extend(_okr_findings(root, cfg))
+    findings.extend(_project_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

@@ -32,16 +32,15 @@ def cmd_history(args) -> int:
         return refuse({"code": "git-history-arity", "message": "log takes at least one revision"},
                       args.json)
     name_only = getattr(args, "name_only", False)
-    if name_only and args.kind == "show":
-        return refuse({"code": "git-history-name-only",
-                       "message": "--name-only reads a diff or a log, never show"}, args.json)
     errors: list[dict] = []
     env = _inert_env(cwd, errors)
     if args.kind == "log":
         shape = ["--format=", "--name-only", "-z"] if name_only else ["--stat"]
         argv = ["log", *_PLAIN, f"--max-count={args.max_count}", *shape, *revs]
     elif args.kind == "show":
-        argv = ["show", *_PLAIN, "--stat", "--patch", *revs]
+        # `^{commit}` peels an annotated tag, whose own header would be read as a path.
+        shape = ["--format=", "--name-only", "-z"] if name_only else ["--stat", "--patch"]
+        argv = ["show", *_PLAIN, *shape, *([f"{revs[0]}^{{commit}}"] if name_only else revs)]
     else:
         argv = ["diff", *_PLAIN, *(["--name-only", "-z"] if name_only else []), *revs]
     argv += ["--", *args.path]

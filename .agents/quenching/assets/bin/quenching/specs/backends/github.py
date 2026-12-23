@@ -16,7 +16,7 @@ from quenching.common.git import COMMAND_TIMEOUT_S, _git
 from quenching.common.remote import github_slug, is_github, normalize_remote, remote_host, without_credentials
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
-from quenching.common.leak import guard_store_write
+from quenching.common.leak import guard_store_write, shown_error
 from quenching.specs.backends.azure import azure_predecessor_ids
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            read_only_refusal, transport_read_only)
@@ -234,7 +234,7 @@ def _gh_said(stdout: str, stderr: str) -> str:
         detail = ""
     if detail and detail.lower() not in head.lower():
         head = f"{head} — {detail}" if head else detail
-    return without_credentials(head) or "gh failed without saying why"
+    return shown_error(head) or "gh failed without saying why"
 
 
 def gh_refusal(action: str, code: int, stdout: str, stderr: str, attempts: int = 1) -> dict:
@@ -507,7 +507,7 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
     if "github" in declared:
         return declared["github"]["repository"], None, {}
     remote = _git(cwd, "remote", "get-url", "origin").strip()
-    shown = without_credentials(remote)
+    shown = shown_error(remote)     # a local origin under the home is shortened too
     normalized_remote = normalize_github_remote(remote)
     unproven = bool(remote) and not is_github(remote)
     cached = {} if unproven else github_cache_read(normalized_remote)

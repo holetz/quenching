@@ -228,10 +228,12 @@ export function guard(
   }
 
   const pointerText = (): string | null => {
-    const found = /^plan\/(\d+)(?:-.*)?$/.exec(currentBranch(env, base) ?? "")
+    // Os prefixos de `quenching/common/workref.py`; um nome que começa por data não é de spec.
+    const found = /^((?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)\/(?!\d{4}-\d{2}-\d{2})(\d+))(?:-.*)?$/
+      .exec(currentBranch(env, base) ?? "")
     return found
-      ? `quenching: this session is building spec ${found[1]} (branch plan/${found[1]}-…). ` +
-        `Run \`cq specs status ${found[1]}\` to see its stage and next task before continuing.`
+      ? `quenching: this session is building spec ${found[2]} (branch ${found[1]}-…). ` +
+        `Run \`cq specs status ${found[2]}\` to see its stage and next task before continuing.`
       : null
   }
 

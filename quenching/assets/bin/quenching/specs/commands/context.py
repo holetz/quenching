@@ -47,15 +47,8 @@ def _actor_block(report: dict, cfg: dict) -> dict:
 
 def _ranked(infos: list[dict], cfg: dict, day: str, reach=None) -> list[tuple]:
     """`(info, service)` in `rank` order."""
-    from quenching.specs.service import rank_key, spec_service
-    policy = cfg["classesOfService"]
-    rows = []
-    for info in infos:
-        service = spec_service(info, cfg, day, reach)
-        rows.append((rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
-                              info.get("date"), info["id"]), info, service))
-    rows.sort(key=lambda r: r[0])
-    return [(info, service) for _, info, service in rows]
+    from quenching.specs.service import order_front
+    return [(info, service) for _, info, service in order_front(infos, cfg, day, reach)]
 
 
 def _demand(ranked: list[tuple], cfg: dict) -> dict:
@@ -123,7 +116,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
              for i, sv in ranked]   # the `forecast --dues` queue, in the same `rank` order
     dues = fc.due_risk(ctx["hist"], queue, day, seed=seed, trials=trials)
     sle = fc.sle(ctx["hist"], policy)
-    aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day)
+    aged = fc.aging(infos, ctx["store"]["events"], sle, policy, day, ctx["cfg"])
     window = window_risk(root)
     teams = [t for t in cfg["teams"] if (not scope.get("team") or t["id"] == scope["team"])
              and (not person or person in t["members"])]

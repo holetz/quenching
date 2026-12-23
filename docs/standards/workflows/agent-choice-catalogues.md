@@ -43,7 +43,7 @@ own description — and it is still the same shape: a key, and prose an agent re
 | --- | --- | --- | --- |
 | `subjects` | a project area (`framework`, `gold`) | `name`, `parent`, `tags` | `/quenching-specs create`'s subject resolution, every backend's `create_spec` |
 | `tagCatalog` | the tag itself | none — the value IS the description | `/quenching-specs create`'s tag resolution |
-| `workItemTypes` | a nature of work (`incidente`, `tarefa`) | `azure`, `github`, `default` | `/quenching-specs create`'s type resolution, `cq specs new --type`, every backend's `create_spec` |
+| `workItemTypes` | a nature of work (`incidente`, `tarefa`) | `name`, `classOfService`, `azure`, `github`, `default` | `/quenching-specs create`'s type resolution, `cq specs new --type` and `type`, the default class of service, every backend's `create_spec` |
 
 ## Why three arrived at the same answer independently
 
@@ -86,7 +86,7 @@ repository, and whoever maintains it there is who decides what an entry means. `
 `tagCatalog` are consulted as a **closed set**: a tag outside the declared catalogue is never
 proposed, and an unresolved subject key refuses rather than inventing one. `workItemTypes` follows
 the same closure at the CLI boundary — `cq specs new --type <key>` refuses (`sp-type-unknown`) for
-a key the catalogue does not have — but is deliberately **not** closed at the resolution boundary
+a key the catalogue does not have, as `cq specs type` does — but is deliberately **not** closed at the resolution boundary
 inside a backend: `resolve_work_item_type` falls through an unresolved or untranslated entry to
 `AZ_SPEC_TYPE`, a floor the other two have no equivalent for, because only `azure-boards`'s create
 REQUIRES an answer and has nowhere else to fall.

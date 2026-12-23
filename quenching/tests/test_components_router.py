@@ -52,6 +52,13 @@ class ComponentsRouter(unittest.TestCase):
                 self.assertIn("cq modules --json", first)
                 self.assertIn(module, first)
 
+    def test_links_to_another_modules_references_say_they_may_be_absent(self):
+        for flow in ('entrypoint-new', 'layer-new'):
+            ref = (ROUTER.parent / "references" / f"{flow}.md").read_text(encoding="utf-8")
+            with self.subTest(flow=flow):
+                self.assertRegex(" ".join(ref.split("## Workflow")[0].split()),
+                                 rf"Without the `{MODULE_GUARDED[flow]}` module .* absent")
+
     def test_unscoped_bash_states_its_reason(self):
         front = self.text.split("---")[1]
         if re.search(r"(^|, )Bash(,|$)", front):

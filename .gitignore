@@ -36,3 +36,6 @@ node_modules/
 
 # Impeccable live-mode state and project config
 .impeccable/
+
+# `uv run` from quenching/ locks on its own; the committed lock is the root one.
+quenching/uv.lock

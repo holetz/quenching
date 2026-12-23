@@ -57,6 +57,7 @@ class AddFailure(base.SlotRepo):
         base._git(got["path"], "commit", "-q", "-m", "work")
         base._git(self.main, "merge", "-q", "--ff-only", "plan/1-a")
         base._git(self.main, "push", "-q", "origin", "main")
+        base._age_locks(self.main)
         with mock.patch.object(slots, "_git_run", _failing_add(slots._git_run)):
             code, out = self.run_verb("acquire", branch="plan/2-b")
         self.assertEqual(code, 0, out)

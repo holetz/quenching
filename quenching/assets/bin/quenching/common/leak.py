@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from quenching.common.paths import claude_dashed, claude_legacy_name
+from quenching.common.remote import without_credentials
 
 
 def _load_patterns():
@@ -63,6 +64,28 @@ _SCRATCHPAD = re.compile(
 # A slug starts a path segment, so it never follows a word character, a dot or a dash: for a root
 # home it would otherwise match a `--root` flag or the tail of `temp-root`.
 _SLUG_LEFT = r"(?<![\w.-])"
+
+
+# Secrets a tool may echo back with no URL around them. A message keeps every other word, shas and
+# ids included, so these need a provider prefix or a word that names the value.
+_BARE_TOKENS = {
+    "github": re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}(?:\.[A-Za-z0-9_-]+)*"),
+    **{label: GENERIC_PATTERNS[label] for label in (
+        "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
+        "gitlab-token")},
+}
+# No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
+_NAMED_SECRETS = (
+    # `Authorization: <scheme> <value>`: the scheme stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?(?!see\b)[a-z][\w-]*[ \t]+)[A-Za-z0-9+/_=.~-]{16,}"),
+    # With no scheme the value needs a digit, so a long error name after the colon stays.
+    re.compile(r"(?i)(\bauthorization[\"']?\s*:\s*[\"']?)(?=[a-z+/_=.~-]*[0-9])[a-z0-9+/_=.~-]{16,}"),
+    # `password=<value>` or `password:<value>`; a placeholder (`<...>`, `$VAR`, `{...}`, `***`) stays.
+    re.compile(r"(?i)(password[=:][\"']?)(?![<$*{\"'])[^\s\"'&;]+"),
+    # An Azure DevOps PAT (52 or 84 letters and digits) after `PAT` or `token`.
+    re.compile(r"(?i)(\b(?:[a-z_]*_)?(?:pat|token)\b[\"']?(?:[ \t]+is\b)?(?:[ \t]*[:=])?[ \t]*[\"']?)"
+               r"(?:[a-z0-9]{84}|[a-z0-9]{52})\b"),
+)
 
 
 class DenylistMissing(Exception):
@@ -108,6 +131,16 @@ def load_denylist(path: Path) -> dict[str, re.Pattern[str]]:
 def _home() -> str:
     home = os.environ.get("HOME", "").rstrip("/\\")
     return home if len(home) > 1 else ""
+
+
+def _homes() -> list[str]:
+    """`$HOME` as given and as the filesystem resolves it, longest first: git and the tools name
+    the real path when the home is reached through a symlink."""
+    home = _home()
+    if not home:
+        return []
+    real = os.path.realpath(home).rstrip("/\\")
+    return sorted({home, real} if len(real) > 1 else {home}, key=len, reverse=True)
 
 
 def _home_slug(home: str) -> str:
@@ -185,11 +218,23 @@ def normalize_paths(text: str, root: str | None = None) -> str:
         for top in sorted(tops, key=len, reverse=True):
             text = re.sub(re.escape(top) + r"[/\\]", "", text)
             text = re.sub(re.escape(top) + r"(?![\w./\\-])", ".", text)
-    home = _home()
-    if home:
+    for home in _homes():
         text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
         text = re.sub(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>", text)
     return text
+
+
+def masked_secrets(text: str) -> str:
+    """`text` with every secret that stands outside a URL replaced by `***`."""
+    text = _masked(text, _BARE_TOKENS)
+    for pattern in _NAMED_SECRETS:
+        text = pattern.sub(r"\1***", text)
+    return text
+
+
+def shown_error(text: str) -> str:
+    """A tool's own words as a message may carry them: no credential and no whole home path."""
+    return normalize_paths(without_credentials(text))
 
 
 def guard_text(text: str, root: str | None = None,

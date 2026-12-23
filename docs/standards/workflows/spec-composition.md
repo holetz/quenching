@@ -56,11 +56,12 @@ may be a member of another composite, and one spec may belong to several composi
 member listed by two different programs is not an error, it is two edges. `workItemType: epic` is
 still a legal declared type, but nothing derives composition from it.
 
-## The levels: two read off the composition, one declared
+## The levels: three read off the document, one declared
 
 ```text
 Story    — a spec with tasks and no spec item. The only mandatory level.
 Feature  — a spec with at least one spec item in `## Tasks`.
+Release  — a composite titled `Release <YYYY-MM-DD> …`, as the release flow titles it.
 Epic     — a spec that declares `level: epic`.
 ```
 
@@ -68,6 +69,7 @@ Epic     — a spec that declares `level: epic`.
 | --- | --- |
 | no spec item, no `level:` | `story` |
 | one or more spec items, no `level:`, in any number of waves | `feature` |
+| the same, with a title matching `RELEASE_TITLE` (`parse/epics.py`) | `release` |
 | `level: epic`, with zero, one or many spec items | `epic` |
 
 `###` headings stay waves and take no part in the level, and neither does `workItemType`: a
@@ -184,8 +186,9 @@ id, so a member is never listed under two spellings.
   approved and executed. `cq specs status --epic <id>` returns that same block as the whole payload,
   for a caller that only wants the composition. Any spec id is accepted: a spec with no member
   derives an empty composition, never an error (`sp-unknown-id` is the only refusal).
-- `cq specs next --epic <id> [--limit N] [--offset N]` — the ready set an orchestrator runs: in-flight
-  members first, then the `priority` record, then wave order. A paged answer carries `nextOffset` (null on
+- `cq specs next --epic <id> [--limit N] [--offset N]` — the ready set an orchestrator runs: for a
+  feature, in-flight members first, then item order (wave, position), with `leftOut`; for a declared
+  epic, the run set of [spec-delegation.md](spec-delegation.md) §What a run executes. A paged answer carries `nextOffset` (null on
   the last page) and `readyTotal` counts every page. It is the only entry an orchestrator needs.
 
 Members are read in one `read_specs` call per store, a single snapshot on each git store.
@@ -234,4 +237,7 @@ it names the retired key, not the composition.
   composite's body. A member may also be a dependency of something else; the two graphs never merge.
 - **It is not a work-item hierarchy.** No parent-child link is written, no type changes, and the
   level never reaches the tracker as anything but a label and a body line.
+- **It is not a project.** A project is a store element that links composites, milestones and
+  loose specs ([management-model.md](management-model.md) §Projects). It is no fourth level: a spec
+  never says which project holds it, and no project is needed to compose or to deliver.
 - **It is not a license to tick.** A spec item's box stays open; the state lives in the member.

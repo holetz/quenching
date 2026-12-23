@@ -20,7 +20,7 @@ shown before anything is written:
 
 | # | Spec | Write | Arguments | Evidence | Role |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `#812` | `service` | `value="expedite"` | `rank` reason `tier 2 · WSJF 2.7`, `## Problem` names a blocked customer | `prioritize` — may (`actor.may`) |
+| 1 | `#812` | `service` | `value="expedite"` | `rank` reason `tier 3 · WSJF 2.7`, `## Problem` names a blocked customer | `prioritize` — may (`actor.may`) |
 | 2 | `#812` | `due` | `value="2026-12-18"` | `forecast` epic 812: p85 2026-12-18, `probabilityByDue` 0.86 | `prioritize` — agent warning expected |
 
 - **Write** is a `specs_write` verb from §The writes this agent may propose; **Arguments** are the

@@ -60,6 +60,39 @@ class DeployRules(unittest.TestCase):
     def written(self) -> dict:
         return json.loads((self.target / RULES).read_text(encoding="utf-8"))
 
+    def refusal(self, *argv) -> tuple[int, dict]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = deploy_main(["--target", str(self.target), "--modules", "specs,git",
+                                "--harness", "claude", *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def test_a_configuration_that_cannot_be_read_refuses_and_keeps_the_installed_rules(self):
+        for home in (".agents/quenching.json", ".claude/quenching.json"):
+            with self.subTest(home=home):
+                self.configure({"git": {"integrationBranch": "develop"}}, home)
+                self.assertEqual(0, self.deploy("--write"))
+                installed = (self.target / RULES).read_bytes()
+                for text, where in (('{"shared": {"git": {},}}\n', "line 1, column 2"),
+                                    ("", "line 1, column 1"), ("[]", "root must be an object")):
+                    (self.target / home).write_text(text, encoding="utf-8")
+                    for argv in (("--write",), ("--write", "--force"), ("--check",), ()):
+                        code, out = self.refusal(*argv)
+                        self.assertEqual((2, "ct-deploy-config", home),
+                                         (code, out["code"], out["path"]), out)
+                        self.assertIn(where, out["message"])
+                    self.assertEqual(installed, (self.target / RULES).read_bytes())
+                (self.target / home).unlink()
+                self.assertEqual(0, self.deploy("--write"))
+
+    def test_a_first_deploy_over_an_unreadable_configuration_writes_nothing(self):
+        path = self.target / ".agents" / "quenching.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\xff{")
+        code, out = self.refusal("--write")
+        self.assertEqual((2, "ct-deploy-config"), (code, out["code"]), out)
+        self.assertEqual([path], [p for p in (self.target / ".agents").rglob("*")])
+
     def test_the_file_carries_the_constants_the_resolved_git_keys_and_the_generated_surface(self):
         git = {"subjectPatterns": ["^plan/\\d+-"], "branchPattern": "^plan/", "protectBranches": True,
                "integrationBranch": "develop", "releaseBranch": "main", "worktreeGuard": True,

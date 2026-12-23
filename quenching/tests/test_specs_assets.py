@@ -56,8 +56,22 @@ class EmbeddedAssets(unittest.TestCase):
         """
         on_disk = json.loads((ASSETS / "schema.json").read_text(encoding="utf-8"))
         self.assertNotEqual(on_disk, DEFAULT_SCHEMA)
-        self.assertEqual([], [key for key in PROSE_KEYS
-                              if key in json.dumps(_behavioral(on_disk))])
+        # Prose is a TEXT under a prose key: a record also declares a FIELD named `why`.
+        def prose(node):
+            if isinstance(node, dict):
+                return [k for k, v in node.items() if k in PROSE_KEYS and isinstance(v, str)] \
+                    + [found for v in node.values() for found in prose(v)]
+            return [found for v in node for found in prose(v)] if isinstance(node, list) else []
+
+        self.assertNotEqual([], prose(on_disk))
+        self.assertEqual([], prose(_behavioral(on_disk)))
+
+    def test_a_constraint_on_a_field_named_as_a_prose_key_is_compared(self):
+        drifted = json.loads((ASSETS / "schema.json").read_text(encoding="utf-8"))
+        record = drifted["frontmatter"]["records"]["agentEffort"]
+        self.assertIsInstance(record["why"], str)
+        record["why"] = {"levels": ["x"]}
+        self.assertNotEqual(_behavioral(drifted), _behavioral(DEFAULT_SCHEMA))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), decisions D1–D6 of the same day; spec 2698 (the window commands); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772; spec 2808; spec 2815
 maintainer: quenching
 ---
 
@@ -30,8 +30,8 @@ each on:
 | --- | --- | --- |
 | `select` | `shared.git.promotion: selective` | the release spec has members, or one spec was given |
 | `test` | `specs.release.testCost` or `run` | `test-cost.json` exists, `testCost` has `by` and `actual` (only `run` declared: `verdict: pass`), and no member is reopened; or the members are already promoted |
-| `promote` | the integration flow | every member has `released.date`; with no spec, the primary holds the integration branch's content |
-| `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote, or no commit of the primary follows its last version tag |
+| `promote` | the integration flow | every member has `released.date` and none has a commit waiting on the integration branch, reverted there or not; with no spec, the primary holds the integration branch's content |
+| `publish` | `specs.release.publish`, else a `CHANGELOG.md` on the base or the primary | every member's `released.version` is a tag of the remote; with no spec, no commit of the primary follows its last version tag |
 | `return` | the integration flow | the integration branch holds the primary, the window of this release is closed and the release spec is archived |
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
@@ -43,9 +43,20 @@ publishes and returns. `test` needs the integration flow and a store that holds 
 is done only when every enabled stage before it is, so the last release's tag never reads as this
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
-whichever remote the release uses. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
+whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
+type is refused, never read as the trunk flow: an `integrationBranch` or `releaseBranch` that is not
+text answers `git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers, and what reaches the integration branch after the promote reads as a promote
 still open.
+
+**What reopens a promotion.** `waiting` lists the members with a commit still to reach the primary: a
+reopened spec, a fix, a revert. `reverted` names those with a revert in their history; the flow stops on
+them, because `released.date` on a spec that never reached the primary is a false record. The human
+promotes the spec by hand or takes it out of the release. A copy that came out empty is settled by an
+empty commit with its trailer.
+
+**The version is stamped last.** `released.version` goes on the members only after the provider has the
+release, or has none to offer, so a tag with members `unstamped` is a publication still pending.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
 composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members
@@ -107,7 +118,8 @@ may reach the target's cluster) has three modes and writes nothing:
 
 - `--estimate [--tests <file>]` runs the estimator over the list — the consolidated file the flow
   passes, else the spec's index — and answers per test `minutes`, `cost` and `impact`, the
-  `total`, `totalMinutes` and the **verdict**: `pass` (total ≤ threshold, exit 0), `stop`
+  `total`, `totalMinutes`, `partialTotal`, `partialMinutes`, `missing` and the **verdict**:
+  `pass` (total ≤ threshold, exit 0), `stop`
   (total > threshold, exit 1) or `unknown` (exit 1). **`unknown` never passes.**
 - `--actual --run <ref>` runs the declared reader of the actual cost the same way; without `actual`
   it refuses `sp-test-cost-actual-undeclared` (exit 2).
@@ -125,10 +137,16 @@ An index the gate needs and cannot find refuses `sp-test-index-missing` (exit 2)
   actual cost also gets `"run": "<ref>"`.
 - **Output** (stdout): `{"version": 1, "tests": [{"test": "<path>", "minutes": <number>,
   "cost": <number>, "impact": <text or number, optional>}]}`.
-- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a `minutes` or `cost` that
-  is not a finite number ≥ 0 (in a row or in the total), or an input test missing from the output →
-  `unknown`, with the reason in `reason` (the command's stderr where it failed; the test and the
-  field where a number is refused). Never `pass`.
+- **An incomplete answer**: a requested test with no row, or with a `minutes` or `cost` that is
+  not a finite number ≥ 0, is listed in `missing` (every one of them, in `--estimate` and
+  `--actual`). The other rows are published in `tests`, their sums in `partialTotal` and
+  `partialMinutes`. `total` and `totalMinutes` stay `null` and the verdict `unknown`, exit 1, even
+  when the partial already exceeds the threshold. A partial is never the total: it is not compared
+  with the threshold, nor stamped as `estimated` or `actual`.
+- **Failure**: exit ≠ 0, timeout, invalid JSON, an unknown `version`, a row with no `test`, a
+  refused number on a test nobody asked for, or a sum that is not finite → no rows, every requested
+  test in `missing`, and `unknown`. An incomplete answer is `unknown` too. `reason` says why (the
+  command's stderr where it failed; the test and the field where a number is refused). Never `pass`.
 - The value compared is the `cost` returned; weighing it by the impact of the table is the
   estimator's job, and `impact` is only a column here.
 
