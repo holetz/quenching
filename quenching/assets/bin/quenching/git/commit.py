@@ -406,6 +406,10 @@ def cmd_commit(args) -> int:
         if body:
             message = f"{subject}\n\n{body}"
     if spec is not None:
+        from quenching.specs.backends.base import stamp_refusal
+
+        if locked := stamp_refusal("the task tick", "--spec` and `--task"):
+            return emit_err(args.json, locked)
         try:
             spec, refused = _task_refusal(spec.strip(), task.strip(), subject, args.json)
         except Exception as exc:  # noqa: BLE001 — nothing is written yet: any failure refuses
