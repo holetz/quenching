@@ -143,6 +143,9 @@ CATALOG: dict[str, Row] = {
     # The declared epic (spec 2756).
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
+    # Objectives and their key results (spec 2796).
+    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "read", "okrs"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
