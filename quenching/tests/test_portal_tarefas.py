@@ -332,6 +332,29 @@ class Reads(StoreCase):
         self.assertEqual({w["spec"] for w in data["waiting"]}, {self.beta, self.gama})
         self.assertEqual((data["position"], data["objective"]), (1, ""))
 
+    def test_the_epic_shows_each_waiting_spec_once_and_a_question_is_not_a_block(self):
+        note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True,
+                "author": None, "replyTo": None, "refs": []}
+        rows = [{**note, "id": n, "target": {"kind": "spec", "id": s}} for n, s in (
+            ("n1", self.alfa), ("n2", self.beta), ("n3", self.beta))]
+        self.backend.read_log = lambda kind: [json.dumps(r) for r in rows] if kind == "notes" else []
+        before = {w["spec"]: (w["label"], w["questions"])
+                  for w in self.panel.epic(self.ctx, {"id": self.epic})["waiting"]}
+        self.assertEqual({self.alfa: ("1 pergunta", 1), self.beta: ("para aprovar · 2 perguntas", 2),
+                          self.gama: ("bloqueada", 0)}, before)
+        # Concluded: an open question still shows, as a question; nothing else of it does.
+        for spec in (self.alfa, self.gama):
+            info = self.backend.read_specs([spec])[spec]
+            self.backend.write_spec(info, info["text"].rstrip() + "\n\n## Outcome\n\nFeito.\n")
+            said = self.cli("promote", spec, "--to", "archive", "--outcome", "done", "--force")
+            self.assertTrue(said["ok"], said)
+        data = self.panel.epic(self.ctx, {"id": self.epic})
+        self.assertEqual({self.alfa: ("1 pergunta", "question"), self.beta: ("para aprovar · 2 perguntas", "approval")},
+                         {w["spec"]: (w["label"], w["kind"]) for w in data["waiting"]})
+        self.assertEqual(len(data["waiting"]), len({w["spec"] for w in data["waiting"]}))
+        both = next(w for w in data["waiting"] if w["spec"] == self.beta)
+        self.assertEqual(["n2", "n3"], [n["note"] for n in both["notes"]])
+
     def test_the_home_numbers_come_from_the_summary_with_their_source(self):
         metrics = self.panel.summary(self.ctx).metrics
         self.assertEqual([(m.label, m.value, m.source) for m in metrics],
@@ -454,6 +477,26 @@ class Reads(StoreCase):
         self.assertEqual(inbox[f"approval-{self.beta}"].action["write"], "approve")
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
+
+    def test_decide_shows_every_item_the_verb_lists(self):
+        note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True, "author": None,
+                "replyTo": None, "refs": []}
+        done = self.backend.create_spec("archive", CAPTURED.format(title="Zeta")).rsplit("/", 1)[1]
+        rows = [{**note, "id": n, "target": t} for n, t in (
+            ("n1", {"kind": "spec", "id": self.beta}), ("n2", {"kind": "spec", "id": self.beta}),
+            ("n3", {"kind": "milestone", "id": "m1"}), ("n4", {"kind": "project", "id": "p1"}),
+            ("n5", {"kind": "spec", "id": done}))]
+        self.backend.read_log = lambda kind: [json.dumps(r) for r in rows] if kind == "notes" else []
+        listed = {(i["kind"], i.get("spec"), i.get("milestone"), i.get("project"), i.get("note"))
+                  for g in self.cli("waiting")["groups"] for i in g["items"]}
+        items = self.panel.decide(self.ctx, {})["items"]
+        self.assertEqual(7, len(listed))
+        self.assertEqual(len(listed), len(items))
+        self.assertEqual({(n, s, m, p) for _, s, m, p, n in listed},
+                         {(i.get("note"), i.get("spec"), i.get("milestone"), i.get("project"))
+                          for i in items})
+        inbox = self.panel.inbox(self.ctx)
+        self.assertEqual((7, 7), (len({i.id for i in inbox}), self.panel.summary(self.ctx).waiting))
 
 
 class Writes(StoreCase):

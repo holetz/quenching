@@ -23,6 +23,7 @@ from quenching.specs.parse.epics import (member_state, parse_items, presentation
                                          still_open)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
+from quenching.specs.commands.effort import agent_history
 from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
 
@@ -56,7 +57,8 @@ def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
 
 
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
-              autonomous: bool, within: set[str], remote_open: list[str] = ()) -> dict:
+              autonomous: bool, within: set[str], remote_open: list[str] = (),
+              history=None) -> dict:
     """`{order, ready, leftOut, remaining, cycle}` over the stories of `scope`
     (`{id: {via, because}}`). `within` names the specs whose composites order and hold the stories.
     Pure: `prs` carries the PR states the caller read."""
@@ -70,7 +72,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
                if index.is_story(k) and state(k) not in ("done", "dropped", "missing")]
     above = _ancestors(index, within | _holders(index, within))
     keys = {info["id"]: key for key, info, _ in
-            order_front([{**index.infos[k], "id": k} for k in stories], cfg, day, reach)}
+            order_front([{**index.infos[k], "id": k} for k in stories], cfg, day, reach, history)}
     # A feature's stories take, in item order, the ranking slots its stories earned.
     for composite, members in index.members.items():
         if composite not in within or presentation_level(index.infos[composite]) != "feature":
@@ -206,7 +208,8 @@ def epic_set(backend, epic_id: str, cfg: dict, root: str, autonomous: bool) -> d
         remote = [r for r in dict.fromkeys(remote)
                   if r in unreadable or not _settled(members.get(r), states.get(r))]
     within = {epic_id, *scope}
-    built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote)
+    built = build_set(index, scope, cfg, _prs(index, within, root), autonomous, within, remote,
+                      agent_history(backend))
     return _with_open(built, backend, index, epic_id, root)
 
 
@@ -243,7 +246,8 @@ def milestone_set(backend, milestone: str, cfg: dict, root: str,
     """`(set, scoped)`: `scoped` is False when the milestone reaches no spec."""
     index = ScopeIndex(read_infos(backend), cfg)
     scope = index.of(milestone)
-    built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope))
+    built = build_set(index, scope, cfg, _prs(index, set(scope), root), autonomous, set(scope),
+                      history=agent_history(backend))
     # A spec the scope cites and the store does not hold is work nothing here can run.
     missing = sorted(index.unresolved.get(milestone, ()))
     built["leftOut"] += [{"spec": m, "title": "", "reason": "blocked", "waitingOn": [],

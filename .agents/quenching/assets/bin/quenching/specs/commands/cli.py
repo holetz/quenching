@@ -272,6 +272,9 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--effort", action="store_true",
+                    help="with --epic: the agent and attention totals of its stories (reads the "
+                         "whole store)")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
@@ -604,8 +607,11 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--uncheck")
     sp.add_argument("--block", help="mark TASK blocked (requires --reason)")
     sp.add_argument("--descope", help="close TASK as deliberately out of scope (requires --reason)")
-    sp.add_argument("--reason", help="why the task is blocked, reopened or descoped — written "
-                                      "into the spec, so with no e-mail")
+    sp.add_argument("--add-files", dest="add_files",
+                    help="add the --file paths to the `files:` of the open TASK (requires --reason)")
+    sp.add_argument("--file", action="append", help="one path to add (with --add-files)")
+    sp.add_argument("--reason", help="why the task is blocked, reopened, descoped or given more "
+                                      "files — written into the spec, so with no e-mail")
     sp.add_argument("--replaced-by", dest="replaced_by",
                     help="with --descope: the task that delivers the work instead — writes "
                          "`(dropped → <id>)` so the verifier owes the descoped task no sha")
@@ -808,6 +814,11 @@ def _add_inspection(sub) -> None:
     _add_okrs(sub)
     _add_projects(sub)
     _add_notes(sub)
+    sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
+                                                 "task, open question or decision) and its "
+                                                 "attention minutes"))
+    sp.add_argument("--person", help="a person id, handle or @me")
+
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -898,6 +909,9 @@ def _add_migrate_export_serve(sub) -> None:
     sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
                     help="with --write: rewrite every OPEN source issue / work item to the "
                          "thin card; closed ones are never touched")
+    sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
+                    help="write although something is not carried: what a tracker cannot hold "
+                         "(notes, artifacts, activity), or a value the branch holds differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
@@ -1079,6 +1093,7 @@ DISPATCH: dict = _LazyDispatch({
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
+    "waiting": "quenching.specs.commands.effort:cmd_waiting",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "note": "quenching.specs.commands.notes:cmd_note",
     "notes": "quenching.specs.commands.notes:cmd_notes",

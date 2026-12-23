@@ -168,7 +168,7 @@ class Migration(store.GitStoreFixture):
         backend = self.source(epics=["3"], specs=["1", "4", "99"], milestones=["m1"])
         for move in (migrate_to_github, migrate_to_azure):
             target = Renumbering()
-            report = move(backend, target, write=True)
+            report = move(backend, target, write=True, accept_loss=True)
             self.assertTrue(report["ok"], report)
             idmap = report["idMap"]
             moved = report["configChange"]["specs"]["projects"][0]
@@ -188,13 +188,13 @@ class Migration(store.GitStoreFixture):
         backend.create_spec("plans", _spec("um"))
         declared = [{"id": "p1", "name": "n", "specs": ["1"]}]
         report = migrate_to_tracker(backend, Renumbering(), GITHUB_PROFILE, write=True,
-                                    declared=declared)
+                                    declared=declared, accept_loss=True)
         self.assertEqual(["3"], report["configChange"]["specs"]["projects"][0]["specs"])
 
     def test_the_way_back_into_git_keeps_the_links(self):
         tracker = Renumbering()
         moved = migrate_to_github(self.source(specs=["1", "2"]), tracker,
-                                  write=True)["configChange"]["specs"]
+                                  write=True, accept_loss=True)["configChange"]["specs"]
 
         class Empty(MemoryBackend):
             def read_config(self):
@@ -256,6 +256,87 @@ class Scope(VerbFixture):
         _, forecast = self.cli("forecast", "--project", "p1")
         self.assertEqual(sorted([inside, dated, loose, later]),
                          sorted(str(i) for i in forecast["target"]["specs"]), forecast)
+
+    def test_the_effort_total_counts_each_story_once_and_matches_its_rows(self):
+        epic, one, two = (self.spec(n) for n in ("epico", "um", "dois"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one],
+                     ["milestone-set", "m1", "--name", "Marco"], ["milestone", one, "m1"],
+                     ["effort", one, "--decide", "5", "--review", "15", "--act", "0",
+                      "--agent", "40", "--why", "conta", "--by", "human-in-context"],
+                     ["project-set", "p1", "--name", "Portal", "--add", f"{epic},{one},{two}",
+                      "--add-milestones", "m1"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        view = self.shown()
+        total = view["effort"]
+        stories = [r["effort"] for r in view["specs"] if r["story"]]
+        self.assertEqual((2, 2), (total["specs"], len(stories)))
+        for side in ("agent", "human"):
+            held = [r[side] for r in stories if r[side] is not None]
+            self.assertEqual((sum(held), 1), (total[side]["minutes"], total[side]["noBasis"]))
+        code, said = self.cli("milestones", "m1")
+        self.assertEqual((1, 40, 20), (said["effort"]["specs"],
+                                       said["effort"]["agent"]["minutes"],
+                                       said["effort"]["human"]["minutes"]), said)
+        code, said = self.cli("status", "--epic", epic, "--effort")
+        self.assertEqual((1, 40, 20), (said["effort"]["specs"],
+                                       said["effort"]["agent"]["minutes"],
+                                       said["effort"]["human"]["minutes"]), said)
+
+    def test_the_contract_describes_the_total_of_an_epic(self):
+        epic, one = self.spec("epico"), self.spec("um")
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        code, said = self.cli("status", "--epic", epic, "--effort", "--contract", "management/v1")
+        self.assertEqual((0, "epic", []), (code, said["kind"], contract.validate(said, "epic")))
+        defs = contract.load_contract("management/v1")["$defs"]
+        self.assertIn("effort", defs["epic"]["properties"])
+        self.assertNotIn("effort", defs["taskCount"]["properties"])
+        self.assertNotEqual([], contract.validate({**said, "effort": 3}, "epic"))
+
+    def test_the_total_of_an_epic_reads_the_store_once(self):
+        epic, one = self.spec("epico"), self.spec("um")
+        for argv in (["level", epic, "epic"], ["link", "add", epic, one]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        batches = []
+        real = git_mod.GitBackend.read_specs
+
+        def read_specs(backend, ids):
+            batches.append(len(ids))
+            return real(backend, ids)
+
+        with mock.patch.object(git_mod.GitBackend, "read_specs", read_specs):
+            code, said = self.cli("status", "--epic", epic, "--effort")
+        self.assertEqual((0, 1, 1), (code, said["effort"]["specs"], len(batches)), batches)
+
+    def fixed(self, ident: str, agent: int):
+        self.assertEqual(0, self.cli("effort", ident, "--agent", str(agent), "--why", "conta",
+                                     "--by", "human-in-context")[0])
+
+    def test_the_total_leaves_the_abandoned_out_and_counts_the_moved_and_the_twice_listed_once(self):
+        epic, old, one, two, moved, twice, gone = (self.spec(n) for n in (
+            "epico", "[feature] antiga", "[feature] um", "[feature] dois", "movida",
+            "repetida", "desistida"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, old],
+                     ["link", "add", epic, one], ["link", "add", epic, two],
+                     ["link", "add", old, moved], ["link", "add", one, moved],
+                     ["link", "add", one, twice], ["link", "add", two, twice],
+                     ["link", "add", two, gone],
+                     ["project-set", "p1", "--name", "Portal", "--add", epic]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        for ident, minutes in ((moved, 10), (twice, 20), (gone, 400)):
+            self.fixed(ident, minutes)
+        for ident in (old, gone):
+            for heading in ("Problem", "Outcome"):
+                failed, said = self.mcp("specs_write", "section_write", spec=ident,
+                                        heading=heading, body="Não vai ser feita.")
+                self.assertFalse(failed, said)
+            code, said = self.cli("promote", ident, "--outcome", "abandoned", "--to", "archive")
+            self.assertEqual(0, code, said)
+        total = self.shown()["effort"]
+        self.assertEqual((2, 30, 0), (total["specs"], total["agent"]["minutes"],
+                                      total["agent"]["noBasis"]), total)
+        _, said = self.cli("status", "--epic", epic, "--effort")
+        self.assertEqual(total, said["effort"])
 
     def test_a_member_of_another_repository_is_said_by_the_project_and_its_forecast(self):
         epic, one = self.spec("epico"), self.spec("um")

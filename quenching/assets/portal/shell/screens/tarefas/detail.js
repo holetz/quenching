@@ -210,7 +210,7 @@ function Decision({ spec, onApprove, onNote }) {
   const approval = spec.waiting.kind === "approval";
   return html`<section class="decision" data-test="decision"><div class="decision-text"><div class="kicker">Espera a sua decisão</div>
       <strong>${approval ? "Aprovar o desenho e liberar a execução?" : "O que destrava esta spec?"}</strong>
-      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : `A spec está ${spec.waiting.reason}.`}</p></div>
+      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p></div>
     ${spec.writable ? html`<div class="page-actions">
       ${approval && spec.can_approve ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
       <button type="button" class=${"btn" + (approval ? "" : " primary")} data-test="ask-change" onClick=${onNote}>${approval ? "Pedir mudança" : "Registrar a decisão"}</button></div>` : null}
@@ -249,7 +249,7 @@ export function SpecView({ id, tick }) {
       return html`
       <${Card} class="card spec-head">
         <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || "Spec").toUpperCase()}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
-          <${StepPill} step=${s.waiting && s.waiting.kind === "decision" ? "blocked" : s.lane} prefix="Etapa · " />
+          <${StepPill} step=${s.waiting && s.waiting.kind === "decision" && !s.waiting.note ? "blocked" : s.lane} prefix="Etapa · " />
           ${s.epic ? html`<${Pill} class="pill tone-neutral wrap">Épico · ${s.epic.title}<//>` : null}
           ${(s.feature_titles || []).map((f) => html`<${Pill} class="pill tone-neutral wrap">Feature · ${f.title}<//>`)}
           ${s.loose ? html`<${Pill} data-test="loose">${s.loose}<//>` : null}
@@ -299,18 +299,18 @@ export function DecideView({ tick }) {
     try { await write("approve", { spec: asking.spec }); done({ kind: "ok", text: `#${asking.spec} aprovada.` }); } catch (e) { done(toNotice(e)); }
   };
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Decidir" }]} title="Decidir"
-      lead="As specs prontas que esperam a sua aprovação e as bloqueadas que esperam uma decisão.">
+      lead="As specs prontas que esperam aprovação, as bloqueadas e as perguntas sem resposta.">
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => html`
-      <${Card} flush data-test="decide-view"><ul class="queue">${d.items.map((item) => html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.spec}>
+      <${Card} flush data-test="decide-view"><ul class="queue">${d.items.map((item) => html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
         <${Tag} tone=${item.kind === "approval" ? "accent" : "critical"}>${item.kind === "approval" ? "Aprovar" : "Decidir"}<//>
-        <div class="queue-text"><a href=${viewHref("spec:" + item.spec)}>${item.title}</a><span class="note">#${item.spec} · ${item.reason}</span></div>
+        <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
         <span class="note">${ago(daysSince(item.since))}</span>
-        ${d.writable ? html`<span class="page-actions">
-          <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.spec} onClick=${() => setNoting(noting === item.spec ? "" : item.spec)}>Descoberta</button>
+        ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
+          <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${noting === item.id} onClick=${() => setNoting(noting === item.id ? "" : item.id)}>Descoberta</button>
           ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
             onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
-        ${noting === item.spec ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}
+        ${noting === item.id ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} onDone=${done} /></div>` : null}
       </li>`)}</ul><//>
       ${asking ? html`<${Confirm} text=${approveText(asking.spec, asking.title)} action="Aprovar" onClose=${() => setAsking(null)} onConfirm=${approve} />` : null}`}<//><//>`;
 }

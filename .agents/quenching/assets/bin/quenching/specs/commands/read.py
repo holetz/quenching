@@ -165,10 +165,26 @@ def plan_row(info: dict, cfg: dict, scope=None) -> dict:
     return {k: v for k, v in spec_plan(info, cfg, scope=scope).items() if k != "milestoneDue"}
 
 
-def service_row(info: dict, cfg: dict, scope=None) -> dict:
-    """The class of service and the effective due a listing row carries (spec 758)."""
-    service = spec_service(info, cfg, scope=scope)
-    return {k: service[k] for k in ("classOfService", "due", "dueVia")}
+def _agent_history(backend):
+    """The `history` of `spec_service`: nothing is imported or read unless a spec records
+    attention with no agent time fixed, and then once for every row."""
+    held: list = []
+
+    def one(info: dict) -> dict:
+        if not held:
+            from quenching.specs.commands.effort import agent_history
+            held.append(agent_history(backend))
+        return held[0](info)
+
+    return one
+
+
+def service_row(info: dict, cfg: dict, scope=None, history=None) -> dict:
+    """The class of service and the effective due a listing row carries (spec 758), and, where
+    attention is recorded, the numbers `rank` orders by."""
+    service = spec_service(info, cfg, scope=scope, history=history)
+    return {k: service[k] for k in ("classOfService", "due", "dueVia", "attention",
+                                    "agentMinutes", "agentOrigin") if k in service}
 
 
 def cmd_list(args, root: str, out: Emitter) -> int:
@@ -187,6 +203,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     flt = scope_filters(args, root, cfg)
     pflt = plan_filters(args, cfg)
     reach = None
+    history = _agent_history(backend)
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
@@ -213,7 +230,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             # `null` where the backend's lean index carries no document to read it from.
             "level": s.get("level"),
             **({**scope_row(spec_scope(infos[s["id"]], cfg)), **plan_row(infos[s["id"]], cfg, reach),
-                **service_row(infos[s["id"]], cfg, reach)}
+                **service_row(infos[s["id"]], cfg, reach, history)}
                if infos else {}),
             **({"workItemType": epic_meta(s["id"], infos[s["id"]]["frontmatter"])["workItemType"]}
                if infos else {}),
@@ -290,7 +307,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "level": None if unreadable else presentation_level(info),
             **scope_row(spec_scope(info, cfg)),
             **plan_row(info, cfg, reach),
-            **service_row(info, cfg, reach),
+            **service_row(info, cfg, reach, history),
         })
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
@@ -374,22 +391,26 @@ def _brief_row(info: dict) -> dict:
 
 
 # Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
-# of the batch was found (`composition` exists only on a composite, `objectives` only where the
-# store holds one).
+# of the batch was found (`composition` exists only on a composite, `objectives` and `notes` only
+# where the store holds one).
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives")
+                 "pendingReason", "claim", "composition", "objectives", "notes")
 
 
-def _effort(info: dict) -> dict:
+def _effort(info: dict, history=None) -> dict:
     """The spec's effort. With no record it is the constant "no basis", so a common `status`
-    imports nothing for it."""
+    imports nothing for it. `history` comes only where `service` states an agent time, and stands
+    where none is fixed, as it does there."""
     fm = info.get("frontmatter") or {}
     if fm.get("agentEffort") or fm.get("humanEffort"):
         from quenching.specs.effort import effort_of
-        return effort_of(info)
+        held = effort_of(info)
+        if history and held["agent"]["minutes"] is None:
+            return effort_of(info, {"agent": history(info)})
+        return held
     none = dict.fromkeys(("origin", "by", "why", "date"))
     return {"agent": {"minutes": None, **none},
             "human": {**dict.fromkeys(("decide", "review", "act", "total")), **none}}
@@ -442,7 +463,8 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
         no_fetch = getattr(args, "no_fetch", False)
         snap = None if no_fetch or not any(f.split(".")[0] == "claim" for f in fields) \
             else claims.snapshot(root)
-        rows = [_project(_status_object(got[i], backend, root, snap), fields) if got.get(i)
+        history = _agent_history(backend)
+        rows = [_project(_status_object(got[i], backend, root, snap, history), fields) if got.get(i)
                 else {"id": i, "found": False} for i in ids]
         # one JSON document, one spec per line
         print('{"ok":true,"specs":[\n' + ",\n".join(map(_line, rows)) + "\n]}")
@@ -490,7 +512,7 @@ def _objectives(backend, cfg: dict) -> dict:
     return {"objectives": count} if count or refused else {}
 
 
-def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
+def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = None
     if has_links(info) or is_declared_epic(info):
@@ -530,7 +552,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
     scope = spec_scope(info, specs_cfg)
     reach = load_scope(backend, specs_cfg)
     plan = spec_plan(info, specs_cfg, scope=reach)
-    service = spec_service(info, specs_cfg, scope=reach)
+    history = history or _agent_history(backend)
+    service = spec_service(info, specs_cfg, scope=reach, history=history)
     obj = {
         "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
         # The one line that answers "what is this spec" without opening it.
@@ -562,7 +585,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None) -> dict:
         # The class of service, the effective due and the WSJF drafted from them (spec 758).
         "service": service,
         # Agent time and human attention, side by side and never summed.
-        "effort": _effort(info),
+        "effort": _effort(info, history if "attention" in service else None),
         "path": display_locator(info["path"], root),
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),

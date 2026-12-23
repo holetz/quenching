@@ -146,6 +146,7 @@ class OpenCodeCost(unittest.TestCase):
                          ("descendants", "ses_orch2", "ignored"))
         self.assertIn("descendants of session ses_orch2", measured["note"])
         self.assertIn("marker was not used", measured["note"])
+        self.assertIn("overBudget is null", measured["note"])
 
     def test_the_text_answer_says_what_it_measured(self):
         args = build_parser().parse_args(["cost", "ses_orch2", "--self", "MARK"])

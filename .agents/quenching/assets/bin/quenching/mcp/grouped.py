@@ -13,7 +13,7 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
   returned with a refused argument or on `verb="help"`, so the list stays small while every call is
   still checked.
 * Types: the list names no argument's type, so a client may hand any of them over as a string.
-  `decode` reads it back off the verb's schema, only where that schema leaves one reading.
+  `decode` reads it back off the verb's schema, only where the value leaves one reading.
 * Annotations hold for the whole tool: read-only and idempotent only when every verb is, destructive
   and open-world when any verb is.
 * Dispatch: the call goes to the wrapped surface under the logical name, so validation, the
@@ -22,6 +22,7 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
 from __future__ import annotations
 
 import json
+import re
 
 from quenching.mcp import catalog, server
 
@@ -34,7 +35,14 @@ PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "c
 
 
 _CONTAINERS = {"array": list, "object": dict}
-
+# What a text sent where a list is asked may mean. It is never the words of a command (it would name
+# a program after the whole line); with whitespace it is one item only in a list of free text, since
+# a list of paths, ids or revisions would take `a b` as one name. `decode` wraps the rest.
+COMMAND_WORDS = frozenset({("config_host", "command")})
+TEXT_LISTS = frozenset({("components_read", "sections"), ("design_genre_new", "field"),
+                        ("opensource_apply", "var"), ("specs_milestone_set", "done_when")})
+# A word a shell reads as written: only a line of these is offered back split.
+_PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:=@%+,-]+")
 
 def _unique(pairs: list) -> dict:
     out = dict(pairs)
@@ -65,6 +73,15 @@ def _parse(text: str, kind: str):
     return text
 
 
+def _one_item(text: str, items: dict) -> bool:
+    """Whether `text`, sent where a list of texts is asked, can only mean a list of it alone: a
+    comma may separate two, and a `[`, `{` or quote opens JSON that did not convert."""
+    kind = items.get("type")
+    texts = kind == "string" or (isinstance(kind, list) and "string" in kind)
+    return texts and bool(text.strip()) and "," not in text \
+        and not text.lstrip().startswith(("[", "{", '"'))
+
+
 def decode(value, schema: dict):
     """`value` with every string the schema types as something else converted, `items` and
     `properties` included. A string field, a union (`["string", "integer"]`) and an untyped one
@@ -74,6 +91,8 @@ def decode(value, schema: dict):
         return value
     if isinstance(value, str):
         value = _parse(value, kind)
+    if kind == "array" and isinstance(value, str) and _one_item(value, schema.get("items", {})):
+        value = [value]
     if isinstance(value, list):
         return [decode(item, schema.get("items", {})) for item in value]
     if isinstance(value, dict):
@@ -96,9 +115,54 @@ def _typed(name: str, args: dict) -> dict:
     """The call's arguments, each decoded by the schema of the name it is read as."""
     props = _accepts(name).get("properties", {})
     synonyms = catalog.SYNONYMS.get(name, {})
-    return {key: decode(value, props.get(synonyms.get(key, key), {}))
-            for key, value in args.items()}
 
+    def read(key, value):
+        own = synonyms.get(key, key)
+        schema = props.get(own, {})
+        if (name, own) in COMMAND_WORDS or _spaced(name, own, value, schema):
+            return _parse(value, "array") if isinstance(value, str) else value   # JSON only
+        return decode(value, schema)
+
+    return {key: read(key, value) for key, value in args.items()}
+
+
+def _spaced(name: str, key: str, value, schema: dict) -> bool:
+    """Whether `value` is a text with whitespace where a list of paths, ids or revisions is asked."""
+    return (isinstance(value, str) and any(c.isspace() for c in value)
+            and schema.get("type") == "array" and "string" in schema.get("items", {}).get("type", "")
+            and (name, key) not in TEXT_LISTS)
+
+
+def _ready_call(name: str, args: dict, key: str) -> str:
+    """The call with a command's text split into words, or "" unless the line is plain words."""
+    words = re.split(r"[ \t]+", args[key].strip(" \t"))
+    if not all(_PLAIN_WORD.fullmatch(w) and not w.startswith("-") for w in words) or "=" in words[0]:
+        return ""
+    pillar, verb = split(name)
+    given = "".join(f", {k}={json.dumps(v, ensure_ascii=False)}"
+                    for k, v in {**args, key: words}.items())
+    return f'; call {pillar}_{logical_class(name)}(verb="{verb}"{given})'
+
+
+def _list_refusal(name: str, args: dict) -> dict | None:
+    """The refusal of a text left where a list is asked and only a list says what was meant."""
+    props = _accepts(name).get("properties", {})
+    synonyms = catalog.SYNONYMS.get(name, {})
+    for key, value in args.items():
+        if not isinstance(value, str):
+            continue
+        own = synonyms.get(key, key)
+        if (name, own) in COMMAND_WORDS:
+            message = (f"`{key}` is a list of the words of one command, one item per word"
+                       + _ready_call(name, args, key))
+        elif (_spaced(name, own, value, props.get(own, {}))
+              and not ((name, own) == ("specs_status", "fields") and "," in value)):   # split there
+            message = (f"`{key}` is a list, one item per entry: send a JSON list; a name with a "
+                       "space is one item of it")
+        else:
+            continue
+        return {"ok": False, "code": "mcp-bad-arguments", "message": message}
+    return None
 
 def logical_class(name: str) -> str | None:
     """The class of one logical tool: its catalog row's, or the specs adapter's table's."""
@@ -263,7 +327,9 @@ class GroupedSurface:
         if target is None or target not in self.groups()[name]:
             return self._unknown(name, verb)
         rest = _typed(target, {key: value for key, value in args.items() if key != "verb"})
-        payload, failed = self.inner.call_tool(target, rest, root, session)
+        refused = _list_refusal(target, rest)
+        payload, failed = ((refused, True) if refused is not None
+                           else self.inner.call_tool(target, rest, root, session))
         if failed and isinstance(payload, dict) and payload.get("code") == "mcp-bad-arguments":
             tool = self._described().get(target)
             if tool is not None:

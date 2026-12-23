@@ -23,6 +23,9 @@ DEFAULT_CLASS = "standard"
 COD_FIELDS = ("business", "time", "risk")
 COD_SCALE = ("1", "2", "3", "5", "8", "13", "20")
 SIZES = {"xs": 1, "s": 2, "m": 3, "l": 5, "xl": 8}
+# The human attention a spec asks for, in minutes, on the same scale: up to each ceiling, else the last.
+ATTENTION_SIZE = ((5, 1), (15, 2), (30, 3), (60, 5))
+ATTENTION_MAX_SIZE = 8
 COMPLEXITY_SIZE = {"low": 2, "medium": 3, "high": 5, "xhigh": 8}
 # The size a spec with no `priority.complexity` reads at: `spec-driven.md` §The scale reads an
 # absent depth as `high`.
@@ -131,13 +134,30 @@ def cost_of_delay(rec) -> dict:
             "missing": missing}
 
 
-def job_size(fm: dict) -> dict:
-    """`{size, jobSize, jobSizeVia}`: the relative `costOfDelay.size`, else the spec's
-    `priority.complexity`, else the default depth."""
+def attention_of(fm: dict) -> dict | None:
+    """`{minutes, origin, by}` of the recorded human attention; None without a whole record. The
+    history never estimates it."""
+    if not fm.get("humanEffort"):
+        return None
+    from quenching.specs.effort import human_view     # deferred: most specs carry no effort
+    view = human_view(fm["humanEffort"])
+    if view["total"] is None:
+        return None
+    return {"minutes": view["total"], "origin": view["origin"], "by": view["by"]}
+
+
+def job_size(fm: dict, attention: bool = True) -> dict:
+    """`{size, jobSize, jobSizeVia}`: the relative `costOfDelay.size`, else the recorded human
+    attention, else the spec's `priority.complexity`, else the default depth. `attention=False`
+    keeps the size the departures of the history were labelled with."""
     rec = fm.get("costOfDelay") if isinstance(fm.get("costOfDelay"), dict) else {}
     size = str(rec.get("size") or "").strip().lower()
     if size in SIZES:
         return {"size": size, "jobSize": SIZES[size], "jobSizeVia": "size"}
+    held = attention_of(fm) if attention else None
+    if held:
+        units = next((n for top, n in ATTENTION_SIZE if held["minutes"] <= top), ATTENTION_MAX_SIZE)
+        return {"size": None, "jobSize": units, "jobSizeVia": "attention"}
     prio = fm.get("priority") if isinstance(fm.get("priority"), dict) else {}
     complexity = str(prio.get("complexity") or "").strip().lower()
     if complexity in COMPLEXITY_SIZE:
@@ -168,11 +188,29 @@ def direction_of(info: dict, cfg: dict, scope=None) -> dict | None:
     return None
 
 
-def spec_service(info: dict, cfg: dict, day: str | None = None, scope=None) -> dict:
+def _effort_behind(info: dict, history=None) -> dict:
+    """`{attention, agentMinutes, agentOrigin}` of a spec with recorded human attention, else
+    `{}`: the agent's time only breaks ties among those, so a queue with none keeps its order.
+    `history(info)` is the estimate that stands where no agent value is fixed."""
+    fm = info.get("frontmatter") or {}
+    attention = attention_of(fm)
+    if not attention:
+        return {}
+    from quenching.specs.effort import agent_view
+    view = agent_view(fm.get("agentEffort"))
+    if view["minutes"] is None and history:
+        view = agent_view(None, history(info))
+    method = view.get("method")
+    return {"attention": attention, "agentMinutes": view["minutes"],
+            "agentOrigin": f"{view['origin']}, method {method}" if method else view["origin"]}
+
+
+def spec_service(info: dict, cfg: dict, day: str | None = None, scope=None,
+                 history=None) -> dict:
     """Everything `rank` and `status` explain about a spec's service, components included:
     `{classOfService, classVia, due, dueVia, dueMilestone, dueReason, dueState, daysToDue,
     business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays,
-    direction}`."""
+    direction}`, plus `_effort_behind` where human attention is recorded."""
     day = day or _iterations.today()
     fm = info.get("frontmatter") or {}
     policy = cfg.get("classesOfService") or POLICY
@@ -187,6 +225,7 @@ def spec_service(info: dict, cfg: dict, day: str | None = None, scope=None) -> d
             "daysToDue": left, "business": cod["business"], "time": cod["time"],
             "risk": cod["risk"], "costOfDelay": cod["costOfDelay"], **size, "wsjf": wsjf,
             "missing": cod["missing"], "direction": direction_of(info, cfg, scope),
+            **_effort_behind(info, history),
             "ageDays": max(0, days_between(captured, day)) if captured else None}
 
 
@@ -215,29 +254,33 @@ def _level(priority) -> float:
 
 def rank_key(service: dict, policy: dict, priority, date: str, ident) -> tuple:
     """The class-of-service order: the tier, then the earliest due inside the two dated tiers or
-    the milestone's place inside the milestone one, the highest WSJF (null last), the triage's
-    `priority.level`, the capture date and the id."""
+    the milestone's place inside the milestone one, the highest WSJF (null last), then, among
+    specs of one WSJF with recorded human attention, the least agent time (ahead of those with
+    none), the triage's `priority.level`, the capture date and the id."""
     tier = tier_of(service, policy)
     due = (service["due"] or "9999-12-31") if tier in (0, 1) else ""
     wsjf = service["wsjf"]
     held = service["direction"] if tier == 2 else None
     milestone = _milestone_key(held["order"], held["due"], held["milestone"]) if held else ()
-    return (tier, due, milestone, 0 if wsjf is not None else 1, -(wsjf or 0), _level(priority),
-            date or "", str(ident))
+    agent = service.get("agentMinutes") if wsjf is not None else None
+    return (tier, due, milestone, 0 if wsjf is not None else 1, -(wsjf or 0),
+            (1, 0) if agent is None else (0, agent), _level(priority), date or "", str(ident))
 
 
 def rank_group(key: tuple) -> list:
     """What a `rank_key` orders before `priority.level`: a move by level only holds inside it."""
-    return list(key[:-3])
+    agent = key[-4]
+    return list(key[:-4]) + ([agent[1]] if agent[0] == 0 else [])
 
 
-def order_front(infos, cfg: dict, day: str | None = None, scope=None) -> list[tuple]:
+def order_front(infos, cfg: dict, day: str | None = None, scope=None,
+                history=None) -> list[tuple]:
     """`(key, info, service)` of every document, in the one order `rank`, `forecast --dues`,
     `context`, a run set and the board read. Each `info` carries its `id`."""
     policy = cfg["classesOfService"]
     rows = []
     for info in infos:
-        service = spec_service(info, cfg, day, scope)
+        service = spec_service(info, cfg, day, scope, history)
         key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
                        info.get("date"), info["id"])
         rows.append((key, info, service))
@@ -262,6 +305,11 @@ def rank_reason(service: dict, policy: dict) -> str:
     if service["wsjf"] is not None:
         value = (f"WSJF {service['wsjf']} = {service['costOfDelay']}/{service['jobSize']} "
                  f"({service['jobSizeVia']})")
+        held = service.get("attention")
+        if held:
+            agent = service["agentMinutes"]
+            value += f"; attention {held['minutes']} min ({held['origin']}), agent " \
+                + ("no basis" if agent is None else f"{agent} min ({service['agentOrigin']})")
     else:
         value = f"no cost of delay — {', '.join(service['missing'])} missing"
     if tier == 0:

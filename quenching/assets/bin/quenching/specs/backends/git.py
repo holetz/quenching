@@ -1176,7 +1176,7 @@ class GitBackend(SpecBackend):
         and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
         batch, because a migration must never overwrite what the branch already holds.
         `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit. Returns the paths written."""
+        `quenching.json` in the SAME commit; the file's other keys stay. Returns the paths written."""
         items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
                  for spec_id, phase, text in items]
 
@@ -1198,8 +1198,10 @@ class GitBackend(SpecBackend):
                                f"documents for spec(s) {', '.join(map(str, conflicts))}; "
                                "nothing was written", ids=conflicts)
             if config is not None:
-                rendered = json.dumps({"specs": config}, indent=2, ensure_ascii=False) + "\n"
-                if self._config_text(snapshot) != rendered:
+                held_text = self._config_text(snapshot)
+                rendered = json.dumps({**self._config_document(snapshot), "specs": config},
+                                      indent=2, ensure_ascii=False) + "\n"
+                if held_text != rendered:
                     changes[CONFIG_PATH] = rendered
             if any(path != CONFIG_PATH for path in changes):
                 try:
@@ -1230,6 +1232,16 @@ class GitBackend(SpecBackend):
         verb = "archive" if dest_phase == "archive" else "restore"
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
+
+    def store_files(self) -> dict[str, str]:
+        """`{path: text}` of everything the store holds beside the spec documents, the id
+        counter and the configuration: what a migration to a tracker has to account for. Bytes
+        that are not UTF-8 come as surrogates."""
+        snapshot = self._view()
+        paths = sorted(p for p in snapshot if _spec_id(p) is None
+                       and p not in (COUNTER_PATH, CONFIG_PATH))
+        texts = self._log_texts([snapshot.blobs[p] for p in paths])
+        return {path: texts[snapshot.blobs[path]] for path in paths}
 
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod
@@ -1606,6 +1618,17 @@ class GitBackend(SpecBackend):
                 return self._texts([held])[held]
         blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
         return self._texts([blob])[blob] if blob else None
+
+    def config_document(self) -> dict | None:
+        """The whole `quenching.json` of the store, {} when absent, None when it is no JSON
+        object with an object `specs`."""
+        text = self._config_text()
+        try:
+            value = json.loads(text) if text and text.strip() else {}
+        except ValueError:
+            return None
+        ok = isinstance(value, dict) and isinstance(value.get("specs", {}), dict)
+        return value if ok else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
@@ -2062,6 +2085,8 @@ class GitBackend(SpecBackend):
             changes = apply(_Tree(self, replay["view"]))[0] if apply else {}
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
+            if pending:
+                self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
                 self._close(pending, tip, tip)
@@ -2113,6 +2138,62 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
+        """Refuse to send a queued spec that newly cites a milestone which the tree about to be
+        pushed does not declare: it was removed after the write was made. Nothing is dropped;
+        the pending writes stay until the citation is taken off."""
+        cited = [(spec_id, value) for path, value in queued.items()
+                 if (spec_id := _spec_id(path)) is not None and value is not None
+                 and changes.get(path) is not None]
+        if not cited:
+            return
+        from quenching.common.frontmatter import parse_frontmatter
+        from quenching.specs.iterations import declared_milestones
+        base = self._snapshot(tip)
+        index = self._index(base)
+        final = {**{path: _Blob(blob) for path, blob in base.blobs.items()}, **changes}
+
+        def text(value) -> str:
+            return self._texts([value])[value] if isinstance(value, _Blob) else value
+
+        added = []
+        for spec_id, value in cited:
+            now = declared_milestones(parse_frontmatter(text(value)))
+            was = declared_milestones(parse_frontmatter(base[index[spec_id][1]][1])) \
+                if spec_id in index else []
+            added += [(spec_id, m) for m in now if m not in was]
+        if not added:
+            return
+        known = {ident for path, value in final.items()
+                 if value is not None and (ident := elements.ident_of("milestone", path))}
+        config = final.get(CONFIG_PATH)
+        specs = _specs_namespace(text(config) if config is not None else None)
+        listed = specs.get("milestones")
+        if listed is None:
+            from quenching.common.config import repository_document
+            obj, _info, _err = repository_document(self.repo_root)
+            listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
+        known |= {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} \
+            if isinstance(listed, list) else set()
+        gone = [(spec_id, m) for spec_id, m in added if m not in known]
+        if gone:
+            named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)
+            # The ids come from the shared store, and these lines are pasted: each is quoted.
+            import shlex
+            remedy = "; ".join(f"cq specs milestone {spec_id} --remove {shlex.quote(m)}"
+                               for spec_id, m in gone)
+            again = "; ".join(f"cq specs milestone-set {shlex.quote(m)} --name <name>"
+                              for m in sorted({m for _, m in gone}) if elements.valid_id(m))
+            again = f" or create it again (`{again}`)" if again else ""
+            tools = ", ".join(f'specs_write(verb="milestone", spec="{spec_id}", '
+                              f"remove={json.dumps([m], ensure_ascii=False)})"
+                              for spec_id, m in gone)
+            raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
+                           "was sent and every pending write is kept — take it off "
+                           f"(`{remedy}`){again}, then `cq specs push`. "
+                           f'By MCP: {tools}, then `specs_external(verb="push")`',
+                           ids=sorted({spec_id for spec_id, _ in gone}), remedy=remedy)
 
     def _report_element_conflicts(self, conflicts: list[dict]) -> None:
         """Say which values of the remote an element write of this clone replaced."""

@@ -268,11 +268,15 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
                              str(r["id"]).isdigit() else 0, str(r["id"])))
     stories = [r for r in rows if r["story"]]
     missing = [r for r in stories if not r["done"]]
+    from quenching.specs.commands.effort import scope_effort     # deferred: `status` imports here
+    total, minutes = scope_effort(backend, infos, [str(r["id"]) for r in stories])
+    for r in stories:
+        r["effort"] = {k: minutes[str(r["id"])][k] for k in ("agent", "human")}
     totals = {"total": len(stories), "done": len(stories) - len(missing),
               "remaining": len(missing), "blocked": sum(1 for r in missing if r["blocked"])}
     keys = ("id", "title", "stage", "via", "because", "otherMilestones", "blocked")
     held = index.impediments(milestone) if milestone else {}
-    view = {"count": len(rows), "specs": rows, "totals": totals,
+    view = {"count": len(rows), "specs": rows, "totals": totals, "effort": total,
             "missing": [{k: r[k] for k in keys} for r in missing]}
     if milestone:
         view["impediments"] = [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
@@ -322,6 +326,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         if view["specs"]:
             print(f"  stories: {totals['total']} · done {totals['done']} · missing "
                   f"{totals['remaining']} · blocked {totals['blocked']}")
+        if view["specs"]:
+            from quenching.specs.effort import totals_text
+            print(totals_text(view["effort"]))
         for r in view["specs"]:
             why = r["via"] + (f" of {r['because']}" if r["because"] else "")
             print(f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
@@ -542,11 +549,15 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         backend.update_config(apply)
     if remove:
         linked, unread = _projects_linking(backend, root, ident)
+        asked = _open_questions(backend, "milestone", ident)
         out.emit(args.json, {"ok": True, "removed": ident,
+                             **({"openQuestions": asked} if asked else {}),
                              **({"declared": said["declared"]} if "declared" in said else {}),
                              **({"linkedBy": linked} if linked else {}),
                              **({"unreadableProjects": unread} if unread else {})},
                  f"milestone {ident}: removed"
+                 + (f"\n  {asked} open question(s) or decision(s) still target it; a reply "
+                    "with --reply still closes them" if asked else "")
                  + (f"\n  still linked by project(s): {', '.join(linked)}" if linked else "")
                  + (f"\n  projects not read: {', '.join(unread)}" if unread else ""))
         return 0
@@ -581,6 +592,18 @@ def _projects_linking(backend, root: str, ident: str) -> tuple[list[str], list[s
     from quenching.specs.commands.projects import read_projects   # it imports this module
     items, unreadable, _ = read_projects(backend, load_config(root))
     return [p["id"] for p in items if ident in links(p, "milestones")], unreadable
+
+
+def _open_questions(backend, kind: str, ident: str) -> int:
+    """How many questions and decisions on one target wait for a person; 0 for a store that
+    holds no notes, or could not give them: the removal is already written."""
+    from quenching.specs import notes
+    try:
+        every = notes.parse_notes(backend.read_log("notes"))
+    except BackendRefusal:
+        return 0
+    unanswered = notes.open_ids(every)
+    return sum(n["id"] in unanswered and notes.is_target(n, kind, ident) for n in every)
 
 
 def _element_edit(current: dict | None, entries: list[dict], ident: str, edited, *, at: str,
