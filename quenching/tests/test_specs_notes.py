@@ -99,7 +99,7 @@ class Store(GitStoreFixture):
 class Reading(Store):
     def test_a_note_sent_late_is_still_unread(self):
         b = self.repo("b", PEOPLE)
-        friday = self.note(self.a, "1", "written friday")
+        friday = self.note(self.a, "1", "written friday", actor="bruno")
         sunday = self.note(b, "2", "seen sunday")
         self.push(b)
         self.assertEqual(0, self.run_cli(b, "note-read", sunday["id"], "--json")[0])
@@ -116,7 +116,7 @@ class Reading(Store):
         self.assertEqual(([], [note["id"]]), (again["marked"], again["already"]))
 
     def test_reading_never_marks(self):
-        self.note(self.a, "1", "hello")
+        self.note(self.a, "1", "hello", actor="bruno")
         self.texts(self.a, agent=True)
         self.assertEqual(["hello"], self.texts(self.a, "--unread"))
 
@@ -135,7 +135,7 @@ class Reading(Store):
         self.assertEqual([], self.texts(self.a, "--unread"))
 
     def test_an_unknown_id_marks_nothing(self):
-        note = self.note(self.a, "1", "hello")
+        note = self.note(self.a, "1", "hello", actor="bruno")
         code, got = self.run_cli(self.a, "note-read", note["id"], "nope", "--json")
         self.assertEqual((2, "sp-note-unknown"), (code, got["code"]))
         self.assertEqual(["hello"], self.texts(self.a, "--unread"))
@@ -311,6 +311,58 @@ class Mcp(Store):
                                             ids=[note["id"]])["marked"])
 
 
+class SpokenAnswer(Store):
+    """Spec 2794: the answer a person gave in the chat closes the question, written by an agent
+    that declares it; without the declaration an agent's reply closes nothing."""
+
+    def open_ids(self):
+        code, got = self.run_cli(self.a, "notes", "--open", "--json")
+        self.assertEqual(0, code, got)
+        return [n["id"] for n in got["notes"]]
+
+    def reply(self, asked, *extra, **kw):
+        return self.note(self.a, "1", "yes, go", "decision", "--reply", asked["id"], *extra, **kw)
+
+    def test_only_the_declared_answer_closes_it_over_the_cli(self):
+        asked = self.note(self.a, "1", "go?", "question")
+        self.assertNotIn("by", self.reply(asked, agent=True))
+        self.assertIn(asked["id"], self.open_ids())
+        said = self.reply(asked, "--by", "human-in-context", agent=True)
+        self.assertEqual((True, "human-in-context", "ana"),
+                         (said["agent"], said["by"], said["author"]))
+        self.assertEqual(1, len(self.open_ids()))      # only the first, undeclared reply
+        self.assertNotIn(asked["id"], self.open_ids())
+        self.assertNotIn(said["id"], self.open_ids())
+        payload = self.run_cli(self.a, "notes", "--contract", "management/v1", "--json")[1]
+        self.assertEqual([], contract.validate(payload))
+        self.assertEqual(["human-in-context"],
+                         [n["by"] for n in payload["notes"] if "by" in n])
+
+    def test_the_mcp_takes_the_declaration_and_without_it_closes_nothing(self):
+        from quenching.mcp import cli as mcp_cli, server
+        surface = mcp_cli.surface()
+        asked = self.note(self.a, "1", "go?", "question")
+
+        def call(**args):
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            return surface.call_tool("specs_write", {
+                "verb": "note", "root": self.a, "target": 1, "subject": "decision",
+                "text": "yes", "reply": asked["id"], **args}, self.a, server.Session())
+
+        self.assertFalse(call()[1])
+        self.assertIn(asked["id"], self.open_ids())
+        self.assertFalse(call(by="human-in-context")[1])
+        self.assertNotIn(asked["id"], self.open_ids())
+
+    def test_the_declaration_goes_only_with_a_reply(self):
+        before = GitBackend(self.a)._pending()
+        code, got = self.run_cli(self.a, "note", "1", "--subject", "decision", "--by",
+                                 "human-in-context", "--json", "--", "x", agent=True)
+        self.assertEqual((2, "sp-note-invalid"), (code, got["code"]))
+        self.assertEqual(before, GitBackend(self.a)._pending())
+
+
 def _good(ident: str, **over) -> dict:
     row = {"id": ident, "at": "2026-01-02T00:00:00Z", "author": None, "agent": False,
            "subject": "question", "target": {"kind": "spec", "id": 1}, "refs": [],
@@ -395,6 +447,49 @@ class BadFiles(Store):
         note = self.note(self.a, "1", "one\u2028two")
         self.push(self.a)
         self.assertEqual([note["text"]], self.texts(self.a))
+
+
+class Replies(Store):
+    def open_texts(self):
+        code, got = self.run_cli(self.a, "status", "1", "--json")
+        self.assertEqual(0, code, got)
+        return [n["text"] for n in got.get("notes", {}).get("open", [])]
+
+    def test_a_person_s_reply_answers_and_an_agent_s_question_back_stays_open(self):
+        for subject in ("question", "decision"):
+            with self.subTest(subject=subject):
+                asked = self.note(self.a, "1", f"ask {subject}", subject, agent=True)
+                self.note(self.a, "1", f"answer {subject}", subject, "--reply", asked["id"])
+                self.assertEqual([], self.open_texts())
+        asked = self.note(self.a, "1", "first", "question")
+        self.note(self.a, "1", "and which one?", "question", "--reply", asked["id"], agent=True)
+        self.assertEqual(["first", "and which one?"], self.open_texts())
+
+
+class OwnWords(Store):
+    """A person's own note, or the answer they gave in the chat, is not news to them."""
+
+    def test_the_review_leaves_nothing_unread_for_who_answered(self):
+        asked = self.note(self.a, "1", "which?", "question", actor="bruno", agent=True)
+        shown = self.texts(self.a, "--unread")
+        self.assertEqual(["which?"], shown)
+        self.note(self.a, "1", "this one", "decision", "--reply", asked["id"], "--by",
+                  "human-in-context", agent=True)
+        self.assertEqual(0, self.run_cli(self.a, "note-read", asked["id"], "--json")[0])
+        self.assertEqual([], self.texts(self.a, "--unread"))
+        self.assertEqual(["which?", "this one"],
+                         self.texts(self.a, "--unread", actor="bruno"))
+
+    def test_a_note_in_the_person_s_own_hand_is_not_news_and_their_agent_s_is(self):
+        self.note(self.a, "1", "mine")
+        self.note(self.a, "1", "my agent's", agent=True)
+        self.assertEqual(["my agent's"], self.texts(self.a, "--unread"))
+        self.assertEqual(["mine", "my agent's"], self.texts(self.a, "--unread", actor="bruno"))
+
+    def test_with_no_directory_nothing_says_whose_a_note_is(self):
+        self.configure(self.a, [])
+        self.note(self.a, "1", "hello")
+        self.assertEqual(["hello"], self.texts(self.a, "--unread"))
 
 
 class Status(Store):

@@ -25,6 +25,8 @@ from quenching.specs.elements import absorb, declared_problem, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan, unread_milestone)
 from quenching.specs.members import fetching_off
+from quenching.specs.okrs import printable
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.projects import links
@@ -121,6 +123,121 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
     shown = ", ".join(wanted) if wanted else "cleared"
     out.emit(args.json, obj, f"{info['id']} — milestone: {shown}"
              + (f"  (was {', '.join(current)})" if current and current != wanted else ""))
+    return 0
+
+
+def _batch_rows(raw: str) -> tuple[list[dict] | None, str | None]:
+    """`(rows, problem)` of `--batch`: each row `{spec, milestones, project}`, one per spec."""
+    try:
+        loaded = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, "`--batch` is no JSON"
+    if not isinstance(loaded, list) or not loaded:
+        return None, "`--batch` is a list of at least one row"
+    rows, seen = [], set()
+    for row in loaded:
+        if not isinstance(row, dict):
+            return None, "each row is an object"
+        ident = str(row.get("spec", "")).strip().removeprefix("#")
+        if not (ident.isascii() and ident.isdigit()):
+            return None, f"`spec` is a spec id, not `{printable(ident)}`"
+        extra = sorted(set(row) - {"spec", "milestones", "project"})
+        if extra:
+            return None, f"spec {ident}: `{printable(', '.join(extra))}` is no key of a row"
+        wanted, project = row.get("milestones"), row.get("project")
+        wanted = [wanted] if isinstance(wanted, str) else [] if wanted is None else wanted
+        if not (isinstance(wanted, list) and all(isinstance(m, str) for m in wanted)
+                and isinstance(project, (str, type(None)))):
+            return None, f"spec {ident}: `milestones` is a list of ids and `project` one id"
+        wanted, project = _ids(wanted), (project or "").strip() or None
+        if not (wanted or project):
+            return None, f"spec {ident}: a row takes a milestone, a project or both"
+        if int(ident) in seen:
+            return None, f"spec {ident} has two rows"
+        seen.add(int(ident))
+        rows.append({"spec": int(ident), "milestones": wanted, "project": project})
+    return rows, None
+
+
+def _with_milestones(added: list[str]):
+    """The edit of one document: `added` after the milestones it holds, as `milestone` writes."""
+    def edit(text: str) -> str:
+        current = declared_milestones(parse_frontmatter(text))
+        wanted = current + [m for m in added if m not in current]
+        if wanted == current:
+            return text
+        text = strip_frontmatter_keys(text, ("milestone", "milestones"))
+        return set_frontmatter_key(text, "milestones", f"[{', '.join(wanted)}]")
+    return edit
+
+
+def cmd_place(args, root: str, out: Emitter) -> int:
+    """Link several specs to milestones and projects in ONE commit. Every row is checked before
+    anything is written, and one that cannot be placed refuses the whole batch by its spec."""
+    from quenching.specs.commands.projects import composite_ids, find_project, project_change
+    args.field = "milestone"
+    rows, problem = _batch_rows(args.batch)
+    if problem:
+        return _refuse(args, out, "sp-place-invalid", f"{problem}; nothing was written")
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    fetch_first(backend)    # judge the rows against what the remote holds, not this clone's view
+    cfg = load_config(root)
+    if not hasattr(backend, "write_batch"):
+        return _refuse(args, out, "sp-place-unsupported", "only the git store writes a batch in "
+                       f"one commit; `{backend.name}` cannot, and nothing was written")
+    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None)}
+    known = {m["id"] for m in cfg["milestones"]}
+    projects: dict[str, list[str]] = {}
+    for row in rows:
+        ident = row["spec"]
+        if ident not in held:
+            return _refuse(args, out, "sp-not-found",
+                           f"spec {ident} is not in this store; nothing was written", spec=ident)
+        if held[ident] != "plans":
+            return _refuse(args, out, "sp-place-closed",
+                           f"spec {ident} is closed; nothing was written", spec=ident)
+        for milestone in row["milestones"]:
+            if milestone not in known:
+                refusal = unknown("milestone", milestone, cfg)
+                return _refuse(args, out, refusal["code"], f"spec {ident}: {refusal['message']}",
+                               spec=ident, given=milestone, known=refusal["known"])
+        if row["project"]:
+            projects.setdefault(row["project"], []).append(str(ident))
+    for project, specs in projects.items():
+        _, refusal = find_project(backend, cfg, project)
+        if refusal:
+            return _refuse(args, out, refusal["code"],
+                           f"spec {specs[0]}: {refusal['message']}", spec=int(specs[0]),
+                           given=project)
+    def declared(specs: dict, held: set[str]) -> None:
+        # Runs on every attempt: another clone may have removed a milestone meanwhile.
+        listed = specs.get("milestones")
+        listed = cfg["fileDeclared"].get("milestones") if listed is None else listed
+        now = held | {str(e.get("id", "")).strip()
+                      for e in (listed if isinstance(listed, list) else []) if isinstance(e, dict)}
+        for row in rows:
+            for milestone in row["milestones"]:
+                if milestone not in now:
+                    left = {**cfg, "milestones": [m for m in cfg["milestones"] if m["id"] in now]}
+                    refusal = unknown("milestone", milestone, left)
+                    raise BackendRefusal({**refusal, "exit": 2, "spec": row["spec"],
+                                          "message": f"spec {row['spec']}: {refusal['message']}; "
+                                                     "nothing was written"})
+
+    at = activity.stamp(activity.now_utc())
+    changes = {project: project_change(
+        backend, cfg, project, {}, given={}, asked={"add": specs},
+        composites=composite_ids(backend, specs), why=None, at=at, create=False)
+        for project, specs in projects.items()}
+    backend.write_batch({r["spec"]: _with_milestones(r["milestones"]) for r in rows}, changes,
+                        f"place {' '.join(str(r['spec']) for r in rows)}", check=declared)
+    out.emit(args.json, {"ok": True, "count": len(rows), "placed": rows},
+             "\n".join([f"placed {len(rows)} spec(s):"]
+                       + [f"  {r['spec']} → " + ", ".join(
+                           [*r["milestones"], *([f"project {r['project']}"] if r["project"]
+                                                else [])]) for r in rows]))
     return 0
 
 

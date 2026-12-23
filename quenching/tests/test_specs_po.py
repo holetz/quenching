@@ -39,6 +39,9 @@ SECTIONS = {
     "Preparation": ('specs_read(verb="rank"', 'specs_read(verb="flow"', "assignees",
                     "link_add", "/quenching-specs develop"),
     "Cadence review": ('specs_read(verb="activity"', 'specs_read(verb="flow"', "over-sle"),
+    "What is new for you": ('specs_read(verb="notes"', "unread=True", "open=True", "unplaced=true",
+                            'specs_write(verb="place"', 'specs_write(verb="note_read"',
+                            'by="human-in-context"', "autonomous", "25"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
 }
 

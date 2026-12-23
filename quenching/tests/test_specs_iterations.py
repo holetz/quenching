@@ -21,8 +21,11 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+import test_specs_okrs as okrs
 from quenching.specs import activity
+from quenching.specs import backends as backends_mod
 from quenching.specs import iterations as iterations_mod
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import plan as plan_mod
 from quenching.specs.commands import read as read_mod
@@ -422,6 +425,48 @@ class TheFilters(ThreeSpecs):
         self.assertNotIn("iteration", schema["properties"])
         self.assertEqual(["list", "--lean", "--team", "core", "--milestone", "r1"],
                          build({"team": "core", "milestone": "r1"}))
+
+
+class TheUnplaced(okrs.VerbFixture):
+    """`list --unplaced`: the open specs with no milestone, project or due, inherited ones
+    included (spec 2794)."""
+
+    def setUp(self):
+        super().setUp()
+        backends_mod._BACKEND_CACHE.clear()     # another test may have cached a memory store
+
+    def make(self, name: str) -> str:
+        with mock.patch("sys.stdin", io.StringIO("")):     # `new` reads a body from stdin
+            code, said = self.cli("new", name)
+        self.assertEqual(0, code, said)
+        return str(said["id"])
+
+    def ok(self, *argv) -> dict:
+        code, said = self.cli(*argv)
+        self.assertEqual(0, code, said)
+        return said
+
+    def test_only_the_open_specs_with_nothing_direct_or_inherited(self):
+        names = ("epic", "inside", "dated", "loose", "due", "free", "closed", "linked",
+                 "member")
+        epic, inside, dated, loose, due, free, closed, linked, member = (
+            self.make(n) for n in names)
+        for argv in (["level", epic, "epic"], ["link", "add", epic, inside],
+                     ["milestone-set", "m1", "--name", "Marco"], ["milestone", epic, "m1"],
+                     ["milestone", dated, "m1"], ["due", due, "2027-01-01"],
+                     ["level", linked, "epic"], ["link", "add", linked, member],
+                     ["project-set", "p1", "--name", "Portal", "--add", f"{loose},{linked}"]):
+            self.ok(*argv)
+        backend = GitBackend(self.path)
+        backend.move_spec(backend.read_spec(int(closed))[0], "archive")
+        said = self.ok("list", "--unplaced")
+        self.assertEqual([free], [str(s["id"]) for s in said["specs"]], said)
+        self.assertEqual(1, said["count"])
+        said = self.ok("list", "--unplaced", "--phase", "all", "--full")
+        self.assertEqual([free], [str(s["id"]) for s in said["specs"]], said)
+        failed, said = self.mcp("specs_read", "list", unplaced=True)
+        self.assertFalse(failed, said)
+        self.assertEqual([free], [str(s["id"]) for s in said["specs"]], said)
 
 
 class TheNativeMirror(unittest.TestCase):
