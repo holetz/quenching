@@ -53,6 +53,15 @@ Arms are independent: dispatch them concurrently, and a subagent that dies is re
 **Done when:** every case has two recorded arms or a recorded error.
 
 ### 6. Grade with evidence, then aggregate
+**This context never grades.** It derived the cases and read the target, so a grade of its own is a
+grade of its own work. The grader is the project's `shared.evalGrader`, read with
+`.agents/quenching/bin/cq config show --effective`, and runs as a separate process in an empty directory with
+no permission flag: `claude -p --model <model>` (plus `--effort <effort>`), or
+`opencode run --model <providerID/modelID>` (plus `#<effort>` on the model). With none declared, a
+fresh sub-agent that saw neither the target nor this conversation grades. A declared grader this
+session cannot reach (another harness such as `gateway`, the command not on `PATH`, or a failed
+call) is **never** replaced silently: say which one and why, grade with the fresh sub-agent, and
+report it as `GRADER: session-subagent — declared grader unreachable: <reason>`.
 Grade every assertion in every arm pass/fail with a quoted excerpt, into the per-case
 `grading.json`. Aggregate into `benchmark.json`: pass rate, tokens, and duration for each arm and
 the **delta** between them.
@@ -67,7 +76,7 @@ behind it, and apply on its own OK — then re-run `components_read(verb="lint")
 **Done when:** the rates are reported and the edit is applied or declined.
 
 ### 8. Report
-The target; the `ARMS:` line (`ARMS: separate-process`, or `ARMS: task-subagent — downgraded: <reason>` when the without arm could not be a separate process); cases run; pass rate with and without, and the delta; tokens and duration for each arm;
+The target; the `ARMS:` line (`ARMS: separate-process`, or `ARMS: task-subagent — downgraded: <reason>` when the without arm could not be a separate process); the `GRADER:` line (`GRADER: <harness>/<model>[#<effort>]` for the declared one, `GRADER: session-subagent — <none declared | declared grader unreachable: reason>` otherwise); cases run; pass rate with and without, and the delta; tokens and duration for each arm;
 every assertion graded `unknown` and why; the trigger hit rates; and the artifacts written. Say
 plainly when the delta is **zero**.
 **Done when:** the delta is stated in the report as a number.

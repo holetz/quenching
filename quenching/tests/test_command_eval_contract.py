@@ -38,6 +38,17 @@ class CommandEvalContract(unittest.TestCase):
                 self.assertIn(value, report)
                 self.assertIn(value, self.evaluation)
 
+    def test_the_declared_grader_grades_and_the_report_names_who_did(self):
+        grading = " ".join(self.steps[6]["body"].split())
+        for needle in ("shared.evalGrader", "claude -p", "opencode run", "never"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, grading)
+        report = " ".join(self.steps[8]["body"].split())
+        for value in ("GRADER: <harness>/<model>", "GRADER: session-subagent"):
+            with self.subTest(value=value):
+                self.assertIn(value, report)
+        self.assertIn('"grader": {"harness"', self.evaluation)
+
     def test_non_skill_targets_are_accepted(self):
         # The `evals.json` format: `target` is a `{kind, path}` object over every component kind.
         self.assertIn("`{kind, path}`", " ".join(self.steps[1]["body"].split()))
