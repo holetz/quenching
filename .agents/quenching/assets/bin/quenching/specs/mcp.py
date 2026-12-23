@@ -153,7 +153,8 @@ def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
-    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan
+    unplaced = ["--unplaced"] if _flag(args, "unplaced") else []
+    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan + unplaced
             + _contract(args))
 
 
@@ -309,9 +310,10 @@ TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
-        "plan, and add both to each row; `type` to one `workItemType`.",
+        "plan, and add both to each row; `type` to one `workItemType`; `unplaced` to the open "
+        "specs with no milestone, project or due.",
         _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
-                 **CONTRACT}),
+                 "unplaced": {"type": "boolean"}, **CONTRACT}),
         _list,
         "specs"),
     "specs_status": (
