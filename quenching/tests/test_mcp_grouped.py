@@ -259,6 +259,66 @@ class StringArguments(unittest.TestCase):
                 self.assertIn(f"`{key}`", self.refusal(group, args))
 
 
+class OneTextForAList(unittest.TestCase):
+    """Walks every published list of texts: one text is a list of one, except where the items are
+    the words of one command."""
+
+    def setUp(self):
+        self.surface = mcp_cli.surface()
+
+    def lists_of_texts(self):
+        for tool in self.surface.inner.list_tools():
+            for key, prop in tool["inputSchema"]["properties"].items():
+                items = prop.get("items", {}).get("type")
+                if prop.get("type") == "array" and "string" in (items or ""):
+                    yield tool["name"], key, prop
+
+    def test_every_list_of_texts_takes_one_text_unless_its_items_are_command_words(self):
+        seen = set()
+        for name, key, prop in self.lists_of_texts():
+            words = (name, key) in grouped.COMMAND_WORDS
+            # a command-word list described otherwise would slip into the wrapping rule unseen
+            self.assertEqual(words, "command to" in prop.get("description", ""), (name, key))
+            seen.add((name, key))
+            args = {"verb": grouped.split(name)[1], key: "make test"}
+            with self.subTest(name=name, key=key), mock.patch.object(
+                    self.surface.inner, "call_tool", return_value=({"ok": True}, False)) as call:
+                payload, failed = self.surface.call_tool(grouped.group_of(name), args, "/x", None)
+                if words:
+                    self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+                    call.assert_not_called()
+                else:
+                    self.assertEqual(["make test"], call.call_args.args[1][key])
+        self.assertLessEqual(grouped.COMMAND_WORDS, seen)
+
+    def test_command_words_sent_as_text_are_refused_with_the_ready_call(self):
+        for text, words in (("make test", ["make", "test"]),
+                            ("pytest", ["pytest"]),
+                            ("make a && make 'b c'", ["bash", "-c", "make a && make 'b c'"])):
+            with self.subTest(text=text), mock.patch.object(server, "dispatch") as run:
+                payload, failed = self.surface.call_tool(
+                    "config_read", {"verb": "host", "plan": True, "command": text},
+                    str(PLUGIN_ROOT.parent), None)
+                self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+                self.assertIn('config_read(verb="host", plan=true, command=%s)'
+                              % json.dumps(words), payload["message"])
+                run.assert_not_called()
+        for text in ('["make"', "", "make 'x"):
+            with self.subTest(text=text), mock.patch.object(server, "dispatch") as run:
+                payload, failed = self.surface.call_tool(
+                    "config_read", {"verb": "host", "command": text},
+                    str(PLUGIN_ROOT.parent), None)
+                self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+                run.assert_not_called()
+
+    def test_command_words_sent_as_a_json_list_are_read_as_the_list(self):
+        with mock.patch.object(self.surface.inner, "call_tool",
+                               return_value=({"ok": True}, False)) as call:
+            self.surface.call_tool("config_read", {"verb": "host", "command": '["make", "test"]'},
+                                   "/x", None)
+        self.assertEqual(["make", "test"], call.call_args.args[1]["command"])
+
+
 class EveryTypedArgument(unittest.TestCase):
     """Walks every argument the server publishes, so one added later is held to the same rule."""
 
