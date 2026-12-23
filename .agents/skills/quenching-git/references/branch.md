@@ -86,8 +86,9 @@ The MCP server does not inherit the session id: pass `session=` with `$OPENCODE_
 `acquire` locks a free clean slot (`git worktree lock` is the mutex, its reason naming spec,
 session, host and date), else cuts a new one while fewer than `shared.worktreeSlots.max` (12) exist,
 else frees a held slot whose branch is already merged; any other worktree is never counted and
-never taken. At the ceiling it refuses `git-worktree-slots-full` and names every holder with the
-`release` command that frees it: rerun with `--wait` (it polls every `pollSeconds` up to
+never taken. At the ceiling it refuses `git-worktree-slots-full` and names every holder, with a
+`release` command only for one that is dead or unrecorded (a live session's slot is never freed
+for it): rerun with `--wait` (it polls every `pollSeconds` up to
 `waitMinutes`), and on `git-worktree-slots-timeout` (`needsHuman: true`) **stop and tell the human
 the limit was reached** — never fall back to a one-off worktree or a branch. A fetch that fails
 during the wait costs that lap only and a slot is never handed over on an older base; a wait that

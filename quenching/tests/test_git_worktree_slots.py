@@ -357,6 +357,52 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
         self.relock(got, "7", "s1")
         self.assertEqual(0, self.give_back(got)[0])
 
+    def test_a_live_holder_is_handed_no_command_and_a_dead_or_unrecorded_one_is(self):
+        got = self.take()
+        for spec, session, date, ready in (("7", "s1", _now(), False),
+                                           ("7", "s1", "2020-01-01T00:00:00Z", True),
+                                           ("7", "-", _now(), True)):
+            with self.subTest(session=session, date=date):
+                self.relock(got, spec, session, date=date)
+                row = slots._holders(slots.survey(self.main))[0]
+                self.assertEqual((spec, session, ready),
+                                 (row["spec"], row["session"], "release" in row), row)
+                self.assertNotIn("--spec", row.get("release", ""))
+                self.assertNotIn("--force", row.get("release", ""))
+
+    def test_no_refusal_hands_out_the_way_past_it(self):
+        got = self.take()
+        for kw in ({}, {"spec": "8"}):
+            message = self.give_back(got, **kw)[1]["message"]
+            self.assertNotIn("--spec", message)
+            self.assertNotIn("--force", message)
+
+    def test_a_uuid_claude_code_does_not_list_is_judged_by_the_locks_age(self):
+        os.makedirs(os.path.join(self.claude, "sessions"))
+        got = self.take(session=self.CLAUDE)
+        self.assert_kept(got, *self.give_back(got))
+        self.relock(got, "7", self.CLAUDE)
+        self.assertEqual(0, self.give_back(got)[0])
+
+    def test_a_holder_judged_dead_by_silence_keeps_its_branch_and_is_told_apart(self):
+        got = self.take()
+        for n in (1, 2):
+            _git(got["path"], "commit", "-q", "--allow-empty", "-m", f"work {n}")
+        _git(got["path"], "push", "-q", "origin", "HEAD~1:refs/heads/plan/1-a")
+        _git(self.main, "fetch", "-q", "origin")
+        self.relock(got, "7", "s1")
+        code, out = self.give_back(got)
+        self.assertEqual((0, False), (code, out["branchDeleted"]), out)
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 1}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
+    def test_a_silent_holders_branch_is_kept_even_with_no_commit(self):
+        got = self.take()
+        self.relock(got, "7", "s1")
+        out = self.give_back(got)[1]
+        self.assertEqual({"branch": "plan/1-a", "unpushed": 0}, out["branchKept"])
+        self.assertIsNotNone(slots._commit(self.main, "refs/heads/plan/1-a"))
+
     def test_claude_code_answers_by_its_session_registry(self):
         sessions = os.path.join(self.claude, "sessions")
         os.makedirs(sessions)
@@ -367,8 +413,13 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
         self.relock(got, "7", self.CLAUDE)
         got["lock"] = slots.survey(self.main)["slots"][0]["locked"]
         self.assert_kept(got, *self.give_back(got))
-        os.remove(entry)
-        self.assertEqual(0, self.give_back(got)[0])
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        with open(entry, "w") as fh:
+            json.dump({"pid": gone.pid, "sessionId": self.CLAUDE}, fh)
+        self.relock(got, "7", self.CLAUDE, date=_now())
+        code, out = self.give_back(got)
+        self.assertEqual((0, True), (code, out["branchDeleted"]), out)
 
     def test_opencode_answers_by_the_sessions_last_write(self):
         got = self.take(session="ses_a")
@@ -421,7 +472,9 @@ class TheCeiling(SlotRepo):
         self.assertEqual(len(lost), 1)
         self.assertEqual(lost[0]["code"], "git-worktree-slots-full")
         self.assertEqual(len(lost[0]["holders"]), 3)
-        self.assertTrue(all("release" in h for h in lost[0]["holders"]))
+        # The takers have just run: their sessions are live, so no command is handed out.
+        self.assertEqual([], [h for h in lost[0]["holders"] if "release" in h])
+        self.assertTrue(all(h["spec"] and h["session"] for h in lost[0]["holders"]))
 
     def test_a_stale_view_of_a_free_slot_never_takes_it_from_its_new_holder(self):
         _code, first = self.run_verb("acquire", branch="plan/1-a")

@@ -149,10 +149,15 @@ after the merge — detached at the remote base and re-locked as free under `que
   mutex `acquire` claims under.
 - With neither `spec` nor `branch`, a slot another live session holds is refused
   `git-worktree-release-held`, naming the holder. The caller's own session (`session`), a dead one, a
-  lock naming no session and a lock quenching did not write are released as asked. A session is
-  dead when Claude Code no longer lists it, or OpenCode wrote nothing for it in an hour; where
-  neither answers, a lock older than an hour. `force` (`--force`) releases whoever holds the slot.
-  Claude Code sub-agents share their parent's session id, so a flow always passes `spec` or `branch`.
+  lock naming no session and a lock quenching did not write are released as asked. A session ended
+  when the process Claude Code lists for it is gone. It is dead by silence when OpenCode wrote
+  nothing for it in an hour or, where neither answers, when its lock is older than an hour; its
+  branch is then kept and reported (`branchKept`, with the commits no remote holds). `force`
+  (`--force`) releases whoever holds the slot. Claude Code sub-agents share their parent's session
+  id, so a flow always passes `spec` or `branch`.
+- No message hands out a command that would free a live session's slot: a full pool gives
+  `release` only for a holder that is dead or unrecorded, and `cq git stale` preserves a live
+  holder's slot (`holder-live`).
 - Only slots count. A worktree under any other name — cut before slots, or by the harness — is
   listed and never counted, never taken; a merged one is removed with `retire`.
 

@@ -397,7 +397,7 @@ stands when any of these holds:
 Otherwise `promote` refuses and `reconcile` lists the spec as `needs-human`, both naming the ways out:
 merge it; `git fetch` a stale base; or, for a merge the git cannot recognise (a squash retitled in the
 provider with no `pr:` record), `cq specs promote <id> --to archive --outcome done --force` by a person who
-confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot> --spec <id>`.
+confirmed it. That route releases no slot: free it with `cq git worktree release --path <slot>`, which refuses while a live session holds it.
 
 **An archived spec with no `outcome` receives it from `promote` alone** (spec 2743): `cq specs
 promote <id> --outcome done|abandoned` writes that field, without moving the spec or touching another
@@ -601,7 +601,7 @@ excepted, because the release carries it to the main checkout), and `/proc` show
 its cwd inside it. Any missing or contrary fact keeps it `preserved` with a named blocker
 (`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
-`process-lookup-unavailable`, `process-in-slot`). Its action is `cq git prune --slot <path> --id
+`process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
 <id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
 available`, its merged branch deleted with `-d` — and never removes the directory. A free slot keeps
