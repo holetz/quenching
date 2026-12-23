@@ -70,9 +70,17 @@ _SLUG_LEFT = r"(?<![\w.-])"
 # ids included, so these need a provider prefix or a word that names the value.
 _BARE_TOKENS = {
     "github": re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}(?:\.[A-Za-z0-9_-]+)*"),
+    # Each opens with its literal, which the engine skips to: a leading `\b` costs a scan apiece.
+    **{f"live-key-{kind}": re.compile(rf"{kind}k_live_(?<=\b{kind}k_live_)[A-Za-z0-9]{{16,}}")
+       for kind in "sr"},
+    "google-api-key": re.compile(r"AIza(?<=\bAIza)[A-Za-z0-9_-]{35}"),
+    "npm-token": re.compile(r"npm_(?<=\bnpm_)[A-Za-z0-9]{36}"),
     **{label: GENERIC_PATTERNS[label] for label in (
         "aws-access-key-id", "anthropic-api-key", "openai-project-key", "slack-token",
         "gitlab-token")},
+    # Masked in a message, not refused by the gate. A long run with no hyphen keeps a `sk-` slug as it was.
+    "provider-key": re.compile(
+        r"(?<![\w-])sk-(?:(?:proj|svcacct)-(?=[A-Za-z0-9_-]*[A-Za-z0-9]{16})[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{32,})"),
 }
 # No two neighbours of a pattern below may take the same blanks: that is quadratic on a run of them.
 _NAMED_SECRETS = (

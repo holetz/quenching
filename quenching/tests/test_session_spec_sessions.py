@@ -90,6 +90,18 @@ class EvidenceTests(unittest.TestCase):
         for command in ('grep -rn "cq specs claim acquire 5" .', "cat <<'E'\ncq specs task 5\nE"):
             self.assertEqual(self.worked("shell", {"command": command}), set(), command)
 
+    def test_reading_a_record_through_the_mcp_is_not_recording_it(self):
+        def recorded(tail):
+            code = f'await tools.quenching.specs_write({{verb: "record", spec: "9", name: "run"{tail}}})'
+            return spec_sessions.call_specs("execute", {"code": code})[1]
+
+        for args in ({"verb": "record", "spec": "9", "name": "run"},
+                     {"verb": "record", "spec": "9", "name": "run", "fields": {}}):
+            self.assertEqual(spec_sessions.call_specs("quenching_specs_write", args)[1], set())
+        self.assertEqual(recorded(""), set())
+        for tail in (', fields: {state: "done"}', ', by: "session"', ", fields"):
+            self.assertEqual(recorded(tail), {"9"}, tail)
+
     def test_evidence_beats_mention_two_specs_and_a_verifier_stay_unmeasured(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

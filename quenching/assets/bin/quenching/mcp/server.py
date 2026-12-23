@@ -117,6 +117,10 @@ def in_tool_call() -> bool:
     return _TOOL_CALL.get()
 
 
+# The `root` an MCP call was given, as written: a call the answer suggests repeats it.
+CALLER_ROOT: contextvars.ContextVar[str | None] = contextvars.ContextVar("quenching_caller_root", default=None)
+
+
 def dispatch(main, argv: list[str], stdin: str | None = None,
              cwd: str | None = None) -> tuple[int, str, str]:
     """`main(argv)` in this process: `(exit code, stdout, stderr)`.

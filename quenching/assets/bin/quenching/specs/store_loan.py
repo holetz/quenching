@@ -25,8 +25,8 @@ from quenching.specs.parse import edit
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"activity", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank", "schedule",
-                    "section", "show", "status"})
+_READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
+                    "schedule", "section", "show", "status", "waiting"})
 _ANSWERS: dict = {}    # (root, argv, reader) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
 REFRESH_SECONDS = 30.0
@@ -59,6 +59,13 @@ def _signature(root: str) -> tuple | None:
     return (refs, today(), tuple(held), lookups.answers if lookups else 0, tuple(config))
 
 
+def _reads(argv: list[str]) -> bool:
+    """`effort` reads with the spec alone and writes with any flag beside it."""
+    if not argv or argv[0] not in _READS or "--write" in argv:
+        return False
+    return argv[0] != "effort" or len(argv) == 2
+
+
 def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
@@ -68,7 +75,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
     out, err = io.StringIO(), io.StringIO()
     with _STDIO:
         reset_listing_cache()   # what another process wrote since the last verb is seen
-        reading = stdin is None and argv[:1] and argv[0] in _READS and "--write" not in argv
+        reading = stdin is None and _reads(argv)
         signature = _signature(root) if reading else None
         # `notes` answers for one person: another identity never gets the kept answer
         who = _reader(root, load_config(root)) if argv[:1] == ["notes"] else None

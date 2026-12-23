@@ -104,6 +104,8 @@ def decode(value, schema: dict):
 def _accepts(name: str) -> dict:
     """The `inputSchema` that validates one logical name, without describing the others."""
     from quenching.specs import mcp as specs_mcp
+    if name in specs_mcp.READ_VERBS:
+        name = "specs_show"   # the types a read alias may carry as strings are `show`'s
     if name in catalog.CATALOG:
         described = catalog.described({name: catalog.CATALOG[name]})
         return described[0]["inputSchema"] if described else {}
@@ -300,7 +302,7 @@ class GroupedSurface:
         if of is not None:
             name = logical(group, of) if isinstance(of, str) else None
             if name is None or name not in names:
-                return self._unknown(group, of)
+                return self._unknown(group, of, {})
             names = [name]
         described = self._described()
         return {"ok": True, "tool": group,
@@ -309,12 +311,85 @@ class GroupedSurface:
                            "inputSchema": described[name].get("inputSchema", {})}
                           for name in names if name in described]}, False
 
-    def _unknown(self, group: str, verb) -> tuple[dict, bool]:
+    def _unknown(self, group: str, verb, args: dict) -> tuple[dict, bool]:
+        import difflib
         verbs = [split(name)[1] for name in self.groups()[group]]
-        return {"ok": False, "code": "mcp-unknown-verb",
-                "message": f"`{group}` has no verb {verb!r}; pass one of `verbs`, or "
-                           f"`verb=\"help\"` for their schemas",
-                "verbs": verbs}, True
+        payload = {"ok": False, "code": "mcp-unknown-verb",
+                   "message": f"`{group}` has no verb {verb!r}; pass one of `verbs`, or "
+                              f"`verb=\"help\"` for their schemas",
+                   "verbs": verbs}
+        if not isinstance(verb, str):
+            return payload, True
+        given = {key: value for key, value in args.items() if key != "verb"}
+        found = self._elsewhere(group, verb)
+        # A near name is only ever a read's: a write is never a guess, with another verb's arguments.
+        if not found and group.endswith("_read"):
+            found = [(group, f"{group.rsplit('_', 1)[0]}_{close}")
+                     for close in difflib.get_close_matches(verb, verbs, 1, 0.75)]
+        if len(found) > 1:
+            tools = ", ".join(f'{tool}(verb="{verb}")' for tool, _ in found)
+            payload["message"] += f"; `{verb}` is a verb of {tools}"
+        elif found:
+            tool, name = found[0]
+            pillar = tool.rsplit("_", 1)[0]
+            named = f'{tool}(verb="{name.removeprefix(pillar + "_")}"'
+            call, fill = self._ready(name, given)
+            if call is None:
+                payload["message"] += f"; did you mean {named})? `verb=\"help\"` has its arguments"
+            else:
+                payload["call"] = named + "".join(
+                    f", {k}={json.dumps(v, ensure_ascii=False)}" for k, v in call.items()) + ")"
+                payload["message"] += f"; did you mean {payload['call']}?"
+                if fill:
+                    payload["message"] += f"; fill in {', '.join(f'`{key}`' for key in fill)}"
+        return payload, True
+
+    def _elsewhere(self, group: str, verb: str) -> list[tuple[str, str]]:
+        """`(tool, logical name)` of each other tool that answers to `verb`, its own pillar's
+        alone when it has one."""
+        from quenching.specs import mcp as specs_mcp
+        found = [(other, name) for other, names in self.groups().items() if other != group
+                 for name in names if split(name)[1] == verb]
+        alias = f"specs_{verb}"
+        if group != "specs_read" and alias in specs_mcp.READ_VERBS and self.inner.has_tool(alias):
+            found.append(("specs_read", alias))
+        pillar = group.rsplit("_", 1)[0]
+        return [f for f in found if f[0].rsplit("_", 1)[0] == pillar] or found
+
+    def _ready(self, name: str, args: dict) -> tuple[dict | None, list[str]]:
+        """`(arguments, to fill in)` of a suggested call of `name` with the caller's own, or
+        `(None, [])` when the verb would not take them."""
+        from quenching.specs import mcp as specs_mcp
+        target = name
+        if name in specs_mcp.READ_VERBS:
+            try:
+                target = specs_mcp._reading(name, args)[0]
+            except server.ToolArgs:
+                return None, []
+        schema = _accepts(target)
+        synonyms = {**catalog.SYNONYMS.get(target, {}), **specs_mcp.SYNONYMS.get(target, {})}
+        accepted = {"root", *schema.get("properties", {}), *synonyms}
+        if name in specs_mcp.READ_VERBS:
+            accepted |= {*specs_mcp.SECTION_NAMES, "moment"}
+        if set(args) - accepted:
+            return None, []
+        # A long value is left out, never cut: a call carrying `…` would not run as it reads.
+        kept = {k: v for k, v in args.items() if len(json.dumps(v, ensure_ascii=False)) <= 120}
+        have = {synonyms.get(key, key) for key in kept}
+        fill = [synonyms.get(key, key) for key in args if key not in kept]
+        fill += [key for key in schema.get("required", ()) if key not in have and key not in fill]
+        if target == "specs_section" and not have & {"headings", "heading", "moment"} \
+                and not set(kept) & set(specs_mcp.SECTION_NAMES) and "headings" not in fill:
+            fill.append("headings")
+        return kept, fill
+
+    def _alias(self, group: str, verb) -> str | None:
+        """The logical name of a read verb the published list does not carry."""
+        from quenching.specs import mcp as specs_mcp
+        name = f"specs_{verb}"
+        if group == "specs_read" and name in specs_mcp.READ_VERBS and self.inner.has_tool(name):
+            return name
+        return None
 
     def call_tool(self, name, args, root, session):
         if not isinstance(args, dict):
@@ -325,7 +400,9 @@ class GroupedSurface:
             return self._help(name, args.get("of"))
         target = logical(name, verb) if isinstance(verb, str) else None
         if target is None or target not in self.groups()[name]:
-            return self._unknown(name, verb)
+            target = self._alias(name, verb)
+            if target is None:
+                return self._unknown(name, verb, args)
         rest = _typed(target, {key: value for key, value in args.items() if key != "verb"})
         refused = _list_refusal(target, rest)
         payload, failed = ((refused, True) if refused is not None

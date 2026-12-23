@@ -10,11 +10,13 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.session import cqcalls
 from quenching.session.commands.cli import build_parser
 from quenching.session.evidence import digest_command
+from quenching.session.opencode_transcript import _tool_use
 from quenching.session.parse import read_lines
 
 
@@ -50,6 +52,54 @@ class ShellVerbs(unittest.TestCase):
     def test_two_calls_in_one_command_are_two(self):
         self.assertEqual(cqcalls.shell_verbs("cq specs status --spec 1; cq specs validate --spec 1"),
                          [("specs", "status"), ("specs", "validate")])
+
+
+class Heredoc(unittest.TestCase):
+    """A heredoc body is data handed to a command, not calls the session made."""
+
+    STATE = ("git", "state")
+
+    def check(self, command, *expected):
+        self.assertEqual(cqcalls.shell_verbs(command), list(expected), command)
+
+    def test_the_body_counts_nothing(self):
+        for opener, closer in (("<<EOF", "EOF"), ("<<'EOF'", "EOF"), ('<<"END"', "END"),
+                               ("<<\\EOF", "EOF"), ("<<-EOF", "\tEOF")):
+            self.check(f"cat > /tmp/x.py {opener}\nrun('cq specs milestone 1')\n"
+                       f"cq git push --branch b\n{closer}")
+
+    def test_the_calls_around_it_still_count(self):
+        self.check("cq git state; cat <<EOF > f\ncq specs depends 1\nEOF\ncq git base",
+                   self.STATE, ("git", "base"))
+        self.check("cat <<EOF && cq git state\ncq specs depends 1\nEOF", self.STATE)
+
+    def test_cq_reading_the_heredoc_counts_once(self):
+        self.check("cq specs discover 1 <<'EOF'\ncq specs status was slow\nEOF",
+                   ("specs", "discover"))
+
+    def test_several_heredocs(self):
+        self.check("cat <<A <<B\ncq git push\nA\ncq git push\nB\ncq git state", self.STATE)
+        self.check("cat <<A\ncq git push\nA\ncat <<B\ncq git push\nB\ncq git state", self.STATE)
+
+    def test_a_here_string_is_not_a_heredoc(self):
+        self.check("grep x <<<'y'\ncq git state", self.STATE)
+
+    def test_an_unterminated_heredoc_takes_the_rest(self):
+        self.check("cq git state\ncat <<EOF\ncq git push", self.STATE)
+
+    def test_a_heredoc_fed_to_a_shell_runs_its_lines(self):
+        for opener in ("bash <<'EOF'", "sh <<EOF", "/bin/bash -s <<EOF", "bash -euo pipefail <<EOF",
+                       "true && FOO=1 zsh <<-EOF"):
+            self.check(f"{opener}\ncq git state\nEOF", self.STATE)
+        self.check("bash <<EOF\ncat <<IN\ncq git push\nIN\ncq git state\nEOF", self.STATE)
+
+    def test_a_shell_that_runs_something_else_only_reads_the_body(self):
+        for opener in ("bash run.sh <<EOF", "sh -c 'cat' <<EOF", "python3 - <<EOF", "ssh h bash <<EOF"):
+            self.check(f"{opener}\ncq git push\nEOF")
+
+    def test_without_the_reader_the_command_is_read_as_written(self):
+        with mock.patch.object(cqcalls, "_heredoc_reader", return_value=None):
+            self.check("cat <<EOF\ncq git state\nEOF", self.STATE)
 
 
 class McpTools(unittest.TestCase):
@@ -149,6 +199,15 @@ class OpenCode(unittest.TestCase):
         from quenching.session.opencode_transcript import _tool_use
         use_, _ = _tool_use({"type": "tool", "name": "quenching_specs_status", "state": {"input": {}}})
         self.assertEqual(cqcalls.mcp_tools(use_["name"], use_["input"]), ["specs_status"])
+
+
+class HeredocDigest(unittest.TestCase):
+    def test_both_harnesses_count_the_same(self):
+        command = "cq git state\ncat > t.py <<'EOF'\ncq git push\nEOF"
+        opencode, _ = _tool_use({"name": "bash", "state": {"input": {"command": command}}})
+        for record in (bash("a1", command), use(opencode["name"], "a1", **opencode["input"])):
+            model = read_lines(lines(record), "test")
+            self.assertEqual(model["cq"]["shell"], {"git state": 1})
 
 
 class Cli(unittest.TestCase):

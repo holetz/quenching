@@ -78,7 +78,7 @@ def _wait(item: Mapping[str, Any]) -> dict:
         reason = "bloqueada, espera uma decisão"
     ident = target.get("note") or target.get("spec") or target.get("milestone") or target.get("project")
     return {**target, "id": f"{kind}-{ident}", "title": item["title"], "kind": kind,
-            "since": str(item.get("since") or ""), "reason": reason}
+            "since": str(item.get("since") or ""), "reason": reason, "minutes": item.get("minutes")}
 
 
 def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
@@ -323,10 +323,19 @@ class Tarefas(Panel):
             raise Refused(403, code, message)
         raise Refused(422, code, message)
 
+    def _agent_run(self) -> bool:
+        return bool(self.loan().agent_run())
+
     @staticmethod
-    def _rights(ctx: PortalContext) -> dict[str, Any]:
-        writable = not ctx.read_only
-        return {"writable": writable, "can_approve": writable,
+    def _approve_how(spec_id: str = "<id>") -> str:
+        """Why a portal an agent runs takes no approval, and how a person gives it."""
+        return ("Este portal roda dentro de um agente, que não aprova por uma pessoa. Para aprovar, abra você o portal "
+                f"(`cq portal serve`, num terminal seu) ou rode `{CQ} record {spec_id} approved --set=by=human`.")
+
+    def _rights(self, ctx: PortalContext, spec_id: str = "<id>") -> dict[str, Any]:
+        writable, agent = not ctx.read_only, self._agent_run()
+        return {"writable": writable, "can_approve": writable and not agent,
+                **({"approve_how": self._approve_how(spec_id)} if writable and agent else {}),
                 "store": "store só leitura" if ctx.read_only else "store de specs"}
 
     def _ranked(self, ctx: PortalContext) -> list[dict]:
@@ -354,11 +363,11 @@ class Tarefas(Panel):
                          "records": records, "lane": lane(derived, records)})
         return rows
 
-    def _waiting(self, ctx: PortalContext) -> list[dict]:
+    def _waiting(self, ctx: PortalContext, payload: Mapping[str, Any] | None = None) -> list[dict]:
         """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
         rule is the verb's; a screen about some specs picks theirs out."""
         found: dict[tuple, dict] = {}
-        for group in self._verb(ctx, "waiting")["groups"]:
+        for group in (payload or self._verb(ctx, "waiting"))["groups"]:
             for item in group["items"]:
                 wait = _wait(item)
                 found.setdefault((item["kind"], wait["id"]), wait)
@@ -459,18 +468,19 @@ class Tarefas(Panel):
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
+        agent = self._agent_run()     # then no one-click approval: the spec's own screen says how a person approves
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
                       href=_where(w)[1], since=w["since"], kind=w["kind"],
                       action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
-                      if w["kind"] == "approval" else {})
+                      if w["kind"] == "approval" and not agent else {})
             for w in self._waiting(ctx)
         ]
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
-                "decide": self.decide}
+                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
@@ -683,7 +693,7 @@ class Tarefas(Panel):
             "cli": f"{CQ} show {status['id']} --json",
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
-            **self._rights(ctx),
+            **self._rights(ctx, str(status["id"])),
         }
 
     @staticmethod
@@ -942,11 +952,34 @@ class Tarefas(Panel):
         return {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
 
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """What waits for a person, each with the actions it allows."""
+        """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
+        the attention it asks, as the verb answers them."""
+        found = self._verb(ctx, "waiting")
+        rights = self._rights(ctx)
+        approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
-                 for w in self._waiting(ctx)]
-        return {"items": items, "cli": f"{CQ} rank --json", **self._rights(ctx)}
+                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
+                 for w in self._waiting(ctx, found)]
+        groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
+                   "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
+        return {"items": items, "groups": groups, "people": found["people"], "cli": f"{CQ} waiting --json",
+                **rights}
+
+    def effort(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """One spec's effort as `cq specs effort` answers it, asked after the screen is up. The history's replay
+        (`backtest`) stays in the verb."""
+        spec_id = spec_ref(query.get("id"))
+        got = self._verb(ctx, "effort", spec_id)
+        agent = {k: v for k, v in got["effort"]["agent"].items() if k != "backtest"}
+        return {"id": spec_id, "effort": {**got["effort"], "agent": agent}, "concluded": got["concluded"],
+                "bands": got["bands"], "agent_run": bool(self.loan().agent_run()), "names": marcos.people_names(self._verb(ctx, "config")),
+                "cli": f"{CQ} effort {spec_id} --json", **self._rights(ctx)}
+
+    def effort_epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """The totals of an epic's stories, the ones `status --epic <id> --effort` answers."""
+        epic_id = spec_ref(query.get("id"))
+        got = self._verb(ctx, "status", "--epic", epic_id, "--effort")
+        return {"effort": got.get("effort"), "cli": f"{CQ} status --epic {epic_id} --effort --json"}
 
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
@@ -956,7 +989,8 @@ class Tarefas(Panel):
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture"),
-                "milestone-link": Action(self.milestone_link, action="plan")}
+                "milestone-link": Action(self.milestone_link, action="plan"),
+                "effort": Action(self.fix_effort, action="assign")}
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -964,6 +998,29 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        why = " ".join(_text(body, "why", MAX_TEXT).split())
+        flags = []
+        for name in ("agent", "decide", "review", "act"):
+            value = "" if body.get(name) is None else str(body[name]).strip()
+            if value and not re.fullmatch(r"[0-9]{1,9}", value):
+                raise Refused(422, "sp-portal-bad-input", f"`{name}` são minutos inteiros")
+            if value:
+                flags.append(f"--{name}={value}")
+        if not flags:
+            raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
+        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"])
+        if payload.get("code") == "sp-effort-pinned":
+            raise Refused(422, "sp-effort-pinned",
+                          f"fixado por uma pessoa ({payload.get('by')}, {payload.get('date')}): {payload.get('why')}. "
+                          "Este portal roda dentro de um agente, que não substitui esse valor.")
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:
@@ -1071,6 +1128,8 @@ class Tarefas(Panel):
         """Stamp the human approval of `spec`; a spec that is not ready refuses."""
         self._writable(ctx)
         spec_id = spec_ref(body.get("spec"), "spec")
+        if self._agent_run():
+            raise Refused(403, "sp-portal-agent-approve", self._approve_how(spec_id))
         ready = self._verb(ctx, "status", spec_id).get("ready") or {}
         if not ready.get("ok"):
             raise Refused(422, "sp-portal-not-ready",

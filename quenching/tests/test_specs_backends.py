@@ -44,6 +44,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.fields import (legacy_marker_fold, set_frontmatter_key)
 from quenching.specs.parse.tasks import parse_tasks
 from quenching.specs.schema import capture_form
+from _tools import fake_sleep
 
 
 def _case_doc(title: str = "Alpha") -> str:
@@ -811,7 +812,7 @@ class GhTransport(unittest.TestCase):
     def test_timeout_retries_then_becomes_a_named_refusal(self):
         timeout = subprocess.TimeoutExpired(["gh", "api"], 30)
         with mock.patch("subprocess.run", side_effect=timeout), \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             result = gh_mod._gh_run(os.getcwd(), "api")
 
         self.assertEqual(result[0], gh_mod.GH_TIMEOUT)
@@ -827,7 +828,7 @@ class GhTransport(unittest.TestCase):
             stderr="gh: API rate limit exceeded (HTTP 429)\n")
         passed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="{}", stderr="")
         with mock.patch("subprocess.run", side_effect=[failed, passed]), \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             result = gh_mod._gh_run(os.getcwd(), "api")
 
         self.assertEqual(result[:3], (0, "{}", ""))
@@ -839,7 +840,7 @@ class GhTransport(unittest.TestCase):
             ["gh", "api"], 1, stdout='{"message":"Not Found"}',
             stderr="gh: Not Found (HTTP 404)\n")
         with mock.patch("subprocess.run", return_value=failed), \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             result = gh_mod._gh_run(os.getcwd(), "api")
 
         self.assertEqual(result[0], 1)
@@ -854,7 +855,7 @@ class GhTransport(unittest.TestCase):
     def test_idempotent_write_retries_a_500(self):
         passed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="{}", stderr="")
         with mock.patch("subprocess.run", side_effect=[self._server_error(), passed]), \
-                mock.patch.object(gh_mod.time, "sleep"):
+                fake_sleep(gh_mod):
             patch = gh_mod._gh_run(os.getcwd(), "api", "-X", "PATCH", "repos/o/r/issues/1",
                                    "--input", "-", stdin="{}")
         self.assertEqual(patch[:3], (0, "{}", ""))
@@ -863,13 +864,13 @@ class GhTransport(unittest.TestCase):
     def test_issue_edit_retries_a_500(self):
         passed = subprocess.CompletedProcess(["gh"], 0, stdout="", stderr="")
         with mock.patch("subprocess.run", side_effect=[self._server_error(), passed]), \
-                mock.patch.object(gh_mod.time, "sleep"):
+                fake_sleep(gh_mod):
             result = gh_mod._gh_run(os.getcwd(), "issue", "edit", "1", "--type", "Bug")
         self.assertEqual(result[3], 2)
 
     def test_post_is_sent_once_even_on_a_500(self):
         with mock.patch("subprocess.run", return_value=self._server_error()) as run, \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             result = gh_mod._gh_run(os.getcwd(), "api", "-X", "POST", "repos/o/r/issues",
                                     "--input", "-", stdin="{}")
         self.assertEqual(result[3], 1)

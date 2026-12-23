@@ -275,7 +275,9 @@ repeated in another.
 - **A spec's list** is the frontmatter key `milestones: [a, b]`; the older `milestone:` key is read
   too and joined without repeats. `cq specs milestone <id> [ids] [--add IDS] [--remove IDS]
   [--clear]` writes `milestones` and drops the old key; a value sets the whole list, and an id the
-  config does not declare is `sp-unknown-milestone` (`--remove` is never validated).
+  config does not declare is `sp-unknown-milestone`. `--remove` is not validated against the config:
+  an id the spec does not hold is answered in `notListed`, and with none held the call refuses
+  `sp-not-linked`, exit 2.
 - **The scope is computed in one place** (`quenching.specs.milestone_scope`) and every verb uses it.
   It starts from the specs that cite the milestone, goes down the composition of features and epics
   to the stories (a member added later enters on the next read), and follows `dependsOn` and the

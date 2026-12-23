@@ -4,7 +4,7 @@ title: Skill evaluation
 description: What it takes to claim a skill works — with/without runs in isolated processes, assertions graded on quoted evidence, a rate reported with its fixture, and a delta reported even when it is zero
 resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py, scripts/eval_images/**
 tags: [automation, skills, evaluation, testing, benchmark]
-timestamp: 2026-12-17
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate: /quenching-components agent-new and /quenching-components hook-new each carry a committed evals.json + grading.json + benchmark.json with a non-zero stated delta (2026-07-27)"
@@ -142,24 +142,21 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   the command the suite evaluates, `null` when it pins none). Where `commandModel` is not `null`,
   that command ran on its own model whatever `--model` said, so the rate belongs to
   `commandModel` and is never compared as a rate of `model`.
-- **The grader is fixed for the whole comparison.** One grader harness and model
-  (`--grader-harness`, `--grader-model`) grades every arm of every model compared, in an empty
-  directory and without the skill. A comparison whose grader changed between runs measures the
-  graders. A grade whose quoted evidence is not a verbatim substring of the arm's output or of the
-  fixture snapshot is downgraded to `unknown`, so an unquoted pass never counts.
-- **The default grader is the DeepSeek V4.1 Flash 1017 model service.** `run_evals.py` uses the
-  `gateway` profile with `system.ai.deepseek-v4-1-flash-1017` and an output ceiling of at least
-  16,000 tokens when no `--grader-*` flag is given. Over the 36 recorded spike H1 cases it agreed with
-  the Opus grader on 116 of 120 assertions (96.7%), on all 116 it graded, with no risky verdict, for
-  about US$ 0.34 against about US$ 3.34 for Opus (`spikes/h1/REGRADE.md` in the forge). The endpoint
-  and the credential come only from the environment (`EVAL_GATEWAY_URL`, `EVAL_GATEWAY_TOKEN`);
-  neither is written in the repository. A cheaper grader keeps the evidence rule: the quoted excerpt
-  is still checked against the material, whichever model graded.
-- **An `unknown` never counts as an approval.** That includes `finish: length` and any grader
-  failure. It is regraded by the escalation grader, when the run declares one
-  (`--escalate-grader-harness` and `--escalate-grader-model`, for instance the Opus), or redone with a
-  larger ceiling; each regraded entry records `gradedBy: escalation`, and `benchmark.json` records
-  both graders. Without an escalation grader it stays `unknown` in the count.
+- **The grader is fixed for the whole comparison**, and grades in an empty directory without the
+  skill. `shared.evalGrader` (`harness`, `model`, `effort`) declares it; a `--grader-*` option wins
+  field by field; `summary.json` records the three, and two rates compare only when they are equal.
+  `command-eval` uses the same declaration.
+- **With nothing declared it is `system.ai.deepseek-v4-1-flash-1017`** through the `gateway` profile,
+  with at least 16,000 output tokens; endpoint and credential come only from `EVAL_GATEWAY_URL` and
+  `EVAL_GATEWAY_TOKEN`. On the 36 spike H1 cases it agreed with Opus on 116 of 120 assertions (96.7%),
+  with no risky verdict, at about a tenth of the cost (`spikes/h1/REGRADE.md` in the forge).
+- **A grade is earned, or it is `unknown`.** The whole reply, one code fence aside, is one JSON array
+  naming each assertion exactly once, with no repeated or unasked key, and each quoted excerpt is verbatim in the arm's output or the
+  snapshot. No array is searched for inside prose, where the tested agent's own text may sit. Of 787
+  saved `claude` grader replies, 782 pass this rule and 5 are refused.
+- **An `unknown` never counts as an approval**, whatever caused it. A declared escalation grader
+  (`--escalate-grader-harness`, `--escalate-grader-model`) regrades it and is recorded; if that one
+  fails, the grades already made stand.
 - **The fixture lives beside the case set, by convention.** `evals.json` keeps the shape
   `evaluation.md` owns; a sibling `fixture/` tree is copied into a disposable directory and
   committed as a git repository, an optional `setup.sh` prepares it per case (it receives the case
@@ -167,15 +164,33 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   to the snapshot the grader reads beside `git status`, the refs' logs and the diff. The rule of
   [A measured rate is conditional on its fixture](#a-measured-rate-is-conditional-on-its-fixture)
   holds unchanged: the fixture is reported with the rate.
-- **The default mode is a disposable container; `--host` is the operator's own.** Without
-  `--host`, each arm runs in a container from `--image`, with only the run directory mounted (the
-  fixture and the `setup.sh` origin), a temporary `HOME`, the fixture's git identity and the
-  invoking user's uid and gid. Automatic permission is a property of that envelope, not of the
-  bare profile: it lives in the profile's `container.permission` (`--auto` for `opencode`,
-  `--permission-mode bypassPermissions` for `claude`) and is
-  expanded only into the argv that runs inside the image. The host argv never receives it, and
-  under `--host` no profile widens a permission: the operator passes the mode through
-  `--extra-arg`. A profile without a `container` block is refused unless `--host` is passed.
+- **The default mode is a disposable container; the host is the fallback.** Each arm runs in a
+  container from `--image`, with only the run directory mounted (the fixture and the `setup.sh`
+  origin), a temporary `HOME`, the fixture's git identity and the invoking user's uid and gid. With
+  no `--image` or no credential, the arms run on the host, decided by the owner on 2026-12-23: the
+  run says so and why on stderr, and `summary.json` records `mode: {where: "host", reason}`.
+  `--host` asks for it directly. A container that was asked for and cannot run for another reason
+  (two credentials, a profile with no `container` block, a runtime that fails) stays an error. A
+  project turns the fallback off with `shared.evalHostFallback: false`, and the run then refuses.
+- **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
+  for `opencode`, `--permission-mode bypassPermissions` for `claude`) applies in the container and on
+  the host. **On the host the tested agent can read, write and run anything the user can**: the fixture
+  is a disposable directory, not a sandbox. The owner accepted that on 2026-12-23, for the tested
+  agent only.
+- **The grader has no tool**, because what it reads is untrusted; the material is fenced by a random
+  marker, declared data, and piped on stdin, never part of a command line. Only a profile's
+  `grader.argv` may grade, with no key to override. `claude` runs with no tools, settings or MCP
+  servers in safe mode (managed settings still apply); `opencode` runs `--standalone` under an empty
+  config home, project config off and a deny-all agent, so only providers known without that config
+  can grade; `gateway` is one chat completion. `--grader-extra-arg` can undo this.
+- **A grader that cannot answer stops the run early.** `opencode`'s model is checked against its free
+  listing (no variants); otherwise the first grader call that fails stops the run with its message.
+  `claude` has no free check, so a misspelled model is found after one arm.
+- **A custom grader profile** adds `grader.argv` (and optionally `stdin`, `env`, `unsetEnv`, `list`)
+  to a `--harnesses` file, which replaces the built-in one:
+  `{"profiles": {"mine": {"argv": [], "arms": {}, "output": "text", "grader": {"argv": ["my-llm",
+  "--no-tools", "--model", "{model}"], "stdin": true}}}}`. That the call has no tool is its author's
+  statement.
 - **The image contract.** `container.argv` is the command the container runs, so the image's
   `ENTRYPOINT` either does not exist or executes its own arguments. Provider variables travel only
   by name (`--env NAME`); the value never reaches an argv, and the image removes it from the
@@ -198,9 +213,10 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   run past `--timeout` is killed by the container's name. It keeps the `bridge` network, so a session
   reaches the internet and any service of the machine that listens on the container interface, and it
   can spend the credential through the relay while it lives.
-- **The `opencode` flags come from the H1 spike, not from a re-run.** `run --model --format json`
-  and, in the container, `--auto` and `--command` are the ones the spike runs used against
-  OpenCode 1.19.4; no live OpenCode has run them since.
+- **The `opencode` arm flags come from the H1 spike, not from a re-run.** `run --model --format json`,
+  `--auto` and `--command` are the ones the spike runs used against OpenCode 1.19.4; no live
+  OpenCode has run the arm since. The grader's reply is read from the event lines one
+  `run --format json` call to OpenCode 2.4.5 printed.
 - **A change to the surface is measured against its own baseline.** `--arms with,baseline
   --baseline-ref <ref>` runs the `with` arm twice over: once on the working tree's surface and once
   on the surface `cq deploy` installs from `<ref>`'s `quenching/` tree (exported with `git archive`,

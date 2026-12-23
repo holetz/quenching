@@ -13,6 +13,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
+from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 
 Verb = Callable[..., dict]
@@ -28,6 +29,18 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
 #: The fields of a milestone's history in the screen's words.
 _FIELD = {"due": "Data", "name": "Nome", "motive": "Motivo", "text": "Texto", "order": "Ordem", "owner": "Dono",
           "delivered": "Entregue em", "doneWhen": "Pronto quando", "history": "Histórico"}
+
+
+def effort_totals(verb: Verb, ctx: PortalContext, ident: object) -> dict[str, Any]:
+    """The effort totals `cq specs milestones <id>` answers, asked apart from the screen."""
+    wanted = element_id(ident)
+    try:
+        found = verb(ctx, "milestones", wanted)
+    except Refused as error:
+        if error.code == "sp-unknown-milestone":
+            raise Refused(404, error.code, f"não há marco `{wanted}`") from None
+        raise
+    return {"effort": found.get("effort"), "cli": shell_line(["cq", "specs", "milestones", wanted, "--json"])}
 
 
 def today() -> str:

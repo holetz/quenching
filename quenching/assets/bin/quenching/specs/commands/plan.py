@@ -80,7 +80,7 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     cfg = load_config(root)
     current = declared_milestones(info["frontmatter"])
-    clear = getattr(args, "clear", False)
+    clear, absent = getattr(args, "clear", False), []
     added, removed = _ids(getattr(args, "add", None)), _ids(getattr(args, "remove", None))
     if (args.value is not None and (clear or added or removed)) or (clear and (added or removed)):
         return _refuse(args, out, "sp-scope-conflict",
@@ -104,6 +104,10 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
                                                        f"got {bad or 'nothing'}")
         added = wanted
     else:
+        absent = [m for m in removed if m not in current]
+        if absent and len(absent) == len(removed):
+            return _refuse(args, out, "sp-not-linked", f"spec {info['id']} holds no milestone "
+                           f"`{printable(', '.join(absent))}`: nothing was written", given=absent)
         wanted = [] if clear else [m for m in current if m not in removed]
         wanted += [m for m in added if m not in wanted]
     known = {m["id"] for m in cfg.get("milestones") or []}
@@ -120,11 +124,14 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
             backend.write_spec(info, text)
     previous = current[0] if current else None
     obj = {"ok": True, "id": info["id"], "milestone": wanted[0] if wanted else None,
-           "milestones": wanted, "previous": previous, "previousMilestones": current}
+           "milestones": wanted, "previous": previous, "previousMilestones": current,
+           **({"notListed": absent} if absent else {})}
     newly = [m for m in wanted if m not in current]
     hint = note_hint(backend, cfg, root, info["id"], {"milestones": newly}) if newly else {}
     obj.update(hint)
     shown = ", ".join(wanted) if wanted else "cleared"
+    if absent:
+        shown += f"  (not listed: {printable(', '.join(absent))})"
     out.emit(args.json, obj, f"{info['id']} — milestone: {shown}"
              + (f"  (was {', '.join(current)})" if current and current != wanted else "")
              + hint_line(hint))

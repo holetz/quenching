@@ -43,7 +43,7 @@ from datetime import datetime, timezone
 
 from quenching.common.config import GitFlowRefusal, declared_generated, load_config, resolve_promotion
 from quenching.common.git import _git, _git_run, path_text
-from quenching.common.output import OK, REFUSAL, emit, emit_err
+from quenching.common.output import OK, REFUSAL, emit, emit_err, shell_line
 from quenching.common.workref import PR_FROM_RE, branch_spec, is_own_subject, merged_spec
 from quenching.git import copies
 
@@ -712,7 +712,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     for ref in (release, integration):
         if not _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}").strip():
             raise _refusal("git-inventory-ref-missing", f"`{ref}` is not a fetched ref",
-                           ref=ref, remedy=f"git fetch {remote}")
+                           ref=ref, remedy=shell_line(["git", "fetch", remote]))
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration, promotion == "selective")

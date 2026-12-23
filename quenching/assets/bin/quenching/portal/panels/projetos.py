@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import lane, marked, person_of, progress
@@ -40,6 +41,12 @@ def scope(verb: marcos.Verb, ctx: PortalContext, ident: str) -> set[str] | None:
     if not ident:
         return None
     return {str(r["id"]) for r in _detail(verb, ctx, ident).get("specs") or ()}
+
+
+def effort_totals(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict[str, Any]:
+    """The effort totals `cq specs projects <id>` answers, asked apart from the screen."""
+    found = _detail(verb, ctx, ident)
+    return {"effort": found.get("effort"), "cli": shell_line(["cq", "specs", "projects", found["project"]["id"], "--json"])}
 
 
 def _state(row: Mapping[str, Any], full: Mapping[str, Any]) -> str:
@@ -110,5 +117,5 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         "milestones": found, "loose": loose, "composites": composites,
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],
         "foreign": [str(i) for i in detail.get("foreign") or ()],
-        "cli": f"cq specs projects {item['id']} --json",
+        "cli": shell_line(["cq", "specs", "projects", item["id"], "--json"]),
     }
