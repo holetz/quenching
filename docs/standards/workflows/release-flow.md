@@ -7,7 +7,7 @@ tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-22
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772; spec 2808
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772; spec 2808; spec 2815
 maintainer: quenching
 ---
 
@@ -44,7 +44,8 @@ is done only when every enabled stage before it is, so the last release's tag ne
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
 whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
-type is refused (`git-release-config-invalid`), never read as the trunk flow. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
+type is refused, never read as the trunk flow: a `releaseBranch` that is not text answers
+`git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
 the git alone answers, and what reaches the integration branch after the promote reads as a promote
 still open.
 
