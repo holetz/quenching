@@ -175,51 +175,68 @@ class Verbs(unittest.TestCase):
                     code, got = self.cq(*argv)
                     self.assertEqual((code, got.get("key")), (2, f"shared.git.{key}"), got)
 
-    def test_hooks_never_block_because_of_a_wrong_value(self):
-        """A wrong value blocks nothing that the same configuration without that key allows."""
+    def test_hooks_answer_a_wrong_value_as_they_did_before_this_refusal(self):
+        """The hooks do not use the flow reader: what they deny under a wrong value stays denied,
+        nothing else starts to be, and none of them crashes."""
         rules = self.repo / ".agents" / "quenching" / "assets" / "hooks"
         rules.mkdir(parents=True, exist_ok=True)
         message = self.repo / "MSG"
         message.write_text("a subject\n", encoding="utf-8")
         self.run_git(self.repo, "checkout", "-q", "-b", "topic")
 
-        def blocks(git, argv, stdin):
-            self.declare(git)
-            (rules / "rules.json").write_text(
-                json.dumps({"version": 1, "constants": CONSTANTS, "git": git_settings(self.repo)}),
-                encoding="utf-8")
+        def denied(argv, stdin):
             done = subprocess.run([sys.executable, str(ASSETS / "hooks" / argv[0]), *argv[1:]],
                                   cwd=self.repo, input=stdin, capture_output=True, text=True,
                                   encoding="utf-8", timeout=60)
             self.assertNotIn("Traceback", done.stderr)
+            self.assertNotIn("was not judged", done.stderr)
             return done.returncode != 0 or '"deny"' in done.stdout
 
         def shell(command):
             return (("guard-shell.py",), json.dumps(
                 {"tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": command}}))
 
-        push = "".join(f"refs/heads/x {'1' * 40} refs/heads/{b} {'0' * 40}\n"
-                       for b in ("topic", "other"))
-        calls = [shell(c) for c in (
-            "git status", "gh pr create --base main --title t --body b",
-            "gh pr create --base main --head topic --title t --body b", "gh pr edit 1 --base main",
-            "az repos pr create --target-branch main", "gh pr create {--base,main}",
-            "git commit -m x")]
-        calls += [(("protect-branches.py", "pre-commit"), ""),
-                  (("protect-branches.py", "pre-push"), push),
-                  (("commit-msg.py", str(message)), ""), (("test-required.py", str(message)), ""),
-                  (("warn-surface-version.py",), json.dumps({"cwd": str(self.repo)}))]
+        def push(branch):
+            return (("protect-branches.py", "pre-push"),
+                    f"refs/heads/x {'1' * 40} refs/heads/{branch} {'0' * 40}\n")
+
+        retarget = shell("gh pr edit 1 --base main")
+        into_main = [shell(c) for c in (
+            "gh pr create --base main --title t --body b",
+            "gh pr create --base main --head topic --title t --body b",
+            "az repos pr create --target-branch main")] + [retarget]
+        braces = shell("gh pr create {--base,main}")
+        other = [shell("git status"), shell("git commit -m x"),
+                 (("protect-branches.py", "pre-commit"), ""), push("topic"),
+                 (("commit-msg.py", str(message)), ""), (("test-required.py", str(message)), ""),
+                 (("warn-surface-version.py",), json.dumps({"cwd": str(self.repo)}))]
         base = {**INTEGRATION, "protectBranches": True, "promotion": "merge"}
-        for key in ("integrationBranch", "releaseBranch", "promotion"):
-            for mode in ("merge", "selective") if key != "promotion" else ("merge",):
-                declared = {**base, "promotion": mode} if key != "promotion" else base
-                without = {k: v for k, v in declared.items() if k != key}
-                for value in (5, ["develop"], True, {"a": 1}) + (("selectiv",)
-                                                                 if key == "promotion" else ()):
-                    for argv, stdin in calls:
-                        with self.subTest(key=key, value=value, mode=mode, argv=argv, stdin=stdin[:90]):
-                            if blocks({**declared, key: value}, argv, stdin):
-                                self.assertTrue(blocks(without, argv, stdin))
+        wrong = (5, ["develop"], True, {"a": 1})
+        # key, values, promotion declared, whether a PR into `main` is denied, whether a push to it is
+        cases = (("integrationBranch", wrong, "merge", True, True),
+                 ("integrationBranch", (5, True), "selective", True, True),
+                 # a second gap, the same as before: a list or an object breaks the judging of a
+                 # selective `pr create`, and the guard fails open; `pr edit` is still denied
+                 ("integrationBranch", (["develop"], {"a": 1}), "selective", False, True),
+                 # the gap left for its own spec: `guard-shell` compares the value itself with `main`
+                 ("releaseBranch", wrong, "merge", False, False),
+                 ("releaseBranch", wrong, "selective", False, False),
+                 ("promotion", wrong + ("selectiv",), None, True, True))
+        for key, values, mode, pr_denied, push_denied in cases:
+            for value in values:
+                declared = {**base, **({"promotion": mode} if mode else {}), key: value}
+                self.declare(declared)
+                (rules / "rules.json").write_text(json.dumps(
+                    {"version": 1, "constants": CONSTANTS, "git": git_settings(self.repo)}),
+                    encoding="utf-8")
+                # under `selective`, a brace expansion beside `pr create` is denied
+                expected = ([(call, pr_denied or call == retarget and key == "integrationBranch")
+                             for call in into_main]
+                            + [(push("main"), push_denied), (braces, mode == "selective")]
+                            + [(call, False) for call in other])
+                for (argv, stdin), want in expected:
+                    with self.subTest(key=key, value=value, mode=mode, argv=argv, stdin=stdin[-90:]):
+                        self.assertEqual(denied(argv, stdin), want)
 
 if __name__ == "__main__":
     unittest.main()
