@@ -191,8 +191,8 @@ pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
-line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
-`approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
+line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
+lists, with its groups per person; §Effort on the screens). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
@@ -210,7 +210,7 @@ Board (opens on **Fila**, one list of the open specs in rank order, each with it
 groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
 inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
-Decidir; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
+Esperando; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
