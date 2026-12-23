@@ -22,8 +22,8 @@ from quenching.specs.parse import derive_info
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 from quenching.specs.milestone_scope import load_scope
-from quenching.specs.service import (CLASSES, TIERS, rank_key, rank_reason, spec_service,
-                                     tier_of)
+from quenching.specs.service import (CLASSES, TIERS, order_front, rank_group, rank_reason,
+                                     spec_service, tier_of)
 
 # The verb → the frontmatter key it writes.
 SERVICE_KEYS = {"service": "classOfService", "due": "due"}
@@ -107,11 +107,11 @@ def cmd_service_field(args, root: str, out: Emitter) -> int:
     return 0
 
 
-def _rank_row(position: int, s: dict, info: dict, service: dict, policy: dict, cfg: dict,
-              root: str, reach=None) -> dict:
+def _rank_row(position: int, key: tuple, s: dict, info: dict, service: dict, policy: dict,
+              cfg: dict, root: str, reach=None) -> dict:
     fm = info["frontmatter"]
     plan = plan_row(info, cfg, reach)
-    return {"rank": position, "tier": tier_of(service, policy),
+    return {"rank": position, "tier": tier_of(service, policy), "group": rank_group(key),
             "reason": rank_reason(service, policy),
             "id": s["id"], "title": fm.get("title", "") or s.get("title", ""),
             "phase": s["phase"], "stage": info["stage"],
@@ -152,21 +152,18 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     specs = backend.list_specs("plans")
     batch = backend.read_specs([s["id"] for s in specs])
     reach = load_scope(backend, cfg, pflt.get("milestone"))
-    ranked = []
+    listed, infos = {}, []
     for s in specs:
         info = batch.get(str(s["id"])) or derive_info(s, "")
         if (flt or pflt) and not _matches(info, cfg, flt, pflt, reach):
             continue
-        service = spec_service(info, cfg, day, reach)
-        if wanted and service["classOfService"] != wanted:
-            continue
-        key = rank_key(service, policy, info["frontmatter"].get("priority"), info["date"],
-                       s["id"])
-        ranked.append((key, s, info, service))
-    ranked.sort(key=lambda r: r[0])
+        listed[s["id"]] = s
+        infos.append({**info, "id": s["id"]})
+    ranked = [r for r in order_front(infos, cfg, day, reach)
+              if not wanted or r[2]["classOfService"] == wanted]
     kept = ranked if limit is None else ranked[:limit]
-    rows = [_rank_row(n, s, info, service, policy, cfg, root, reach)
-            for n, (_, s, info, service) in enumerate(kept, 1)]
+    rows = [_rank_row(n, key, listed[info["id"]], info, service, policy, cfg, root, reach)
+            for n, (key, info, service) in enumerate(kept, 1)]
     obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
            **({"returned": len(rows)} if limit is not None else {}),
            **({"scope": {**flt, **{k: v for k, v in pflt.items() if k != "current_ids"}}}

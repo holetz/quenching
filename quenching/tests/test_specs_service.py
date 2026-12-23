@@ -423,6 +423,11 @@ class TheRank(FiveSpecs):
         code, obj = self.rank(service="urgent")
         self.assertEqual((2, "sp-unknown-class"), (code, obj["code"]))
 
+    def test_each_row_carries_the_group_a_level_move_holds_in(self):
+        rows = {r["id"]: r for r in self.rank()[1]["specs"]}
+        self.assertEqual([1, "2026-12-05"], rows[3]["group"][:2])
+        self.assertEqual([2, "", 0, -5.33], rows[2]["group"])
+
     def test_the_limit_keeps_the_top_rows_and_the_total(self):
         code, obj = self.rank(limit=2)
         self.assertEqual((0, 5, 2), (code, obj["count"], obj["returned"]))

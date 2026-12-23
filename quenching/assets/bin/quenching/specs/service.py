@@ -198,6 +198,25 @@ def rank_key(service: dict, policy: dict, priority, date: str, ident) -> tuple:
             date or "", str(ident))
 
 
+def rank_group(key: tuple) -> list:
+    """What a `rank_key` orders before `priority.level`: a move by level only holds inside it."""
+    return list(key[:-3])
+
+
+def order_front(infos, cfg: dict, day: str | None = None, scope=None) -> list[tuple]:
+    """`(key, info, service)` of every document, in the one order `rank`, `forecast --dues`,
+    `context`, a run set and the board read. Each `info` carries its `id`."""
+    policy = cfg["classesOfService"]
+    rows = []
+    for info in infos:
+        service = spec_service(info, cfg, day, scope)
+        key = rank_key(service, policy, (info.get("frontmatter") or {}).get("priority"),
+                       info.get("date"), info["id"])
+        rows.append((key, info, service))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
 def rank_reason(service: dict, policy: dict) -> str:
     """The rule that put the spec in its place, with the numbers behind it."""
     tier = tier_of(service, policy)

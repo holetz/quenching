@@ -125,13 +125,10 @@ def _level(priority: object) -> float:
         return math.inf
 
 
-def _group(row: Mapping[str, Any]) -> tuple:
-    """What the ranking orders before `priority.level` (`specs/service.py` `rank_key`): a move only
-    holds among specs that share it."""
-    tier = row.get("tier", 2)
-    wsjf = (row.get("service") or {}).get("wsjf")
-    return (tier, (row.get("due") or "9999-12-31") if tier in (0, 1) else "",
-            0 if wsjf is not None else 1, -(wsjf or 0))
+def _group(row: Mapping[str, Any]) -> list:
+    """What the ranking orders before `priority.level` (the row's `group`): a move only holds
+    among specs that share it."""
+    return row.get("group") or []
 
 
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
