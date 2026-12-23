@@ -54,6 +54,12 @@ class SpecBackend:
         ready-to-emit refusal. Never raises for an unknown ID."""
         raise NotImplementedError
 
+    def read_archived_marked(self, marker: str) -> list[dict]:
+        """The archived specs whose document carries `marker`. A store that can tell from the
+        raw text overrides it and parses only those."""
+        batch = self.read_specs([s["id"] for s in self.list_specs("archive")])
+        return [i for i in batch.values() if i and marker in i["text"]]
+
     def read_specs(self, spec_ids: list) -> dict[str, dict | None]:
         """`id (str) -> info`, or `None` for an id no spec carries. The default is one
         `read_spec` each; a store that can answer N reads from one snapshot overrides it."""

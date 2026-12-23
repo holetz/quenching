@@ -11,7 +11,7 @@ summary. A note carries the one thing of that context they can act on.
 | --- | --- |
 | `milestone` | serves a milestone that does not cite it, or risks its date |
 | `dependency` | needs another open spec, or holds one back, changing the order |
-| `effort` | falls outside the range of similar specs (below) |
+| `effort` | falls outside the history's range (below) |
 | `risk` | conflicts with another open spec's contract, if that spec was already read in this stage; or has a task blocked |
 | `question`, `decision` | needs something only a person knows, to unblock a task too |
 
@@ -34,7 +34,7 @@ A refusal or missing verb is one report line, never a stop.
 
 **`effort`**: `specs_write(verb="effort", spec=<id>)` with no value. Outside the range is
 `agent.minutes`, with `agent.origin` other than `history`, below `agent.p50` or above `agent.p85`;
-quote both and `samples`. No `p50`: write only if the pass raised complexity, say no basis, no number.
+quote both, with `samples`, `method` and any `warnings`. No `p50`: write only if the pass raised complexity, say no basis, no number.
 
 ## Replies bind the work
 
