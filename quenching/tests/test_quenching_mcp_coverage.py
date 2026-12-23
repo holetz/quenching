@@ -80,10 +80,18 @@ class Coverage(unittest.TestCase):
         with mock.patch.object(catalog, "_serves", lambda action, fixed: (
                 "--remote" not in action.option_strings and serves(action, fixed))), \
                 mock.patch.dict(catalog.CATALOG, rows), \
+                mock.patch.dict(catalog._described, clear=True), \
                 mock.patch.object(coverage, "OMITTED", omitted):
             found = coverage.unpublished_options()
         self.assertIn((("git", "worktree", "acquire"), "remote"), found)
         self.assertIn((("git", "worktree", "release"), "remote"), found)
+
+    def test_a_patched_schema_does_not_outlive_its_test(self):
+        # `described` keeps schemas for the life of the process: one built under a patch
+        # would fail whichever test of the same worker reads it next.
+        with mock.patch.dict(catalog._described, clear=True):
+            self.test_an_option_the_verb_reads_is_not_hidden_by_its_help_scope()
+            self.assertIn("remote", coverage._tool_params()["git_stale"])
 
     def test_every_hand_written_tool_runs_the_verb_and_option_it_is_paired_with(self):
         calls = {"specs_list": {}, "specs_status": {"spec": 3}, "specs_show": {"spec": 3},
