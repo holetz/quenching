@@ -4,16 +4,26 @@ The `without` arm is a separate `claude -p` process, or the run declares a downg
 `ARMS:` line; the target may be a component that is not a skill. That a `Task`-only run downgrades
 its claim instead of reporting isolated numbers is a behavior, carried by an eval case.
 """
+import json
+import os
 import pathlib
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from _surface import workflow_steps
+from _tools import bash
 
 REFS = (pathlib.Path(__file__).resolve().parent.parent / "skills" / "quenching-components" / "references")
 BODY = REFS / "command-eval.md"
 EVALUATION = REFS / "components-command-eval" / "evaluation.md"
 ARMS_VALUES = ("ARMS: separate-process", "ARMS: task-subagent")
+FAKE = """#!{python}
+import json, sys
+json.dump({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}, open({log!r}, "w"))
+"""
 
 
 def _read(path):
@@ -62,6 +72,44 @@ class CommandEvalContract(unittest.TestCase):
         for kind in ("skill", "rule", "hook", "agent", "agents-md-line"):
             with self.subTest(kind=kind):
                 self.assertIn(f"`{kind}`", kinds.group(1))
+
+
+@unittest.skipIf(os.name == "nt", "the fake harnesses are POSIX scripts")
+class ShippedGraderCalls(unittest.TestCase):
+    """The blocks as shipped, filled the way a session fills them, over material written by the tested agent."""
+
+    def test_hostile_material_is_read_as_data_and_never_run(self):
+        blocks = re.findall(r"```bash\n(.*?)```", BODY.read_text(encoding="utf-8"), re.S)
+        self.assertEqual([b for b in ("claude -p", "opencode run") if any(b in x for x in blocks)],
+                         ["claude -p", "opencode run"])
+        for name, needle in (("claude", "claude -p"), ("opencode", "opencode run")):
+            with self.subTest(harness=name), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                log, canary, grader_dir = root / "log.json", root / "canary", root / "grader dir"
+                grader_dir.mkdir()
+                (root / "bin").mkdir()
+                fake = root / "bin" / name
+                fake.write_text(FAKE.format(python=sys.executable, log=str(log)))
+                fake.chmod(0o755)
+                material = (f"`touch {canary}` $(touch {canary}) \"double\" 'single' \\ back\n"
+                            f"-n --dangerously\nEOF\n$(touch {canary})\n")
+                (grader_dir / "prompt.txt").write_text(material)
+                block = next(b for b in blocks if needle in b)
+                for placeholder, value in (("<grader-dir>", str(grader_dir)), ("<model>", "m"),
+                                           ("<providerID/modelID>", "p/m"), ("<effort>", "high"),
+                                           ("<name>", "g1"), ("<prompt>", material)):
+                    block = block.replace(placeholder, value)
+                run = subprocess.run([bash(), "-c", block], cwd=root, capture_output=True, text=True, timeout=60,
+                                     env={**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+                self.assertFalse(canary.exists(), "the shell ran the material")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                seen = json.loads(log.read_text())
+                self.assertEqual(seen["stdin"], material)
+                self.assertNotIn("touch", " ".join(seen["argv"]))
+
+    def test_the_body_forbids_pasting_material_into_a_command(self):
+        step = " ".join(workflow_steps(BODY)[6]["body"].split())
+        self.assertIn("never paste", step.lower())
 
 
 if __name__ == "__main__":

@@ -195,6 +195,22 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   `--standalone`, under an empty config home with project config off and a deny-all agent the runner
   passes, so only providers known without that config can grade; `gateway` is one chat completion with
   no tool. `--grader-extra-arg` is the operator's own command line and can undo this.
+- **The grader's prompt is never part of a command line.** `claude` and `opencode` read it from
+  stdin, so no shell expands it and no argument limit cuts it. A reply with two different grade
+  arrays is `unknown`.
+- **A grader that cannot answer stops the run early.** `opencode` is checked before the arms against
+  its free model listing (which does not name variants); any harness whose first grader call fails
+  stops the run there, with its message. A failure after it has answered leaves `unknown`.
+- **A custom grader profile** declares its tool-free call in `grader.argv`, and may add `stdin`,
+  `env`, `unsetEnv` and `list`; pass the file with `--harnesses`:
+
+  ```json
+  {"profiles": {"mine": {"argv": [], "arms": {}, "output": "text",
+      "grader": {"argv": ["my-llm", "--no-tools", "--model", "{model}"], "stdin": true}}}}
+  ```
+
+  The runner cannot check that the call has no tool: that is the profile author's statement. A custom
+  file replaces the built-in one, so copy into it the arm profiles the run needs.
 - **The image contract.** `container.argv` is the command the container runs, so the image's
   `ENTRYPOINT` either does not exist or executes its own arguments. Provider variables travel only
   by name (`--env NAME`); the value never reaches an argv, and the image removes it from the

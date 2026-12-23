@@ -30,7 +30,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import signal
@@ -299,15 +298,20 @@ def output_text(kind: str | None, stdout: str) -> tuple[str, int | None]:
     return str(payload.get("result", stdout)), tokens or None
 
 
-def invoke(argv: list[str], cwd: Path, env: dict, timeout: int) -> dict:
+def invoke(argv: list[str], cwd: Path, env: dict, timeout: int, stdin: Path | None = None) -> dict:
     started = time.monotonic()
     try:
         # A group of its own (a new session on POSIX), so the timeout can kill its grandchildren too.
         group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS
                  else {"start_new_session": True})
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, text=True, encoding="utf-8",
-                                errors="replace", stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
+        source = open(stdin, "rb") if stdin else subprocess.DEVNULL
+        try:
+            proc = subprocess.Popen(argv, cwd=cwd, env=env, text=True, encoding="utf-8",
+                                    errors="replace", stdin=source,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
+        finally:
+            if stdin:
+                source.close()
         try:
             stdout, stderr = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -428,16 +432,35 @@ def squash(text: str) -> str:
     return " ".join(text.split())
 
 
-def parse_grades(text: str) -> list | None:
+def parse_grades(text: str) -> list[list]:
+    """Every distinct array of grades in the reply, outermost only."""
     decoder = json.JSONDecoder()
-    for match in re.finditer(r"\[", text):
+    found: list[list] = []
+    position = 0
+    while (start := text.find("[", position)) >= 0:
+        position = start + 1
         try:
-            value, _ = decoder.raw_decode(text, match.start())
+            value, end = decoder.raw_decode(text, start)
         except json.JSONDecodeError:
             continue
-        if isinstance(value, list) and all(isinstance(v, dict) for v in value):
-            return value
-    return None
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value) \
+                and any("result" in v or "assertion" in v for v in value):
+            position = end
+            if value not in found:
+                found.append(value)
+    return found
+
+
+def grade_reply(assertions: list[str], text: str, material: str) -> list[dict]:
+    """The grades of one reply. Two different arrays are refused: one may be a fake the grader quoted."""
+    found = parse_grades(text)
+    if len(found) > 1:
+        return ungraded(assertions, "the grader's reply holds more than one different grade array")
+    return verify_grades(assertions, found[0] if found else None, material)
+
+
+def ungraded(assertions: list[str], reason: str) -> list[dict]:
+    return [{"assertion": a, "result": "unknown", "evidence": "", "reason": reason} for a in assertions]
 
 
 def verify_grades(assertions: list[str], raw: list | None, material: str) -> list[dict]:
@@ -463,6 +486,50 @@ def verify_grades(assertions: list[str], raw: list | None, material: str) -> lis
             entry.update(result="unknown", reason="the evidence is not a verbatim excerpt of the material")
         grades.append(entry)
     return grades
+
+
+class GraderFailed(Exception):
+    """The grader invocation gave no reply; `entry` is the arm it was about to grade."""
+    entry: dict | None = None
+
+
+def failure_message(kind: str | None, stdout: str, stderr: str) -> str:
+    """What the harness said about a failed call, from where its output kind puts it."""
+    if kind == "opencode-json":
+        for line in stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "error" and isinstance(event.get("error"), dict):
+                return str(event["error"].get("message", ""))
+    if kind == "claude-json":
+        try:
+            payload = json.loads(stdout)
+            if payload.get("is_error"):
+                return str(payload.get("result", ""))
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    return (stderr.strip() or stdout.strip())[-600:]
+
+
+def check_grader(profile: dict, harness: str, model: str) -> str | None:
+    """Why the grader cannot run `model`, from the profile's free `grader.list` under the grader's own
+    environment; None when it is listed or the profile has no listing."""
+    command = profile["grader"].get("list")
+    if not command:
+        return None
+    with tempfile.TemporaryDirectory(prefix="eval-grader-") as temporary:
+        _, env, _ = grader_invocation(profile, model, "", [], temporary)
+        record = invoke(command, Path(temporary), env, 120)
+    if record["error"]:
+        return (f"the grader {harness!r} cannot list its models ({record['error']}): "
+                f"{failure_message(None, record['stdout'], record['stderr'])}")
+    model = model.split("#")[0]  # a listing names no variant; a bad one fails at the first call
+    if model not in record["stdout"].split():
+        return (f"Model unavailable to the grader {harness!r}: {model} is not in `{' '.join(command)}` under the "
+                "grader's own config, which loads no global or project config")
+    return None
 
 
 def material_of(output: str, snap: str) -> str:
@@ -505,14 +572,19 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
         entry["assertions"] = [{"assertion": a, "result": "unknown", "evidence": "",
                                 "reason": f"the arm failed: {record['error']}"} for a in case["assertions"]]
         return entry
-    entry["assertions"] = grade(args, profiles, case["assertions"], material_of(output, snap))
+    try:
+        entry["assertions"] = grade(args, profiles, case["assertions"], material_of(output, snap))
+    except GraderFailed as exc:
+        exc.entry = entry
+        raise
     return entry
 
 
 def grader_invocation(profile: dict, model: str, prompt: str, extra: list[str],
-                      temporary: str) -> tuple[list[str], dict]:
-    """The grader's argv and environment in its empty directory. The profile's `grader` block is what
-    takes its tools away: `env` (an object value is passed as JSON) and `unsetEnv`."""
+                      temporary: str) -> tuple[list[str], dict, Path | None]:
+    """The grader's argv, environment and stdin file in its empty directory. The profile's `grader` block
+    is what takes its tools away: `env` (an object value is passed as JSON) and `unsetEnv`; with `stdin`,
+    the prompt is piped in, so it has no argument size limit."""
     prompt_file = Path(temporary) / "prompt.txt"
     prompt_file.write_text(prompt, encoding="utf-8")
     agent = f"eval-grader-{secrets.token_hex(8)}"
@@ -523,7 +595,7 @@ def grader_invocation(profile: dict, model: str, prompt: str, extra: list[str],
     for name, value in block.get("env", {}).items():
         text = value if isinstance(value, str) else json.dumps(value)
         env[name] = text.replace("{workdir}", temporary).replace("{agent}", agent)
-    return render(profile, None, values, extra), env
+    return render(profile, None, values, extra), env, prompt_file if block.get("stdin") else None
 
 
 def grade_once(profiles: dict, harness: str, model: str, extra: list[str], timeout: int,
@@ -535,13 +607,14 @@ def grade_once(profiles: dict, harness: str, model: str, extra: list[str], timeo
         model = form.get("model", "{model}").format(model=model, effort=effort)
     with tempfile.TemporaryDirectory(prefix="eval-grader-") as temporary:
         prompt = grader_prompt(assertions, material)
-        argv, env = grader_invocation(profile, model, prompt, extra, temporary)
-        record = invoke(argv, Path(temporary), env, timeout)
-    if record["error"]:
-        return [{"assertion": a, "result": "unknown", "evidence": "",
-                 "reason": f"the grader failed: {record['error']}"} for a in assertions]
-    text, _ = output_text(profile.get("graderOutput", profile.get("output")), record["stdout"])
-    return verify_grades(assertions, parse_grades(text), material)
+        argv, env, stdin = grader_invocation(profile, model, prompt, extra, temporary)
+        record = invoke(argv, Path(temporary), env, timeout, stdin)
+    kind = profile.get("graderOutput", profile.get("output"))
+    text, _ = output_text(kind, record["stdout"])
+    if record["error"] or (kind == "opencode-json" and not text):
+        raise GraderFailed(f"the grader {harness!r} ({model}) failed: {record['error'] or 'no reply'}: "
+                           f"{failure_message(kind, record['stdout'], record['stderr'])}")
+    return grade_reply(assertions, text, material)
 
 
 def grade(args, profiles: dict, assertions: list[str], material: str) -> list[dict]:
@@ -550,17 +623,25 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
     An `unknown` that stays `unknown` is never an approval. Only the `unknown` entries are
     replaced, and each replaced entry says so in `gradedBy`.
     """
-    grades = grade_once(profiles, args.grader_harness, args.grader_model, args.grader_extra_arg,
-                        args.timeout, assertions, material, args.grader_effort)
+    def ask(harness: str, model: str, extra: list[str], wanted: list[str], effort: str | None) -> list[dict]:
+        # a grader that never answered is misconfigured: the run stops instead of paying for more arms
+        try:
+            grades = grade_once(profiles, harness, model, extra, args.timeout, wanted, material, effort)
+        except GraderFailed as exc:
+            if (harness, model) not in args.answered:
+                raise
+            return ungraded(wanted, str(exc))
+        args.answered.add((harness, model))
+        return grades
+
+    grades = ask(args.grader_harness, args.grader_model, args.grader_extra_arg, assertions, args.grader_effort)
     if not args.escalate_grader_harness:
         return grades
     pending = [g["assertion"] for g in grades if g["result"] == "unknown"]
     if not pending:
         return grades
-    second = {g["assertion"]: g for g in grade_once(profiles, args.escalate_grader_harness,
-                                                    args.escalate_grader_model,
-                                                    args.escalate_grader_extra_arg, args.timeout,
-                                                    pending, material)}
+    second = {g["assertion"]: g for g in ask(args.escalate_grader_harness, args.escalate_grader_model,
+                                             args.escalate_grader_extra_arg, pending, None)}
     return [{**second[g["assertion"]], "gradedBy": "escalation"} if g["assertion"] in second else g
             for g in grades]
 
@@ -775,6 +856,14 @@ def run_arms(args, arms: list[str]) -> int:
     if reason:
         print(f"run_evals: {reason}", file=sys.stderr)
         return 2
+    args.answered = set()
+    if not args.dry_run:
+        for name, model in ((args.grader_harness, args.grader_model),
+                            (args.escalate_grader_harness, args.escalate_grader_model)):
+            problem = name and check_grader(profiles[name], name, model)
+            if problem:
+                print(f"run_evals: {problem}", file=sys.stderr)
+                return 2
     if args.host:
         print(f"run_evals: running the arms on the host, with the profile's permission: {args.host_reason}",
               file=sys.stderr)
@@ -812,7 +901,13 @@ def run_arms(args, arms: list[str]) -> int:
         for case in cases:
             entry = {"case": case["id"], "branch": case["branch"], "arms": {}}
             for arm in arms:
-                arm_record = run_arm(args, profiles, directory, case, arm)
+                try:
+                    arm_record = run_arm(args, profiles, directory, case, arm)
+                except GraderFailed as exc:
+                    for kind in ("output", "snapshot"):
+                        (target / f"{case['id']}.{arm}.{kind}.txt").write_text(exc.entry[kind], encoding="utf-8")
+                    print(f"run_evals: the grader never answered, so the run stops: {exc}", file=sys.stderr)
+                    return 2
                 (target / f"{case['id']}.{arm}.output.txt").write_text(arm_record.pop("output"), encoding="utf-8")
                 (target / f"{case['id']}.{arm}.snapshot.txt").write_text(arm_record.pop("snapshot"), encoding="utf-8")
                 results = [a["result"] for a in arm_record["assertions"]]
