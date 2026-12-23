@@ -43,7 +43,8 @@ import posixpath
 import re
 import shlex
 import subprocess
-from quenching.common.azure_yaml import PIPELINE, UNKNOWN, classify, is_yaml, template_refs
+from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
+                                         template_refs)
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.output import emit, refuse
 from quenching.common.workref import is_conclude
@@ -745,46 +746,75 @@ def _ci_includes(cwd: str, revs: tuple[str, ...], env: dict[str, str],
 def _azure_by_content(cwd: str, revs: tuple[str, ...], changed: list[str], env: dict[str, str],
                       errors: list[dict], cache: dict) -> tuple[list[tuple[str, str]], set[str]]:
     """The Azure surface no path pattern names: `("surface", path)` for every changed YAML file whose
-    content is a pipeline in the base or the tip, and for every file of the tree such a pipeline
-    includes, transitively; and the changed YAML files that cannot be ruled out. Only adds to what
-    `SURFACE` and `_ci_includes` found. The tree is searched by one `grep` per revision, so only the
-    files that carry a `template:` are read."""
-    yaml = [p for p in changed if is_yaml(p) and not SURFACE.search(p)]
-    _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in yaml for rev in revs])
-    found: list[tuple[str, str]] = []
-    unknown: set[str] = set()
-    for path in yaml:
-        reads = [_read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}") for rev in revs]
-        kinds = {classify(text) for code, text, _e in reads if code == 0} or {UNKNOWN}
-        if PIPELINE in kinds:
-            found.append(("surface", path))
-        elif UNKNOWN in kinds:
-            unknown.add(path)
+    content is a pipeline in the base or the tip, and for every file of the tree an Azure pipeline
+    includes, transitively; and the changed files that cannot be ruled out: a YAML file that may be a
+    pipeline, one a side of which could not be read (an `errors` entry too), and one a `template:`
+    path with an expression may name. Only adds to what `SURFACE` and `_ci_includes` found. The tree
+    is searched by one `grep` per revision, so only the files that carry a `template` are read."""
+    trees = {}
+    for rev in revs:   # a listing that fails is already an `errors` entry of `_ci_includes`
+        code, out, _err = _read(cwd, env, cache, "ls-tree", "-r", "--name-only", "-z", rev)
+        trees[rev] = set(out.split("\0")) if code == 0 else None
+    kinds: dict[str, set[str | None]] = {}
+
+    def judge(paths: list[str]) -> None:
+        paths = [p for p in paths if p not in kinds]
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in paths for rev in revs])
+        for path in paths:
+            kinds[path] = set()
+            for rev in revs:
+                code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+                if code == 0:
+                    kinds[path].add(classify(text))
+                elif trees[rev] is None or path in trees[rev]:   # there, and unread: never "absent"
+                    kinds[path].add(UNKNOWN)
+                    errors.append(_error(("show", f"{rev}:{path}"), code, err))
+
+    def named(path: str) -> bool:
+        match = CI_ROOT.search(path)
+        return bool(match and match.group("azure"))
+
+    judge([p for p in changed if is_yaml(p) and not SURFACE.search(p)])
+    found = [("surface", path) for path, kind in kinds.items() if PIPELINE in kind]
+    unknown = {path for path, kind in kinds.items() if UNKNOWN in kind and PIPELINE not in kind}
+    patterns: set[str] = set()
     for rev in revs:
-        code, out, err = _read(cwd, env, cache, "grep", "-a", "-l", "-z", "-F", "--no-color",
-                               "--no-recurse-submodules", "-e", "template:", rev, "--",
+        code, out, err = _read(cwd, {**env, "LC_ALL": "C", "LANGUAGE": ""}, cache,
+                               "grep", "-a", "-i", "-l", "-z", "-F", "--no-color",
+                               "--no-recurse-submodules", "-e", "template", rev, "--",
                                ":(top,icase)*.yml", ":(top,icase)*.yaml")
-        if code > 1:                      # 1 is "no match", a fact
+        # 1 is "no match", a fact; a blob it could not read is only a line of its stderr
+        if code > 1 or any(line.startswith("error:") for line in err.splitlines()):
             errors.append(_error(("grep", rev), code, err))
-            continue
+        tree = trees[rev] or set()
         queue = [p for p in (hit.removeprefix(f"{rev}:") for hit in out.split("\0"))
-                 if p and not SURFACE.search(p)]
+                 if p and (named(p) or not SURFACE.search(p))]
         _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in queue])
-        tree = set(_read(cwd, env, cache, "ls-tree", "-r", "--name-only", "-z", rev)[1].split("\0"))
-        reached: set[str] = set()
+        trusted = {p for p in queue if named(p)}   # read whatever they hold: a root, or included by one
+        read: set[str] = set()
         while queue:
             path = queue.pop()
+            if path in read and path not in trusted:
+                continue
             code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
             if code != 0:
-                errors.append(_error(("show", path), code, err))
+                errors.append(_error(("show", f"{rev}:{path}"), code, err))
                 continue
-            if path not in reached and classify(text) is None:
+            read.add(path)
+            if path not in trusted and classify(text) is None:
                 continue
-            for ref in template_refs(path, text):
-                if ref in tree and ref not in reached:
-                    reached.add(ref)
-                    found.append(("surface", ref))
-                    queue.append(ref)
+            refs = {ref for ref in template_refs(path, text) if ref in tree}
+            found += [("surface", ref) for ref in refs]
+            for pattern in dynamic_refs(path, text):
+                patterns.add(pattern)
+                # a YAML one is in the queue on its own; another suffix is read only through here
+                refs |= {p for p in tree if not is_yaml(p) and may_name(pattern, p)}
+            queue += [ref for ref in refs if ref not in trusted]
+            trusted |= refs
+    if patterns:
+        judge([p for p in changed if not SURFACE.search(p)])
+        unknown |= {path for path, kind in kinds.items() if PIPELINE in kind and not is_yaml(path)
+                    or any(may_name(pattern, path) for pattern in patterns)}
     return found, unknown
 
 
@@ -1035,7 +1065,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     manifest or server config (`(removed or rewritten lines)`), a surface path changed with no
     `+`/`-` line read (`(no line read)`), a changed block it cannot read whole (`(unparsed frontmatter)`), and a sensitive
     file deleted (`(deleted)`), and every symlink the branch adds or repoints, at any path
-    (`(symlink)`), its target never read, and a YAML file that may be an Azure pipeline
+    (`(symlink)`), its target never read, and a file that may be an Azure pipeline or template
     (`(pipeline not ruled out)`). Unchanged never appears, nor a narrowing that removes no surface line.
     A plugin or marketplace manifest is the one surface read as JSON: an edit that changes only the value of a
     prose key at an exact path (`PROSE_KEYS`, `plugins[i]` by index, a marketplace's `owner` and

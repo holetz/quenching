@@ -1224,6 +1224,54 @@ class Audit(RepoCase):
             {"path": rel, "kind": "unknown", "added": ["(pipeline not ruled out)"]}
             for rel in ("ci/flow.yml", "ci/vars.yml")])
 
+    def _without_blob(self, rev, rel):
+        """Drop the blob of `rel` at `rev`, as a partial clone that never fetched it."""
+        blob = subprocess.run(["git", "rev-parse", f"{rev}:{rel}"], cwd=self.repo, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        loose = pathlib.Path(self.repo, ".git", "objects", blob[:2], blob[2:])
+        loose.chmod(0o644)
+        loose.unlink()
+        return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main", "--branch", "spec/1")
+
+    def test_a_side_of_a_changed_yaml_that_cannot_be_read_is_never_dropped(self):
+        self._commit_on_main("ci/p.yml", "steps:\n- script: x\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/p.yml", "title: x\n", "emptied")
+        got = self._without_blob("main", "ci/p.yml")
+        self.assertEqual([{"path": "ci/p.yml", "kind": "unknown", "added": ["(pipeline not ruled out)"]}],
+                         got["grants"])
+        self.assertFalse(got["complete"])
+        self.assertIn("show", " ".join(e["read"] for e in got["errors"]))
+
+    def test_an_unchanged_yaml_that_cannot_be_read_leaves_the_audit_incomplete(self):
+        self._commit_on_main("ci/p.yml", "steps:\n- template: t.txt\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file("ci/t.txt", "steps: []\n", "template")
+        got = self._without_blob("main", "ci/p.yml")
+        self.assertFalse(got["complete"])
+
+    def test_grants_follow_a_flow_template_and_a_named_root_past_a_foreign_suffix(self):
+        got = self._ci_surface({
+            "ci/p.yml": "steps:\n- {template: t.txt}\n", "ci/t.txt": "steps: []\n",
+            "azure-pipelines.yml": "extends: {template: ci/base.txt}\n",
+            "ci/base.txt": "phases:\n- template: deep.txt\n", "ci/deep.txt": "note\n",
+            "ci/note.txt": "note\n"})
+        self.assertEqual(sorted(got), ["azure-pipelines.yml", "ci/base.txt", "ci/deep.txt", "ci/p.yml",
+                                       "ci/t.txt"])
+
+    def test_grants_say_so_when_a_template_path_with_an_expression_may_name_the_file(self):
+        self._commit_on_main("azure-pipelines.yml", "steps:\n- template: ci/${{ parameters.kind }}.txt\n")
+        _run(self.wt, "merge", "-q", "main")
+        for rel in ("ci/a.txt", "docs/a.txt"):
+            self._commit_file(rel, "note\n", rel)
+        self.assertEqual(self._grants(), [
+            {"path": "ci/a.txt", "kind": "unknown", "added": ["(pipeline not ruled out)"]}])
+
+    def test_grants_say_so_when_a_malformed_yaml_names_a_pipeline_key(self):
+        self._commit_file("ci/p.yml", "title: x\n  steps:\n  - script: y\n", "malformed")
+        self.assertEqual(self._grants(), [
+            {"path": "ci/p.yml", "kind": "unknown", "added": ["(pipeline not ruled out)"]}])
+
     def test_grants_follow_the_templates_of_more_pipelines_than_the_read_cap(self):
         from quenching.git import audit
         for n in range(4):
