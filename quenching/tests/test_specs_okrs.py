@@ -765,6 +765,16 @@ class Link(VerbFixture):
                               json.dumps({"id": "tempo", "unit": "min/mês"}))
         self.assertEqual((2, "sp-okr-locked"), (code, said["code"]), said)
 
+    def test_the_reason_of_a_change_takes_a_version_and_a_package_but_no_e_mail(self):
+        code, said = self.cli("okr-set", "o1", "--name", "n", "--why",
+                              "sobe para react@18.x e @scope/pkg")
+        self.assertEqual(0, code, said)
+        tip = self.remote_tip()
+        code, said = self.cli("okr-set", "o1", "--name", "m", "--why", "pedido de ana@exemplo.test")
+        self.assertEqual((2, "sp-bad-scalar"), (code, said.get("code")), said)
+        self.assertNotIn("ana@", json.dumps(said))
+        self.assertEqual(tip, self.remote_tip())
+
     def test_the_documented_call_concludes_what_was_planned(self):
         for kr, concluded in (("adesao", "linked"), ("tempo", "pending")):
             self.link("--status", "planned", "--why", "previsto", kr=kr)
