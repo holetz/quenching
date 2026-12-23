@@ -31,17 +31,48 @@ def scalar_break(value: str) -> str | None:
     return None
 
 
-# The one e-mail check of every free text the store keeps. A git remote written `git@host:path`
-# has the shape and is none: it is set aside before the address is looked for.
-_GIT_REMOTE = re.compile(r"((?<![\w.+-])git@[A-Za-z0-9.-]+:(?=[^\s:]))")
-_EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]*")
+# The one e-mail check of every free text the store keeps. A git remote has the shape and is none,
+# so it is set aside before the address is looked for: the user exactly `git` at the start of a
+# term (the text's, a blank's, or an opening quote, bracket or backtick's) followed by a real path.
+_OPENER = "[\"'`(\\[{<\u201c\u2018\u00ab]"
+_GIT_REMOTE = re.compile(rf"(git@(?:(?<!\Sgit@)|(?<=^{_OPENER}git@)|(?<=[^\w@]{_OPENER}git@))"
+                         r"[A-Za-z0-9.-]+:(?=[~./]*[\w-]))")
+# An address is looked for from each `@` outwards: no character is read by two of them, so the time
+# grows with the text and no faster, where one regex over the whole address read it quadratically.
+# The domain has to end in a label of letters: `react@18.2.0` and `deploy@10.0.0.1` name no person.
+_RUN = re.compile(r"[^\s@<>]*")
+_DOMAIN = re.compile(r"[\w\u0300-\u036f.-]*")
+
+
+def _ends_in_letters(domain: str) -> bool:
+    head, _, last = domain.rpartition(".")
+    return bool(head) and (last.startswith("xn--")
+                           or all(c.isalpha() or "\u0300" <= c <= "\u036f" for c in last or "0"))
+
+
+def _addresses(part: str):
+    """The `(start, end)` of each address of `part`, left to right and never overlapping."""
+    flipped, end = part[::-1], 0
+    at = part.find("@")
+    while at >= 0:
+        start = max(end, at - len(_RUN.match(flipped, len(part) - at).group()))
+        domain = _DOMAIN.match(part, at + 1).group().rstrip("._-")
+        if start < at and _ends_in_letters(domain):
+            end = at + 1 + len(domain)
+            yield start, end
+        at = part.find("@", at + 1)
 
 
 def redact_email(value: str) -> str:
     """`value` with `<e-mail>` where an address stands."""
     parts = _GIT_REMOTE.split(value)
-    return "".join(part if i % 2 else _EMAIL.sub("<e-mail>", part)
-                   for i, part in enumerate(parts))
+    for i in range(0, len(parts), 2):
+        out, last = [], 0
+        for start, end in _addresses(parts[i]):
+            out += [parts[i][last:start], "<e-mail>"]
+            last = end
+        parts[i] = "".join([*out, parts[i][last:]])
+    return "".join(parts)
 
 
 def has_email(value) -> bool:
