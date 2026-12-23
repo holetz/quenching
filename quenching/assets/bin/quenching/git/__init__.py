@@ -176,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                     "retire/release: the base it must be merged into "
                                                     "(release: default the remote's HEAD)")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
-                    help="add/retire: the remote whose base is fetched (default: origin); a remote "
+                    help="acquire/release/add/retire: the remote whose base is fetched (default: origin); a remote "
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
                     help="acquire/add/release: the spec taking the worktree, or the one the slot "

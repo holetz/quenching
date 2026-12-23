@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import
@@ -50,6 +51,39 @@ class Coverage(unittest.TestCase):
             ("c.md", "`cq git commit --subject s --bogus`")]),
             [("a.md", "specs_epic_progress", "fields"), ("b.md", "specs_section_write", "moment"),
              ("c.md", "git_commit", "bogus")])
+
+    def test_a_write_call_cited_in_tool_form_is_checked_too(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", '`specs_write(verb="promote", spec=3, bogus=true)`'),
+            ("b.md", '`git_write(verb="commit", subject="s", renew=true)`'),
+            ("c.md", '`specs_write(verb="discover", spec=3, text="decision: a=b")`')]),
+            [("a.md", "specs_promote", "bogus"), ("b.md", "git_commit", "renew")])
+
+    def test_a_refused_option_is_reported_though_omitted(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`cq specs list --no-fetch`; `cq specs status 3 --no-fetch`")]),
+            [("a.md", "specs_list", "no-fetch"), ("a.md", "specs_status", "no-fetch")])
+
+    def test_a_positional_dropped_from_one_tool_is_reported(self):
+        text, schema, *rest = specs_mcp.WRITES["specs_section_write"]
+        props = {k: v for k, v in schema["properties"].items() if k != "heading"}
+        with mock.patch.dict(specs_mcp.WRITES, {"specs_section_write": (
+                text, {**schema, "properties": props}, *rest)}):
+            self.assertIn((("specs", "section"), "heading"), coverage.unpublished_options())
+
+    def test_an_option_the_verb_reads_is_not_hidden_by_its_help_scope(self):
+        serves = catalog._serves
+        slots = (("git", "worktree", "acquire"), ("git", "worktree", "release"))
+        rows = {name: row._replace(hidden=frozenset()) for name, row in catalog.CATALOG.items()
+                if (row.pillar, *row.path) in slots}
+        omitted = {k: v for k, v in coverage.OMITTED.items() if k[:-1] not in slots}
+        with mock.patch.object(catalog, "_serves", lambda action, fixed: (
+                "--remote" not in action.option_strings and serves(action, fixed))), \
+                mock.patch.dict(catalog.CATALOG, rows), \
+                mock.patch.object(coverage, "OMITTED", omitted):
+            found = coverage.unpublished_options()
+        self.assertIn((("git", "worktree", "acquire"), "remote"), found)
+        self.assertIn((("git", "worktree", "release"), "remote"), found)
 
     def test_every_hand_written_tool_runs_the_verb_and_option_it_is_paired_with(self):
         calls = {"specs_list": {}, "specs_status": {"spec": 3}, "specs_show": {"spec": 3},
