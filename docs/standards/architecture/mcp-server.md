@@ -71,9 +71,20 @@ names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
 **A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
 an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
 objects too, only where the declared type leaves one reading: `true` or `false` for a boolean, plain
-digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object. A field
+digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object.
+A text where a list of texts is asked, with no comma and not opening with `[`, `{` or a quote, is a list
+of that one item. Two lists are not read that way: a text with whitespace for a list of paths, ids or
+revisions is refused (only the free-text lists of `grouped.TEXT_LISTS` take it), and the words of one
+command (`grouped.COMMAND_WORDS`) are never read from a text, the refusal spelling the call only for
+a line of plain words. `status` splits a `fields` text on commas, as the CLI does, and `section` takes a list
+in `heading` as in `headings`. A field
 typed `string`, a union that admits `string` (a spec id) and an untyped one are never converted.
 Anything else stays as sent and the verb's validation refuses it, naming the argument.
+
+**`record` reads `by` in either place.** Beside `name`, on a free record, it is `fields.by`. On
+`approved`, `fields` may carry only `by`, read as `by` (same confirmation, same role check), and
+today's `date`, which the server writes anyway. Two differing `by` values, another date or another
+field are refused.
 
 **The list says the arguments.** The description of the `verb` property carries each verb's compact
 signature, `history_diff(revs, path?, name_only?)`, `?` marking the optional ones. `grouped.signature`
@@ -85,11 +96,25 @@ descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
-`range` as `revs` on the history verbs and `sha` as `commit` on `task`, before validation. The
+`range` as `revs` on the history verbs, `sha` as `commit` on `task` and `spec` as `epic` on
+`epic_progress`, before validation. The
 published schema does not carry them, so the list and the prose teach one name; both names with
 different values are refused. `add` and `remove` accept an integer id, `history_log` without `revs`
-reads `HEAD` (`catalog.DEFAULTS`), and `specs_show` asked for a section refuses with the
-`specs_read(verb="section", …)` call ready.
+reads `HEAD` (`catalog.DEFAULTS`).
+
+**A read with one meaning answers directly.** On `specs_read`, `show` asked for a section
+(`section`, `sections`, `heading`, `headings`, `name` or `moment`), and the unpublished verbs
+`section_read`, `read` and `get` with one, run `section`; `read` without one runs `show`; `section`
+reads `name`, `section` and `sections` as `headings`. The argument names are in `SYNONYMS`, the
+verbs in `READ_VERBS` beside it. The answer is the canonical read's plus `canonicalCall`. Differing
+headings, headings with `moment`, and a section with `tasks` or `full` are refused with the call
+ready, as are `section_read` and `get` without a section. Only reads have aliases.
+
+**A suggestion never guesses a write.** In `mcp-unknown-verb`, a verb (or read alias) that another
+tool serves names that tool, the same pillar's first. Otherwise only a `_read` tool suggests, by
+similarity, one of its own verbs. The ready `call` carries the caller's arguments: a value above 120
+characters or a missing required one is left out and named to fill in, and arguments the verb does
+not take leave no call.
 
 A group's annotations
 aggregate its verbs: `readOnlyHint` and `idempotentHint` only when every verb has them,

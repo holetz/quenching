@@ -622,6 +622,55 @@ class Audit(RepoCase):
         self.assertTrue(payload["reflog"]["head"])
         self.assertNotIn("gate", payload)
 
+    def _audit_branch(self, *argv: str) -> dict:
+        return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main", *argv)
+
+    def test_branch_omitted_or_head_reads_the_worktree_checkout(self):
+        for argv in ((), ("--branch", "HEAD")):
+            with self.subTest(argv=argv):
+                payload = self._audit_branch(*argv)
+                self.assertEqual(payload["branch"], {"ref": "spec/1", "sha": self.sha,
+                                                     "source": "worktree", "checkedOut": "spec/1"})
+                self.assertEqual(payload["changed"], ["b.txt"])
+                self.assertTrue(payload["reflog"]["branch"])
+
+    def test_a_named_branch_is_audited_even_when_another_is_checked_out(self):
+        _run(self.repo, "branch", "other", "main")
+        for name, sha in (("spec/1", self.sha), ("other", _sha(self.repo, "main"))):
+            with self.subTest(name=name):
+                payload = self._audit_branch("--branch", name)
+                self.assertEqual(payload["branch"], {"ref": name, "sha": sha, "source": "named",
+                                                     "checkedOut": "spec/1"})
+
+    def test_the_text_output_says_the_branch_and_who_chose_it(self):
+        base = [sys.executable, CQ, "git", "audit", "--worktree", self.wt, "--base", "main"]
+        for argv, said in (((), "read from the worktree"), (("--branch", "spec/1"), "named by the caller")):
+            out = subprocess.run([*base, *argv], cwd=self.repo, capture_output=True, text=True,
+                                 check=True).stdout
+            self.assertIn("branch: spec/1", out)
+            self.assertIn(said, out)
+
+    def test_a_detached_head_is_refused_with_its_own_code(self):
+        _run(self.wt, "checkout", "-q", "--detach")
+        for argv in ((), ("--branch", "HEAD")):
+            proc = self._audit("--worktree", self.wt, "--base", "main", *argv)
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertEqual(json.loads(proc.stdout)["code"], "audit-head-detached")
+        named = self._audit_branch("--branch", "spec/1")
+        self.assertIsNone(named["branch"]["checkedOut"])
+
+    def test_a_refused_name_shows_the_branch_checked_out(self):
+        for name in ("?", "__", "plan/353", ""):
+            with self.subTest(name=name):
+                proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", name)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                payload = json.loads(proc.stdout)
+                self.assertEqual(payload["code"], "audit-ref-invalid")
+                self.assertIn("checked out: spec/1", payload["message"])
+        _run(self.wt, "checkout", "-q", "--detach")
+        proc = self._audit("--worktree", self.wt, "--base", "main", "--branch", "__")
+        self.assertIn("detached HEAD", json.loads(proc.stdout)["message"])
+
     def test_reflog_drops_a_reset_that_moved_nothing_and_keeps_a_real_one(self):
         pathlib.Path(self.wt, "b.txt").write_text("changed\n", encoding="utf-8")
         _run(self.wt, "reset", "-q", "--hard", "HEAD")  # moves nothing, like `git merge --abort`
@@ -2640,10 +2689,6 @@ class CommitVerb(RepoCase):
         self.assertEqual(self._head(), before)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _cq(cwd: str, *argv: str, stdin: str | None = None,
         env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=cwd, input=stdin,
@@ -3637,6 +3682,14 @@ class PrChecksVerb(RepoCase):
         self.assertEqual((payload["state"], payload["reason"]), ("none", "no-workflow"))
         self.assertIn("workflow", payload["message"])
 
+    def test_each_check_carries_its_own_result_so_a_skipped_one_is_not_read_as_passed(self):
+        payload = self._read('[{"name":"gate","bucket":"skipping"},{"name":"lint","bucket":"pass"},'
+                             '{"name":"old","bucket":"cancel"}]')
+        self.assertEqual(payload["results"], [{"name": "gate", "result": "skipped"},
+                                              {"name": "lint", "result": "pass"},
+                                              {"name": "old", "result": "cancelled"}])
+        self.assertEqual(payload["checks"], ["gate", "lint", "old"])
+
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")
         self.assertEqual((denied["state"], denied["reason"]), ("none", "permission"))
@@ -3705,7 +3758,10 @@ class PullRequestVerbs(RepoCase):
         # The Boards gate resolves the fake project and caches its name: keep it in the tmp.
         self.env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_GH_LOG": str(self.log),
-                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache"))}
+                    "XDG_CACHE_HOME": str(pathlib.Path(self.tmp, "cache")),
+                    # A hosted `origin` URL stays unreadable: no test reaches a real host.
+                    "GIT_ALLOW_PROTOCOL": "file"}
+        os.chdir(self.repo)   # in-process calls read this fixture's remotes, never the checkout's
 
     def _calls(self) -> list[dict]:
         if not self.log.exists():
@@ -3814,13 +3870,14 @@ class PullRequestVerbs(RepoCase):
                 mock.patch.object(pull, "_view",
                                   return_value=("abc", "CLEAN", "main", "plan/x", False)), \
                 contextlib.redirect_stderr(io.StringIO()) as err, \
-                mock.patch.object(pull.time, "sleep") as sleep, \
+                mock.patch.object(pull, "time",   # not the global `sleep`: `subprocess` polls on it
+                                  mock.Mock(monotonic=pull.time.monotonic)) as clock, \
                 contextlib.redirect_stdout(io.StringIO()):
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=self.URL, wait=60, json=True))
         self.assertEqual(code, 0)
         self.assertIn("pending", err.getvalue())
         gh.assert_called_with("pr", "merge", self.URL, "--merge", "--match-head-commit=abc")
-        sleep.assert_called_once_with(pull.POLL_S)
+        clock.sleep.assert_called_once_with(pull.POLL_S)
 
     def test_create_names_base_and_head_and_sends_the_body_on_stdin(self):
         payload = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
@@ -3856,6 +3913,8 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
+            _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs
 
     def test_create_with_spec_stamps_the_pr_record_through_cmd_record(self):
@@ -3966,7 +4025,8 @@ class PullRequestVerbs(RepoCase):
     def test_create_with_a_human_approved_spec_needs_no_swept(self):
         spec, specs = self._store_spec()
         made = subprocess.run([*specs, "record", spec, "approved", "--set", "by=human", "--json"],
-                              cwd=self.repo, capture_output=True, text=True, env=self.env,
+                              cwd=self.repo, capture_output=True, text=True,
+                              env={**self.env, "QUENCHING_AGENT": "0"},     # a person's stamp
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", f"plan/{spec}-x",
@@ -4386,6 +4446,7 @@ class PullRequestView(unittest.TestCase):
         az.assert_called_once_with("repos", "pr", "show", "--id=7", "--detect=true",
                                    "--output=json")
         gh.assert_not_called()
+        self.assertIsNone(got["headSha"])
         self.assertEqual((got["state"], got["base"], got["head"], got["url"]),
                          ("MERGED", "master", "plan/7-x",
                           "https://dev.azure.com/o/p/_git/r/pullrequest/7"))
@@ -4393,9 +4454,10 @@ class PullRequestView(unittest.TestCase):
     def test_github_is_read_with_gh(self):
         code, got, az, gh = self.view("github", {
             "number": 7, "state": "OPEN", "baseRefName": "main", "headRefName": "plan/7-x",
-            "url": "https://github.com/o/r/pull/7"})
+            "url": "https://github.com/o/r/pull/7", "headRefOid": "a" * 40})
         self.assertEqual(code, 0)
         az.assert_not_called()
+        self.assertEqual(got["headSha"], "a" * 40)
         self.assertEqual((got["provider"], got["state"], got["base"]), ("github", "OPEN", "main"))
 
     def test_an_unreadable_pr_exits_1(self):
@@ -4462,3 +4524,7 @@ class RootOption(RepoCase):
         proc = subprocess.run([sys.executable, CQ, "git", "commit", "--root", self.repo,
                                "--subject", "x"], capture_output=True, text=True)
         self.assertNotEqual(proc.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

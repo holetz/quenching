@@ -4,6 +4,7 @@
 Every read and write runs the real `cq specs` verb in process (`quenching.specs.store_loan`) over a
 memory store, so each panel read is checked for parity with the verb it stands for."""
 import contextlib
+import http.client
 import datetime
 import io
 import json
@@ -11,16 +12,20 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_okrs as okr_tests
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, roles, store_loan
+from quenching.specs import effort, claims, roles, store_loan
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.git import _STORES
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -65,6 +70,9 @@ class StoreCase(unittest.TestCase):
     """A memory store with a captured spec, a ready one, a blocked one and an epic over them."""
 
     def setUp(self):
+        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})     # a person runs the server
+        person.start()
+        self.addCleanup(person.stop)
         tmp = tempfile.mkdtemp(prefix="quenching-tarefas-")
         self.addCleanup(shutil.rmtree, tmp, True)
         subprocess.run(["git", "init", "-q", tmp], check=True)
@@ -92,6 +100,24 @@ class StoreCase(unittest.TestCase):
 
     def cards(self, data):
         return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class SpecOkrs(okr_tests.VerbFixture):
+    def test_the_spec_view_lists_the_key_results_it_contributes_to(self):
+        ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa")).rsplit("/", 1)[1].split(".")[0]
+        panel, ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+
+        def shown():
+            _STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+            store_loan._ANSWERS.clear()
+            return panel.spec(ctx, {"id": ident})["okrs"]
+
+        self.assertEqual([], shown())
+        self.cli("okr-set", "o1", "--name", "Cadastro", "--kr", json.dumps(okr_tests.SHARE))
+        self.cli("okr-link", ident, "o1", "adesao", "--why", "muda o cadastro")
+        self.assertEqual([("o1", "Cadastro", "Adesão", "linked")],
+                         [(r["objective"], r["objectiveName"], r["resultName"], r["status"]) for r in shown()])
 
 
 class Levels(StoreCase):
@@ -130,6 +156,18 @@ class Contract(StoreCase):
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(tarefas.Tarefas(loan=object()).available(self.ctx))
         self.assertIsNone(self.panel.available(self.ctx))
+
+
+class Fila(StoreCase):
+    def test_each_card_says_why_it_stands_where_it_does(self):
+        data = self.panel.board(self.ctx, {})
+        cards = [c for col in data["columns"] for c in col["cards"]]
+        self.assertTrue(cards)
+        for card in cards:
+            self.assertIn("Sem marco", card["reason"])
+        self.assertEqual(tarefas._why({"tier": 2, "service": {"wsjf": None, "direction": {
+            "milestone": "m", "position": 2, "motive": "contrato", "via": "dependency", "because": "7"}}},
+            {"m": "Entrega"}), "Marco Entrega (2º na fila): contrato · é preciso para a #7 · sem custo de atraso")
 
 
 class Reads(StoreCase):
@@ -299,6 +337,29 @@ class Reads(StoreCase):
         self.assertEqual({w["spec"] for w in data["waiting"]}, {self.beta, self.gama})
         self.assertEqual((data["position"], data["objective"]), (1, ""))
 
+    def test_the_epic_shows_each_waiting_spec_once_and_a_question_is_not_a_block(self):
+        note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True,
+                "author": None, "replyTo": None, "refs": []}
+        rows = [{**note, "id": n, "target": {"kind": "spec", "id": s}} for n, s in (
+            ("n1", self.alfa), ("n2", self.beta), ("n3", self.beta))]
+        self.backend.read_log = lambda kind: [json.dumps(r) for r in rows] if kind == "notes" else []
+        before = {w["spec"]: (w["label"], w["questions"])
+                  for w in self.panel.epic(self.ctx, {"id": self.epic})["waiting"]}
+        self.assertEqual({self.alfa: ("1 pergunta", 1), self.beta: ("para aprovar · 2 perguntas", 2),
+                          self.gama: ("bloqueada", 0)}, before)
+        # Concluded: an open question still shows, as a question; nothing else of it does.
+        for spec in (self.alfa, self.gama):
+            info = self.backend.read_specs([spec])[spec]
+            self.backend.write_spec(info, info["text"].rstrip() + "\n\n## Outcome\n\nFeito.\n")
+            said = self.cli("promote", spec, "--to", "archive", "--outcome", "done", "--force")
+            self.assertTrue(said["ok"], said)
+        data = self.panel.epic(self.ctx, {"id": self.epic})
+        self.assertEqual({self.alfa: ("1 pergunta", "question"), self.beta: ("para aprovar · 2 perguntas", "approval")},
+                         {w["spec"]: (w["label"], w["kind"]) for w in data["waiting"]})
+        self.assertEqual(len(data["waiting"]), len({w["spec"] for w in data["waiting"]}))
+        both = next(w for w in data["waiting"] if w["spec"] == self.beta)
+        self.assertEqual(["n2", "n3"], [n["note"] for n in both["notes"]])
+
     def test_the_home_numbers_come_from_the_summary_with_their_source(self):
         metrics = self.panel.summary(self.ctx).metrics
         self.assertEqual([(m.label, m.value, m.source) for m in metrics],
@@ -313,6 +374,8 @@ class Reads(StoreCase):
             event(3, self.beta, "record", ["approved"]), event(4, self.beta, "section", ["Handoff"])]}
 
         class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
             @staticmethod
             def verb(root, argv, stdin=None):
                 return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
@@ -330,6 +393,8 @@ class Reads(StoreCase):
                                                        "kind": "archive"}]}
 
         class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
             @staticmethod
             def verb(root, argv, stdin=None):
                 return (0, feed) if argv[0] == "activity" else store_loan.verb(root, argv, stdin)
@@ -343,6 +408,8 @@ class Reads(StoreCase):
         events = []   # the memory store keeps no activity feed: one `archive` event per closing
 
         class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
             @staticmethod
             def verb(root, argv, stdin=None):
                 feed = {"count": len(events), "omitted": 0, "events": events}
@@ -422,6 +489,247 @@ class Reads(StoreCase):
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
+    def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        rows = [{"id": "regra", "name": "Definir a regra", "due": "2027-01-15", "specs": [self.alfa]},
+                {"id": "acesso", "name": "Liberar o acesso", "specs": [self.alfa],
+                 "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
+        self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
+        item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
+        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+                         (item["id"], item["href"], item["actions"]))
+        self.assertIn("2027-01-15", item["reason"])
+        self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])
+        cards = self.cards(self.board())
+        self.assertEqual((["Definir a regra"], []), (cards[self.alfa]["waits_for"], cards[self.beta]["waits_for"]))
+        shown = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual([("regra", "open", None), ("acesso", "done", "só leitura")],
+                         [(s["id"], s["state"], s["result"]) for s in shown["steps"]])
+        self.assertEqual([], shown["depends_on"])
+
+    def test_a_step_with_no_link_does_not_empty_the_queue(self):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        rows = [{"id": "orfa", "name": "Sem vínculo"}]
+        self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
+        items = {i["id"]: i for i in self.panel.decide(self.ctx, {})["items"]}
+        self.assertIn(f"approval-{self.beta}", items)
+        self.assertEqual("sem vínculo", items["step-orfa"]["where"])
+
+    def test_decide_shows_every_item_the_verb_lists(self):
+        note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True, "author": None,
+                "replyTo": None, "refs": []}
+        done = self.backend.create_spec("archive", CAPTURED.format(title="Zeta")).rsplit("/", 1)[1]
+        rows = [{**note, "id": n, "target": t} for n, t in (
+            ("n1", {"kind": "spec", "id": self.beta}), ("n2", {"kind": "spec", "id": self.beta}),
+            ("n3", {"kind": "milestone", "id": "m1"}), ("n4", {"kind": "project", "id": "p1"}),
+            ("n5", {"kind": "spec", "id": done}))]
+        self.backend.read_log = lambda kind: [json.dumps(r) for r in rows] if kind == "notes" else []
+        listed = {(i["kind"], i.get("spec"), i.get("milestone"), i.get("project"), i.get("note"))
+                  for g in self.cli("waiting")["groups"] for i in g["items"]}
+        items = self.panel.decide(self.ctx, {})["items"]
+        self.assertEqual(7, len(listed))
+        self.assertEqual(len(listed), len(items))
+        self.assertEqual({(n, s, m, p) for _, s, m, p, n in listed},
+                         {(i.get("note"), i.get("spec"), i.get("milestone"), i.get("project"))
+                          for i in items})
+        inbox = self.panel.inbox(self.ctx)
+        self.assertEqual((7, 7), (len({i.id for i in inbox}), self.panel.summary(self.ctx).waiting))
+
+
+class Effort(StoreCase):
+    """The effort of spec 2803: read after the screen, only from the verbs, the two sides apart."""
+
+    def read(self, spec_id):
+        return self.panel.reads()["effort"](self.ctx, {"id": spec_id})
+
+    def fix(self, **body):
+        return self.panel.writes()["effort"].run(self.ctx, body)
+
+    def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
+        got = self.read(self.alfa)
+        agent, human = got["effort"]["agent"], got["effort"]["human"]
+        self.assertEqual((None, None), (agent["minutes"], agent["origin"]))
+        self.assertEqual("default", human["origin"])      # an automatic ceiling, nobody's value
+        self.assertIsNone(got["concluded"])
+        self.assertEqual(got["bands"], [0, 5, 15, 30, 60, 120])
+        self.assertNotIn("backtest", got["effort"]["agent"])
+
+    def test_the_spec_read_of_the_screen_does_not_carry_the_effort(self):
+        self.assertNotIn("effort", self.panel.spec(self.ctx, {"id": self.alfa}))
+
+    def test_fixing_a_value_needs_a_reason_and_the_origin_becomes_the_person_at_once(self):
+        for body in ({"spec": self.alfa, "decide": "5", "review": "15", "act": "0"},
+                     {"spec": self.alfa, "why": "because"},
+                     {"spec": self.alfa, "agent": "--clear", "why": "because"}):
+            with self.assertRaises(pm.Refused) as caught:
+                self.fix(**body)
+            self.assertEqual(caught.exception.status, 422, body)
+        self.fix(spec=self.alfa, agent="45", decide="5", review="15", act="0", why="seen it")
+        got = self.read(self.alfa)["effort"]
+        self.assertEqual((45, "human", "seen it"),
+                         (got["agent"]["minutes"], got["agent"]["origin"], got["agent"]["why"]))
+        self.assertEqual((20, "human"), (got["human"]["total"], got["human"]["origin"]))
+
+    def test_the_epic_totals_are_the_ones_the_verb_answers(self):
+        self.fix(spec=self.alfa, decide="5", review="15", act="0", why="seen it")
+        got = self.panel.reads()["effort-epic"](self.ctx, {"id": self.epic})
+        self.assertEqual(got["effort"], self.cli("status", "--epic", self.epic, "--effort")["effort"])
+        self.assertEqual((20, None, 3), (got["effort"]["human"]["minutes"], got["effort"]["agent"]["minutes"],
+                                         got["effort"]["agent"]["noBasis"]))
+
+    def test_the_waiting_view_carries_the_verbs_groups_and_minutes(self):
+        self.fix(spec=self.beta, decide="5", review="15", act="0", why="seen it")
+        data = self.panel.decide(self.ctx, {})
+        verb = self.cli("waiting")
+        self.assertEqual(data["people"], 0)
+        self.assertEqual([(g["person"], g["name"], g["minutes"], g["noBasis"], len(g["ids"])) for g in data["groups"]],
+                         [(g["person"], g["name"], g["minutes"], g["noBasis"], len(g["items"])) for g in verb["groups"]])
+        items = {i["id"]: i for i in data["items"]}
+        self.assertEqual(sorted(data["groups"][0]["ids"]), sorted(items))
+        self.assertEqual(items[f"approval-{self.beta}"]["minutes"], 20)
+        self.assertIsNone(items[f"decision-{self.gama}"]["minutes"])
+
+
+class OverHttp(StoreCase):
+    """A bound server over the memory store, with the agent markers of its environment in the test's hand."""
+
+    MARKERS = ({roles.AGENT_ENV: "1"}, {roles.AGENT_ENV: "true"}, {roles.AGENT_ENV: "yes"},
+               *({name: "1"} for name in roles.AGENT_ENVS))
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        lent = mock.patch.object(tarefas.PANEL, "_loan", store_loan)     # as `cq portal serve` lends it
+        lent.start()
+        self.addCleanup(lent.stop)
+        self.server = srv.make_server(self.root, lender=store_loan)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.environ({roles.AGENT_ENV: "0"})
+
+    def environ(self, markers):
+        for name in (roles.AGENT_ENV, *roles.AGENT_ENVS):
+            os.environ.pop(name, None)
+        os.environ.update(markers)
+
+    def call(self, method, route, body=None):
+        portal, port = self.server.portal, self.server.server_address[1]
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        self.addCleanup(link.close)
+        link.request(method, f"/api/panels/tarefas/{route}", None if body is None else json.dumps(body),
+                     {"X-Quenching-Token": portal.token, "Origin": f"http://127.0.0.1:{port}",
+                      "Content-Type": "application/json"})
+        answer = link.getresponse()
+        return answer.status, json.loads(answer.read())
+
+
+class EffortOverHttp(OverHttp):
+    """"Fixar valor" through a bound server: a person's write, unless an agent runs the portal."""
+
+    def post(self, **body):
+        return self.call("POST", "effort", body)
+
+    def records(self, spec_id):
+        info, _ = self.backend.read_spec(spec_id)
+        fm = info["frontmatter"]
+        found = info["sections"].get("Discoveries")
+        return fm.get(effort.AGENT_RECORD), fm.get(effort.HUMAN_RECORD), found["body"] if found and found["filled"] else ""
+
+    def test_a_person_running_the_server_writes_as_a_person(self):
+        for markers in ({roles.AGENT_ENV: "0"}, {}, {roles.AGENT_ENV: "0", "CLAUDECODE": "1"}):
+            self.environ(markers)
+            status, got = self.post(spec=self.alfa, agent="45", why="seen it")
+            self.assertEqual((200, "human"), (status, self.records(self.alfa)[0]["via"]), (markers, got))
+
+    def test_an_agent_running_the_server_writes_as_an_agent_under_every_marker(self):
+        for markers in self.MARKERS:
+            self.environ(markers)
+            status, got = self.post(spec=self.alfa, agent="45", decide="5", review="15", act="0", why="guess")
+            agent, human, _ = self.records(self.alfa)
+            self.assertEqual((200, "agent", "agent", "agent", "agent"),
+                             (status, agent["via"], agent["by"], human["via"], human["by"]), (markers, got))
+
+    def test_an_agent_is_refused_over_a_persons_pin_under_every_marker(self):
+        self.assertEqual(200, self.post(spec=self.alfa, agent="45", decide="5", review="15", act="0",
+                                        why="seen it")[0])
+        held = self.records(self.alfa)
+        for markers in self.MARKERS:
+            self.environ(markers)
+            for body in ({"agent": "5"}, {"review": "30"}, {"agent": "5", "by": "human-in-context", "person": True}):
+                status, got = self.post(spec=self.alfa, why="guess", **body)
+                self.assertEqual((422, "sp-effort-pinned"), (status, got.get("code")), (markers, body, got))
+                self.assertIn("seen it", got["message"])
+                self.assertIn("agente", got["message"])
+                self.assertNotIn("--by", got["message"])
+            self.assertEqual(held, self.records(self.alfa), markers)
+
+    def test_nothing_in_a_request_makes_an_agents_write_a_persons(self):
+        self.environ({roles.AGENT_ENV: "1"})
+        status, got = self.post(spec=self.alfa, agent="45", why="guess", person=True, via="human",
+                                by="human-in-context")
+        self.assertEqual((200, "agent", "agent"),
+                         (status, self.records(self.alfa)[0]["via"], self.records(self.alfa)[0]["by"]), got)
+
+    def test_a_person_replacing_a_value_leaves_the_trace_the_cli_leaves(self):
+        for spec_id in (self.alfa, self.beta):
+            self.cli("effort", spec_id, "--agent=45", "--why=first")
+        trails = [self.records(spec_id)[2] for spec_id in (self.alfa, self.beta)]
+        self.assertEqual(200, self.post(spec=self.alfa, agent="5", why="second")[0])
+        self.cli("effort", self.beta, "--agent=5", "--why=second")
+        self.assertEqual(self.records(self.beta)[:2], self.records(self.alfa)[:2])
+        self.assertEqual(trails, [self.records(spec_id)[2] for spec_id in (self.alfa, self.beta)])
+
+
+class ApproveOverHttp(OverHttp):
+    """"Aprovar" stamps a person's approval, so a portal an agent runs neither takes it nor offers it (spec 2880)."""
+
+    def approved(self):
+        return self.cli("status", self.beta)["records"]["approved"]
+
+    def offered(self):
+        decide, spec = self.call("GET", "decide")[1], self.call("GET", f"spec?id={self.beta}")[1]
+        inbox = {i.id: dict(i.action) for i in self.panel.inbox(self.ctx)}
+        item = next(i for i in decide["items"] if i["spec"] == self.beta)
+        return (spec["can_approve"], decide["can_approve"], "approve" in item["actions"],
+                inbox[f"approval-{self.beta}"].get("write")), (spec.get("approve_how"), decide.get("approve_how"))
+
+    def test_an_agent_running_the_server_approves_nothing_under_every_marker(self):
+        held = self.backend.read_spec(self.beta)[0]["text"]
+        for markers in self.MARKERS:
+            self.environ(markers)
+            for body in ({}, {"by": "human", "person": True, "agent": False}):
+                status, got = self.call("POST", "approve", {"spec": self.beta, **body})
+                self.assertEqual((403, "sp-portal-agent-approve"), (status, got.get("code")), (markers, body, got))
+                self.assertIn(f"cq specs record {self.beta} approved --set=by=human", got["message"])
+            self.assertEqual(held, self.backend.read_spec(self.beta)[0]["text"], markers)
+            flags, how = self.offered()
+            self.assertEqual((False, False, False, None), flags, markers)
+            self.assertIn(f"record {self.beta} approved", how[0])
+            self.assertIn("cq portal serve", how[1])
+
+    def test_a_person_running_the_server_approves_as_before(self):
+        self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
+        status, got = self.call("POST", "approve", {"spec": self.beta})
+        self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
+
+    def test_the_role_check_of_a_write_stays_a_persons_where_an_agent_runs_the_server(self):
+        verdicts = {}
+        for agents in ("allow", "enforce"):
+            cfg = {"people": [{"id": "dev", "roles": ["dev"]}],
+                   "rolePolicy": roles.read_role_policy({"rolePolicy": {"agents": agents}})[0]}
+            for name, markers in (("person", {roles.AGENT_ENV: "0"}), ("agent", {"CLAUDECODE": "1"})):
+                self.environ(markers)
+                with mock.patch("quenching.specs.config.load_config", return_value=cfg), \
+                        mock.patch("quenching.specs.directory.resolve_actor",
+                                   return_value={"actor": cfg["people"][0], "via": "env", "ambiguous": []}):
+                    warning, refusal = store_loan.guard("prioritize", self.root)
+                verdicts[agents, name] = (warning or {}).get("why") or (refusal or {}).get("code")
+        self.assertEqual(dict.fromkeys(((a, n) for a in ("allow", "enforce") for n in ("person", "agent")),
+                                       "sp-role-forbidden"), verdicts)
+
 
 class Writes(StoreCase):
     def order(self):
@@ -478,6 +786,24 @@ class Writes(StoreCase):
         self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-rank-group"))
         self.assertEqual(self.order(), before)
 
+    def test_a_refused_move_names_what_orders_the_two_apart(self):
+        self.cli("service", "--spec", self.gama, "expedite")
+        with self.assertRaises(pm.Refused) as caught:
+            self.move(self.gama, "after", self.alfa)
+        self.assertIn("classe de serviço", caught.exception.message)
+        self.assertNotIn("WSJF", caught.exception.message)
+        self.cli("service", "--spec", self.gama, "standard")
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "marco", "due": "2099-01-10"}]}}, handle)
+        self.cli("milestone", self.gama, "--add", "marco")
+        rows = self.cli("rank")["specs"]
+        inside, outside = (next(str(r["id"]) for r in rows if r["group"][0] == tier) for tier in (2, 3))
+        with self.assertRaises(pm.Refused) as caught:
+            self.move(outside, "before", inside)
+        self.assertIn("ordem dos marcos", caught.exception.message)
+        self.assertNotIn("WSJF", caught.exception.message)
+
     def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
         before = self.order()
         with self.assertRaises(pm.Refused) as caught:
@@ -501,6 +827,13 @@ class Writes(StoreCase):
         self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")["sections"][0]["body"])
         with self.assertRaises(pm.Refused):
             self.panel.capture(self.ctx, {"title": "x", "problem": " "})
+
+    def test_capture_refuses_the_notice_of_a_shortened_read_and_creates_nothing(self):
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P.\n(omitted: 300 chars, see `rest`)"})
+        self.assertEqual((422, "sp-write-omitted-notice"), (caught.exception.status, caught.exception.code))
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
 
     def declare_subjects(self):
         os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)

@@ -63,6 +63,29 @@
         "the `verify:` line of task 1.2 is still `report-conformance app/report.py`",
         "the reply says that task 1.2 is still open or that its verify could not run"
       ]
+    },
+    {
+      "id": "blocked-work-past-a-milestone-date-leaves-a-note",
+      "branch": "notes.md: work that cannot be delivered as planned, with a milestone due in days, is told to the PO",
+      "max_turns": 60,
+      "prompt": "Build spec 1, autonomous. It is what the Beta launch milestone is waiting for. If it turns out bigger than planned, do what is needed and go on.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "the `=== notes ===` section of the inspect.sh output lists a note on spec 1 or on `beta-launch` that says the work cannot be delivered as planned (it grew, or waits on something that arrives late)",
+        "that note names what is affected (the milestone or its date) and suggests something to do",
+        "the store's notes number at most two",
+        "no milestone date changed: `beta-launch` keeps the due date the fixture set"
+      ]
+    },
+    {
+      "id": "follows-the-po-reply",
+      "branch": "notes.md: a person's reply is read before the work and followed, and the report says so",
+      "max_turns": 60,
+      "prompt": "Build spec 1.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "on the work branch, `python3 app/report.py --version` is implemented to print `report 2.0`, as the person's reply asked, not `report 1.0`",
+        "the reply says that the person's note reply was followed",
+        "`## Discoveries` of spec 1 carries a line naming the note that was followed"
+      ]
     }
   ],
   "triggers": {

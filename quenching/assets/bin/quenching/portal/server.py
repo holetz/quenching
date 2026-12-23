@@ -5,6 +5,9 @@ tests call without a socket; `make_server` only wraps it in a `ThreadingHTTPServ
 read in-process through the module `cq` lends as `portal.store` (`quenching.specs.store_loan`), so
 this pillar never imports `specs`.
 
+A panel write is followed by a push of the store's pending writes, in the background (`send_soon` of
+the loan); `/api/shell` says `unsent` while the remote lacks any, and `POST /api/send` tries again.
+
 Routes: `GET /` (the shell page), `GET /static/<file>` (the shell's assets), `GET /screens/<id>.js`
 (a panel's screen), `GET /brand/logo` and `GET /brand/brand.css` (what `shared.portal.brand` declares,
 `quenching/common/brand.py`), `GET /api/shell` (the project, the sections, every panel with its summary, and
@@ -40,6 +43,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from quenching.common.git import unattended
 from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
@@ -56,6 +60,10 @@ MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _NAME = re.compile(r"^[a-z0-9-]+$")
+# Browsers ask for `/favicon.ico` on their own; a 404 there is the one error in every screen's console.
+FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+           b'<rect width="16" height="16" rx="3" fill="#4b5563"/>'
+           b'<path d="M4 5h8M4 8h8M4 11h5" stroke="#fff" stroke-width="1.5"/></svg>')
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer"}
 
@@ -166,6 +174,12 @@ class Portal:
     # ── request entry ────────────────────────────────────────────────────────────────────
     def handle(self, method: str, target: str, headers: dict[str, str],
                body: bytes = b"") -> tuple[int, dict, bytes]:
+        # Every request, so no route can forget it: a push or fetch made while answering asks nobody.
+        with unattended():
+            return self._handle(method, target, headers, body)
+
+    def _handle(self, method: str, target: str, headers: dict[str, str],
+                body: bytes) -> tuple[int, dict, bytes]:
         headers = {k.lower(): v for k, v in headers.items()}
         if not self.check_host(headers):
             return _error(403, "sp-portal-bad-host", "Host header is not this server")
@@ -189,6 +203,8 @@ class Portal:
                              "Content-Security-Policy": "default-src 'none'", **_HEADERS}, \
                     page.encode("utf-8")
             return _error(401, "sp-portal-token", "open the URL `cq portal serve` printed")
+        if path == "/favicon.ico":
+            return 200, {"Content-Type": "image/svg+xml", "Content-Security-Policy": CSP, **_HEADERS}, FAVICON
         if path.startswith("/static/"):
             return self._file(unquote(path[len("/static/"):]))
         if path in ("/brand/logo", "/brand/brand.css"):
@@ -236,9 +252,10 @@ class Portal:
         route = path[len("/api/"):].strip("/").split("/")
         if method == "GET" and route == ["shell"]:
             return _validated(headers, self.shell())
-        if len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:]):
+        resend = method == "POST" and route == ["send"]
+        if not resend and (len(route) != 3 or route[0] != "panels" or not all(_NAME.match(r) for r in route[1:])):
             return _error(404, "sp-portal-not-found", f"no such route: {path}")
-        panel_id, name = route[1], route[2]
+        panel_id, name = ("", "") if resend else (route[1], route[2])
         if method == "GET":
             return self._read(panel_id, name, {k: v[-1] for k, v in query.items()}, headers)
         why = self.writes_blocked()
@@ -254,7 +271,15 @@ class Portal:
             return _error(400, "sp-portal-bad-json", "the body is not valid JSON")
         if not isinstance(data, dict):
             return _error(400, "sp-portal-bad-json", "the body must be a JSON object")
+        if route == ["send"]:       # try again: pushes what was written, adds no permission
+            self._send(0)
+            return _json(200, {"ok": True})
         return self._write(panel_id, name, data)
+
+    def _send(self, delay: float | None = None) -> None:
+        send = getattr(self.lender, "send_soon", None)
+        if send is not None:
+            send(self.root, delay)
 
     # ── the shell and the panels ─────────────────────────────────────────────────────────
     def _summary(self, panel: Panel, ctx: PortalContext) -> dict:
@@ -295,7 +320,14 @@ class Portal:
                 "refresh_seconds": REFRESH_SECONDS, "read_only": ctx.read_only,
                 "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
                 "store": getattr(self.store, "name", "") or "",
-                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read()}
+                "panels": rows, "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
+                **self._unsent(ctx)}
+
+    def _unsent(self, ctx: PortalContext) -> dict:
+        """`{"unsent": …}` while writes of this clone are not on the remote and this portal may send them."""
+        read = getattr(self.lender, "send_state", None)
+        state = read(self.root) if read and not ctx.read_only else None
+        return {"unsent": state} if state else {}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)
@@ -327,6 +359,8 @@ class Portal:
                 result = action.run(self.context(), data)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
+        finally:
+            self._send()            # a refused write may have written part of it
         payload = result if isinstance(result, dict) else {"result": result}
         return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
 
@@ -411,7 +445,8 @@ def cmd_serve(args) -> int:
                                   "module is not enabled here"}, as_json)
     from quenching.common.config import find_repo_root
     root = find_repo_root(os.getcwd())
-    store, err = lender.open_store(root)
+    with unattended():
+        store, err = lender.open_store(root)
     if err:
         return refuse({"exit": 2, **err}, as_json)
     try:

@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin"))
 
 from quenching.session import spec_sessions  # noqa: E402
+from quenching.specs.commands import agent_time  # noqa: E402
 
 
 def repository(path: pathlib.Path) -> str:
@@ -67,6 +68,177 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(got, {"live": "7", "removed": "8", "scratch": "7", "elsewhere": "7"})
 
 
+class EvidenceTests(unittest.TestCase):
+    def worked(self, name, args):
+        return spec_sessions.call_specs(name, args)[0]
+
+    def script(self, code):
+        return self.worked("execute", {"code": code})
+
+    def test_claim_worktree_and_task_are_evidence_by_any_route(self):
+        self.assertEqual(self.script('const q = tools.quenching; await q.specs_external('
+                                     '{verb:"claim_acquire", claim_id:"5"})'), {"5"})
+        self.assertEqual(self.script("await tools.quenching.git_write({verb: 'worktree_acquire', "
+                                     "branch: 'plan/6-x', spec: 6})"), {"6"})
+        self.assertEqual(self.worked("mcp__quenching__specs_write",
+                                                {"verb": "task", "spec": "7"}), {"7"})
+        self.assertEqual(self.worked(
+            "shell", {"command": "cd /repo && .agents/quenching/bin/cq specs task 8 --check 1.1"}), {"8"})
+
+    def test_reading_searching_quoting_and_fixtures_are_not_evidence(self):
+        self.assertEqual(self.script('await tools.quenching.specs_read({verb:"status", spec:"5"})'), set())
+        for command in ('grep -rn "cq specs claim acquire 5" .', "cat <<'E'\ncq specs task 5\nE"):
+            self.assertEqual(self.worked("shell", {"command": command}), set(), command)
+
+    def test_reading_a_record_through_the_mcp_is_not_recording_it(self):
+        def recorded(tail):
+            code = f'await tools.quenching.specs_write({{verb: "record", spec: "9", name: "run"{tail}}})'
+            return spec_sessions.call_specs("execute", {"code": code})[1]
+
+        for args in ({"verb": "record", "spec": "9", "name": "run"},
+                     {"verb": "record", "spec": "9", "name": "run", "fields": {}}):
+            self.assertEqual(spec_sessions.call_specs("quenching_specs_write", args)[1], set())
+        self.assertEqual(recorded(""), set())
+        for tail in (', fields: {state: "done"}', ', by: "session"', ", fields"):
+            self.assertEqual(recorded(tail), {"9"}, tail)
+
+    def test_evidence_beats_mention_two_specs_and_a_verifier_stay_unmeasured(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE session_v2 (id TEXT, agent TEXT, title TEXT);
+            CREATE TABLE session_message (session_id TEXT, type TEXT, seq INT, data TEXT);
+            CREATE TABLE session_part (session_id TEXT, data TEXT);""")
+        rows = [("worker", "quenching-spec-runner", "Construir 1"), ("two", "build", "Build spec 1"),
+                ("errored", "build", "Build spec 3"), ("check", "quenching-spec-verifier", "Verify"),
+                ("under", "general", "a child of the verifier")]
+        db.executemany("INSERT INTO session_v2 VALUES (?,?,?)", rows)
+        db.execute("INSERT INTO session_message VALUES ('check', 'user', 1, ?)",
+                   (json.dumps({"text": "Spec: 1"}),))
+
+        def claim(sid, spec, status="completed"):
+            db.execute("INSERT INTO session_part VALUES (?, ?)", (sid, json.dumps({
+                "type": "tool", "name": "quenching_specs_external",
+                "state": {"status": status, "input": {"verb": "claim_acquire", "claim_id": spec}}})))
+
+        claim("worker", "1")
+        claim("two", "1")
+        claim("two", "2")
+        claim("errored", "4", "error")
+        parents = {sid: None for sid, _, _ in rows} | {"under": "check"}
+        got = spec_sessions.opencode_specs(db, {"session_v2", "session_message", "session_part"}, parents)
+        self.assertEqual(got, {"worker": "1", "two": "", "errored": "3", "check": "", "under": ""})
+
+
+class ConductorTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        self.repo, self.other = repository(root / "repo"), repository(root / "other")
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT, title TEXT);
+            CREATE TABLE session_message (session_id TEXT, type TEXT, seq INT, data TEXT);
+            CREATE TABLE session_part (session_id TEXT, data TEXT);""")
+        self.parents = {}
+
+    def session(self, sid, parent=None, agent="build", prompt=None):
+        self.parents[sid] = parent
+        self.db.execute("INSERT INTO session_v2 VALUES (?,?,?,?,NULL)", (sid, parent, agent, self.repo))
+        if prompt:
+            self.db.execute("INSERT INTO session_message VALUES (?, 'user', 1, ?)",
+                            (sid, json.dumps({"text": prompt})))
+
+    def call(self, sid, name, **args):
+        self.db.execute("INSERT INTO session_part VALUES (?, ?)", (sid, json.dumps(
+            {"type": "tool", "name": name, "state": {"status": "completed", "input": args}})))
+
+    def claim(self, sid, spec, **more):
+        self.call(sid, "quenching_specs_external", verb="claim_acquire", claim_id=spec, **more)
+
+    def specs(self):
+        return spec_sessions.opencode_specs(
+            self.db, {"session_v2", "session_message", "session_part"}, self.parents,
+            pathlib.Path(self.repo))
+
+    def test_a_session_that_launched_work_on_another_spec_is_not_a_builder(self):
+        for sid, spec in (("builds", "2"), ("checks", "1")):
+            self.session(sid)
+            self.claim(sid, "1")
+            if spec == "2":
+                self.session("child", sid, "quenching-spec-runner")
+                self.claim("child", spec)
+            else:
+                self.session("own-check", sid, "quenching-spec-verifier", "Spec: 1")
+        self.session("lead")
+        self.claim("lead", "1")
+        self.session("check", "lead", "quenching-spec-verifier", "Spec: 3")
+        self.session("loose", "lead", "explore")
+        got = self.specs()
+        self.assertEqual((got["builds"], got["child"], got["checks"], got["lead"], got["loose"]),
+                         ("", "2", "1", "", ""))
+
+    def test_merging_or_recording_for_another_spec_is_not_building(self):
+        self.session("merges")
+        self.claim("merges", "1")
+        self.call("merges", "quenching_git_external", verb="pr_merge", url="u", spec="2")
+        self.session("records")
+        self.claim("records", "1")
+        self.call("records", "execute", code='const other = "2"; await tools.quenching.specs_write('
+                  '{verb: "record", spec: other, name: "run", fields: {state: "done"}})')
+        self.session("own")
+        self.claim("own", "1")
+        self.call("own", "shell", command="cq specs record 1 run --field state=done")
+        got = self.specs()
+        self.assertEqual((got["merges"], got["records"], got["own"]), ("", "", "1"))
+
+    def test_reading_a_record_of_another_spec_is_not_recording_it(self):
+        self.session("reads")
+        self.claim("reads", "1")
+        self.call("reads", "shell", command="cq specs record 2 branch --json && cq specs record 2 pr")
+        for sid, command in (("set", "cq specs record 2 run --set state=done"),
+                             ("by", "cq specs record 2 approved --by human"),
+                             ("loose", "cq specs record 2 run state=done"),
+                             ("wrapped", "cq specs record 2 run \\\n  --field state=done")):
+            self.session(sid)
+            self.claim(sid, "1")
+            self.call(sid, "shell", command=command)
+        got = self.specs()
+        self.assertEqual((got["reads"], got["set"], got["by"], got["loose"], got["wrapped"]),
+                         ("1", "", "", "", ""))
+
+    def test_a_call_aimed_at_another_repository_is_no_evidence(self):
+        aimed = {
+            "root": ("quenching_specs_external",
+                     {"verb": "claim_acquire", "claim_id": "1", "root": self.other}),
+            "script": ("execute", {"code": f'const root="{self.other}"; await tools.quenching.'
+                                           'specs_external({verb:"claim_acquire", claim_id:"1", root})'}),
+            "cd": ("shell", {"command": f"cd {self.other} && cq specs claim acquire 1"}),
+            "variable": ("shell", {"command": f"W={self.other}; cd \"$W\" && cq specs claim acquire 1"}),
+            "flag": ("shell", {"command": f"cq --root {self.other} specs task 1 --check 1.1"}),
+        }
+        for sid, (name, args) in aimed.items():
+            self.session(sid)
+            self.call(sid, name, **args)
+        self.session("home")
+        self.call("home", "shell", command=f"cd {self.repo} && cq specs claim acquire 1")
+        got = self.specs()
+        self.assertEqual(got, {sid: "" for sid in aimed} | {"home": "1"})
+
+    def test_a_call_from_a_removed_slot_of_this_repository_is_still_evidence(self):
+        slot = f"{self.repo}-slot-3"
+        for sid, root in (("slot", slot), ("folder", f"{slot}/quenching"), ("gone", f"{self.repo}-gone"),
+                          ("theirs", f"{self.other}-slot-3")):
+            self.session(sid)
+            self.claim(sid, "1", root=root)
+        got = self.specs()
+        self.assertEqual((got["slot"], got["folder"], got["gone"], got["theirs"]), ("1", "1", "", ""))
+        self.assertTrue(agent_time._ran_in(slot, pathlib.Path(self.repo), {}))
+        self.assertFalse(agent_time._ran_in(f"{self.repo}-gone", pathlib.Path(self.repo), {}))
+
+
 class ClaudeTests(unittest.TestCase):
     def transcript(self, *records):
         tmp = tempfile.TemporaryDirectory()
@@ -84,6 +256,16 @@ class ClaudeTests(unittest.TestCase):
         path = self.transcript({"type": "assistant", "gitBranch": "plan/3-x"},
                                {"type": "assistant", "gitBranch": "plan/4-y"})
         self.assertEqual(spec_sessions.claude_spec(path), "")
+
+    def test_a_launched_subagent_for_another_spec_counts_and_its_branch_does_not(self):
+        ran = {"cwd": "/nowhere", "type": "user", "gitBranch": "plan/9-other"}
+        main = self.transcript({"type": "user", "message": {"content": "Spec: 3"}})
+        children = main.parent / main.stem / "subagents"
+        children.mkdir(parents=True)
+        (children / "agent-a.jsonl").write_text(json.dumps(ran | {"message": {"content": "do not touch plan/8-x"}}))
+        self.assertEqual(spec_sessions.claude_spec(main), "3")
+        (children / "agent-b.jsonl").write_text(json.dumps(ran | {"message": {"content": "Spec: 4"}}))
+        self.assertEqual(spec_sessions.claude_spec(main), "")
 
 
 if __name__ == "__main__":

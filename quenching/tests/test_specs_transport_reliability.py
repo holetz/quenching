@@ -25,6 +25,7 @@ from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.github import GitHubBackend
+from _tools import fake_sleep
 
 TIMEOUT_GH = subprocess.TimeoutExpired(["gh"], 30)
 TIMEOUT_AZ = subprocess.TimeoutExpired(["az"], 30)
@@ -33,7 +34,7 @@ TIMEOUT_AZ = subprocess.TimeoutExpired(["az"], 30)
 class GhRetriesOnlyReads(unittest.TestCase):
     def test_a_post_that_times_out_is_attempted_exactly_once(self):
         with mock.patch("subprocess.run", side_effect=TIMEOUT_GH) as run, \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             result = gh_mod._gh_run(os.getcwd(), "api", "-X", "POST", "repos/o/r/issues",
                                     "--input", "-", stdin="{}")
         self.assertEqual(result[0], gh_mod.GH_TIMEOUT)
@@ -50,7 +51,7 @@ class GhRetriesOnlyReads(unittest.TestCase):
 
     def test_a_get_still_retries(self):
         with mock.patch("subprocess.run", side_effect=TIMEOUT_GH) as run, \
-                mock.patch.object(gh_mod.time, "sleep"):
+                fake_sleep(gh_mod):
             result = gh_mod._gh_run(os.getcwd(), "api", "repos/o/r/issues")
         self.assertEqual(result[3], gh_mod.GH_MAX_ATTEMPTS)
         self.assertEqual(run.call_count, gh_mod.GH_MAX_ATTEMPTS)
@@ -60,7 +61,7 @@ class GhRetriesOnlyReads(unittest.TestCase):
             ["gh"], 1, stdout="", stderr="gh: secondary rate limit (HTTP 403)\nRetry-After: 7\n")
         passed = subprocess.CompletedProcess(["gh"], 0, stdout="{}", stderr="")
         with mock.patch("subprocess.run", side_effect=[failed, passed]), \
-                mock.patch.object(gh_mod.time, "sleep") as sleep:
+                fake_sleep(gh_mod) as sleep:
             gh_mod._gh_run(os.getcwd(), "api", "repos/o/r/issues")
         sleep.assert_called_once_with(7.0)
 
@@ -102,7 +103,7 @@ class GhLeanListingIsHonest(unittest.TestCase):
 class AzureTransport(unittest.TestCase):
     def test_timeout_has_a_dedicated_refusal_and_reads_retry(self):
         with mock.patch("subprocess.run", side_effect=TIMEOUT_AZ) as run, \
-                mock.patch.object(az_mod.time, "sleep"):
+                fake_sleep(az_mod):
             code, _, err = az_mod._az_run(os.getcwd(), "boards", "query")
         self.assertEqual(code, az_mod.AZ_TIMEOUT)
         self.assertEqual(run.call_count, az_mod.AZ_MAX_ATTEMPTS)
@@ -110,7 +111,7 @@ class AzureTransport(unittest.TestCase):
 
     def test_a_create_that_times_out_is_not_repeated(self):
         with mock.patch("subprocess.run", side_effect=TIMEOUT_AZ) as run, \
-                mock.patch.object(az_mod.time, "sleep"):
+                fake_sleep(az_mod):
             code, _, _ = az_mod._az_run(os.getcwd(), "boards", "work-item", "create")
         self.assertEqual(code, az_mod.AZ_TIMEOUT)
         self.assertEqual(run.call_count, 1)

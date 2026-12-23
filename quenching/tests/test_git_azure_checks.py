@@ -52,6 +52,29 @@ class AzurePrChecks(unittest.TestCase):
         self.assertIn("--org=https://dev.azure.com/org", self.calls[0])
         self.assertIn("--id=226343", self.calls[0])
 
+    def test_each_policy_carries_its_own_result_green_included(self):
+        for status, result in (("approved", "pass"), ("rejected", "fail"),
+                               ("notApplicable", "skipped"), ("running", "pending")):
+            _, payload = self.read(policies=[_policy(status)])
+            self.assertEqual(payload["results"], [{"name": "Repository gate", "result": result}])
+        _, payload = self.read(policies=[_policy("approved", expired=True)])
+        self.assertEqual(payload["results"][0]["result"], "pending")
+
+    def test_a_build_policy_is_named_by_itself_so_another_one_never_reads_as_the_gate(self):
+        lint = _policy("approved")
+        lint["configuration"]["type"]["displayName"] = "Build"
+        lint["configuration"]["settings"] = {"displayName": "lint"}
+        _, payload = self.read(policies=[lint])
+        self.assertEqual(payload["results"], [{"name": "lint", "result": "pass"}])
+
+    def test_two_policies_with_one_name_are_told_apart_by_their_id(self):
+        first, second = _policy("approved"), _policy("rejected")
+        second["configuration"]["id"] = 2
+        _, payload = self.read(policies=[first, second])
+        self.assertEqual(payload["results"], [
+            {"name": "Repository gate", "result": "pass", "policy": 1},
+            {"name": "Repository gate", "result": "fail", "policy": 2}])
+
     def test_unreadable_policies_are_an_error_with_the_az_message(self):
         rc, payload = self.read(code=1)
         self.assertEqual(rc, 0, payload)

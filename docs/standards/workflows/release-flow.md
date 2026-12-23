@@ -36,18 +36,17 @@ each on:
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
 publishes and returns. `test` needs the integration flow and a store that holds artifacts
-(`backend: git`): asked for without them it stays off, with a finding.
+(`backend: git`): without them it stays off, with a finding.
 
 **`cq git release status [--spec <id>]`** (`git_read(verb="release_status")`) answers all of it:
 `stages[] {name, enabled, why, done, signal}`, `next`, `members`, `settings` and `findings`. A stage
 is done only when every enabled stage before it is, so the last release's tag never reads as this
 one's. It fetches and writes nothing else; exit 1 carries `findings`, exit 2 is a refusal, a git call
 that failed included: an empty answer is never read as a stage done. The window is read on `origin`,
-whichever remote the release uses; a clone without `origin` has none. A branch flow declared with a wrong
+whatever the release remote; a clone without `origin` has none. A branch flow declared with a wrong
 type is refused, never read as the trunk flow: an `integrationBranch` or `releaseBranch` that is not
 text answers `git-config-value-invalid`, the other shapes `git-release-config-invalid`. **Nothing records the progress of a release**: every session reads this first and goes to `next`. With no spec
-the git alone answers, and what reaches the integration branch after the promote reads as a promote
-still open.
+the git alone answers; a release awaiting push or back-merge is `next`.
 
 **What reopens a promotion.** `waiting` lists the members with a commit still to reach the primary: a
 reopened spec, a fix, a revert. `reverted` names those with a revert in their history; the flow stops on
@@ -55,8 +54,11 @@ them, because `released.date` on a spec that never reached the primary is a fals
 promotes the spec by hand or takes it out of the release. A copy that came out empty is settled by an
 empty commit with its trailer.
 
-**The version is stamped last.** `released.version` goes on the members only after the provider has the
-release, or has none to offer, so a tag with members `unstamped` is a publication still pending.
+**The publication is asked, never inferred.** On GitHub `publish` needs `gh` to show the release;
+missing or failing is `unknown`. With `newCommits`, an old one is asked about, not waited for. An
+`unpushed` tag (on the local primary's own line; others are just `otherTags`) carries the push line
+or a person's decision: no flow moves or deletes a tag. A tag
+with members `unstamped` is still pending.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
 composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members
@@ -64,11 +66,10 @@ the specs it carries, its `## Out of Scope` what stayed on the integration branc
 `specs.release.workItemType`. It holds `testCost`, `test-cost.json` and the promotion PR's `pr` and
 `merge`, and closes `done` at the end of `return`. `released` goes on the members, never on it.
 
-**The selection is closed over `dependsOn`**: a dependency still waiting enters the proposal by name.
-A probable dependency is a warning; the human decides.
+**The selection is closed over `dependsOn`**: a waiting dependency enters the proposal by name; a
+probable one is a warning. The human decides.
 
-**A failed test reopens the member.** The red consolidated test names, by `covers`, the member it
-belongs to. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
+**A failed test reopens the member.** The red test names it by `covers`. That spec goes back to `plans`, is fixed by a PR into the integration branch, which the
 window lets through, and is concluded again; `promotion-branch --resume` brings the fix, and only the
 rows covering a test of that member run again, the cost gate judging that subset anew. A fault of the
 executor or of the environment is fixed by the route that brought the executor in.

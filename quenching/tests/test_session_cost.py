@@ -85,6 +85,84 @@ class CostTests(unittest.TestCase):
         self.assertEqual(data["overBudget"], ["w1"])
         self.assertIn(("Explore", "opus"), {(g["agentType"], g["model"]) for g in data["groups"]})
 
+    def budgeted(self, **agents):
+        """A fresh scope of spec-runner agents, one request per `(input, iteration window or None)`."""
+        sub = pathlib.Path(self.tmp.name) / "budgeted" / "subagents"
+        sub.mkdir(parents=True)
+        for aid, requests in agents.items():
+            records = []
+            for n, (inp, window) in enumerate(requests):
+                line = rec(f"{aid}{n}", "opus", 1, inp=inp)
+                if window is not None:
+                    line["message"]["usage"]["iterations"] = [{"type": "message", "input_tokens": window}]
+                records.append(line)
+            write(sub / f"agent-{aid}.jsonl", records)
+            (sub / f"agent-{aid}.meta.json").write_text('{"agentType":"quenching-specs:spec-runner"}')
+        data = json.loads(run("--json", str(sub))[1])
+        return data, {a["agentId"]: a for a in data["agents"]}
+
+    def test_a_peak_above_budget_only_in_message_usage_is_not_within(self):
+        data, agents = self.budgeted(w1=[(999999, None)])
+        self.assertIsNone(data["overBudget"])
+        self.assertIn("no peak", data["overBudgetReason"])
+        self.assertIsNone(agents["w1"]["exceeded"])
+
+    def test_message_usage_within_budget_is_a_proven_upper_bound(self):
+        data, agents = self.budgeted(w1=[(90000, None), (80000, 80000)])
+        self.assertEqual((agents["w1"]["exceeded"], agents["w1"]["peakContext"], agents["w1"]["peakSource"]),
+                         (False, 90000, "usage-upper-bound"))
+        self.assertEqual(data["overBudget"], [])
+        self.assertNotIn("overBudgetUnmeasured", data)
+
+    def test_an_observed_iteration_over_budget_counts_despite_partial_coverage(self):
+        data, agents = self.budgeted(w1=[(220000, 220000), (10, None)], w2=[(999999, None)])
+        self.assertEqual((data["overBudget"], data["overBudgetUnmeasured"]), (["w1"], 1))
+        self.assertEqual((agents["w1"]["peakContext"], agents["w1"]["peakSource"]), (220000, "observed-iteration"))
+        out = run(str(pathlib.Path(self.tmp.name) / "budgeted" / "subagents"))[1]
+        self.assertIn("over budget: w1; 1 budgeted agent(s) not measured", out)
+
+    def test_a_fully_compared_scope_carries_no_new_key(self):
+        data, agents = self.budgeted(w1=[(90000, 90000)])
+        self.assertEqual(data["overBudget"], [])
+        self.assertEqual(set(data) & {"overBudgetReason", "overBudgetUnmeasured"}, set())
+        self.assertNotIn("peakSource", agents["w1"])
+
+    def test_an_unreadable_budgeted_agent_under_its_deployed_name_stays_unmeasured(self):
+        sub = pathlib.Path(self.tmp.name) / "unreadable" / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-w1.jsonl").write_bytes(json.dumps(rec("m1", "opus", 1)).encode() + b"\n\xff\n")
+        (sub / "agent-w1.meta.json").write_text('{"agentType":"quenching-spec-runner"}')
+        data = json.loads(run("--json", str(sub))[1])
+        self.assertEqual((data["agents"][0]["role"], data["agents"][0]["budget"]), ("worker", 200000))
+        self.assertIsNone(data["overBudget"])
+        self.assertIn("1 budgeted agent(s)", data["overBudgetReason"])
+
+    def test_the_declared_budgets_judge_the_peaks(self):
+        root = pathlib.Path(self.tmp.name) / "repo"
+        (root / ".agents").mkdir(parents=True)
+        (root / ".agents" / "quenching.json").write_text('{"shared":{"contextBudgets":{"worker":50000}}}')
+        previous = os.getcwd()
+        os.chdir(root)
+        self.addCleanup(os.chdir, previous)
+        data, agents = self.budgeted(w1=[(100005, 100005)])
+        self.assertEqual((agents["w1"]["budget"], data["overBudget"]), (50000, ["w1"]))
+
+    def test_usage_without_its_cache_keys_bounds_nothing(self):
+        sub = pathlib.Path(self.tmp.name) / "keys" / "subagents"
+        sub.mkdir(parents=True)
+        line = rec("m1", "opus", 1, inp=10)
+        del line["message"]["usage"]["cache_read_input_tokens"]
+        write(sub / "agent-w1.jsonl", [line])
+        (sub / "agent-w1.meta.json").write_text('{"agentType":"quenching-spec-runner"}')
+        data = json.loads(run("--json", str(sub))[1])
+        self.assertIsNone(data["agents"][0]["exceeded"])
+        self.assertIsNone(data["overBudget"])
+
+    def test_no_agent_with_a_role_budget_is_null_with_the_reason(self):
+        data = json.loads(run("--json", str(self.sub))[1])
+        self.assertIsNone(data["overBudget"])
+        self.assertIn("role budget", data["overBudgetReason"])
+
     def test_never_one_total_across_models(self):
         data = json.loads(run("--json", str(self.sub))[1])
         self.assertEqual({m["model"] for m in data["byModel"]}, {"opus", "sonnet"})

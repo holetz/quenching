@@ -46,13 +46,18 @@ WRITES = {
     ("milestone",): ["milestone", "1", "m1"],
     ("milestone-set",): ["milestone-set", "m2", "--name", "Two"],
     ("okr-set",): ["okr-set", "o2", "--name", "Two"],
+    ("okr-link",): ["okr-link", "1", "o2", "r1", "--why", "w"],
     ("project-set",): ["project-set", "p2", "--name", "Two"],
     ("service",): ["service", "1", "expedite"],
     ("due",): ["due", "1", "2026-02-01"],
     ("milestone-order",): ["milestone-order", "m1"],
-    ("effort",): ["effort", "1", "--agent", "5", "--why", "w"],
+    ("step-set",): ["step-set", "s1", "--name", "One", "--add", "1"],
+    ("place",): ["place", "--batch", '[{"spec": 1, "project": "p1"}]'],
+    ("effort",): ["effort", "1", "--agent", "5", "--why", "w", "--by", "human-in-context"],
     ("type",): ["type", "1", "incidente"],
     ("record",): ["record", "1", "priority", "--set", "complexity=low"],
+    ("note",): ["note", "1", "--subject", "risk", "a note"],
+    ("note-read",): ["note-read", "{note}"],
     ("depends",): ["depends", "1", "--add", "2"],
     ("discover",): ["discover", "1", "a finding"],
     ("task",): ["task", "1", "--check", "1.1"],
@@ -91,7 +96,7 @@ READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
-    ["milestones"], ["okrs"], ["projects"], ["rank"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
+    ["milestones"], ["okrs"], ["projects"], ["steps"], ["notes"], ["rank"], ["waiting"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]
@@ -124,6 +129,7 @@ GIT_OTHER = {
     "base": (READ, ["base"]), "inventory": (READ, ["inventory"]), "state": (READ, ["state"]),
     "hotfix-checks": (READ, ["hotfix-checks"]), "stale": (READ, ["stale"]),
     "conventions": (READ, ["conventions"]), "audit": (READ, ["audit"]),
+    "builds": (READ, ["builds"]),
     "history log": (READ, ["history", "log", "HEAD"]),
     "history show": (READ, ["history", "show", "HEAD"]),
     "history diff": (READ, ["history", "diff", "HEAD"]),
@@ -146,6 +152,7 @@ GIT_OTHER = {
     "back-merge": (CODE, ["back-merge"]),
     "release draft": (CODE, ["release", "draft", "9.9.9"]),
     "release tag": (CODE, ["release", "tag", "9.9.9"]),
+    "release push": (CODE, ["release", "push", "9.9.9"]),
     "release publish": (CODE, ["release", "publish", "9.9.9"]),
 }
 
@@ -203,6 +210,9 @@ class ReadOnlyStore(GitStoreFixture):
         self.run_cq(["claim", "acquire", "2"])
         self.run_cq(["claim", "acquire", "4"])
         self.run_cq(["promote", "4", "--to", "archive", "--outcome", "abandoned", "--force"])
+        code, said = self.run_cq(["note", "1", "--subject", "risk", "seeded"])
+        self.assertEqual(0, code, said)
+        note = json.loads(said)["note"]["id"]
         GitBackend(self.path).push()
         with mock.patch.object(git_mod, "guard_store_write", lambda text, *_: text):
             info, _ = GitBackend(self.path).read_spec(2)
@@ -236,6 +246,7 @@ class ReadOnlyStore(GitStoreFixture):
             with open(path, "w") as handle:
                 handle.write(text)
             self.files[key] = path
+        self.files["{note}"] = note
         self.files["{out}"] = os.path.join(self.tmp, "export")
         self.files["{wt}"] = os.path.join(self.tmp, "wt")
 
@@ -332,6 +343,7 @@ class ReadOnlyStore(GitStoreFixture):
                        "state": "OPEN", "headRefOid": head, "mergeStateStatus": "CLEAN",
                        "baseRefName": "main", "headRefName": "plan/1-x",
                        "isCrossRepository": False}))}
+        _sh(self.path, "push", "--quiet", "origin", "HEAD:refs/heads/plan/1-x")
         store = self.refs(store_only=True)
         with mock.patch.dict(os.environ, ENV):
             for argv in (STAMPS["worktree add"][0][:-2], STAMPS["pr create"][0][:-2],
@@ -346,7 +358,7 @@ class ReadOnlyStore(GitStoreFixture):
     def test_every_write_verb_refuses_and_no_ref_moves(self):
         before = self.refs()
         code_before = self.code_state()
-        with mock.patch.dict(os.environ, ENV):
+        with mock.patch.dict(os.environ, {**ENV, "QUENCHING_ACTOR": "ana"}):   # who `note-read` marks
             for verb, argv in WRITES.items():
                 with self.subTest(verb=" ".join(verb)):
                     code, said = self.run_cq([self.files.get(a, a) for a in argv])

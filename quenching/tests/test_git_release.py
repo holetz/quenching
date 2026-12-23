@@ -228,6 +228,13 @@ class ReleaseVerbs(unittest.TestCase):
         _run(self.repo, "checkout", "-q", "main")
         self.assertEqual(_run(self.repo, "tag", "-l"), "1.0.0\n")
 
+    def test_tag_refuses_an_entry_with_no_body_and_writes_nothing(self):
+        Path(self.repo, "CHANGELOG.md").write_text("## 1.1.0\n\n## 1.0.0\n\nFirst.\n", encoding="utf-8")
+        head = _run(self.repo, "rev-parse", "HEAD")
+        code, got = self.cq("tag", "1.1.0")
+        self.assertEqual((2, "git-release-empty-entry"), (code, got.get("code")), got)
+        self.assertEqual((head, "1.0.0\n"), (_run(self.repo, "rev-parse", "HEAD"), _run(self.repo, "tag", "-l")))
+
     def test_tag_refuses_an_existing_tag(self):
         Path(self.repo, "CHANGELOG.md").write_text("## 1.0.0\n\nFirst.\n", encoding="utf-8")
         _run(self.repo, "commit", "-qam", "x")

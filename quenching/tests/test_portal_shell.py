@@ -7,6 +7,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -84,11 +85,157 @@ class Page(unittest.TestCase):
                                                      *(SHELL / "screens" / "portfolio").glob("*.js")])
         self.assertIn('const BASE = "/api/panels/portfolio"', text)
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
-        for view in ('"portfolio"', '"gantt"', '"marcos"'):
+        for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
+        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
+
+    def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
+        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/revisao"', screen)
+        self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
+        for write in ('"read"', '"message"', '"place"'):
+            self.assertIn(f"writeNote({write}", screen + kit)
+        # only a button marks: two in all (one note, the shown ones), none in an effect
+        self.assertEqual(2, (screen + kit).count('writeNote("read"'))
+        self.assertIn("ids: shown.map((n) => n.id)", screen)
+        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+            self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
+        self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
+
+    def test_the_shell_says_what_is_only_in_this_clone_and_offers_to_send_it(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertIn("data.unsent", shell)
+        self.assertIn('api("/api/send", { method: "POST"', shell)
+        self.assertIn("Escritas só neste clone", shell)
+
+    def test_marking_the_shown_notes_leaves_the_focus_on_the_result(self):
+        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
+        self.assertIn("result.current.focus()", screen)
+        self.assertIn('tabindex="-1" ref=${result}', screen)
+
+    def test_the_refusals_of_the_verbs_read_in_portuguese_by_code(self):
+        kit = (SHELL / "js" / "kit.js").read_text("utf-8")
+        for code in ("sp-email-in-text", "sp-store-secret", "sp-role-forbidden", "sp-unknown-milestone"):
+            self.assertIn(f'"{code}":', kit)
+        self.assertIn("refusalText(data && data.code, data && (data.message || data.error))", kit)
+
+    def test_a_question_listed_in_decidir_is_answered_not_turned_into_a_discovery(self):
+        screen = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
+        row = screen.split("const row = (d, item, group)")[1].split("return html`<${Page}")[0]
+        self.assertIn('item.note ? "Nota" : "Descoberta"', row)
+        self.assertIn("wait=${item}", row)
+
+    def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
+        text = (SHELL / "screens" / "okrs.js").read_text("utf-8")
+        self.assertIn('const BASE = "/api/panels/okrs"', text)
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"okrs"})
+        for write in ('"objective"', '"result"', '"contribution"'):
+            self.assertIn(f"run({write}", text)
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn("repeating-linear-gradient", re.search(r"^\.okr-estimated \{([^}]*)\}", sheet, re.M).group(1))
+        self.assertIn("export function FormDialog", (SHELL / "js" / "kit.js").read_text("utf-8"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_numbers_are_pt_br_and_a_missing_bar_says_its_true_reason(self):
+        script = (SHELL / "js" / "numbers.js").read_text("utf-8") + """
+        const out = {
+          parsed: ["1.000", "1.500", "1.500,25", "1,5", "-0,5", "1000", "1.5", "1.00", "1,5,0", "abc", ""].map(parseNumber),
+          shown: [0.5, 1.5, 1000, 1234567.89, -2.5, 1e15, 1e-7].map(formatNumber),
+          hints: ["1.500", "1,5", "1.5", ""].map(understood),
+          why: [{combine: "sum"}, {combine: "latest", target: 5}, {combine: "latest", target: 5, baseline: 5},
+                {combine: "sum", target: 0}].map(whyNoBar),
+        };
+        console.log(JSON.stringify(out));"""
+        run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                             encoding="utf-8", check=True)
+        out = json.loads(run.stdout)
+        self.assertEqual([1000, 1500, 1500.25, 1.5, -0.5, 1000, None, None, None, None, None], out["parsed"])
+        self.assertEqual(["0,5", "1,5", "1000", "1234567,89", "-2,5", "1000000000000000", "0,0000001"], out["shown"])
+        self.assertEqual(["entendido como 1500", "entendido como 1,5"], [h["text"] for h in out["hints"][:2]])
+        self.assertEqual([False, False, True], [h["invalid"] for h in out["hints"][:3]])
+        self.assertIsNone(out["hints"][3])
+        self.assertEqual(["falta a meta", "falta a linha de base", "a meta é igual à linha de base",
+                          "a meta é zero e não há linha de base"], out["why"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_effort_card_shows_no_basis_as_such_and_compares_only_with_the_range_of_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for source in OWN_JS + [SHELL / "vendor" / "htm-preact-standalone.module.js"]:
+                target = pathlib.Path(tmp, source.relative_to(SHELL)).with_suffix(".mjs")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
+                                         source.read_text("utf-8")), "utf-8")
+            script = """
+            const { effortSides } = await import(%s);
+            const none = { minutes: null, origin: null };
+            const human = { decide: null, review: null, act: null, total: null, origin: null };
+            const range = { p50: 30, p85: 50, samples: 12, method: "median", warnings: [] };
+            const ceiling = { decide: 15, review: 15, act: 0, total: 30, origin: "default" };
+            const ask = (data, dropped) => effortSides(data, dropped);
+            console.log(JSON.stringify([
+              ask({ effort: { agent: none, human }, concluded: null }),
+              ask({ effort: { agent: { minutes: 300, origin: "history", ...range, p50: 300, p85: 400 }, human },
+                    concluded: { measured: 60, times: 2, before: { ...range, asOf: "2026-03-01" } } }),
+              ask({ effort: { agent: none, human }, concluded: { measured: 60, times: null,
+                    before: { p50: null, asOf: "2026-03-01" } } }),
+              ask({ effort: { agent: { minutes: 9, origin: "history", ...range }, human }, concluded: null }, true),
+              ask({ effort: { agent: { minutes: 40, origin: "human", by: "ana", why: "seen", date: "2026-02-02" }, human },
+                    names: { ana: "Ana" }, concluded: null }),
+              ask({ effort: { agent: none, human: ceiling }, concluded: null }),
+              ask({ effort: { agent: none, human: ceiling }, concluded: null }, true),
+            ]));""" % json.dumps(pathlib.Path(tmp, "screens", "tarefas", "detail.mjs").as_uri())
+            run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                                 encoding="utf-8", check=True)
+        empty, compared, unbased, dropped, pinned, ceiling, gone = json.loads(run.stdout)
+        self.assertEqual((None, None), (empty["agent"]["minutes"], empty["human"]["minutes"]))
+        said = " ".join(compared["agent"]["lines"])
+        self.assertEqual((60, "medido"), (compared["agent"]["minutes"], compared["agent"]["kind"]))
+        self.assertIn("p50 30 · p85 50", said)
+        self.assertIn("2x", said)
+        self.assertNotIn("300", said)     # today's range knows the result
+        self.assertIn("não tinha base", " ".join(unbased["agent"]["lines"]))
+        self.assertIsNone(dropped["agent"]["minutes"])
+        self.assertIn("por Ana", " ".join(pinned["agent"]["lines"]))
+        self.assertIn(": seen", " ".join(pinned["agent"]["lines"]))
+        said = " ".join(ceiling["human"]["lines"])
+        self.assertEqual((30, "teto automático"), (ceiling["human"]["minutes"], ceiling["human"]["kind"]))
+        self.assertIn("ninguém informou", said)
+        for claim in ("fixado", "estimado", "registrado"):
+            self.assertNotIn(claim, said)
+        self.assertIsNone(gone["human"]["minutes"])
+
+    def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
+        screens = SHELL / "screens"
+        for name, read in (("tarefas/detail.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
+                           ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
+            self.assertIn(read, (screens / name).read_text("utf-8"), name)
+        for source in OWN_JS:
+            self.assertIsNone(re.search(r"agent\.minutes\s*\+|human\.(minutes|total)\s*\+", source.read_text("utf-8")),
+                              source.name)
+
+    def test_the_waiting_view_is_split_by_person_with_the_minutes_of_attention(self):
+        detail = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
+        for said in ('title="Esperando"', "d.people ? d.groups.map", "atenção: ${minutesText(item.minutes)}"):
+            self.assertIn(said, detail)
+
+    def test_an_address_names_one_milestone(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertIn('item: parts[2] || ""', shell)
+        self.assertIn('"#/portfolio/marcos/"', (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
+
+    def test_the_board_opens_on_the_queue_and_keeps_the_choice(self):
+        board = (SHELL / "screens" / "tarefas.js").read_text("utf-8")
+        self.assertIn('["fila", "Fila"], ["step", "Etapa"]', board)
+        self.assertIn('return GROUPS.some(([id]) => id === found) ? found : "fila";', board)
+        self.assertIn('const GROUP_KEY = "portal-board-group";', board)
+
+    def test_a_scroll_box_contains_the_hidden_labels_of_its_cells(self):
+        """A `.sr-only` is absolute: with no positioned scroll box it widens the whole page on a narrow screen."""
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn("position: relative", re.search(r"^\.scroll-x \{([^}]*)\}", sheet, re.M).group(1))
 
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}

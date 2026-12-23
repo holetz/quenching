@@ -210,7 +210,7 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-git conflict-resolve` | Finishes a merge or rebase already stopped on a conflict: reads each side's intention in the sources, resolves hunk by hunk keeping both, runs the target's gate, and ends the operation — stopping uncommitted when the gate fails because of the resolution. |
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
-| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. |
+| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and deletes only the paths the human confirms. |
 | `/quenching-git release` | Conducts one release by stages the configuration turns on: selects the specs, tests them behind a cost gate and the release window, promotes them by PR, publishes the `## X.Y.Z` changelog entry, the annotated tag and the provider's release (a GitHub Release, or on Azure DevOps the tag and its link), and returns the primary to the integration branch. `cq git release status` says where it stands, so any session resumes it. The merge into the primary asks for its own declaration. Runs only when named. |
 | `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
@@ -337,7 +337,7 @@ With `QUENCHING_SPECS_SYNC=1` and the `azure-boards` backend, every read is answ
 | `/quenching-specs autopilot` | **Typed only.** The invocation is the human's delegation for an unattended run: rounds of health, queue (each loose spec proves relevance or is abandoned with evidence), the `/quenching-specs improve` map decided by the conductor as delegated owner, an epic with the dated autonomy policy in its `## Design`, the `spec-orchestrator` with `autonomous`, a read-only correctness review per epic, whose reproduced findings become next-round specs, then the gate. Never forces a decision that widens a grant or an executing surface — those go to a human epic. Runs ONE round by default; `--until-dry` or `--until` repeat rounds (a resumable round record, the next round in a fresh context) until the deadline or a whole round produces no spec with evidence and consequence, and `--max-launches` (provisional 40) caps the launches of the whole tree. |
 | `/quenching-specs triage` | Ranks the whole front in ONE confirmed table, writing `priority: {level, criticality, complexity, date}` per spec and nothing else — merging, never clobbering a human's ranking. |
 | `/quenching-specs po` | The digital PO agent: opens on the `specs_read(verb="context")` snapshot and runs one playbook — critical demands (class of service, cost of delay, expedite WIP, duplicates), deadlines (the Monte Carlo `forecast` p85 as the proposed due, percentiles in plain words, `insufficient-history` said as such), preparation (epic splits, scope per team and person, the next items of the ranking made ready to build), the weekly review, or a chat — and shows every write as ONE proposal table with its evidence and role. Writes only what the human approved; never `priority` (triage's) or `approved` (develop's), never an invented override. |
-| `/quenching-specs board` | Human-only. Starts `cq portal serve` in the background and prints the URL: the project portal (board by derived stage with rank moves, spec detail, epics with waves, Decidir, portfolio and Gantt, capture, note and approve as `by: human`) over the same backend as the CLI. Loopback only, per-run token, `Host`/`Origin` checks, `--read-only` disables writes on the server. |
+| `/quenching-specs board` | Human-only. Starts `cq portal serve` in the background and prints the URL: the project portal (board by derived stage with rank moves, spec detail, epics with waves, Esperando, portfolio and Gantt, capture, note) over the same backend as the CLI. An agent-opened one never approves: the person opens their own. `--read-only` disables writes on the server. |
 
 ### The quenching MCP server — the CLI catalog and references
 
@@ -409,8 +409,9 @@ One human decision, asked once: `approved` is the only gated write. The server a
 through the client (MCP `elicitation/create`) and runs the verb only on an accept — no argument
 confirms anything, a client without the `elicitation` capability gets
 `mcp-confirmation-unavailable`, a decline or cancel gets `mcp-confirmation-refused`, and nothing
-changes. `approved` takes no fields: the server writes `date` and `by=human` after the accept, and
-only on a spec that met the ready gate (`mcp-not-ready` otherwise, before the question). `by=human-in-context`
+changes. The server writes `approved`'s `date` and `by=human` after the accept (`fields` may only
+repeat `by` or today's `date`), and only on a spec that met the ready gate (`mcp-not-ready`
+otherwise, before the question). `by=human-in-context`
 is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
 it writes without asking, so the same go is never asked twice, still only on a ready spec.
 
@@ -680,6 +681,7 @@ them, and `cq deploy --target <repo> --check` reports drift in between.
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and
+`cq git release push <version>` sends the primary branch and the tag together, and
 `cq git release publish <version>` turns the pushed tag into the GitHub Release. See
 [`ci-cd/versioning-release.md`](../docs/standards/ci-cd/versioning-release.md) for the release
 contract.

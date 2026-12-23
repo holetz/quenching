@@ -166,3 +166,7 @@ class TestContextDistribution(unittest.TestCase):
         cost = instrument.resumptions([earlier, later])
         assert cost["status"] == "not-measured"
         assert cost["pairs"] == []
+
+
+if __name__ == "__main__":
+    unittest.main()

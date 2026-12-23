@@ -51,6 +51,31 @@ def shell_line(argv) -> str:
                     for word in map(str, argv))
 
 
+def flag_value(flag: str, value: object) -> list[str]:
+    """`flag value` as argv; a value that starts with `-` is glued on, or it reads as an option."""
+    return [f"{flag}={value}"] if str(value).startswith("-") else [flag, str(value)]
+
+
+def caller_root() -> dict:
+    """`{"root": …}` of the MCP call being answered, or `{}`. Read off the server only when one
+    is loaded, so a CLI run imports nothing for it."""
+    server = sys.modules.get("quenching.mcp.server")
+    root = server.CALLER_ROOT.get() if server else None
+    return {"root": root} if root else {}
+
+
+def root_arg() -> str:
+    """`, root="…"` for a suggested call written by hand, or ""; never shortened."""
+    return "".join(f", {k}={json.dumps(v, ensure_ascii=False)}" for k, v in caller_root().items())
+
+
+def mcp_call(tool: str, **args: object) -> str:
+    """`tool(name=value, …)` as a suggested MCP call: every value is a JSON literal."""
+    args = {**args, **caller_root()} if "root" not in args else args
+    said = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
+    return f"{tool}({said})"
+
+
 def printable(name: str) -> str:
     """`name` on one line: a file name with a line break would print as a line of its own."""
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)

@@ -79,6 +79,21 @@ class AcquireWithDependencies(SlotRepo):
                          {"allowed": True, "reason": "human cut it on purpose",
                           "dependencies": [{"id": "5", "phase": "plans"}]})
 
+    def test_a_step_that_appears_later_does_not_refuse_the_slot_the_branch_holds(self):
+        step = {"id": "s", "name": "n", "owner": None, "due": None, "state": "open"}
+        with mock.patch.object(slots, "open_steps", return_value=[]):
+            first = self.acquire([])[1]
+        with mock.patch.object(slots, "open_steps", return_value=[step]):
+            code, out = self.acquire([])
+        self.assertEqual((0, first["path"]), (code, out.get("path")), out)
+
+    def test_a_step_refuses_a_new_slot_and_the_message_takes_a_result(self):
+        step = {"id": "s", "name": "n", "owner": None, "due": None, "state": "open"}
+        with mock.patch.object(slots, "open_steps", return_value=[step]):
+            code, out = self.acquire([])
+        self.assertEqual((2, "git-worktree-open-steps"), (code, out["code"]), out)
+        self.assertIn('--done "<result>"', out["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

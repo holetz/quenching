@@ -22,6 +22,7 @@ import re
 from typing import Callable
 from urllib.parse import quote
 
+from quenching.common.output import shell_line
 from quenching.common.remote import azure_target, without_credentials
 from quenching.git.azure_pull import AZURE_DEVOPS_RESOURCE, BUILD_POLICY
 
@@ -170,9 +171,10 @@ def describe(verdict: dict, remote_url: str, branch: str) -> tuple[str, str | No
     effect = "an auto-complete PR can merge with no build"
     if state == "absent":
         text = f"no build policy applies to {branch}: its PRs are not validated, and {effect}"
-        remedy = ("create one: az repos policy build create "
-                  f"--org={org} --project=\"{project}\" --repository-id={verdict['repositoryId']} "
-                  f"--branch={branch} --build-definition-id=<pipeline-id> "
+        create = shell_line(["az", "repos", "policy", "build", "create", f"--org={org}",
+                             f"--project={project}",
+                             f"--repository-id={verdict['repositoryId']}", f"--branch={branch}"])
+        remedy = (f"create one: {create} --build-definition-id=<pipeline-id> "
                   "--display-name=\"PR validation\" --blocking=true --enabled=true "
                   "--manual-queue-only=false --queue-on-source-update-only=true --valid-duration=0")
     else:

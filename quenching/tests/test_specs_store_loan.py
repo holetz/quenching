@@ -174,6 +174,10 @@ class ReadCache(Signed):
         self.assertEqual(first, second)
         self.assertEqual(self.main.call_count, 1)
 
+    def test_the_objectives_read_is_kept_too(self):
+        first, second = (store_loan.verb(self.root, ["okrs"]) for _ in range(2))
+        self.assertEqual((first, 1), (second, self.main.call_count))
+
     def test_a_write_a_new_reservation_or_another_day_run_it_again(self):
         self._read()
         store_loan.verb(self.root, ["section", self.ids[0], "Proposal", "--write"], stdin="x\n")
@@ -197,6 +201,18 @@ class ReadCache(Signed):
         self._read()
         self._read()
         self.assertEqual(self.main.call_count, 2)
+
+
+class EffortCache(Signed):
+    def test_a_read_of_the_effort_is_kept_and_a_write_of_it_never(self):
+        read = ["effort", self.ids[0]]
+        write = [*read, "--agent=5", "--why=seen"]
+        with mock.patch.object(store_loan, "_signature", return_value=("same",)) as signed:
+            store_loan.verb(self.root, write)
+            store_loan.verb(self.root, write)
+            self.assertEqual(signed.call_count, 0)
+            store_loan.verb(self.root, read)
+            self.assertEqual(signed.call_count, 1)
 
 
 class SlowRemote(Signed):

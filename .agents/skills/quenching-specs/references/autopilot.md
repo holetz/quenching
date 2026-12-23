@@ -141,23 +141,23 @@ it is still relevant against the current code and the `shared.guidance.autopilot
 - `superseded` or `stale` → record the evidence in `## Outcome`
   (`specs_write(verb="section_write", spec=<id>, heading="Outcome", body=<body>)`) and `specs_write(verb="promote", spec=<id>, outcome="abandoned")`; a round epic left with no open member is closed;
 - it needs the human (the forced-decisions list) → into the human composite, every such spec in one `specs_write(verb="link_add", epic=<human-composite>, members=[{"spec": <id>}, …])`;
-- its `claim` is `live` and not `mine` → another machine is building it: it stays out of this
-  round's queue and is named in the report with the holder (`take` is the human's);
-  an expired or terminal lease leaves it in;
+- its `claim` is `live` and not `mine`, or a `step` of `specs_read(verb="waiting")` names it or its
+  composite and no `claim` of it is `live` and `mine` (that build goes on) → it stays out of this
+  round's queue, named in the report with the holder (`take` is the human's) or the step's owner; an
+  expired or terminal lease leaves it in;
 - otherwise it joins this round's queue.
 
 **A scoped run** (a declared epic or `milestone:<id>` in `$ARGUMENTS`) queues only the `order` of
 `specs_read(verb="next", epic=<id>|milestone=<id>, autonomous=true)`, in that order; its `leftOut`
 rows go to the final report with their reason, and the map of step 3 is skipped.
 
-**Open epics.** A declared epic (`level: epic`) is never closed by this flow: it stays open for new
-items. For each open epic, `specs_read(verb="epic_progress", epic=<id>)` decides:
+**Open epics.** For each open epic, declared (`level: epic`) or not, `specs_read(verb="epic_progress", epic=<id>)` decides:
 
-- every member terminal (`done` or `dropped`) → close an epic that declares no level: `## Outcome` with the progress read, then `specs_write(verb="promote", spec=<epic>, outcome="done")` when any member is `done`, `outcome="abandoned"` when all are `dropped`;
+- `progress` `done` = `total` → close it: `## Outcome` listing the members, then `specs_write(verb="promote", spec=<epic>, outcome="done")`, or `outcome="abandoned"` when `total` is 0; a declared epic with no member is never closed;
 - a "decide with the human" epic with an open member → stays open, its members are not queued;
 - otherwise its open members join the queue **through the epic**: the epic keeps its waves and steps 4–5 reuse it as is.
 
-**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every undeclared epic with only terminal members is closed.
+**Done when:** every loose spec and every open member of an open epic (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human epic, and every complete epic with members is closed.
 
 ### 3. Map
 When the queue is short (fewer than three specs): run the mapping of
@@ -205,6 +205,7 @@ A reused queue epic follows the same two modes below.
 of the spec-orchestrator's protocol — steps 3 (delegation briefs), 4
 (acceptance on a spec-verifier PASS, one `autonomous` runner spawn per member that develops, executes and concludes, the spec-verifier once before the publish, publish after the PASS,
 one re-spawn) and 5 (retry, idempotency) of `agents/spec-orchestrator.md`.
+A `GATE: ci` claim left `inconclusive` takes one more spec-verifier run at most, then `blocked` with `needs-human: nenhuma prova do gate`.
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return

@@ -24,10 +24,15 @@ from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, revise, valid_id
 from quenching.specs.iterations import (_day, declared_milestones, done_when, milestone_state,
                                         spec_plan, unread_milestone)
+from quenching.specs.members import fetching_off
+from quenching.specs.okrs import printable
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
+from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.parse.tasks import malformed_field, spec_progress
+from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
-from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
+from quenching.specs.parse.fields import (has_email, scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 
 
@@ -75,7 +80,7 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     cfg = load_config(root)
     current = declared_milestones(info["frontmatter"])
-    clear = getattr(args, "clear", False)
+    clear, absent = getattr(args, "clear", False), []
     added, removed = _ids(getattr(args, "add", None)), _ids(getattr(args, "remove", None))
     if (args.value is not None and (clear or added or removed)) or (clear and (added or removed)):
         return _refuse(args, out, "sp-scope-conflict",
@@ -99,6 +104,10 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
                                                        f"got {bad or 'nothing'}")
         added = wanted
     else:
+        absent = [m for m in removed if m not in current]
+        if absent and len(absent) == len(removed):
+            return _refuse(args, out, "sp-not-linked", f"spec {info['id']} holds no milestone "
+                           f"`{printable(', '.join(absent))}`: nothing was written", given=absent)
         wanted = [] if clear else [m for m in current if m not in removed]
         wanted += [m for m in added if m not in wanted]
     known = {m["id"] for m in cfg.get("milestones") or []}
@@ -115,10 +124,132 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
             backend.write_spec(info, text)
     previous = current[0] if current else None
     obj = {"ok": True, "id": info["id"], "milestone": wanted[0] if wanted else None,
-           "milestones": wanted, "previous": previous, "previousMilestones": current}
+           "milestones": wanted, "previous": previous, "previousMilestones": current,
+           **({"notListed": absent} if absent else {})}
+    newly = [m for m in wanted if m not in current]
+    hint = note_hint(backend, cfg, root, info["id"], {"milestones": newly}) if newly else {}
+    obj.update(hint)
     shown = ", ".join(wanted) if wanted else "cleared"
+    if absent:
+        shown += f"  (not listed: {printable(', '.join(absent))})"
     out.emit(args.json, obj, f"{info['id']} — milestone: {shown}"
-             + (f"  (was {', '.join(current)})" if current and current != wanted else ""))
+             + (f"  (was {', '.join(current)})" if current and current != wanted else "")
+             + hint_line(hint))
+    return 0
+
+
+def _batch_rows(raw: str) -> tuple[list[dict] | None, str | None]:
+    """`(rows, problem)` of `--batch`: each row `{spec, milestones, project}`, one per spec."""
+    try:
+        loaded = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, "`--batch` is no JSON"
+    if not isinstance(loaded, list) or not loaded:
+        return None, "`--batch` is a list of at least one row"
+    rows, seen = [], set()
+    for row in loaded:
+        if not isinstance(row, dict):
+            return None, "each row is an object"
+        ident = str(row.get("spec", "")).strip().removeprefix("#")
+        if not (ident.isascii() and ident.isdigit()):
+            return None, f"`spec` is a spec id, not `{printable(ident)}`"
+        extra = sorted(set(row) - {"spec", "milestones", "project"})
+        if extra:
+            return None, f"spec {ident}: `{printable(', '.join(extra))}` is no key of a row"
+        wanted, project = row.get("milestones"), row.get("project")
+        wanted = [wanted] if isinstance(wanted, str) else [] if wanted is None else wanted
+        if not (isinstance(wanted, list) and all(isinstance(m, str) for m in wanted)
+                and isinstance(project, (str, type(None)))):
+            return None, f"spec {ident}: `milestones` is a list of ids and `project` one id"
+        wanted, project = _ids(wanted), (project or "").strip() or None
+        if not (wanted or project):
+            return None, f"spec {ident}: a row takes a milestone, a project or both"
+        if int(ident) in seen:
+            return None, f"spec {ident} has two rows"
+        seen.add(int(ident))
+        rows.append({"spec": int(ident), "milestones": wanted, "project": project})
+    return rows, None
+
+
+def _with_milestones(added: list[str]):
+    """The edit of one document: `added` after the milestones it holds, as `milestone` writes."""
+    def edit(text: str) -> str:
+        current = declared_milestones(parse_frontmatter(text))
+        wanted = current + [m for m in added if m not in current]
+        if wanted == current:
+            return text
+        text = strip_frontmatter_keys(text, ("milestone", "milestones"))
+        return set_frontmatter_key(text, "milestones", f"[{', '.join(wanted)}]")
+    return edit
+
+
+def cmd_place(args, root: str, out: Emitter) -> int:
+    """Link several specs to milestones and projects in ONE commit. Every row is checked before
+    anything is written, and one that cannot be placed refuses the whole batch by its spec."""
+    from quenching.specs.commands.projects import composite_ids, find_project, project_change
+    args.field = "milestone"
+    rows, problem = _batch_rows(args.batch)
+    if problem:
+        return _refuse(args, out, "sp-place-invalid", f"{problem}; nothing was written")
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    fetch_first(backend)    # judge the rows against what the remote holds, not this clone's view
+    cfg = load_config(root)
+    if not hasattr(backend, "write_batch"):
+        return _refuse(args, out, "sp-place-unsupported", "only the git store writes a batch in "
+                       f"one commit; `{backend.name}` cannot, and nothing was written")
+    held = {int(s["id"]): s["phase"] for s in backend.list_specs(None)}
+    known = {m["id"] for m in cfg["milestones"]}
+    projects: dict[str, list[str]] = {}
+    for row in rows:
+        ident = row["spec"]
+        if ident not in held:
+            return _refuse(args, out, "sp-not-found",
+                           f"spec {ident} is not in this store; nothing was written", spec=ident)
+        if held[ident] != "plans":
+            return _refuse(args, out, "sp-place-closed",
+                           f"spec {ident} is closed; nothing was written", spec=ident)
+        for milestone in row["milestones"]:
+            if milestone not in known:
+                refusal = unknown("milestone", milestone, cfg)
+                return _refuse(args, out, refusal["code"], f"spec {ident}: {refusal['message']}",
+                               spec=ident, given=milestone, known=refusal["known"])
+        if row["project"]:
+            projects.setdefault(row["project"], []).append(str(ident))
+    for project, specs in projects.items():
+        _, refusal = find_project(backend, cfg, project)
+        if refusal:
+            return _refuse(args, out, refusal["code"],
+                           f"spec {specs[0]}: {refusal['message']}", spec=int(specs[0]),
+                           given=project)
+    def declared(specs: dict, held: set[str]) -> None:
+        # Runs on every attempt: another clone may have removed a milestone meanwhile.
+        listed = specs.get("milestones")
+        listed = cfg["fileDeclared"].get("milestones") if listed is None else listed
+        now = held | {str(e.get("id", "")).strip()
+                      for e in (listed if isinstance(listed, list) else []) if isinstance(e, dict)}
+        for row in rows:
+            for milestone in row["milestones"]:
+                if milestone not in now:
+                    left = {**cfg, "milestones": [m for m in cfg["milestones"] if m["id"] in now]}
+                    refusal = unknown("milestone", milestone, left)
+                    raise BackendRefusal({**refusal, "exit": 2, "spec": row["spec"],
+                                          "message": f"spec {row['spec']}: {refusal['message']}; "
+                                                     "nothing was written"})
+
+    at = activity.stamp(activity.now_utc())
+    changes = {project: project_change(
+        backend, cfg, project, {}, given={}, asked={"add": specs},
+        composites=composite_ids(backend, specs), why=None, at=at, create=False)
+        for project, specs in projects.items()}
+    backend.write_batch({r["spec"]: _with_milestones(r["milestones"]) for r in rows}, changes,
+                        f"place {' '.join(str(r['spec']) for r in rows)}", check=declared)
+    out.emit(args.json, {"ok": True, "count": len(rows), "placed": rows},
+             "\n".join([f"placed {len(rows)} spec(s):"]
+                       + [f"  {r['spec']} → " + ", ".join(
+                           [*r["milestones"], *([f"project {r['project']}"] if r["project"]
+                                                else [])]) for r in rows]))
     return 0
 
 
@@ -149,11 +280,15 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
                              str(r["id"]).isdigit() else 0, str(r["id"])))
     stories = [r for r in rows if r["story"]]
     missing = [r for r in stories if not r["done"]]
+    from quenching.specs.commands.effort import scope_effort     # deferred: `status` imports here
+    total, minutes = scope_effort(backend, infos, [str(r["id"]) for r in stories])
+    for r in stories:
+        r["effort"] = {k: minutes[str(r["id"])][k] for k in ("agent", "human")}
     totals = {"total": len(stories), "done": len(stories) - len(missing),
               "remaining": len(missing), "blocked": sum(1 for r in missing if r["blocked"])}
     keys = ("id", "title", "stage", "via", "because", "otherMilestones", "blocked")
     held = index.impediments(milestone) if milestone else {}
-    view = {"count": len(rows), "specs": rows, "totals": totals,
+    view = {"count": len(rows), "specs": rows, "totals": totals, "effort": total,
             "missing": [{k: r[k] for k in keys} for r in missing]}
     if milestone:
         view["impediments"] = [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
@@ -163,6 +298,21 @@ def scope_view(backend, root: str, cfg: dict, infos: dict, index, scope: dict,
     return view
 
 
+def scope_steps(backend, scope, milestones, projects=()) -> dict:
+    """`{steps: [...]}`, or `{}`: the human steps of a milestone or a project (`steps.of_scope`),
+    with the specs, milestones and projects each one holds."""
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    held = read("step")[0] if read else []
+    if not held:
+        return {}
+    from quenching.specs import steps
+    from quenching.specs.projects import links
+    found = [{**steps.brief(i), **{k: links(i, k) for k in steps.LINKS if links(i, k)}}
+             for i in steps.of_scope(held, scope, milestones, projects)]
+    found.sort(key=lambda r: (r["state"] not in steps.HOLDING, r["due"] or "9999", r["id"]))
+    return {"steps": found} if found else {}
+
+
 def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
     """`(view, None)` of one milestone's scope, or `(None, exit)`."""
     backend, err = open_backend(root)
@@ -170,7 +320,9 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
         return None, out.emit_err(as_json, err)
     infos = read_infos(backend)
     index = ScopeIndex(infos, cfg)
-    return scope_view(backend, root, cfg, infos, index, index.of(ident), ident), None
+    scope = index.of(ident)
+    return {**scope_view(backend, root, cfg, infos, index, scope, ident),
+            **scope_steps(backend, scope, [ident])}, None
 
 
 def _emit_json(obj: dict, kind: str, args) -> int:
@@ -203,6 +355,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
         if view["specs"]:
             print(f"  stories: {totals['total']} · done {totals['done']} · missing "
                   f"{totals['remaining']} · blocked {totals['blocked']}")
+        if view["specs"]:
+            from quenching.specs.effort import totals_text
+            print(totals_text(view["effort"]))
         for r in view["specs"]:
             why = r["via"] + (f" of {r['because']}" if r["because"] else "")
             print(f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
@@ -215,6 +370,9 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
             print(f"  impeded by {r['id']} ({r['why']}"
                   + (f", awaited by {', '.join(r['waiting'])}" if r["waiting"] else "") + ")"
                   + (f" · also {', '.join(r['otherMilestones'])}" if r["otherMilestones"] else ""))
+        for row in view.get("steps", ()):
+            print(f"  step {row['id']} [{row['state']}] {row['name']}  owner: {row['owner'] or '—'}"
+                  f"  due: {row['due'] or '—'}")
         if view["unresolved"]:
             print(f"  not in the store: {', '.join(view['unresolved'])}")
         if not view["specs"]:
@@ -247,7 +405,6 @@ def cmd_milestones(args, root: str, out: Emitter) -> int:
 
 
 _SET_FLAGS = ("name", "due", "owner", "done_when", "delivered", "motive", "text")
-_EMAIL = r"[^\s@<>]+@[^\s@<>]+\."
 
 
 def cmd_milestone_set(args, root: str, out: Emitter) -> int:
@@ -271,6 +428,19 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     if why and not given:
         return _refuse(args, out, "sp-scope-conflict",
                        "--why explains a change: give the field that changes")
+    expected = getattr(args, "expect_due", None)
+    if expected is not None and expected.strip() and not _day(expected.strip()):
+        return _refuse(args, out, "sp-bad-due", f"`--expect-due` takes a real YYYY-MM-DD date or "
+                       f"nothing, not '{expected}'", given=expected)
+    if expected is not None and not given and not remove:
+        return _refuse(args, out, "sp-scope-conflict",
+                       "--expect-due guards a write: give the field that changes")
+
+    def expect(found: dict | None) -> None:
+        """Refuses when the milestone no longer holds the date the writer saw (`--expect-due`)."""
+        held_due = str(_day(str((found or {}).get("due") or "")) or "")  # what a reader shows
+        if expected is not None and held_due != expected.strip():
+            raise _changed(f"the date of `{ident}` is `{held_due or 'none'}`, not `{expected or 'none'}`")
     if not given and not remove:
         if held is None:
             refusal = unknown("milestone", ident, cfg)
@@ -299,7 +469,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             continue
         value = given[key].strip()
         prose = key in ("motive", "text")
-        if (not prose and scalar_break(value)) or re.search(_EMAIL, value):
+        if (not prose and scalar_break(value)) or has_email(value):
             return _refuse(args, out, "sp-bad-scalar", f"`--{key}` takes "
                            + ("text" if prose else "one line") + " with no e-mail")
         if value and key in ("due", "delivered") and not _day(value):
@@ -313,11 +483,13 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                                f"`{value}` is no person of `specs.people`", given=value)
             value = person
         changes[key] = value or None
-    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+    if why and (scalar_break(why) or has_email(why)):
         return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
+    if expected is not None:    # a write that changes nothing is never pushed, so never re-read
+        fetch_first(backend)
     writes = type(backend).update_element is not SpecBackend.update_element if element \
         else hasattr(backend, "update_config")
     if not writes:
@@ -351,13 +523,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def write(current: dict | None, specs: dict):
             # Runs again over a newer view after a lost push: everything is read from it.
             listed = specs.get("milestones")
+            if listed is None:
+                listed = cfg["fileDeclared"].get("milestones")
             problem = declared_problem("milestones", listed)
-            if listed is None:     # the list in effect; no list at all is in the planIssues
-                listed = cfg["declaredMilestones"]
-                problem = declared_problem("milestones", listed) if listed else next(
-                    ("`specs.milestones` of the repository file is not a list of objects: it "
-                     "was left as it is" for i in cfg["planIssues"]
-                     if i["code"] == "sp-milestone-malformed"), None)
             said.pop("declared", None)
             if problem:
                 said["declared"] = problem
@@ -366,7 +534,10 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             entry = dropped[0] if dropped else None
             without = None if entry is None else \
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
+            expect(current if current is not None else entry)
             if remove:
+                if current is None and entry is None:
+                    raise _gone(ident, cfg)
                 return None, without
             said.pop("discarded", None)        # this runs again after a lost push
             before, item, replaced, listed_as = _element_edit(
@@ -386,7 +557,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
         def apply(specs: dict) -> dict:
             # A list the branch does not hold yet is seeded from the one in effect, never emptied.
             listed = specs.get("milestones")
-            listed = cfg["declaredMilestones"] if listed is None else listed
+            if listed is None:
+                listed = cfg["fileDeclared"].get("milestones")
+                listed = [] if listed is None else listed
             if not isinstance(listed, list):
                 raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed", "exit": 2,
                                       "message": declared_problem("milestones", listed)})
@@ -394,28 +567,75 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             for entry in listed:
                 if not _is_entry(entry, ident):
                     entries.append(entry)
-                elif not remove:
+                    continue
+                expect(entry)
+                if not remove:
                     new = edited(entry)
                     said["replaced"] = {k: entry[k] for k, v in new.items()
                                         if entry.get(k) not in (None, v)}
                     entries.append({k: v for k, v in {**entry, **new}.items() if v is not None})
+            if not any(_is_entry(e, ident) for e in listed):
+                raise _gone(ident, cfg)
             return {**specs, "milestones": entries}
 
         backend.update_config(apply)
     if remove:
+        linked, unread = _projects_linking(backend, root, ident)
+        asked = _open_questions(backend, "milestone", ident)
         out.emit(args.json, {"ok": True, "removed": ident,
-                             **({"declared": said["declared"]} if "declared" in said else {})},
-                 f"milestone {ident}: removed")
+                             **({"openQuestions": asked} if asked else {}),
+                             **({"declared": said["declared"]} if "declared" in said else {}),
+                             **({"linkedBy": linked} if linked else {}),
+                             **({"unreadableProjects": unread} if unread else {})},
+                 f"milestone {ident}: removed"
+                 + (f"\n  {asked} open question(s) or decision(s) still target it; a reply "
+                    "with --reply still closes them" if asked else "")
+                 + (f"\n  still linked by project(s): {', '.join(linked)}" if linked else "")
+                 + (f"\n  projects not read: {', '.join(unread)}" if unread else ""))
         return 0
     item = next(m for m in load_config(root)["milestones"] if m["id"] == ident)
     item = {**item, "state": milestone_state(item)}
     out.emit(args.json, {"ok": True, "milestone": item, **said},
              "\n".join([_line("milestone", item)]
+                       + (["  created"] if said["created"] else [])
                        + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
                        + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
                           for k, v in said.get("discarded", {}).items()]
                        + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
+
+
+def fetch_first(backend) -> None:
+    """One bounded fetch before judging what a write expects: a no-op write never meets the
+    remote."""
+    fetch = getattr(backend, "fetch_now", None)
+    if fetch and not fetching_off():
+        fetch()
+
+
+def _gone(ident: str, cfg: dict) -> BackendRefusal:
+    """The refusal for a milestone the newer view no longer has, whatever this clone read."""
+    held = [m for m in cfg["milestones"] if m["id"] != ident]
+    return BackendRefusal({**unknown("milestone", ident, {**cfg, "milestones": held}), "exit": 2})
+
+
+def _projects_linking(backend, root: str, ident: str) -> tuple[list[str], list[str]]:
+    """`(projects that link the milestone, project elements nobody could read)`."""
+    from quenching.specs.commands.projects import read_projects   # it imports this module
+    items, unreadable, _ = read_projects(backend, load_config(root))
+    return [p["id"] for p in items if ident in links(p, "milestones")], unreadable
+
+
+def _open_questions(backend, kind: str, ident: str) -> int:
+    """How many questions and decisions on one target wait for a person; 0 for a store that
+    holds no notes, or could not give them: the removal is already written."""
+    from quenching.specs import notes
+    try:
+        every = notes.parse_notes(backend.read_log("notes"))
+    except BackendRefusal:
+        return 0
+    unanswered = notes.open_ids(every)
+    return sum(n["id"] in unanswered and notes.is_target(n, kind, ident) for n in every)
 
 
 def _element_edit(current: dict | None, entries: list[dict], ident: str, edited, *, at: str,
@@ -449,7 +669,7 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     if scalar_break(args.ids) or not wanted:
         return _refuse(args, out, "sp-bad-scalar", "`milestone-order` takes milestone ids on one "
                                                    "line, the first one first")
-    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+    if why and (scalar_break(why) or has_email(why)):
         return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
     backend, err = open_backend(root)
     if err:
@@ -481,6 +701,9 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     at = activity.stamp(activity.now_utc())
     author, agent = backend.author(), is_agent_run()
     said: dict = {}
+    expected = getattr(args, "expect_order", None)
+    if expected is not None and not all(re.fullmatch(r"[^:]+:[0-9]+", p) for p in _ids([expected])):
+        return _refuse(args, out, "sp-bad-scalar", "`--expect-order` takes `ID:N,...`, or nothing")
 
     def write(current: dict, specs: dict):
         # Runs again over a newer view after a lost push: everything is read from it.
@@ -488,12 +711,15 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
         held = specs.get("milestones")
         # What this clone read is stale by now: it stands in only where the newer view declares
         # nothing, and a value that is no list is never written over.
-        listed = cfg["declaredMilestones"] if held is None else held
+        listed = cfg["fileDeclared"].get("milestones") if held is None else held
+        listed = [] if listed is None else listed
         problem = declared_problem("milestones", listed)
         if problem:
             said["declared"] = problem
         writable = isinstance(listed, list)
         listed = listed if writable else []
+        if expected is not None and _places(current, listed) != sorted(_ids([expected])):
+            raise _changed("the order of the milestones is not the one expected")
         items, kept = {}, list(listed)
         for place, ident in enumerate(wanted, 1):
             entries = [e for e in listed if _is_entry(e, ident)]
@@ -502,7 +728,7 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
                     raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed",
                                           "exit": 2, "message": f"`{ident}` has no element: "
                                           f"{problem}"})
-                raise BackendRefusal({**unknown("milestone", ident, cfg), "exit": 2})
+                raise _gone(ident, cfg)
             _, item, _, leftover = _element_edit(
                 current.get(ident), entries, ident, lambda before: {"order": place}, at=at,
                 actor=author, agent=agent, why=why)
@@ -530,6 +756,21 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
                           + (f" — {r['motive']}" if r["motive"] else "") for r in order]
                        + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
+
+
+def _places(elements: dict, listed: list) -> list[str]:
+    """`id:order` of every ordered milestone, the element winning over its list entry."""
+    held: dict = {}
+    for entry in listed:
+        if isinstance(entry, dict):
+            held.setdefault(str(entry.get("id", "")).strip(), entry)
+    held.update({ident: element for ident, element in elements.items() if element is not None})
+    return sorted(f"{ident}:{one['order']}" for ident, one in held.items() if one.get("order"))
+
+
+def _changed(what: str) -> BackendRefusal:
+    return BackendRefusal({"ok": False, "code": "sp-milestone-changed", "exit": 2,
+                           "message": f"{what}: someone wrote it first, and nothing was written"})
 
 
 def _is_entry(entry, ident: str) -> bool:

@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 2b650fbb136538b85acf4b7382f88574e7da5efd9929bf8b102738632d30db2a -->
+<!-- source_sha256: 82fc8f7a4bbf719b753180b7f20e9fe4443e8c776f643cc48e820f459d47c99d -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -71,14 +71,14 @@
 *[Disabled gate]: a verification call commented out inside an entry point, treated as a finding rather than an off configuration because the disabled state has no explicit record.
 *[disabled gate]: a verification call commented out inside an entry point, treated as a finding rather than an off configuration because the disabled state has no explicit record.
 *[DTCG]: Design Tokens Community Group format used here as the 2025.10 source schema for /.design/tokens.json.
-*[Effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else it comes from the history, else there is no basis.
-*[effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else it comes from the history, else there is no basis.
+*[Effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else the agent's time comes from the history (or there is no basis) and the attention is a default ceiling.
+*[effort]: a spec's two fields, never added: the agent's time (agentEffort) and the human attention it asks for (humanEffort). Each value is fixed by a person or an agent with a reason, else the agent's time comes from the history (or there is no basis) and the attention is a default ceiling.
 *[Empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[empty-response honesty]: the obligation to separate, in an empty payload coming back from a third-party process, the answer that never arrived from the one that legitimately holds nothing: an exit 2 refusal at the reading choke point where a measured structural discriminant exists (for gh.
 *[Entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
 *[entry point]: an operation exposed by the ops router and named in its generated registry, whose implementation may live in a domain package rather than in the router itself.
-*[Epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
-*[epic]: a spec that declares level: epic: it gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+*[Epic]: a spec that declares level: epic: it gathers features and loose stories and is not built; autopilot closes it once it is complete (progress done = total, stories under an abandoned feature included); never a work-item type.
+*[epic]: a spec that declares level: epic: it gathers features and loose stories and is not built; autopilot closes it once it is complete (progress done = total, stories under an abandoned feature included); never a work-item type.
 *[Feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[feature]: a spec with at least one spec item in its ## Tasks, whatever the number of waves; a release spec is not one.
 *[Fixpoint]: the state an align reaches when one more pass changes nothing; the loop ends there.
@@ -105,8 +105,10 @@
 *[harness]: the whole environment around the model, mapped on quenching's fronts in the harness map; and the harness file, its instructions subsystem: AGENTS.md (legacy CLAUDE.md), pointing into /docs/. The term is not renamed.
 *[Hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
 *[hotfix]: a spec built on a hotfix/-… branch cut from the primary and merged into it under the full gate, stamped released at the merge and brought to the integration branch by the Back-merge.
-*[Human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
-*[human attention]: the minutes a spec asks of a person, declared in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120.
+*[Human attention]: the minutes a spec asks of a person, in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120; with nothing fixed, a default ceiling by task count, never measured or summed.
+*[human attention]: the minutes a spec asks of a person, in three parts (decide, review, act outside the system), each the ceiling of a closed band up to 120; with nothing fixed, a default ceiling by task count, never measured or summed.
+*[Human step]: work no agent does that a spec, a milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec is not built before it.
+*[human step]: work no agent does that a spec, a milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec is not built before it.
 *[Impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[impeccable]: optional screen-craft consumer that reads generated PRODUCT.md, DESIGN.md, and .impeccable/design.json artifacts.
 *[Integration branch]: the branch shared.git.integrationBranch declares (develop in this repository): the base every plan/- is cut from and merges into at conclude, under the light CI and shared.ci.integrationEnforce. A spec is done when it lands here; nothing is published until /quenching-git promote carries it to the Publication branch. Absent, the repository runs the trunk flow and has no such branch.
@@ -136,6 +138,8 @@
 *[moment]: the point on a spec's timeline a canonical section is read at, one value per section: decision (the human, weighing whether to build), build (the executor), close (/quenching-specs conclude).
 *[Normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
 *[normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
+*[Note]: a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
+*[note]: a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
 <!-- explicit glossary abbr fallback: Objective (OKR) -->
 *[OKF]: Open Knowledge Format, the fixed-shape /docs/ bundle (homes, index.md listings, typed concept docs) this plugin ships and validates.
 *[Ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.

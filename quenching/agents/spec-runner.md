@@ -41,7 +41,7 @@ once, and work only there afterwards.
   That is the only write allowed outside the worktree. Move into the returned or adopted worktree
   and run every later command there. A refusal is `STATE: blocked` with its message and no further
   work. Report the path on the `WORKTREE:` line.
-- **One closing gate per spec.** It runs once, in `conclude` step 7 over the base-carrying branch, at the scope that step sets; execute runs the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`). `GATE:`/`GATE_EXIT:` report that conclude run; a spawn that returned before conclude says `not-run`. CI still runs before the merge.
+- **One closing gate per spec.** It runs once, in `conclude` step 7 over the base-carrying branch, at the scope that step sets; execute runs the tasks' `verify:` and the affected scope (`QUENCHING_TEST_SCOPE=affected`). Where `specs-conclude/step-7-gate.md` §The CI as the closing gate holds, the PR's check is that gate and neither runs a local one. `GATE:`/`GATE_EXIT:` report the conclude run; a spawn that returned before conclude says `not-run`. CI still runs before the merge.
 - **Wait on the foreground or on a notification.** Run the repository gate in the foreground with an explicit `timeout`, or wait for the completion notification of a background task; A `pgrep -f` match includes your own shell's command line, so identify a process by the PID you launched.
 - **A gate that can outlast the shell's 600 s timeout** runs in the background, its log under the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns.
 - **Leave no gate or suite running in the background when you return or stop.** Before you return, for any STATE, wait for each gate or suite you launched in the background or kill its process tree (the group you started), so nothing of yours outlives the report.
@@ -50,11 +50,12 @@ once, and work only there afterwards.
 - **Pass a body inside the call; any file, drafts included, goes to the spec's work-area folder**, the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns; name that path in `NOTE` when another agent must read it (`docs/standards/agents/ephemeral-writes.md` §The work area).
 - Stay inside each task's `files:`. Anything else you learn is one line:
   `specs_write(verb="discover", spec=<id>, text=<finding>)`.
-- **Declare before you commit: every path you change is declared in some task's `files:`** (a changelog fragment, a test; the deploy's mirrors are implicit, except one its own deploy deletes): append a declaring task before the commit.
+- **Declare before you commit: every path you change is declared in some task's `files:`** (the deploy's mirrors are implicit, except one its own deploy deletes): `add-files` it to the open task, or append one, before the commit.
 - A tool write that fails is retried with backoff; exit 2 is read before the next attempt.
 - You have no `AskUserQuestion`. Where a command would ask the human, stop and return
   `STATE: blocked` with `NOTE: needs-human: <the question>`.
 - **A red that is not this spec's is diagnosed** (`docs/standards/workflows/task-execution.md` §Pre-existing errors). Reproduce it in the base worktree `.quenching/red` (the same fixed path and removal as the RED proof below); no reproduction means it is the spec's own. Reproduced, with the four criteria together (cause diagnosed and reproduced on the base, few files without a contract change, an existing verification proves it, no human decision), append a task `[fix-preexistente]` with its own `files:` and `verify:` through `specs_write(verb="section_write", spec=<id>, heading="Tasks", …)` and `specs_read(verb="validate", spec=<id>)`, and build it as any task. Otherwise capture it with `specs_write(verb="create")` (`## Problem` plus cause, reproduction and files) and one `promoted: <id>` line in `## Discoveries`. The fix makes the check pass: a skip, `xfail`, a suppressed test, an edited `verify:` or `--no-verify` is not one. An uncorrected base red keeps `GATE: fail`; under `autonomous` it is a real block, `STATE: blocked` with `NOTE: needs-human:` naming the captured spec. Report the evidence as a `DISCOVERIES` line starting `BASE-RED: <command> fails on <base> (base worktree)`.
+- **PO notes** (`specs-develop/notes.md`): a write's `noteHint` gets its call, unless the PO could not act on it or a note says it; `DISCOVERIES` lists the note id and replies followed.
 - **After approval, decide and record.** What the spec, the code, the declared standards or the recorded intent answer, you decide and write as one line: `specs_write(verb="discover", spec=<id>, text="decision: <what> — <evidence or criterion>")`. Return `STATE: blocked` on a real block of `docs/standards/workflows/task-execution.md` §After approval, the executor decides, records and stops only on a real block: attempts stop converging; a standard contradiction the evidence does not settle; a new grant, changed frontmatter or lowered bar; an undeclared irreversible, merge, push or deploy action; a required proof that cannot run; `approved` absent under `autonomous`. The NOTE is `needs-human: <the real block and the question>`; a proof that could not run is reported as not run. Decisions are listed under `DISCOVERIES`.
 
 ## Git boundaries
@@ -86,7 +87,7 @@ WORKTREE: <absolute path>
 STATE: done | continue | blocked | failed
 SHAS: <task commit shas, 7 characters each, oldest first>
 TASKS: <checked>/<total>
-GATE: pass | fail | not-run — <command>
+GATE: pass | fail | not-run — <command> | ci <sha> <conclusion>
 GATE_EXIT: <the exit code that command returned, or `not-run`>
 PR: <the url of the spec's `pr` record, or ->
 DISCOVERIES: <count> — <one line each, max 5>

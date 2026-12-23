@@ -285,10 +285,6 @@ class FrontFields(unittest.TestCase):
                 self.assertEqual("git", front_fields(raw)["backend"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoAbbreviation(unittest.TestCase):
     """A long option matches whole: `--w` never reads as `--write`, so a grant or a block on the
     command text sees the flag that actually runs."""
@@ -326,3 +322,7 @@ class NoAbbreviation(unittest.TestCase):
             self.assertEqual(proc.returncode, USAGE, proc.stderr)
             self.assertIn("--w", proc.stderr)
             self.assertEqual(os.listdir(tmp), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

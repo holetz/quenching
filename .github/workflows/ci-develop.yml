@@ -37,7 +37,8 @@ jobs:
         run: uv sync --frozen --all-groups
       - name: Ruff (E, F)
         run: uv run ruff check .
-      # The base of the affected scope: origin/develop on a PR; on a push, the commit develop was at
+      # The base of the affected scope: origin/develop's commit on a PR (its sha, since the next step
+      # drops the ref); on a push, the commit develop was at
       # before it (after a merge, HEAD is origin/develop itself and the diff would be empty), and the
       # full gate when that commit is unknown (the first push, a force push, a commit not in the clone).
       - name: Choose the base of the affected scope
@@ -46,13 +47,22 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$EVENT" != push ]; then
-            echo "QUENCHING_TEST_BASE=origin/develop" >> "$GITHUB_ENV"
+            echo "QUENCHING_TEST_BASE=$(git rev-parse --verify origin/develop)" >> "$GITHUB_ENV"
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "QUENCHING_TEST_BASE=$BEFORE" >> "$GITHUB_ENV"
           else
             echo "QUENCHING_FULL_GATE=1" >> "$GITHUB_ENV"
           fi
+      # The full gate of the promote checks out its commit alone, so a test that reads the checkout's
+      # own refs passes over the whole history and breaks only there. The gate below runs without any
+      # remote-tracking ref of origin; the commits and the base chosen above stay.
+      - name: Drop the remote-tracking refs of origin
+        run: |
+          git for-each-ref --format='%(refname)' refs/remotes/origin \
+            | while read -r ref; do git update-ref --no-deref -d "$ref"; done
+          left="$(git for-each-ref refs/remotes/origin)"
+          test -z "$left"
       - name: Repository gate, affected scope
         env:
           QUENCHING_TEST_SCOPE: affected

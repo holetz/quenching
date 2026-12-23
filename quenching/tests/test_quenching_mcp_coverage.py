@@ -2,6 +2,7 @@
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import
@@ -50,6 +51,55 @@ class Coverage(unittest.TestCase):
             ("c.md", "`cq git commit --subject s --bogus`")]),
             [("a.md", "specs_epic_progress", "fields"), ("b.md", "specs_section_write", "moment"),
              ("c.md", "git_commit", "bogus")])
+
+    def test_a_write_call_cited_in_tool_form_is_checked_too(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", '`specs_write(verb="promote", spec=3, bogus=true)`'),
+            ("b.md", '`git_write(verb="commit", subject="s", renew=true)`'),
+            ("c.md", '`specs_write(verb="discover", spec=3, text="decision: a=b")`')]),
+            [("a.md", "specs_promote", "bogus"), ("b.md", "git_commit", "renew")])
+
+    def test_a_loose_apostrophe_hides_no_parameter(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`specs_write(verb=\"discover\", spec=<the task's id>, bogus=true, text=<the spec's>)`"),
+            ("b.md", "`specs_write(verb=\"discover\", spec=3, text='x bogus=1')`"),
+            ("c.md", "`specs_write(verb=\"discover\", spec=3, text=f'x bogus=1')`"),
+            ("d.md", "`specs_write(verb=\"discover\", spec=3, text=Rb'x bogus=1')`")]),
+            [("a.md", "specs_discover", "bogus")])
+
+    def test_a_refused_option_is_reported_though_omitted(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`cq specs list --no-fetch`; `cq specs status 3 --no-fetch`")]),
+            [("a.md", "specs_list", "no-fetch"), ("a.md", "specs_status", "no-fetch")])
+
+    def test_a_positional_dropped_from_one_tool_is_reported(self):
+        text, schema, *rest = specs_mcp.WRITES["specs_section_write"]
+        props = {k: v for k, v in schema["properties"].items() if k != "heading"}
+        with mock.patch.dict(specs_mcp.WRITES, {"specs_section_write": (
+                text, {**schema, "properties": props}, *rest)}):
+            self.assertIn((("specs", "section"), "heading"), coverage.unpublished_options())
+
+    def test_an_option_the_verb_reads_is_not_hidden_by_its_help_scope(self):
+        serves = catalog._serves
+        slots = (("git", "worktree", "acquire"), ("git", "worktree", "release"))
+        rows = {name: row._replace(hidden=frozenset()) for name, row in catalog.CATALOG.items()
+                if (row.pillar, *row.path) in slots}
+        omitted = {k: v for k, v in coverage.OMITTED.items() if k[:-1] not in slots}
+        with mock.patch.object(catalog, "_serves", lambda action, fixed: (
+                "--remote" not in action.option_strings and serves(action, fixed))), \
+                mock.patch.dict(catalog.CATALOG, rows), \
+                mock.patch.dict(catalog._described, clear=True), \
+                mock.patch.object(coverage, "OMITTED", omitted):
+            found = coverage.unpublished_options()
+        self.assertIn((("git", "worktree", "acquire"), "remote"), found)
+        self.assertIn((("git", "worktree", "release"), "remote"), found)
+
+    def test_a_patched_schema_does_not_outlive_its_test(self):
+        # `described` keeps schemas for the life of the process: one built under a patch
+        # would fail whichever test of the same worker reads it next.
+        with mock.patch.dict(catalog._described, clear=True):
+            self.test_an_option_the_verb_reads_is_not_hidden_by_its_help_scope()
+            self.assertIn("remote", coverage._tool_params()["git_stale"])
 
     def test_every_hand_written_tool_runs_the_verb_and_option_it_is_paired_with(self):
         calls = {"specs_list": {}, "specs_status": {"spec": 3}, "specs_show": {"spec": 3},

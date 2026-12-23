@@ -4,19 +4,20 @@ from __future__ import annotations
 import re
 import subprocess
 
-from quenching.common.output import shell_line
+from quenching.common.output import root_arg, shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import epic
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.commands.read import _next_phase
+from quenching.specs.completeness import derive
 from quenching.specs.parse import PHASES
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.commands.epic import pr_states
+from quenching.specs.commands.epic import open_rows, pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import open_items, parse_items
+from quenching.specs.parse.epics import is_declared_epic, parse_items
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -79,16 +80,13 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
 
 
 def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
-    """`(open, total)`: what `done` still waits for. A composite's spec items are never ticked:
-    what is open is what the members have not finished, beside its own ordinary tasks."""
-    still = [t for t in info["tasks"] if not t["checked"]]
+    """`open_rows` of one spec, its members read and derived here."""
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
+    derived = None
     if ids:
         members, unreadable = read_members(backend, ids, root)
-        still += [{"id": i["label"], "text": f"{i['label']} {i['title']}", "state": i["status"],
-                   "spec": i["spec"]}
-                  for i in open_items(info, members, pr_states(members, root), unreadable)]
-    return still, len(info["tasks"]) + len(ids)
+        derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+    return open_rows(info, derived)
 
 
 def tasks_exit(info: dict, backend, root: str) -> str:
@@ -560,6 +558,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                      f"\n  pass --force to archive anyway{waives}, or --outcome abandoned")
             return 2
 
+        if outcome == "done" and is_declared_epic(info) and not any(
+                i["spec"] for i in parse_items(info)):
+            message = (f"cannot archive declared epic '{info['id']}' as done with no member — add "
+                       f"one with `cq specs link add`")
+            out.emit(args.json, {"ok": False, "code": "sp-epic-empty", "id": info["id"],
+                                 "message": message}, f"refused: {message}")
+            return 2
+
         unreadable = (unreadable_evidence(info) or unreadable_reason(info, "approved", "swept")
                       if outcome == "done" else None)
         if unreadable:
@@ -573,7 +579,7 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             message = (f"cannot archive '{info['id']}' as done — an autonomous conclude records "
                        "its step 6 sweep in `swept` (captured ids or none, declined count); "
                        "run the sweep and stamp it with specs_write(verb=\"record\", "
-                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}), "
+                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}{root_arg()}), "
                        "`captured=none` when it found nothing")
             out.emit(args.json, {"ok": False, "code": "sp-unswept", "id": info["id"],
                                  "message": message},

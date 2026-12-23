@@ -49,8 +49,10 @@ def _bounded(low: int, high: int):
 
 
 def _digits(value: str) -> int:
-    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000."""
-    if not (value.isascii() and value.isdigit()):
+    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000. A
+    leading `-` passes: the verb refuses a negative value with its own code."""
+    digits = value.removeprefix("-")
+    if not (digits.isascii() and digits.isdigit()):
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number written in digits")
     return int(value)
 
@@ -258,6 +260,9 @@ def _add_read(sub) -> None:
     sp.add_argument("--milestone", help="only its scope")
     sp.add_argument("--project", help="only its scope")
     sp.add_argument("--type", help="only this type")
+    sp.add_argument("--unplaced", action="store_true",
+                    help="only the open specs with no milestone, project or due, direct or "
+                         "inherited")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -267,6 +272,9 @@ def _add_read(sub) -> None:
                                                 "or its composition when it lists member specs"))
     add_spec(sp, False)
     sp.add_argument("--epic", help="force the composition view for a spec ID")
+    sp.add_argument("--effort", action="store_true",
+                    help="with --epic: the agent and attention totals of its stories (reads the "
+                         "whole store)")
     sp.add_argument("--specs", help="comma-separated spec IDs (at most 20): one brief row each — "
                                     "stage, stamped records, ready, task counts — from one read")
     sp.add_argument("--fields", help="comma-separated dotted paths of the payload (stage,"
@@ -392,6 +400,8 @@ def _add_section_and_fields(sub) -> None:
                                                           "themselves, the first one first"))
     sp.add_argument("ids", help="comma-separated milestone ids; the ones left out stay unordered")
     sp.add_argument("--why", help="why this order, kept in the history of each one that moves")
+    sp.add_argument("--expect-order", metavar="ID:N,...",
+                    help="write only if these are still the places (empty: none is ordered)")
 
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
                                                         "milestone of the store"))
@@ -405,9 +415,13 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--text", help="free text")
     sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
+    sp.add_argument("--expect-due", metavar="DAY",
+                    help="write only if this is still the date (empty: it has none)")
 
     _add_okr_set(sub)
+    _add_okr_link(sub)
     _add_project_set(sub)
+    _add_place(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -433,7 +447,8 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument(f"--{part}", type=int,
                         help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
     sp.add_argument("--why", help="why this value, one line with no e-mail, stored in the spec "
-                                  "and public where the store is")
+                                  "and public where the store is; an agent's --agent cites a "
+                                  "measured spec as #<id> where the history has a base")
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
@@ -460,6 +475,28 @@ def _add_okr_set(sub) -> None:
                                                  "participation, name, when, how, unit, "
                                                  "direction, combine, baseline, target")
     sp.add_argument("--why", help="why this change, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if `okrs` still answers this `version` (empty: new)")
+
+
+def _add_okr_link(sub) -> None:
+    sp = add_json(sub.add_parser("okr-link", help="record, correct or retire what one spec gave "
+                                                  "one key result"))
+    sp.add_argument("spec")
+    sp.add_argument("okr", help="objective id")
+    sp.add_argument("kr", help="key result id")
+    sp.add_argument("--status", choices=("planned", "linked", "pending", "valued"),
+                    help="default: valued with --value, else pending (measure) or linked; a "
+                         "`planned` one is concluded by any call without this flag")
+    sp.add_argument("--value", help="the number, in the unit of the key result")
+    sp.add_argument("--unit", help="the unit of the value, as the key result declares it")
+    sp.add_argument("--basis", choices=("measured", "estimated"))
+    sp.add_argument("--evidence", help="the command, report or calculation behind the value")
+    sp.add_argument("--why", help="one line: what this spec's share is")
+    sp.add_argument("--remove", action="store_true", help="retire the contribution")
+    sp.add_argument("--motive", help="why it is corrected or retired, kept in its history")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the contribution still has this `version` (empty: none)")
 
 
 def _add_okrs(sub) -> None:
@@ -467,6 +504,14 @@ def _add_okrs(sub) -> None:
                                               "results"))
     sp.add_argument("okr", nargs="?", help="id of one objective")
     _add_contract(sp)
+
+
+def _add_place(sub) -> None:
+    sp = add_json(sub.add_parser("place", help="link several specs to milestones and projects in "
+                                               "one commit, all or none"))
+    sp.add_argument("--batch", required=True,
+                    help='a JSON list of {"spec": id, "milestones": [ids], "project": id}; a row '
+                         "takes a milestone, a project or both, and adds to what the spec has")
 
 
 def _add_project_set(sub) -> None:
@@ -489,6 +534,74 @@ def _add_projects(sub) -> None:
     sp = add_json(sub.add_parser("projects", help="the store's projects, or one and its scope"))
     sp.add_argument("project", nargs="?", help="id of one project")
     _add_contract(sp)
+
+
+def _add_steps(sub) -> None:
+    sp = add_json(sub.add_parser("steps", help="the human steps of the store: what waits for a "
+                                               "person outside the building, with owner and date"))
+    sp.add_argument("step", nargs="?", help="id of one step")
+    sp.add_argument("--open", action="store_true", help="only the ones nobody has closed")
+    sp.add_argument("--spec", help="only the ones this spec waits for or waited for")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("step-set", help="create, confirm, change or close one human step"))
+    sp.add_argument("step", help="id of the step (letters, digits, `.`, `_`, `-`)")
+    sp.add_argument("--name", help="what has to happen, one line")
+    sp.add_argument("--owner", help="the person who answers for it: an id, a handle or @me")
+    sp.add_argument("--due", help="the day it is expected, YYYY-MM-DD")
+    for flag, what in (("--add", "spec ids that wait for it: they do not start before; an epic or "
+                                 "a feature holds its stories"),
+                       ("--remove", "spec ids that no longer wait for it"),
+                       ("--add-milestones", "milestone ids that wait for it"),
+                       ("--remove-milestones", "milestone ids to unlink"),
+                       ("--add-projects", "project ids that wait for it"),
+                       ("--remove-projects", "project ids to unlink")):
+        sp.add_argument(flag, action="append", help=what + ", comma-separated")
+    sp.add_argument("--confirm", action="store_true", help="a person takes a proposed step")
+    sp.add_argument("--done", metavar="RESULT", help="close it with what came of it, in one line")
+    sp.add_argument("--drop", metavar="REASON", help="close it as no longer needed")
+    sp.add_argument("--reopen", action="store_true", help="undo the closing")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="an agent writes the person's literal word from this conversation")
+    sp.add_argument("--why", help="why this change, kept in its history")
+
+
+# `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
+# the two equal).
+NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
+
+
+def _add_notes(sub) -> None:
+    sp = add_json(sub.add_parser("note", help="write one note on a spec, a milestone or a project, "
+                                              "or reply to one; public where the store is"))
+    target = sp.add_argument("target", help="a spec id, a milestone id or a project id; "
+                                            "`milestone:` or `project:` before it when an id "
+                                            "serves both")
+    target.spec_id = True       # the catalog publishes it as string or integer
+    sp.add_argument("text", help="one short text, at most 600 characters, with no e-mail")
+    sp.add_argument("--subject", required=True, choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--refs", action="append", help="item ids the note cites, comma-separated")
+    sp.add_argument("--reply", metavar="ID", help="the note this one replies to, same target")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --reply: an agent writes the person's literal answer from this "
+                         "conversation, which closes the question")
+
+    sp = add_json(sub.add_parser("notes", help="the notes of the store, filtered; reading marks "
+                                               "nothing"))
+    sp.add_argument("--unread", action="store_true", help="only the ones the current person has "
+                                                          "not marked read")
+    sp.add_argument("--open", action="store_true", help="only the questions and decisions "
+                                                        "still waiting for a person's answer")
+    sp.add_argument("--since", help="`7d`, `2w`, YYYY-MM-DD or an ISO timestamp")
+    sp.add_argument("--subject", choices=list(NOTE_SUBJECTS))
+    sp.add_argument("--author", help="a person id, handle or @me")
+    sp.add_argument("--spec", help="only the notes on this spec")
+    sp.add_argument("--milestone", help="only the notes on this milestone")
+    sp.add_argument("--project", help="only the notes on this project")
+    _add_contract(sp)
+
+    sp = add_json(sub.add_parser("note-read", help="mark notes read for the current person"))
+    sp.add_argument("ids", nargs="+", help="note ids, the ones that were shown")
 
 
 def _add_record_promote_task(sub) -> None:
@@ -524,8 +637,11 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--uncheck")
     sp.add_argument("--block", help="mark TASK blocked (requires --reason)")
     sp.add_argument("--descope", help="close TASK as deliberately out of scope (requires --reason)")
-    sp.add_argument("--reason", help="why the task is blocked, reopened or descoped — written "
-                                      "into the spec")
+    sp.add_argument("--add-files", dest="add_files",
+                    help="add the --file paths to the `files:` of the open TASK (requires --reason)")
+    sp.add_argument("--file", action="append", help="one path to add (with --add-files)")
+    sp.add_argument("--reason", help="why the task is blocked, reopened, descoped or given more "
+                                      "files — written into the spec, so with no e-mail")
     sp.add_argument("--replaced-by", dest="replaced_by",
                     help="with --descope: the task that delivers the work instead — writes "
                          "`(dropped → <id>)` so the verifier owes the descoped task no sha")
@@ -687,7 +803,7 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("discover", help="append a line to ## Discoveries"))
     sp.add_argument("spec")
-    sp.add_argument("text")
+    sp.add_argument("text", help="one line with no e-mail")
 
     sp = add_json(sub.add_parser("validate", help="the canonical set, the gates, the sp-* codes"))
     add_spec(sp, False, "one spec ID (default: the open specs)")
@@ -727,6 +843,13 @@ def _add_inspection(sub) -> None:
     _add_contract(sp)
     _add_okrs(sub)
     _add_projects(sub)
+    _add_steps(sub)
+    _add_notes(sub)
+    sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
+                                                 "task, open question or decision) and its "
+                                                 "attention minutes"))
+    sp.add_argument("--person", help="a person id, handle or @me")
+
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
     for flag, flag_help in (("--team", "only the specs of this team id"),
@@ -749,7 +872,8 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("forecast", help="Monte Carlo over the store's throughput: when "
                                                   "N items, an epic, milestone or project are done, "
-                                                  "how many by a date, or the dues at risk"))
+                                                  "how many by a date, the dues at risk, or what a "
+                                                  "change would do"))
     sp.add_argument("--items", type=int, help="when will N items be done")
     sp.add_argument("--epic", help="when will this epic's open members be done")
     sp.add_argument("--milestone", help="its missing stories")
@@ -757,6 +881,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--by", help="how many items by this YYYY-MM-DD day")
     sp.add_argument("--dues", action="store_true",
                     help="each open spec with a due, forecast at its place in the rank queue")
+    sp.add_argument("--what-if", action="append", metavar="ITEM",
+                    help="each milestone before and after a change, nothing written: order=A,B, "
+                         "due:M=D, add:M=N or new=N@D; repeatable")
     sp.add_argument("--due", help="compare against this YYYY-MM-DD due")
     sp.add_argument("--team", help="only the history and items of this effective team id")
     sp.add_argument("--area", help="only the history and items of this effective area id")
@@ -813,6 +940,9 @@ def _add_migrate_export_serve(sub) -> None:
     sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
                     help="with --write: rewrite every OPEN source issue / work item to the "
                          "thin card; closed ones are never touched")
+    sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
+                    help="write although something is not carried: what a tracker cannot hold "
+                         "(notes, artifacts, activity), or a value the branch holds differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
@@ -989,10 +1119,18 @@ DISPATCH: dict = _LazyDispatch({
     "milestone-set": "quenching.specs.commands.plan:cmd_milestone_set",
     "okrs": "quenching.specs.commands.okrs:cmd_okrs",
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
+    "okr-link": "quenching.specs.commands.okrs:cmd_okr_link",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
+    "steps": "quenching.specs.commands.steps:cmd_steps",
+    "step-set": "quenching.specs.commands.steps:cmd_step_set",
+    "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
+    "waiting": "quenching.specs.commands.effort:cmd_waiting",
     "activity": "quenching.specs.commands.activity:cmd_activity",
+    "note": "quenching.specs.commands.notes:cmd_note",
+    "notes": "quenching.specs.commands.notes:cmd_notes",
+    "note-read": "quenching.specs.commands.notes:cmd_note_read",
     "flow": "quenching.specs.commands.forecast:cmd_flow",
     "forecast": "quenching.specs.commands.forecast:cmd_forecast",
     "context": "quenching.specs.commands.context:cmd_context",

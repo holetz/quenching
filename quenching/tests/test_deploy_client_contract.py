@@ -36,6 +36,8 @@ EDITS = {None: ["guard-edits"]}
 # The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
 HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
+                   "Bash(*git *push*)": GUARD, "Bash(*git *branch*)": GUARD,
+                   "PowerShell(*git *push*)": GUARD, "PowerShell(*git *branch*)": GUARD,
                    "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
                    "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
                    "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,

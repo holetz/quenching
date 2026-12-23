@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A git spec store over a local bare origin, with spec 1 built on its branch; the case ($1) picks its state.
 set -euo pipefail
+# The fixture's writes are a person's: an agent's would be answered with the hints under test.
+export QUENCHING_AGENT=0
 origin="$(dirname "$EVAL_WORKSPACE")/origin.git"
 git init -q --bare "$origin"
 git remote add origin "$origin"
@@ -142,4 +144,17 @@ git commit -q -m "$subject"
 git push -q -u origin plan/1-missing-config
 cq specs record 1 branch --set base=main --set work=plan/1-missing-config
 cq specs task 1 --check 1.1 --subject "$subject" --commit "$(git rev-parse HEAD)"
+# The key results the okr cases conclude against: one the delivery serves, one it does not.
+triage='{"id":"triage","name":"Time lost reading tracebacks","kind":"measure","unit":"min/month","direction":"down","combine":"sum","when":"a spec shortens diagnosing a failed report run","how":"minutes a month no longer spent reading tracebacks"}'
+signup='{"id":"signup","name":"Accounts that finish signing up","kind":"participation","when":"a spec changes the account sign-up form"}'
+case "$1" in
+  okr-measured-value|okr-pending-measurement)
+    cq specs okr-set o1 --name "Spend less time on failed runs" --kr "$triage"
+    cq specs okr-set o1 --kr "$signup" ;;
+  okr-no-relation)
+    cq specs okr-set o1 --name "Grow the number of accounts" --kr "$signup" ;;
+esac
+if [ "$1" = okr-measured-value ]; then
+  cq specs discover 1 "measured: the run log of the last month shows 8 tracebacks at 5 min each, 40 min/month that the one-line message removes"
+fi
 cq specs push

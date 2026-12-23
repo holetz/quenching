@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -19,7 +20,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.mcp import server
-from quenching.specs import effort, iterations, roles
+from quenching.specs import effort, iterations, roles, service, waiting
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands import effort as effort_mod
@@ -50,7 +51,7 @@ class TheViews(unittest.TestCase):
         self.assertEqual("history", effort.agent_view(None, {"minutes": 90})["origin"])
         self.assertEqual("no basis", effort.agent_text(effort.agent_view(None)))
         self.assertEqual("no basis", effort.human_text(effort.human_view(None)))
-        self.assertEqual("history",
+        self.assertEqual("default",
                          effort.human_view(None, {"decide": 5, "review": 5, "act": 0})["origin"])
 
     def test_the_attention_total_is_the_sum_of_the_ceilings(self):
@@ -88,6 +89,160 @@ class TheViews(unittest.TestCase):
         self.assertIn("agent 60 min", line)
         self.assertIn("= 15 min", line)
         self.assertNotIn("75", line)
+
+
+def a_row(n: int, minutes: float, complexity: str = "low", tasks: str = "1-3") -> dict:
+    day = (datetime.date(2026, 1, 1) + datetime.timedelta(days=n)).isoformat()
+    return {"spec": 100 + n, "minutes": minutes, "complexity": complexity, "tasks": tasks,
+            "start": day, "end": f"{day}T~", "captured": day}
+
+
+def a_target(complexity: str = "low", tasks: int = 2, ident: int = 1) -> dict:
+    return {"id": ident, "frontmatter": {"priority": {"complexity": complexity}},
+            "tasks": [{"kind": "task"}] * tasks}
+
+
+def mixed_sizes(count: int = 120) -> list[dict]:
+    """One spec a day, short ones near 10 minutes and long ones near 100."""
+    return [a_row(n, 100 + n % 7, "high", "8+") if n % 2 else a_row(n, 10 + n % 3)
+            for n in range(count)]
+
+
+class TheHistory(unittest.TestCase):
+    def test_the_range_grows_with_the_number_of_tasks(self):
+        rows = mixed_sizes()
+        short, long = (effort.estimate(rows, a_target(tasks=n)) for n in (2, 12))
+        self.assertLess(short["p85"], long["p85"])
+        self.assertEqual((short["p50"], 3), (short["minutes"], len(short["examples"])))
+
+    def test_the_method_is_chosen_on_the_earlier_cases_and_scored_on_the_later(self):
+        test = effort.backtest(mixed_sizes())
+        self.assertIn(test["method"], effort.METHODS)
+        self.assertEqual(110, test["chosenOn"] + test["scoredOn"])
+        self.assertEqual(test["scoredOn"], test["departure"]["samples"])
+        self.assertEqual({"1-3", "8+"}, set(test["departure"]["bands"]))
+
+    def test_the_calibration_never_reads_a_spec_that_had_not_finished(self):
+        one_day = [{**a_row(40, 100), "spec": 500 + n} for n in range(30)]
+        test = effort.backtest([a_row(n, 10) for n in range(30)] + one_day)
+        self.assertEqual(0.0, test.get("departure", test)["p85Coverage"])
+
+    def test_the_capture_cut_predicts_only_from_what_had_left_before_it(self):
+        rows = [{**r, "captured": "2026-01-01"} for r in mixed_sizes()]
+        test = effort.backtest(rows)
+        self.assertEqual(0, test["capture"]["samples"])
+        self.assertGreater(test["departure"]["samples"], 0)
+
+    def test_fewer_than_ten_measured_specs_is_no_basis_and_no_number(self):
+        got = effort.estimate([a_row(n, 30) for n in range(9)], a_target())
+        self.assertEqual([None] * 3, [got[k] for k in ("minutes", "p50", "p85")])
+        self.assertEqual("no basis", effort.agent_text(effort.agent_view(None, got)))
+
+    def test_a_complexity_with_no_measure_gets_the_fallback_and_a_warning(self):
+        got = effort.estimate([a_row(n, 30) for n in range(20)], a_target("trivial"))
+        self.assertEqual(30, got["minutes"])
+        self.assertIn("trivial", " ".join(got["warnings"]))
+        self.assertIn(got["method"], effort.METHODS)
+
+    def test_a_band_the_range_runs_short_on_is_said_in_the_answer(self):
+        rows = [a_row(n, 10 * 1.05 ** n if n % 2 else 10, tasks="8+" if n % 2 else "1-3")
+                for n in range(120)]
+        got = effort.estimate(rows, a_target(tasks=12))
+        self.assertIn("underestimate", " ".join(got["warnings"]))
+        self.assertIn("underestimate", effort.agent_text(effort.agent_view(None, got)))
+
+    def test_only_the_latest_specs_are_read_and_never_the_spec_itself(self):
+        rows = [a_row(n, 900) for n in range(20)] + [a_row(20 + n, 10) for n in range(200)]
+        self.assertEqual(10, effort.estimate(rows, a_target())["p85"])
+        rows = [a_row(n, 30) for n in range(10)]
+        self.assertIsNone(effort.estimate(rows, a_target(ident=100))["minutes"])
+
+    def test_the_calibration_widens_a_range_that_ran_short(self):
+        rows = [a_row(n, 1.02 ** n * (10 + n * 7 % 11)) for n in range(80)]
+        got = effort.estimate(rows, a_target())
+        self.assertGreater(got["p85"], effort.percentile([r["minutes"] for r in rows], 85))
+
+    def test_an_absurd_stored_time_is_left_out_and_nothing_raises(self):
+        def spec(ident, total):
+            return {"id": ident, "tasks": [{"kind": "task"}], "frontmatter": {
+                "outcome": "done", "reviewed": {"date": f"2026-01-{ident:02}"},
+                "priority": {"complexity": "low"}, "agentTime": {"total": total}}}
+        infos = [spec(n, "30") for n in range(1, 16)] + [
+            spec(16, "1e-320"), spec(17, "1e308"), spec(18, "9" * 6000), spec(19, ["1"])]
+        rows = effort.measured(infos, {})
+        self.assertEqual(15, len(rows))
+        self.assertEqual(30, effort.estimate(rows, a_target())["p85"])
+        for stored in ("1" + "0" * 308, "9" * 6000, "1e308"):
+            view = effort.agent_view({"minutes": stored, "via": "human"})
+            self.assertEqual((None, None), (view["minutes"], view["origin"]), stored[:8])
+
+    def test_the_history_is_the_done_specs_with_a_measured_time(self):
+        def spec(ident, **fm):
+            return {"id": ident, "date": "2026-01-01",
+                    "frontmatter": {"priority": {"complexity": "Low"},
+                                    "reviewed": {"date": "2026-01-02"}, "outcome": "done",
+                                    **fm},
+                    "tasks": [{"kind": "task"}] * 9}
+        infos = [spec(1, agentTime={"total": "12.5"}), spec(2), spec(3, agentTime={"total": "0"}),
+                 spec(4, agentTime={"total": "8"}, outcome="abandoned")]
+        rows = effort.measured(infos, {})
+        self.assertEqual([(1, 12.5, "low", "8+", "2026-01-01")],
+                         [(r["spec"], r["minutes"], r["complexity"], r["tasks"], r["captured"])
+                          for r in rows])
+
+
+def a_spec(ident: int, fm: dict | None = None, done: bool = False) -> dict:
+    return {"id": ident, "phase": "archive" if done else "plans", "tasks": [{"kind": "task"}],
+            "frontmatter": {"priority": {"complexity": "low"},
+                            **({"outcome": "done"} if done else {}), **(fm or {})}}
+
+
+class TheTotals(unittest.TestCase):
+    HUMAN = {"decide": 5, "review": 15, "act": 0, "via": "human"}
+
+    def total(self, specs: list[dict], history=None) -> dict:
+        return effort.totals([(s["id"], effort.spec_minutes(s, history)) for s in specs])
+
+    def test_agent_and_human_apart_and_no_basis_counted(self):
+        got = self.total([
+            a_spec(1, {"agentTime": {"total": "12"}, "humanEffort": self.HUMAN}, done=True),
+            a_spec(2, {"agentEffort": {"minutes": 30, "via": "human"}}),
+            a_spec(3)])
+        self.assertEqual({"minutes": 42, "done": 12, "ahead": 30, "noBasis": 1},
+                         {k: got["agent"][k] for k in ("minutes", "done", "ahead", "noBasis")})
+        self.assertEqual({"minutes": 20, "done": 20, "ahead": None, "noBasis": 2}, got["human"])
+        self.assertEqual(3, got["specs"])
+
+    def test_no_base_is_never_a_zero(self):
+        got = self.total([a_spec(1), a_spec(2, done=True)])
+        self.assertEqual((None, 2, None, 2), (got["agent"]["minutes"], got["agent"]["noBasis"],
+                                              got["human"]["minutes"], got["human"]["noBasis"]))
+        self.assertIn("agent no basis (2 of 2 specs)", effort.totals_text(got))
+
+    def test_a_band_the_real_history_underestimates_warns_the_total(self):
+        rows = [a_row(n, 10 + n % 3) for n in range(150)] + [
+            a_row(150 + n, 100 * 1.08 ** n, "low", "8+") for n in range(60)]
+        history = effort.estimator(rows)
+        specs = [{**a_spec(1), "tasks": [{"kind": "task"}] * 9}]
+        self.assertTrue(any(w.startswith(effort.UNDERESTIMATES)
+                            for w in history(specs[0])["warnings"]))
+        got = self.total(specs, history)["agent"]
+        self.assertTrue(got["warnings"], got)
+        self.assertIn(effort.UNDERESTIMATES, got["warnings"][-1])
+
+    def test_the_sum_is_of_p50_with_the_widest_range_its_method_and_warning(self):
+        def history(info):
+            short = [f"{effort.UNDERESTIMATES} 1-3 tasks: x"] if info["id"] == 1 else []
+            p50, p85 = {1: (100, 110), 2: (10, 400)}[info["id"]]
+            return {"minutes": p50, "p50": p50, "p85": p85, "method": "median", "warnings": short}
+        got = self.total([a_spec(1), a_spec(2)], history)["agent"]
+        self.assertEqual((110, "median", {"id": 2, "p50": 10, "p85": 400}, 2),
+                         (got["minutes"], got["method"], got["largestRange"], got["estimated"]))
+        self.assertIn("100 of 110", got["warnings"][0])
+        self.assertIn(effort.UNDERESTIMATES, got["warnings"][1])
+        text = effort.totals_text(self.total([a_spec(1), a_spec(2)], history))
+        self.assertIn("method median", text)
+        self.assertIn("warning:", text)
 
 
 class TheVerb(unittest.TestCase):
@@ -178,10 +333,90 @@ class TheVerb(unittest.TestCase):
         self.assertEqual(("human", effort.SPOKEN_BY), (self.record("humanEffort")["via"],
                                                        self.record("humanEffort")["by"]))
 
-    def test_an_agent_replaces_its_own_value(self):
+    def measure(self, count: int, minutes: int = 30) -> list[str]:
+        """`count` done specs of low complexity with a measured time."""
+        ids = []
+        for _ in range(count):
+            text = SPEC.replace("title: One\n", "title: Done\npriority: {complexity: low}\n"
+                                f"agentTime: {{total: {minutes}}}\noutcome: done\n"
+                                "reviewed: {date: 2026-11-01}\n")
+            ids.append(self.backend.create_spec("archive", text).rsplit("/", 1)[1])
+        return ids
+
+    def low(self):
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"], SPEC.replace(
+            "title: One\n", "title: One\npriority: {complexity: low}\n"))
+
+    def test_with_a_base_an_agent_cites_a_measured_spec_or_is_refused(self):
+        self.low()
+        other = self.measure(10)[0]
         with self.as_agent():
-            self.effort(agent="40", why="first")
-            code, obj = self.effort(agent="50", why="second")
+            for why in ("a guess", "like #999", "like #1", "as PR #1326"):
+                code, obj = self.effort(agent="40", why=why)
+                self.assertEqual((2, "sp-effort-no-comparables"), (code, obj["code"]), why)
+                self.assertNotIn("imilar", obj["message"])
+            self.assertIsNone(self.record("agentEffort"))
+            with mock.patch.object(effort, "backtest", side_effect=AssertionError("not asked")):
+                code, obj = self.effort(agent="40", why=f"like #{other}, #999, PR #1326")
+        self.assertEqual(0, code, obj)
+        self.assertNotIn("basis", self.record("agentEffort"))
+
+    def test_without_a_base_an_agent_sets_a_value_recorded_as_such(self):
+        self.measure(9)
+        with self.as_agent():
+            code, obj = self.effort(agent="40", why="three tasks, PR #1326")
+        self.assertEqual((0, "none"), (code, self.record("agentEffort")["basis"]), obj)
+        self.assertEqual("none", obj["effort"]["agent"]["basis"])
+        self.assertIn("no base", effort.agent_text(obj["effort"]["agent"]))
+
+    def test_the_read_carries_the_range_beside_what_stands(self):
+        self.low()
+        self.measure(9)
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((None, None, None), (agent["minutes"], agent["p85"], agent["origin"]))
+        self.measure(1)
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((30, 30, 30, "history", 10, 3),
+                         (agent["minutes"], agent["p50"], agent["p85"], agent["origin"],
+                          agent["samples"], len(agent["examples"])))
+        self.assertIn("p50 30 · p85 30 min, 10 specs", effort.agent_text(agent))
+        self.assertIn(agent["method"], effort.agent_text(agent))
+        self.effort(agent="90", why="longer")
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((90, 30, "human"), (agent["minutes"], agent["p50"], agent["origin"]))
+
+    def done(self, minutes: int, written: str, left: str) -> str:
+        """A done spec written on `written` that left on `left`."""
+        text = SPEC.replace("2026-12-01", written).replace(
+            "title: One\n", f"title: Done\nagentTime: {{total: {minutes}}}\noutcome: done\n"
+                            f"reviewed: {{date: {left}}}\n")
+        return self.backend.create_spec("archive", text).rsplit("/", 1)[1]
+
+    def test_a_concluded_spec_compares_with_the_range_as_it_stood_before_it_was_written(self):
+        for _ in range(10):
+            self.done(30, "2026-01-01", "2026-01-05")
+        for _ in range(30):
+            self.done(300, "2026-02-01", "2026-03-20")     # finished after it was written
+        mine = self.done(60, "2026-03-01", "2026-03-10")
+        _, obj = self.effort(spec=mine)
+        held = obj["concluded"]
+        self.assertEqual((60, 30, 30, 2.0), (held["measured"], held["before"]["p50"],
+                                             held["before"]["p85"], held["times"]))
+        self.assertEqual(("2026-03-01", 10), (held["before"]["asOf"], held["before"]["samples"]))
+
+    def test_a_concluded_spec_with_no_base_back_then_says_so_and_never_zero(self):
+        for _ in range(9):
+            self.done(30, "2026-01-01", "2026-01-05")
+        mine = self.done(60, "2026-03-01", "2026-03-10")
+        held = self.effort(spec=mine)[1]["concluded"]
+        self.assertEqual((60, None, None), (held["measured"], held["before"]["p50"], held["times"]))
+        self.assertIsNone(self.effort()[1]["concluded"])     # an open spec concludes nothing
+
+    def test_an_agent_replaces_its_own_value(self):
+        like = f"like #{self.measure(1)[0]}"
+        with self.as_agent():
+            self.effort(agent="40", why=like)
+            code, obj = self.effort(agent="50", why=like)
         self.assertEqual((0, 50, "agent"), (code, obj["effort"]["agent"]["minutes"],
                                             obj["effort"]["agent"]["origin"]))
 
@@ -226,8 +461,9 @@ class TheVerb(unittest.TestCase):
         self.assertEqual(2, len(self.discoveries().strip().splitlines()))
 
     def test_an_agent_value_nobody_pinned_goes_without_a_trail(self):
+        like = f"like #{self.measure(1)[0]}"
         with self.as_agent():
-            self.effort(agent="40", why="guess")
+            self.effort(agent="40", why=like)
             code, _ = self.effort(clear=True)
         self.assertEqual((0, ""), (code, self.discoveries()))
 
@@ -241,6 +477,32 @@ class TheVerb(unittest.TestCase):
         code, obj = self.effort(clear=True, why=address)
         self.assertEqual((2, "sp-effort-bad-why"), (code, obj["code"]))
         self.assertEqual(("15", ""), (self.record("humanEffort")["decide"], self.discoveries()))
+
+    def test_an_old_reason_with_an_e_mail_is_not_repeated(self):
+        address = "ana.souza@example.test"
+        old = SPEC.replace("title: One\n", "title: One\nagentEffort: {minutes: 5, via: human, "
+                           f'by: human-in-context, why: "ask {address}", date: 2026-12-01}}\n')
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"], old)
+        with self.as_agent():
+            code, obj = self.effort(agent=9, why="mine")
+        self.assertEqual((2, "sp-effort-pinned", "ask <e-mail>"), (code, obj["code"], obj["why"]))
+        self.assertNotIn(address, json.dumps(obj))
+        self.assertEqual(0, self.effort(clear=True, why="redo")[0])
+        self.assertIn("ask <e-mail>", self.discoveries())
+        self.assertNotIn(address, self.backend.read_specs(["1"])["1"]["text"])
+
+    def test_negative_minutes_answer_the_verbs_code_through_the_cli_and_the_mcp(self):
+        surface = mcp_cli.surface()
+        for flags, code in (({"agent": -5}, "sp-effort-bad-value"),
+                            ({"agent": "-5"}, "sp-effort-bad-value"),
+                            ({"decide": -5, "review": 0, "act": 0}, "sp-effort-bad-band")):
+            with self.subTest(flags=flags):
+                payload, failed = surface.call_tool("specs_write", {
+                    "verb": "effort", "spec": "1", "why": "w", **flags}, self.root, None)
+                self.assertEqual((True, code), (failed, payload["code"]))
+        parser, _ = cli.build_parser()
+        self.assertEqual(-5, parser.parse_args(["effort", "1", "--agent", "-5"]).agent)
+        self.assertIsNone(self.record("agentEffort"))
 
     def test_the_agents_minutes_have_a_ceiling(self):
         code, obj = self.effort(agent=effort.AGENT_MAX + 1, why="w")
@@ -290,10 +552,60 @@ class TheVerb(unittest.TestCase):
         text = SPEC.replace("title: One\n", "title: One\nagentTime: {total: 90, elapsed: 60, "
                             "sessions: 2, runtime: opencode, scope: build, date: 2026-12-22}\n")
         self.backend.write_spec(self.backend.read_specs(["1"])["1"], text)
-        self.assertEqual((None, None), (self.effort()[1]["effort"]["agent"]["minutes"],
-                                        self.effort()[1]["effort"]["human"]["total"]))
+        read = self.effort()[1]["effort"]
+        self.assertEqual((None, "default"), (read["agent"]["minutes"], read["human"]["origin"]))
         code, obj = self.effort(agent=40, why="w")
         self.assertEqual((0, 40), (code, obj["effort"]["agent"]["minutes"]))
+
+    def tasks(self, count: int):
+        tail = "".join(f"- [ ] 1.{n} t\n" for n in range(1, count + 1))
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"],
+                                SPEC + (f"\n## Tasks\n\n{tail}" if count else ""))
+
+    def attention(self):
+        view = self.effort()[1]["effort"]["human"]
+        return view["decide"], view["review"], view["act"], view["total"], view["origin"]
+
+    def test_the_attention_with_no_record_is_a_default_by_the_task_count(self):
+        for count, part in ((1, 15), (3, 15), (4, 30), (0, 30)):
+            with self.subTest(tasks=count):
+                self.tasks(count)
+                before = self.backend.read_specs(["1"])["1"]["text"]
+                self.assertEqual((part, part, 0, 2 * part, "default"), self.attention())
+                self.assertEqual(before, self.backend.read_specs(["1"])["1"]["text"])
+
+    def test_a_descoped_task_does_not_count_for_the_default_and_still_counts_for_the_history(self):
+        self.tasks(4)
+        info = self.backend.read_specs(["1"])["1"]
+        band = effort.bucket_of(info)
+        self.backend.write_spec(info, info["text"].replace(
+            "- [ ] 1.4 t\n", "- [x] 1.4 t — descoped: not needed\n"))
+        info = self.backend.read_specs(["1"])["1"]
+        self.assertTrue(info["tasks"][-1]["descoped"])
+        self.assertEqual((15, 15, 0, 30, "default"), self.attention())
+        self.assertEqual(("4-7", "4-7"), (band, effort.bucket_of(info)))
+
+    def test_a_fixed_attention_hides_the_default_until_it_is_withdrawn(self):
+        self.tasks(2)
+        self.person_fixes()
+        self.assertEqual((15, 30, 0, 45, "human"), self.attention())
+        self.effort(clear=True, why="redo")
+        self.assertEqual("default", self.attention()[-1])
+        with self.as_agent():
+            self.effort(decide="5", review="5", act="5", why="a credential")
+        self.assertEqual((5, 5, 5, 15, "agent"), self.attention())
+
+    def test_the_default_attention_is_never_counted_outside_the_read(self):
+        self.tasks(2)
+        self.assertEqual("default", self.attention()[-1])
+        info = self.backend.read_specs(["1"])["1"]
+        row = effort.spec_minutes(info)
+        self.assertEqual((None, 1), (row["human"],
+                                     effort.totals([("1", row)])["human"]["noBasis"]))
+        self.assertIsNone(effort.totals([("1", row)])["human"]["minutes"])
+        self.assertIsNone(service.attention_of(info["frontmatter"]))
+        self.assertNotEqual("attention", service.job_size(info["frontmatter"])["jobSizeVia"])
+        self.assertIsNone(waiting._minutes(info))
 
     def test_the_date_forecast_does_not_read_the_minutes(self):
         def forecast():

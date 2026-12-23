@@ -34,11 +34,14 @@ SECTIONS = {
     "The guard rails": (),
     "Intake and triage of critical demands": ('specs_read(verb="rank"', 'specs_write(verb="service"',
                                               '"costOfDelay"', "risks.expedite"),
-    "Deadlines": ('specs_read(verb="forecast"', "suggestedDue", "probabilityByDue", "dues=true",
+    "Deadlines": ('specs_read(verb="forecast"', "suggestedDue", "probabilityByDue", "dues=True",
                   "insufficient-history"),
     "Preparation": ('specs_read(verb="rank"', 'specs_read(verb="flow"', "assignees",
                     "link_add", "/quenching-specs develop"),
     "Cadence review": ('specs_read(verb="activity"', 'specs_read(verb="flow"', "over-sle"),
+    "What is new for you": ('specs_read(verb="notes"', "unread=True", "open=True", "unplaced=True",
+                            'specs_write(verb="place"', 'specs_write(verb="note_read"',
+                            'by="human-in-context"', "autonomous", "25"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
 }
 
@@ -61,6 +64,22 @@ class Playbooks(unittest.TestCase):
                 self.assertTrue(body, f"## {heading} is missing")
                 for needle in needles:
                     self.assertIn(needle, body)
+
+    def test_a_date_or_a_swap_is_simulated_before_it_is_proposed(self):
+        body = section(PLAYBOOKS, "Deadlines")
+        self.assertIn('specs_read(verb="forecast", what_if=', body)
+        for item in ("new=N@D", "add:M=N", "due:M=D", "order=A,B", "`worse`"):
+            self.assertIn(item, body)
+
+    def test_effort_is_read_as_a_range_and_never_asked_or_guessed(self):
+        body = section(PLAYBOOKS, "The guard rails")
+        for needle in ('specs_write(verb="effort"', "`p85`", "`samples`", '"no basis"',
+                       "never asked how long", "`method`", "`warnings`"):
+            self.assertIn(needle, body)
+
+    def test_the_default_attention_is_quoted_as_a_ceiling_that_is_not_summed(self):
+        body = " ".join(section(PLAYBOOKS, "The guard rails").split())
+        self.assertIn("`origin: default` is a ceiling, never measured, never summed", body)
 
     def test_every_proposed_write_is_in_the_chat_tool_contract(self):
         table = section(PLAYBOOKS, "The proposal")

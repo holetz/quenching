@@ -230,6 +230,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/build_policy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/builds.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
@@ -318,6 +320,8 @@
 
     ".agents/quenching/assets/bin/quenching/mcp/server.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/mcp/shorten.py": "source",
+
     ".agents/quenching/assets/bin/quenching/opensource/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/opensource/aggregate.py": "source",
@@ -358,9 +362,15 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/okrs.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/portfolio.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/projetos.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/reading.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/revisao.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/sobre.py": "source",
 
@@ -508,6 +518,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/next.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/notes.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/okrs.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/output.py": "source",
@@ -542,6 +554,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/service.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/steps.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
@@ -549,6 +563,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
 
@@ -571,6 +587,12 @@
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/milestone_scope.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/notehint.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/notes.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/okrhint.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/okrs.py": "source",
 
@@ -612,11 +634,15 @@
 
     ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/steps.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/waiting.py": "source",
 
     ".agents/quenching/assets/bin/quenching/toolchain/checks.py": "source",
 
@@ -752,6 +778,8 @@
 
     ".agents/quenching/assets/portal/shell/js/kit.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/numbers.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/shell.js": "source",
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
@@ -762,6 +790,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/okrs.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/portfolio.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/common.js": "source",
@@ -769,6 +799,10 @@
     ".agents/quenching/assets/portal/shell/screens/portfolio/gantt.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/portfolio/marcos.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/portfolio/projeto.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/revisao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/sobre.js": "source",
 
@@ -904,6 +938,8 @@
 
     ".agents/quenching/references/specs-develop/artifacts.md": "source",
 
+    ".agents/quenching/references/specs-develop/notes.md": "source",
+
     ".agents/quenching/references/specs-develop/questions.md": "source",
 
     ".agents/quenching/references/specs-develop/report-mold.md": "source",
@@ -946,6 +982,12 @@
 
     ".agents/skills/quenching-git/SKILL.md": "source",
 
+    ".agents/skills/quenching-git/references/branch-stages/step-1-load-the-rules-and-the-state-in.md": "source",
+
+    ".agents/skills/quenching-git/references/branch-stages/step-3-take-the-worktree.md": "source",
+
+    ".agents/skills/quenching-git/references/branch-stages/step-4-take-a-slot.md": "source",
+
     ".agents/skills/quenching-git/references/branch.md": "source",
 
     ".agents/skills/quenching-git/references/cleanup.md": "source",
@@ -957,6 +999,14 @@
     ".agents/skills/quenching-git/references/conflict-resolve.md": "source",
 
     ".agents/skills/quenching-git/references/merge.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-1-confirm-the-route-exists.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-2-resolve-title.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-4-push-and-open.md": "source",
+
+    ".agents/skills/quenching-git/references/pr-create-stages/step-5-stamp.md": "source",
 
     ".agents/skills/quenching-git/references/pr-create.md": "source",
 
@@ -1029,6 +1079,8 @@
     ".agents/skills/quenching-specs/references/po.md": "source",
 
     ".agents/skills/quenching-specs/references/po/playbooks.md": "source",
+
+    ".agents/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 
@@ -1152,6 +1204,12 @@
 
     ".claude/skills/quenching-git/SKILL.md": "source",
 
+    ".claude/skills/quenching-git/references/branch-stages/step-1-load-the-rules-and-the-state-in.md": "source",
+
+    ".claude/skills/quenching-git/references/branch-stages/step-3-take-the-worktree.md": "source",
+
+    ".claude/skills/quenching-git/references/branch-stages/step-4-take-a-slot.md": "source",
+
     ".claude/skills/quenching-git/references/branch.md": "source",
 
     ".claude/skills/quenching-git/references/cleanup.md": "source",
@@ -1163,6 +1221,14 @@
     ".claude/skills/quenching-git/references/conflict-resolve.md": "source",
 
     ".claude/skills/quenching-git/references/merge.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-1-confirm-the-route-exists.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-2-resolve-title.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-4-push-and-open.md": "source",
+
+    ".claude/skills/quenching-git/references/pr-create-stages/step-5-stamp.md": "source",
 
     ".claude/skills/quenching-git/references/pr-create.md": "source",
 
@@ -1235,6 +1301,8 @@
     ".claude/skills/quenching-specs/references/po.md": "source",
 
     ".claude/skills/quenching-specs/references/po/playbooks.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-conclude/contribution.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-conclude/step-1-resolve.md": "source",
 

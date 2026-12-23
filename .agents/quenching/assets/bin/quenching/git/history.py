@@ -13,6 +13,9 @@ from quenching.common.output import FINDINGS, emit, refuse
 from quenching.git.audit import SAFE, _inert_env
 
 _PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv")
+# The shape the MCP surface splits (`mcp/shorten.py`), whatever the user's config says.
+_SHAPED = ("--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--no-relative")
+_SHOWN = ("--pretty=medium", "--no-abbrev-commit")
 
 
 def cmd_history(args) -> int:
@@ -40,11 +43,15 @@ def cmd_history(args) -> int:
     elif args.kind == "show":
         # `^{commit}` peels an annotated tag, whose own header would be read as a path.
         shape = ["--format=", "--name-only", "-z"] if name_only else ["--stat", "--patch"]
-        argv = ["show", *_PLAIN, *shape, *([f"{revs[0]}^{{commit}}"] if name_only else revs)]
+        argv = ["show", *_PLAIN, *_SHAPED, *_SHOWN, *shape, *([f"{revs[0]}^{{commit}}"] if name_only else revs)]
     else:
-        argv = ["diff", *_PLAIN, *(["--name-only", "-z"] if name_only else []), *revs]
+        argv = ["diff", *_PLAIN, *_SHAPED, *(["--name-only", "-z"] if name_only else []), *revs]
     argv += ["--", *args.path]
-    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=name_only)
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code == 0 and not name_only:
+        # Only `\r\n` reads as a line break: a lone `\r` turned into one would start a line, and a
+        # `diff --git` inside a file would be cut as a file of its own (`mcp/shorten.py`).
+        out = out.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("\r\n", "\n")
     if code != 0:
         emit(args.json, {"ok": False, "code": code, "message": err.strip()},
              f"error: {err.strip()}")

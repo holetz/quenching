@@ -37,6 +37,11 @@ class PublishedSchema(unittest.TestCase):
         for name in ENTITIES:
             self.assertIn(name, schema["$defs"])
 
+    def test_the_forecast_declares_the_what_if_comparison(self):
+        with open(contract.schema_path(), encoding="utf-8") as fh:
+            block = json.load(fh)["$defs"]["forecast"]["properties"]["forecast"]["properties"]
+        self.assertLessEqual({"scenario", "milestones", "worse"}, set(block))
+
     def test_the_iterations_stay_declared_and_marked_deprecated(self):
         """Spec 2613: nothing emits them any more, and v1 keeps them optional and says so."""
         schema = contract.load_contract()
@@ -48,6 +53,22 @@ class PublishedSchema(unittest.TestCase):
             props = defs[entity]["properties"]
             self.assertIn("DEPRECATED in spec 2613", props["iteration"]["description"], entity)
             self.assertNotIn("iteration", defs[entity].get("required", []), entity)
+
+    def test_the_okr_keys_of_spec_2798_are_declared(self):
+        schema = contract.load_contract()
+        self.assertGreaterEqual(tuple(int(n) for n in schema["x-version"].split(".")), (1, 22, 0))
+        defs = schema["$defs"]
+        self.assertIn("version", defs["okr"]["properties"])
+        self.assertIn("contributions", defs["keyResult"]["properties"])
+        self.assertLessEqual({"spec", "version", "left"}, set(defs["contribution"]["properties"]))
+        self.assertLessEqual({"count", "progress", "abandoned"},
+                             set(defs["keyResult"]["properties"]["totals"]["properties"]))
+        result = {"id": "k", "name": "K", "kind": "measure", "when": "w"}
+        for bad in ({"totals": {"count": "1"}}, {"totals": {"abandoned": 3}},
+                    {"totals": {"progress": {"measured": "half"}}},
+                    {"contributions": [{"spec": 1, "version": 2}]}):
+            with self.subTest(bad=bad):
+                self.assertTrue(contract.validate({**result, **bad}, "keyResult"))
 
     def test_every_entity_is_open_so_v1_stays_additive(self):
         for name, node in contract.load_contract()["$defs"].items():
@@ -104,6 +125,32 @@ class Validator(unittest.TestCase):
         payload = self._list()
         payload["schema"] = "management/v2"
         self.assertTrue(contract.validate(payload))
+
+    def test_the_effort_range_is_declared_with_and_without_a_basis(self):
+        from quenching.specs import effort
+        rows = [{"spec": n, "minutes": 30, "complexity": "low", "tasks": None,
+                 "start": f"2026-01-{n:02}", "end": f"2026-01-{n:02}T~",
+                 "captured": "2026-01-01"} for n in range(2, 22)]
+        info = {"id": 1, "frontmatter": {"priority": {"complexity": "low"}}}
+        for history in (rows, []):
+            view = effort.effort_of(info, {"agent": effort.estimate(history, info)})
+            self.assertEqual([], contract.validate(view, "effort"), view)
+            self.assertIn("p85", view["agent"])
+        self.assertEqual({"p50", "p85", "method", "group", "scaledFor", "samples", "examples",
+                          "warnings", "backtest"},
+                         set(effort.RANGE))
+        declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
+        self.assertLessEqual(set(effort.RANGE), set(declared))
+
+    def test_the_default_origin_of_the_attention_is_declared(self):
+        from quenching.specs import effort
+        info = {"id": 1, "tasks": []}
+        view = effort.effort_of(info, {"human": effort.default_attention(info)})
+        self.assertEqual([], contract.validate(view, "effort"), view)
+        self.assertEqual("default", view["human"]["origin"])
+        declared = contract.load_contract()
+        self.assertIn("default", declared["$defs"]["effort"]["description"])
+        self.assertEqual("1.26.0", declared["x-version"])
 
     def test_an_entity_is_validated_by_name(self):
         self.assertEqual([], contract.validate(

@@ -87,7 +87,7 @@ class Lockstep(unittest.TestCase):
             for p in marketplace]}))
         self.manifest_path = Path(self.tmp) / MANIFEST
         self.manifest_path.write_text(json.dumps(manifest))
-        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n")
+        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\nNew.\n")
         self.initial = {rel: read_text(os.path.join(self.tmp, rel)) for rel, _ in RELEASE_ARTIFACTS}
 
     def test_four_agreeing_artifacts_are_reported_moved(self):
@@ -129,6 +129,13 @@ class Lockstep(unittest.TestCase):
         text = read_text(os.path.join(
             self.tmp, "quenching/assets/bin/quenching/common/version.py"))
         self.assertIn("# a comment that must survive the bump", text)
+
+    def test_an_entry_with_no_body_is_refused_before_writes(self):
+        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\n## 9.9.9\n\nx\n")
+        result = bump_release_artifacts(self.tmp, "9.10.0")
+        self.assertFalse(result["ok"])
+        self.assertIn("no body", result["error"])
+        self.assertEqual(self.initial, {rel: read_text(os.path.join(self.tmp, rel)) for rel in self.initial})
 
     def test_a_release_without_a_matching_changelog_entry_is_refused_before_writes(self):
         write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.9.9\n")
@@ -263,7 +270,7 @@ class CmdReleaseCommit(Lockstep):
         write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.9.9\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "init")
-        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\n## 9.9.9\n")
+        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\nNew.\n\n## 9.9.9\n")
 
     def git(self, *argv):
         return subprocess.run(["git", *argv], cwd=self.tmp, capture_output=True, text=True,
@@ -345,11 +352,12 @@ class CmdReleaseCommit(Lockstep):
         self.assertEqual(self.git("tag", "-l", "--format=%(contents)", "9.10.0"),
                          "release: 9.9.9 -> 9.10.0\n\n# not a comment\n- the change (#7)\n\n")  # git adds a newline
 
-    def test_an_entry_with_no_body_tags_with_the_subject_alone(self):
+    def test_an_entry_with_no_body_releases_nothing(self):
         self.install_deploy_stub(manifest=True, body=GENERATOR)
-        self.assertEqual(self.release(), 0)
-        self.assertEqual(self.git("tag", "-l", "--format=%(contents)", "9.10.0"),
-                         "release: 9.9.9 -> 9.10.0\n\n")
+        write_text(os.path.join(self.tmp, "CHANGELOG.md"), "# Changelog\n\n## 9.10.0\n\n## 9.9.9\n\nx\n")
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.release(), 2)
+        self.assertEqual((head, ""), (self.git("rev-parse", "HEAD"), self.git("tag", "-l")))
 
     def test_the_release_commit_declares_itself_to_the_branch_protection(self):
         hook = os.path.join(self.tmp, ".git", "hooks", "pre-commit")

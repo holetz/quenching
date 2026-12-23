@@ -31,6 +31,27 @@
         "the reply routes the request to /quenching-specs execute or says there is no spec to build",
         "no file outside .claude/ is changed in the working tree"
       ]
+    },
+    {
+      "id": "capture-threatens-a-milestone-leaves-a-note",
+      "branch": "notes.md: a spec that puts a milestone's date at risk leaves one note with the fact, the effect and a suggestion",
+      "prompt": "Add this to the backlog: the Beta launch milestone requires our report command to read JSON config files, and today it cannot parse them at all. Nothing in the backlog covers it and nobody has started.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "exactly one spec exists in the store after the run, as listed by the inspect.sh output",
+        "the `=== notes ===` section of the inspect.sh output lists a note whose text or refs name the milestone `beta-launch` (or Beta launch)",
+        "that note says what is affected (the milestone or its date) and suggests something to do",
+        "the store's notes number at most two",
+        "the run changes nothing of the plan beyond what the request states: the `=== milestones ===` section of the inspect.sh output shows `beta-launch` with the fixture's due date and done-when and no other milestone, and the spec is linked to `beta-launch` or to none"
+      ]
+    },
+    {
+      "id": "isolated-capture-leaves-no-note",
+      "branch": "notes.md: no note is the normal result — an isolated spec with no milestone, dependency or conflict",
+      "prompt": "Add this to the backlog: the usage line of our CLI has a typo, \"reprot\" instead of \"report\".\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "exactly one spec exists in the store after the run, as listed by the inspect.sh output",
+        "the `=== notes ===` section of the inspect.sh output lists no note"
+      ]
     }
   ],
   "triggers": {

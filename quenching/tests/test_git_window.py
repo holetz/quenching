@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import time
 import unittest
@@ -107,6 +108,29 @@ class TheRef(WindowRepo):
         self.assertEqual({"open": "make shadow", "close": None}, shown["commands"])
         self.assertEqual({"generated": ["gen/**"], "ignore": ["shared/**", "reg.yml"]},
                          shown["notCompared"])
+
+    def test_show_fills_the_id_of_the_open_release_and_only_then(self):
+        commands = {"open": "make shadow R={id}", "close": "make unshadow R={id}"}
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
+        absent = ({"open": None, "close": None}, commands)
+        shown = self.cq("window", "show")[1]
+        self.assertEqual(absent, (shown["commands"], shown["templates"]))
+        self.open()
+        shown = self.cq("window", "show")[1]
+        self.assertEqual({"open": "make shadow R=90", "close": "make unshadow R=90"},
+                         shown["commands"])
+        self.assertNotIn("templates", shown)
+        shell = {"open": "make shadow R=${id}", "close": "make unshadow"}
+        self.declare({**DOC, "specs": {"release": {"window": shell}}})
+        shown = self.cq("window", "show")[1]
+        self.assertEqual((shell, False), (shown["commands"], "templates" in shown))
+        self.declare({**DOC, "specs": {"release": {"window": commands}}})
+        for ident in ("90;id", "abc", "\u0663"):   # the ref comes from the remote
+            document = {"spec": ident, "members": ["11"], "files": []}
+            self.assertTrue(window._swap(self.repo, window._make(self.repo, document),
+                                         window._remote_sha(self.repo)))
+            shown = self.cq("window", "show")[1]
+            self.assertEqual(absent, (shown["commands"], shown["templates"]), ident)
 
     def test_a_malformed_ignore_opens_no_window(self):
         self.declare({**DOC, "specs": {"release": {"window": {"ignore": "shared/**"}}}})
@@ -628,6 +652,172 @@ class TheCheck(WindowRepo):
         with mock.patch.object(window, "_git_run") as run:
             self.assertEqual(0, self.check("HEAD", base="main")[0])
         run.assert_not_called()
+
+
+class TheBackMerge(WindowRepo):
+    """The recipe's PR (spec 2765): proven by what its head holds, never by the branch name."""
+
+    BRANCH, HELD = "back-merge/2026-01-01", "tables/a/model.sql"
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+        self.flow.hotfix({self.HELD: "hotfix\n", "m.txt": "m\n"})
+
+    def resolve(self, extra: dict[str, str] | None = None, then=lambda: None) -> str:
+        """The recipe: cut from the primary, merge the integration, resolve, push."""
+        git(self.repo, "checkout", "-q", "--no-track", "-B", self.BRANCH, "origin/main")
+        merged = subprocess.run(["git", "merge", "-q", "--no-ff", "origin/develop"], cwd=self.repo,
+                                capture_output=True, check=False)
+        self.assertEqual(1, merged.returncode, merged.stderr)
+        for path, text in {self.HELD: "both\n", **(extra or {})}.items():
+            self.flow.write(path, text)
+        then()
+        return self.push(self.flow.commit("Merge develop into the back-merge"))
+
+    def push(self, sha: str) -> str:
+        git(self.repo, "push", "-q", "-f", "origin", self.BRANCH)
+        return sha
+
+    def check(self, head: str, *argv: str) -> tuple[int, dict]:
+        return self.cq("window", "check", "--base", "develop", "--head", head,
+                       "--source", self.BRANCH, *argv)
+
+    def assert_held(self, head: str, *argv: str) -> None:
+        code, result = self.check(head, *argv)
+        self.assertEqual((1, "release-window"), (code, result.get("reason")), result)
+        self.assertIn("cq git window close --spec 90", result["message"])
+
+    github, azure, URL = TheMerge.github, TheMerge.azure, TheMerge.URL
+
+    def test_the_recipe_passes_the_check_and_both_providers(self):
+        head = self.resolve()
+        proof = {"conflicted": [self.HELD]}
+        self.assertEqual((0, {"ok": True, "held": False, "provenBackMerge": proof}),
+                         self.check(head))
+        for merge in (self.github, self.azure):
+            code, result = merge(self.BRANCH, head)
+            self.assertEqual((0, proof), (code, result.get("provenBackMerge")), result)
+
+    def test_a_merge_someone_else_completed_still_names_the_conflicted_files(self):
+        head = self.resolve()
+        view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": "develop",
+                "headRefName": self.BRANCH, "isCrossRepository": False}
+
+        def gh(*argv, **_kwargs):
+            if argv[:2] == ("pr", "merge"):
+                return 1, "", "already merged"
+            if argv[:2] == ("pr", "checks"):
+                return 0, json.dumps([{"name": "gate", "bucket": "pass"}]), ""
+            return 0, json.dumps(view), ""
+
+        with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "_is_merged", side_effect=[False, True]), \
+                mock.patch.object(pull, "sync_store", return_value={"ok": True}):
+            code, result = self.cq("pr", "merge", "--url", self.URL)
+        self.assertEqual((0, True, {"conflicted": [self.HELD]}),
+                         (code, result.get("alreadyMerged"), result.get("provenBackMerge")), result)
+
+    def test_the_text_answer_names_the_conflicted_files(self):
+        head = self.resolve()
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                git_pillar.main(["window", "check", "--base", "develop", "--head", head])
+        finally:
+            os.chdir(before)
+        self.assertIn(f"proven back-merge, read the conflicted files: {self.HELD}", out.getvalue())
+
+    def test_a_name_with_a_line_break_stays_on_the_note_line(self):
+        note = window.proven_note({"provenBackMerge": {"conflicted": ["a\nb", "é.sql"]}})
+        self.assertEqual(['passed the release window as a proven back-merge, read the conflicted '
+                          'files: "a\\nb", é.sql'], note.strip("\n").split("\n"))
+
+    def test_a_conflicted_file_of_another_type_or_mode_is_held(self):
+        path = pathlib.Path(self.repo, self.HELD)
+
+        def symlink():
+            path.unlink()
+            path.symlink_to("/etc/passwd")
+            git(self.repo, "add", self.HELD)
+
+        def gitlink():
+            sha = self.flow.head("origin/main")
+            git(self.repo, "update-index", "--cacheinfo", f"160000,{sha},{self.HELD}")
+
+        def executable():
+            git(self.repo, "update-index", "--chmod=+x", self.HELD)
+
+        def deleted():
+            git(self.repo, "rm", "-q", "-f", self.HELD)
+
+        for then in (symlink, gitlink, executable, deleted):
+            with self.subTest(then.__name__):
+                git(self.repo, "reset", "-q", "--hard")
+                self.assert_held(self.resolve(then=then))
+
+    def test_a_file_one_side_deleted_may_stay_deleted(self):
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "rm", "-q", "README.md")
+        self.flow.commit("fix: drop the readme")
+        self.flow.push()
+        self.flow.spec("plan/14-d", {"README.md": "changed\n"})
+        head = self.resolve(then=lambda: git(self.repo, "rm", "-q", "-f", "README.md"))
+        code, result = self.check(head)
+        self.assertEqual((0, ["README.md", self.HELD]),
+                         (code, result.get("provenBackMerge", {}).get("conflicted")), result)
+
+    def test_a_shallow_checkout_is_held(self):
+        head = self.resolve()
+        shallow = os.path.join(self.flow.root, "shallow")
+        git(self.flow.root, "clone", "-q", "--depth", "2", "--no-single-branch",
+            pathlib.Path(self.flow.bare).as_uri(), shallow)
+        self.assertEqual("true\n", git(shallow, "rev-parse", "--is-shallow-repository"))
+        os.makedirs(os.path.join(shallow, ".agents"), exist_ok=True)
+        pathlib.Path(shallow, ".agents", "quenching.json").write_text(json.dumps(DOC),
+                                                                      encoding="utf-8")
+        self.repo = shallow
+        self.assert_held(head)
+        self.assertIn("git fetch --unshallow", self.check(head)[1]["message"])
+
+    def test_it_still_passes_after_the_integration_moves_on(self):
+        head = self.resolve()
+        self.flow.spec("plan/13-c", {"c.txt": "1\n"})
+        self.assertEqual(0, self.check(head)[0])
+
+    def test_a_fork_is_held(self):
+        self.assert_held(self.resolve(), "--fork")
+
+    def test_a_branch_of_the_recipes_name_with_its_own_work_is_held(self):
+        self.assert_held(self.branch(self.BRANCH, {self.HELD: "own\n"}))
+
+    def test_own_work_after_the_merge_is_held(self):
+        self.resolve()
+        self.flow.write("own.txt", "1\n")
+        self.assert_held(self.push(self.flow.commit("own work")))
+
+    def test_work_smuggled_into_the_merge_is_held(self):
+        for path in ("README.md", "m.txt", "tables/a/é.sql", "new.txt"):
+            with self.subTest(path=path):
+                self.assert_held(self.resolve({path: "smuggled\n"}))
+
+    def test_a_head_without_the_tip_of_the_primary_is_held(self):
+        head = self.resolve()
+        self.flow.hotfix({"n.txt": "n\n"})
+        self.assert_held(head)
+
+    def test_what_git_cannot_answer_is_held(self):
+        head = self.resolve()
+        real = window._git_run
+
+        def old_git(repo, *argv, **kwargs):
+            if argv[0] == "merge-tree":
+                return 129, "", "unknown option"
+            return real(repo, *argv, **kwargs)
+
+        with mock.patch.object(window, "_git_run", side_effect=old_git):
+            self.assert_held(head)
 
 
 if __name__ == "__main__":

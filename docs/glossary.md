@@ -4,7 +4,7 @@ title: Glossary
 description: The repo's single A–Z lookup of terms, acronyms, and domain vocabulary — one entry per term, each linking to its full concept doc when one exists.
 resource: /docs/**
 tags: [glossary, vocabulary, terminology]
-timestamp: 2026-11-01
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: quenching skeleton
@@ -177,8 +177,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   here as the 2025.10 source schema for `/.design/tokens.json`.
 - [**Effort**](standards/workflows/management-model.md) — a spec's two fields, never added: the
   agent's time (`agentEffort`) and the [human attention](standards/workflows/management-model.md)
-  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else it
-  comes from the history, else there is no basis.
+  it asks for (`humanEffort`). Each value is fixed by a person or an agent with a reason, else the
+  agent's time comes from the history (or there is no basis) and the attention is a default ceiling.
 - [**Empty-response honesty**](standards/quality/empty-response-honesty.md) — the obligation to
   separate, in an empty payload coming back from a third-party process, the answer that **never
   arrived** from the one that legitimately **holds nothing**: an exit 2 refusal at the reading choke
@@ -187,7 +187,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   and named in its generated registry, whose implementation may live in a domain package rather than
   in the router itself.
 - [**Epic**](standards/workflows/spec-composition.md) — a spec that declares `level: epic`: it
-  gathers features and loose stories, is not built and is closed by a person; never a work-item type.
+  gathers features and loose stories and is not built; `autopilot` closes it once it is complete
+  (`progress` `done` = `total`, stories under an abandoned feature included); never a work-item type.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
   `## Tasks`, whatever the number of waves; a release spec is not one.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
@@ -222,8 +223,11 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   primary and merged into it under the full gate, stamped `released` at the merge and brought to the
   integration branch by the **Back-merge**.
 - [**Human attention**](standards/workflows/management-model.md) — the minutes a spec asks of a
-  person, declared in three parts (decide, review, act outside the system), each the ceiling of a
-  closed band up to 120.
+  person, in three parts (decide, review, act outside the system), each the ceiling of a closed
+  band up to 120; with nothing fixed, a default ceiling by task count, never measured or summed.
+- [**Human step**](standards/workflows/management-model.md) — work no agent does that a spec, a
+  milestone or a project waits for, with an owner, a date and, once closed, its result; a linked spec
+  is not built before it.
 - [**Impeccable**](standards/architecture/design-front.md) — optional screen-craft consumer that
   reads generated `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` artifacts.
 - [**Integration branch**](standards/git/branching.md) — the branch `shared.git.integrationBranch`
@@ -267,6 +271,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Normalized script pattern**](standards/architecture/ops-front.md) — a stable vocabulary for
   routine project operations, derived from GitHub's pattern so contributors can use predictable
   names without learning each repository's internal layout.
+- [**Note**](standards/workflows/management-model.md) — a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
 - [**Objective (OKR)**](standards/workflows/management-model.md) — a named goal with a period, an
   owner and a state, and its key results; on the git store one element per objective, written by
   `cq specs okr-set` and linked to no project and no milestone.

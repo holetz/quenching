@@ -576,11 +576,19 @@ announces, or dates a typo would silently move.
 | `specs.release.testIndex` | a repo-relative path carrying `{id}` (`tests/specs/{id}/tests.txt`) | absent — `--tests <file>` is required (`sp-test-index-missing`) | `cq specs test-cost` |
 | `specs.release.maxAgeDays` | an integer ≥ 1 | absent — no age alert | `cq specs flow`, `context`, `doctor` (`sp-integration-over-age`); see [release-flow.md](release-flow.md) §Age and cadence |
 | `specs.release.cadence` | `{days: integer ≥ 1, anchor: "YYYY-MM-DD"}`, no other key | absent — no reminder | `cq specs flow` and `context` (`nextRelease`, `releaseDue`) |
-| `specs.release.window` | `{open?: command, close?: command, ignore?: [glob]}` — an unknown sub-key or a blank value refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is announced, and only `shared.git.generated` is left out of the comparison | `cq git window show` (`commands`, `notCompared`); the commands are announced, never run by `cq`: see [release-flow.md](release-flow.md) §The window commands. `ignore` is read by `cq git window open`, `window check` and `cq git pr merge`: see [branching.md](../git/branching.md) §The release window |
+| `specs.release.window` | `{open?: command, close?: command, ignore?: [glob]}` — an unknown sub-key or a blank value refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is announced, and only `shared.git.generated` is left out of the comparison | `cq git window show` (`commands`, `notCompared`); the commands are announced, never run by `cq`: see [release-flow.md](release-flow.md) §The window commands. `open` and `close` accept `{id}` (below). `ignore` is read by `cq git window open`, `window check` and `cq git pr merge`: see [branching.md](../git/branching.md) §The release window |
 | `specs.release.executorRoot` | a repo-relative path carrying `{id}` (`tests/releases/{id}/`), with no `..` — a bad value refuses `sp-selective-config-invalid` (exit 2) | absent — the flow asks where | `cq git release status` (`settings`); where the flow writes the executor |
-| `specs.release.run` | a command | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
+| `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
+
+**Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
+`window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when
+the id is all digits, with no quoting or expansion of the command. `${id}`, a shell variable, and
+`{{id}}` are left alone, and a command carrying only those comes back as declared. The release is the one of
+`cq git release status --spec <id>` (`run`) and the one holding the open window (`cq git window
+show`, `open` and `close`). With no such release, the command carrying `{id}` comes back `null`
+and its declared text under `templates`: a template, never a command ready to run.
 
 ## Provider-derived selection
 

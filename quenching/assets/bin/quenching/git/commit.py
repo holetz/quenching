@@ -38,6 +38,7 @@ from types import SimpleNamespace
 
 from quenching.common.config import find_repo_root
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, refuse, shell_line
+from quenching.common.output import caller_root
 from quenching.common.remote import without_credentials
 
 
@@ -258,7 +259,7 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
     from quenching.specs.commands.task import _find_task
     from quenching.specs.parse.epics import parse_items
     from quenching.specs.parse.fields import scalar_break
-    from quenching.specs.parse.tasks import SUBJECT_RE, verify_pipe_masked
+    from quenching.specs.parse.tasks import PIPE_FORM, SUBJECT_RE, verify_pipe_masked
 
     head = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     bad = _spec_vs_head(spec, head)
@@ -283,7 +284,8 @@ def _task_refusal(spec: str, ident: str, subject: str, as_json: bool) -> tuple[s
         why = ("sp-task-already-checked", f"task '{ident}' of {sid} is already checked")
     elif verify_pipe_masked(task.get("verify")):
         why = ("sp-verify-pipe-masked", f"task '{ident}' declares `verify: {task['verify']}` — "
-                                        f"{verify_pipe_masked(task['verify'])}")
+                                        f"{verify_pipe_masked(task['verify'])}; run it with no pipe or under "
+                                        f"`set -o pipefail` with {PIPE_FORM}")
     elif not SUBJECT_RE.match(subject) or scalar_break(subject):
         why = ("sp-bad-subject", "a commit subject must be one non-empty line")
     else:
@@ -331,7 +333,7 @@ def _tick_call(payload: dict, spec: str, ident: str, renew: bool) -> str:
     payload["retry"] = retry = shell_line([CQ, "specs", "task", spec, "--check", ident,
                                            f"--subject={subject}", "--commit", sha])
     payload["retryTool"] = {"tool": "specs_write", "verb": "task", "spec": spec, "action": "check",
-                            "task": ident, "subject": subject, "commit": sha}
+                            "task": ident, "subject": subject, "commit": sha, **caller_root()}
     if renew:
         payload["retry"] = retry = f"{retry} && {_renew_call(spec)}"
     return retry

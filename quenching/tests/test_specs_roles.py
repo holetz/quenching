@@ -127,7 +127,7 @@ class TheAction(unittest.TestCase):
             self.assertIsNone(action_of(cmd, ns(value="x", set=["a=b"], name="priority")), cmd)
 
     def test_every_guarded_verb_carries_the_override(self):
-        self.assertEqual({"new", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
+        self.assertEqual({"new", "note", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
 
@@ -135,6 +135,8 @@ class TheAction(unittest.TestCase):
         self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
         self.assertEqual(("prioritize", "capture"),
                          (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+        self.assertEqual(("prioritize", "prioritize", "assign"),
+                         tuple(roles.PORTAL_ACTIONS[r] for r in ("objective", "result", "contribution")))
         for route, action in roles.PORTAL_ACTIONS.items():
             with self.subTest(route=route):
                 self.assertIn(action, ACTIONS)
@@ -332,6 +334,12 @@ class TheChokePoint(GitStoreFixture):
     def priority(self) -> dict | None:
         return GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("priority")
 
+    def test_a_note_is_a_capture(self):
+        self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"capture": ["po"]},
+                                                         "agents": "enforce"}})
+        code, obj, _ = self.run_cli("note", "1", "--subject", "risk", "--json", "--", "x")
+        self.assertEqual((2, "sp-role-forbidden", "capture"), (code, obj["code"], obj["action"]))
+
     def test_out_of_role_refuses_and_writes_nothing(self):
         code, obj, _ = self.run_cli("record", "1", "priority", "--set", "level=1", "--json")
         self.assertEqual((2, "sp-role-forbidden", "prioritize"),
@@ -465,10 +473,11 @@ class TheChokePoint(GitStoreFixture):
                             panels=[tarefas.Tarefas(loan=store_loan)])
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
-        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):   # the portal is a person
-            status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers,
-                                            json.dumps({"spec": 1, "before": 1, "version": ""}).encode())
-        self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]))
+        move = json.dumps({"spec": 1, "before": 1, "version": ""}).encode()
+        for agent in ("0", "1"):   # whoever runs the server, the portal's role check is a person's
+            with mock.patch.dict(os.environ, {roles.AGENT_ENV: agent}):
+                status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers, move)
+            self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]), agent)
         self.assertIsNone(self.priority())
 
 class TheReadVerb(unittest.TestCase):

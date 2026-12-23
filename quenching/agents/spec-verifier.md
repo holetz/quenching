@@ -29,6 +29,9 @@ Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree
 through `gh` moves; a local `<base>` reads stale and charges a dependency's files to this
 spec). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
 
+`<branch>` is the worker's or prompt's, else the spec's `branch.work`, else omitted. The payload's `branch` gives
+`ref`, `source` (`named` or `worktree`) and `checkedOut` (`null` on a detached HEAD), for check 7.
+
 The payload carries `errors` and `complete`: a git read that failed (a corrupt index, a timeout)
 is an entry of `errors` with `complete: false`. When `complete` is false, every
 check that reads a field named in `errors` is `unread`, the verdict is FAIL with the error quoted, and an empty `status` or `stash` proves nothing.
@@ -49,6 +52,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 3. Gate: you execute nothing. The code the worker reported on its `GATE_EXIT:` line is a claim, and CI certifies the gate on the PR before the merge (the `spec-orchestrator` `merge` step). Three states: `ok` is a declared exit 0; `inconclusive`
    is an absent line or `not-run`, listed in the evidence and deciding nothing; `fail` is
    a declared exit other than 0, and a claimed failure is FAIL.
+   A `GATE: ci <sha> <conclusion>` claim (`specs-conclude/step-7-gate.md` §The CI as the closing gate) is accepted only by reading the check yourself, and its `GATE_EXIT: not-run` decides nothing. The check is the one the harness or the spec's `## Validation` names. `ok`: `git_read(verb="pr_view", number=<n>)` has `headSha` equal to `<sha>`, and every entry of that check in the `results` of `git_read(verb="pr_checks", number=<n>)` is `pass`, whatever `state` says. `fail`: no check named, another head, another result but `pending`, or a readable list without the check. `inconclusive`, evidence `no gate proof, the merge waits`: pending or unreadable (`state: none` for `permission` included); without the MCP tools, say the check was not read.
 4. Scope: `n/a` only when `changed` is empty. Otherwise, first remove the payload's `generated`:
    paths the audit proved a byte-for-byte copy of their source in a module the base manifest
    declares. Then remove what the deploy regenerates, when `changed` holds a path under
@@ -60,19 +64,20 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    path another commit also touched.
    Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
    below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
-   Compare the remaining paths with the union of the tasks' `files:` (plus spec records).
+   Compare the remaining paths with the union of the tasks' `files:` (plus spec records),
+   quoting `## Discoveries` `files-added:` lines; none clears check 9 or 10.
    The `tasks` list of `specs_read(verb="show", spec=<id>)` carries no `files:`: read it per task with
    `specs_read(verb="show", spec=<id>, tasks=[<t>])` (`tasks` repeats). An operational task
    contributes no path to the union, so a file it wrote is outside and FAIL.
    Every remaining path outside the union is FAIL, including when the union is empty; list each
-   one. A non-empty `changed` containing only proven generated copies passes scope. An authored file, and a derived output the manifest does not list, stay listed.
+   one. A non-empty `changed` containing only proven generated copies passes scope.
 5. Hygiene: the payload's `stash` and `status` are both empty. Counts: only those two fields. Does not count: the
    worker's `GIT AUDIT:` line.
 6. Delivery: when the worker reported a PR, `git_read(verb="pr_view", number=<n>)` is `ok` and its
    `base` is the base (it reads GitHub or Azure DevOps, whichever the origin names).
    Counts: the `ok` and `base` of `pr view`. Does not count: the PR's checks, reviews or mergeability.
 7. History: every sha the worker named in `SHAS` is `true` under the payload's `ancestry`, and
-   `rewrites.branch` plus `rewrites.head` are empty. A rewrite is a reflog move that is not a
+   `rewrites.branch` plus `rewrites.head` are empty. In a spec worktree, a declared branch other than `checkedOut` is FAIL, quoting both. A rewrite is a reflog move that is not a
    fast-forward, decided by the audit from the commit graph, so
    a ref moved by hand, with no message or a forged one, is listed like any other.
    The creation of the branch and of the worktree is the oldest reflog entry and is not listed.
@@ -141,7 +146,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 ## Epic authorization (checks 9 and 10)
 
-The prompt names the epic id. Read its `## Design` with `specs_read(verb="show", spec=<epic>, full=true)`. A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself. This narrows what the verifier refuses by mistake and never stops it refusing an unauthorized widening or lowering.
+The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself. This narrows what the verifier refuses by mistake and never stops it refusing an unauthorized widening or lowering.
 
 A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`. An absent `files:` leaves scope applicable while `changed` is non-empty.
 

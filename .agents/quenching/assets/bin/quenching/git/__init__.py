@@ -21,6 +21,7 @@ from quenching.common.version import VERSION
 from quenching.git.audit import cmd_audit
 from quenching.git.backmerge import cmd_back_merge
 from quenching.git.base import cmd_base
+from quenching.git.builds import cmd_builds
 from quenching.git.commit import cmd_commit
 from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
@@ -50,11 +51,12 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
             "release": cmd_release, "inventory": cmd_inventory,
             "promotion-branch": cmd_promotion_branch, "window": cmd_window,
-            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge}
+            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge,
+            "builds": cmd_builds}
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity", "inventory", "hotfix-checks")
+              "identity", "inventory", "hotfix-checks", "builds")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -123,6 +125,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
+    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares: list each "
+                                        "one's children with sizes; remove only the listed "
+                                        "paths named by --delete")
+    sp.add_argument("--delete", action="append", metavar="PATH",
+                    help="remove this listed path, after the human confirmed it; repeat for each")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
     sp = sub.add_parser("conventions", help="read-if-present: whether the target declares "
                                              "its own docs/standards/git/**, or the "
                                              "plugin's defaults govern")
@@ -176,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                     "retire/release: the base it must be merged into "
                                                     "(release: default the remote's HEAD)")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
-                    help="add/retire: the remote whose base is fetched (default: origin); a remote "
+                    help="acquire/release/add/retire: the remote whose base is fetched (default: origin); a remote "
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
                     help="acquire/add/release: the spec taking the worktree, or the one the slot "
@@ -245,10 +254,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("push", help="push one local branch to one remote under its own name, "
-                                      "with upstream, never forced; the spec store syncs after it")
+                                      "with upstream; forced only by --lease. The spec store syncs "
+                                      "after a plain push")
     sp.add_argument("--branch", required=True, metavar="BRANCH", help="the local branch to push")
     sp.add_argument("--remote", default="origin", metavar="REMOTE",
                     help="a configured remote (default: origin)")
+    sp.add_argument("--lease", metavar="SHA",
+                    help="publish a rewrite of the checked-out branch over this full sha, which the "
+                         "remote must still hold")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("preflight", help="read-only by default: store writable, type catalog, push "
@@ -302,12 +315,12 @@ def build_parser() -> argparse.ArgumentParser:
                                      "configured provider?")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("view", help="read-only: one PR's number, state, base and head as the "
-                                    "configured provider reports them")
+                                    "configured provider reports them, with the head sha")
     pp.add_argument("--number", type=int, metavar="N", help="the PR's id")
     pp.add_argument("--url", metavar="URL", help="the PR's URL, instead of the number")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("checks", help="read-only: a PR's checks as green|red|skipped|pending|none"
-                                      "|error, their names and, for none, why")
+                                      "|error, their names, each one's result and, for none, why")
     pp.add_argument("--url", metavar="URL",
                     help="a GitHub pull URL or the Azure web URL `pr create` prints")
     pp.add_argument("--number", type=int, metavar="N",
@@ -377,7 +390,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--worktree", required=True, metavar="PATH",
                     help="a worktree this repository registers")
     sp.add_argument("--base", required=True, metavar="REF", help="the base the branch merges into")
-    sp.add_argument("--branch", required=True, metavar="BRANCH", help="the spec's work branch")
+    sp.add_argument("--branch", metavar="BRANCH",
+                    help="the spec's work branch (omitted or HEAD: the one the worktree has checked out)")
     sp.add_argument("--sha", action="append", default=[], metavar="SHA",
                     help="a sha the worker reported; repeat for each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")

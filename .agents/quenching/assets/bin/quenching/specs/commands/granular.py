@@ -7,11 +7,16 @@ whole document only under a name nobody types by accident."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 
+from quenching.common.output import caller_root, root_arg
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.output import Emitter, display_locator, read_one
-from quenching.specs.commands.task import _find_task
+from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
+from quenching.specs.commands.task import _find_task, add_files_refusal
+from quenching.specs.config import load_config
+from quenching.specs.notehint import hint_line, note_hint
+from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
                                         mojibake_words, new_mojibake_words,
@@ -121,10 +126,11 @@ def _fold_stray(args, backend, info: dict, root: str, out: Emitter) -> int:
         return 2
 
     backend.write_spec(info, new_text)
+    okr = okr_hint(args, backend, root, info) if host == "Outcome" else {}
     out.emit(args.json,
              {"ok": True, "id": info["id"], "heading": hit, "action": "folded",
-              "host": host, "path": display_locator(info["path"], root)},
-             f"folded ## {hit} into ## {host} in {info['id']}")
+              "host": host, "path": display_locator(info["path"], root), **okr},
+             f"folded ## {hit} into ## {host} in {info['id']}" + okr_line(okr))
     return 0
 
 
@@ -234,7 +240,7 @@ def _refuse_label_shape(args, out: Emitter, bad: list[dict]) -> int:
 
 
 def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
-                   content: str) -> tuple[str, list[dict]] | int:
+                   content: str, root: str) -> tuple[str, list[dict]] | int:
     """The text with every streamed section spliced in, or the exit code of a refusal."""
     # EVERY refusal is settled before the first splice, so a rejected call writes nothing
     # at all. The old failure mode this replaces was N separate invocations, where the one
@@ -296,7 +302,7 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
         cur = derive_info(cur, new_text)
     if info["frontmatter"].get("approved") and any(h == "Tasks" for h, _ in pairs):
         if changed := _frozen_task_changes(info["tasks"], cur["tasks"]):
-            return _refuse_frozen_tasks(args, out, changed)
+            return _refuse_frozen_tasks(args, out, changed, _add_files_calls(info, cur, changed, root))
     return new_text, results
 
 
@@ -328,13 +334,43 @@ def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
     return changed
 
 
-def _refuse_frozen_tasks(args, out: Emitter, ids: list[str]) -> int:
+_INLINE_FILES_RE = re.compile(r"\s—\s*files\s*:[^—]*", re.IGNORECASE)
+
+
+def _add_files_calls(info: dict, new: dict, ids: list[str], root: str) -> list[dict]:
+    """The `task add-files` calls that make the refused change, only when every changed task
+    differs by nothing but added files that the verb accepts; else none."""
+    calls = []
+    for ident in ids:
+        old = [t for t in info["tasks"] if t["id"] == ident]
+        now = [t for t in new["tasks"] if t["id"] == ident]
+        if len(old) != 1 or len(now) != 1:
+            return []
+        before, after = ((_INLINE_FILES_RE.sub("", c[0]).strip(), c[1], *c[3:])
+                         for c in map(_task_contract, (old[0], now[0])))
+        added = [f for f in now[0]["files"] if f not in old[0]["files"]]
+        if (before != after or set(old[0]["files"]) - set(now[0]["files"])
+                or add_files_refusal(old[0], added, root)):
+            return []
+        calls.append({"verb": "task", "spec": info["id"], "action": "add-files", "task": ident,
+                      "files": added, "reason": "<why>"})
+    return calls
+
+
+def _refuse_frozen_tasks(args, out: Emitter, ids: list[str], calls: list[dict]) -> int:
     msg = (f"## Tasks is append-only after `approved`: task(s) {', '.join(ids)} were removed or "
            "had their text, `verify:`, `files:` or `cwd:` changed — retire scope with "
            "`task --descope --reason`, or add a task instead; a task that wrote no file is "
            "replaced by an appended `files: (operational)` one, ticked, with "
            "`task --descope <id> --replaced-by <new-id>`")
-    out.emit(args.json, {"ok": False, "code": "sp-tasks-frozen", "tasks": ids, "message": msg},
+    if calls:
+        ready = "; ".join(f'specs_write(verb="task", spec={c["spec"]}, action="add-files", '
+                          f'task="{c["task"]}", files={json.dumps(c["files"])}, reason="<why>"{root_arg()})'
+                          for c in calls)
+        msg = (f"## Tasks is append-only after `approved`, and task(s) {', '.join(ids)} only gained "
+               f"files — call {ready}, then send any other change again")
+    out.emit(args.json, {"ok": False, "code": "sp-tasks-frozen", "tasks": ids, "message": msg,
+                         **({"calls": [{**c, **caller_root()} for c in calls]} if calls else {})},
              f"error: {msg}")
     return 2
 
@@ -408,6 +444,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     content = sys.stdin.read() if not sys.stdin.isatty() else ""
     if len(garbled := new_mojibake_words(content, info["text"])) >= MOJIBAKE_THRESHOLD:
         return refuse_mojibake(args, out, garbled)
+    if code := refuse_omitted(args, out, content, info["id"]):
+        return code
     if scope or (len(headings) == 1
                  and not split_section_stream(content, canonical_headings())):
         # A body written whole (scoped, or the raw singular form) is spliced under `## <heading>`
@@ -431,7 +469,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         new_text, action = write_handoff_block(info, scope, content)
         results = [{"heading": "Handoff", "action": action}]
     else:
-        spliced = _splice_stream(args, out, info, headings, content)
+        spliced = _splice_stream(args, out, info, headings, content, root)
         if isinstance(spliced, int):
             return spliced
         new_text, results = spliced
@@ -442,6 +480,16 @@ def cmd_section(args, root: str, out: Emitter) -> int:
             return _refuse_label_shape(args, out, bad)
     if not unchanged:
         backend.write_spec(info, new_text)
+    # A task appended to an approved spec is grown scope.
+    before = {t["id"] for t in info["tasks"]}
+    grew = bool(before) and "Tasks" in headings and not unchanged and not scope \
+        and info["frontmatter"].get("approved") \
+        and any(t["id"] not in before for t in parse_tasks(new_text))
+    hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"]) \
+        if grew else {}
+    closing = any(r["heading"] == "Outcome" for r in results) \
+        and section_state(derive_info(info, new_text)["sections"], "Outcome") == "filled"
+    okr = okr_hint(args, backend, root, info) if closing else {}
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.
@@ -450,10 +498,10 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     out.emit(args.json,
              {"ok": True, "id": info["id"], **shape,
               **versions_answer(args, info, new_text, headings[0], root),
-              "scope": scope, "path": display_locator(info["path"], root)},
+              "scope": scope, "path": display_locator(info["path"], root), **hint, **okr},
              "\n".join(f"{r['action']} ## {r['heading']}"
                        f"{f' ({scope})' if scope else ''} in "
-                       f"{info['id']}" for r in results))
+                       f"{info['id']}" for r in results) + hint_line(hint) + okr_line(okr))
     return 0
 
 

@@ -168,6 +168,14 @@ class CostCopilot(unittest.TestCase):
         self.assertFalse(agents["main"]["exceeded"])
         self.assertEqual([ORCH, OTHER_ORCH, RUN], sorted(data["overBudget"]))
 
+    def test_no_agent_with_a_role_budget_leaves_over_budget_null_with_a_reason(self):
+        store(self.home, [row for row in usage() if row[1] == SCOUT])
+        tree(self.home)
+        data = self.visible()[1]
+        self.assertIsNone(data["agents"][0]["exceeded"])
+        self.assertIsNone(data["overBudget"])
+        self.assertIn("role budget", data["overBudgetReason"])
+
     def test_usd_is_opt_in_and_null_for_a_model_the_table_does_not_price(self):
         store(self.home, usage())
         tree(self.home)
@@ -245,3 +253,7 @@ class CostCopilotScopes(CostCopilot):
         self.assertEqual({("spec-runner", "other"), ("spec-scout", "other"),
                           ("spec-orchestrator", "other")}, set(self.rows(data)))
         self.assertEqual({RUN2, RUN3, SCOUT, OTHER_ORCH}, {a["agentId"] for a in data["agents"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -42,6 +42,13 @@ class BodiesNameOriginBase(unittest.TestCase):
             self.assertIn("origin/<base>", text, rel)
         verifier = (PLUGIN_ROOT / "agents" / "spec-verifier.md").read_text(encoding="utf-8")
         self.assertIn("base=\"origin/<base>\"", verifier)
+        # the audit may read the branch off the worktree: the declared one is still compared with it
+        self.assertIn("branch=<branch>", verifier)
+        # only a failed check fails the verdict: the rule sits inside check 7, and the spec's record
+        # stands in when nothing else declares a branch
+        check_7 = verifier.split("\n7. History:", 1)[1].split("\n8. ", 1)[0]
+        self.assertIn("a declared branch other than `checkedOut` is FAIL", check_7)
+        self.assertIn("else the spec's `branch.work`", verifier)
 
 
 class ReviewerGrants(unittest.TestCase):
@@ -300,7 +307,7 @@ class PullRequestPayload(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.command = PR_CREATE.read_text(encoding="utf-8")
+        cls.command = flow_text(PR_CREATE)
         cls.payload_step = workflow_steps(PR_CREATE)[2]["body"]
 
     def test_spec_payload_names_the_canonical_sections_in_order(self):
@@ -331,13 +338,13 @@ class PullRequestPayload(unittest.TestCase):
         assert_tool_call(self, step, "git_external", verb="pr_create")
         self.assertIn("work_item=<n>", fenced_code(workflow_steps(PR_CREATE)[4]["body"]))
 
-    def test_the_declared_pr_body_does_not_ask_for_closes_unconditionally(self):
+    def test_the_declared_pr_body_names_the_spec_and_closes_no_tracker_item(self):
         root = pathlib.Path(__file__).resolve().parents[2]
         body = json.loads((root / ".agents" / "quenching.json").read_text(encoding="utf-8")
                           )["shared"]["gitConventions"]["prBody"]
-        self.assertIn("`Closes #<n>` only when the status `item` is a GitHub item and the PR is on GitHub", body)
-        self.assertIn("`card` record", body)
-        self.assertIn("no closing keyword", body)
+        self.assertIn("`Spec <id>` with no closing keyword", body)
+        self.assertNotIn("Closes", body)
+        self.assertNotIn("GitHub", body)
 
     def test_payload_is_fixed_before_the_single_external_write_confirmation(self):
         assert_step_order(self, PR_CREATE, 2, 3, 4)
@@ -415,7 +422,7 @@ class PullRequestPayload(unittest.TestCase):
             "git log",
             "git reflog show <branch>",
             "git_external(verb=\"push\", branch=<branch>",
-            "git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha>",
+            "lease=<expected-remote-sha>",
             "refs/heads/<branch>:refs/heads/<branch>",
             "askuserquestion",
             "/quenching-git pr-create",

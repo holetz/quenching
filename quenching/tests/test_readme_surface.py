@@ -85,3 +85,7 @@ class ReadmeManualMatchesTheSurface(unittest.TestCase):
         self.assertIn("kept", span)
         self.assertIn("also kept", span)
         self.assertNotIn("dropped", span)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.toolchain import slots  # noqa: E402
+from _tools import fake_sleep  # noqa: E402
 
 CHILD = """
 import pathlib, sys, time
@@ -153,12 +154,12 @@ class Acquisition(unittest.TestCase):
     def test_a_partial_share_does_not_hold_a_slot_while_waiting(self):
         first = slots.acquire(root=self.root, total=2, limit=1, timeout=1)
         self.addCleanup(first.release)
-        started = time.monotonic()
-        rest = slots.acquire(root=self.root, total=2, limit=2, timeout=5, stream=io.StringIO())
-        elapsed = time.monotonic() - started
+        # Counted, not timed: a waiter sleeps between tries, so no sleep means it did not wait.
+        with fake_sleep(slots, wraps=time.sleep) as slept:
+            rest = slots.acquire(root=self.root, total=2, limit=2, timeout=5, stream=io.StringIO())
         self.addCleanup(rest.release)
         self.assertEqual(1, len(rest))
-        self.assertLess(elapsed, 2, "a partial acquisition waited with a slot in hand")
+        self.assertEqual(0, slept.call_count, "a partial acquisition waited with a slot in hand")
 
     def test_empty_retries_leave_no_orphan_gate_registrations(self):
         peer = slots.acquire(root=self.root, total=2, limit=2, timeout=1)

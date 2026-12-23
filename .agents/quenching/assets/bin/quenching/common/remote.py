@@ -21,9 +21,9 @@ _PASSWORD_END_RE = re.compile(r"[\s@]")
 _SSH_USER_RE = re.compile(r"(?<![^\s'\"(])([^\s/:@'\"(]+):")
 _SSH_HOST_RE = re.compile(r"[\w.-]+:")
 _SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
-# Only a text with one of these can hold a secret with no URL around it (`leak.masked_secrets`).
+# Only a text with one of these can hold a secret with no URL around it (`leak.secret_mask`).
 _SECRET_HINT = re.compile(
-    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|xox|glpat-|authorization|pat\b|token|password")
+    r"(?i)gh[pousr]_|github_pat_|akia|asia|sk-|k_live_|aiza|npm_|xox|glpat-|authorization|pat\b|token|password")
 
 
 def _shown_login(userinfo: str) -> str:
@@ -46,9 +46,9 @@ def _next(pattern: re.Pattern[str], text: str):
     return at
 
 
-def _url_logins(text: str, shown) -> str:
-    """`text` with `shown(scheme, userinfo)` in place of each `scheme://userinfo@`."""
-    out, copied, position, password_end = [], 0, 0, _next(_PASSWORD_END_RE, text)
+def _url_logins(text: str):
+    """The `(start, end)` a message leaves out of each `scheme://userinfo@`."""
+    position, password_end = 0, _next(_PASSWORD_END_RE, text)
     while match := _SCHEME_RE.search(text, position):
         start = position = match.end()
         end = _AUTHORITY_END_RE.search(text, start)
@@ -60,14 +60,18 @@ def _url_logins(text: str, shown) -> str:
             at = password_end(colon + 1)
             if not text.startswith("@", at):
                 continue
-        out += [text[copied:match.start()], shown(match.group(1), text[start:at])]
-        copied = position = at + 1
-    return "".join(out) + text[copied:]
+        position = at + 1
+        scheme, userinfo = match.group(1), text[start:at]
+        if scheme.lower() not in _SSH_SCHEMES:
+            yield start, position
+        elif ":" in userinfo or "%3a" in userinfo.lower():
+            kept = _shown_login(userinfo)       # `git@`: its `git` and the URL's own `@`
+            yield (start + 3, at) if kept else (start, position)
 
 
-def _ssh_logins(text: str) -> str:
-    """`text` with the login of each `user:password@host:` reduced to what a message keeps."""
-    out, copied, position, segment_end = [], 0, 0, _next(_AUTHORITY_END_RE, text)
+def _ssh_logins(text: str):
+    """The `(start, end)` a message leaves out of each `user:password@host:`."""
+    position, segment_end = 0, _next(_AUTHORITY_END_RE, text)
     last_end, last_at = -1, -1
     while match := _SSH_USER_RE.search(text, position):
         start, colon, position = match.start(), match.end() - 1, match.end()
@@ -78,9 +82,23 @@ def _ssh_logins(text: str) -> str:
                 last_at = text.rfind("@", position, last_at)
         if last_at < colon + 2:
             continue
-        out += [text[copied:start], _shown_login(text[start:last_at])]
-        copied = position = last_at + 1
-    return "".join(out) + text[copied:]
+        position = last_at + 1
+        kept = _shown_login(text[start:last_at])
+        yield (start + 3, last_at) if kept else (start, position)
+
+
+def _logins(text: str, hidden: bytearray) -> None:
+    """Put a 1 in `hidden` at each position of `text` that holds a URL or SSH login."""
+    for start, end in _url_logins(text):
+        hidden[start:end] = b"\1" * (end - start)
+    # ssh reads what the URLs left.
+    left = [index for index in range(len(text)) if not hidden[index]]
+    for start, end in _ssh_logins("".join(map(text.__getitem__, left))):
+        for index in left[start:end]:
+            hidden[index] = 1
+
+
+_QUERY_TOKEN = re.compile(r"""([?&](?:access_token|private_token|auth_token|token)=)[^&#\s'"]+""")
 
 
 def without_credentials(text: str) -> str:
@@ -89,20 +107,32 @@ def without_credentials(text: str) -> str:
 
     For what is shown or written to a file only: a command, a comparison or the choice of a provider
     reads the real URL."""
+    text = _QUERY_TOKEN.sub(r"\1***", text)
+    # A login is read on the text as it came, where the mask has not taken its `@` yet, and on the
+    # filled one. What either reading or the mask hides stays hidden.
+    filled, masked = text, bytearray(len(text))
     if _SECRET_HINT.search(text):
-        from quenching.common.leak import masked_secrets    # deferred: most texts hold none
-        text = masked_secrets(text)
-    if "@" not in text:
+        from quenching.common.leak import secret_mask    # deferred: most texts hold none
+        filled, masked = secret_mask(text)
+    login = bytearray(len(text))
+    if "@" in text:
+        _logins(text, login)
+        if filled != text:
+            other = bytearray(len(text))
+            _logins(filled, other)
+            login = bytearray(a | b for a, b in zip(login, other))
+    if 1 not in login and 1 not in masked:
         return text
-
-    def shown(scheme: str, userinfo: str) -> str:
-        if scheme.lower() not in _SSH_SCHEMES:
-            return f"{scheme}://"
-        if ":" not in userinfo and "%3a" not in userinfo.lower():
-            return f"{scheme}://{userinfo}@"
-        return f"{scheme}://{_shown_login(userinfo)}"
-
-    return _ssh_logins(_url_logins(text, shown))
+    out, masking = [], False
+    for char, gone, secret in zip(text, login, masked):
+        if gone:
+            continue
+        if not secret:
+            out.append(char)
+        elif not masking:
+            out.append("***")
+        masking = bool(secret)
+    return "".join(out)
 
 
 # The hosts that are GitHub itself. Any other name, `work.github.com` included, may be an SSH alias.

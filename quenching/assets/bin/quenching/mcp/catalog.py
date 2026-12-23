@@ -31,7 +31,7 @@ from importlib.machinery import SourceFileLoader
 from typing import NamedTuple
 
 from quenching.common.output import CliHelp
-from quenching.mcp import server
+from quenching.mcp import server, shorten
 from quenching.mcp.server import ToolArgs
 
 ROUTER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -86,6 +86,8 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "read", "base", "state", "conventions", "history log", "history show",
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
+    # `--delete` removes files outside the repository: the CLI's, behind the shell permission.
+    "git_builds": Row("git", ("builds",), "read", False, frozenset({"delete"})),
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
     # `--renew` pushes the reservation to the remote, which a write tool never reaches.
     "git_commit": Row("git", ("commit",), "write", hidden=frozenset({"renew"})),
@@ -99,7 +101,7 @@ CATALOG: dict[str, Row] = {
     "git_prune": Row("git", ("prune",), "external", True),
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.
     **_rows("git", "write", "release draft", "release tag"),
-    **_rows("git", "external", "release publish"),
+    **_rows("git", "external", "release push", "release publish"),
     # Where a release stands (spec 2701): it fetches the remote and reads the store.
     "git_release_status": Row("git", ("release", "status"), "read", open_world=True),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
@@ -144,11 +146,19 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "write", "level"),
     **_rows("specs", "read", "milestones"),
     # Objectives and their key results (spec 2796).
-    **_rows("specs", "write", "okr-set"),
+    **_rows("specs", "write", "okr-set", "okr-link"),
     **_rows("specs", "read", "okrs"),
     # Projects, the store element that links epics, milestones and specs (spec 2788).
     **_rows("specs", "write", "project-set"),
+    # Human steps: work no agent builds and a spec waits for (spec 2889).
+    **_rows("specs", "write", "step-set"),
+    **_rows("specs", "read", "steps"),
+    # Several specs to milestones and projects in one commit (spec 2794).
+    **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
+    # Notes between the agents and the managers, with each person's read marks (spec 2792).
+    **_rows("specs", "write", "note", "note-read"),
+    **_rows("specs", "read", "notes"),
     # The class of service and the committed due date (spec 758).
     **_rows("specs", "write", "service", "due"),
     # Agent time and human attention: reads with no value, fixes or withdraws with one.
@@ -156,6 +166,7 @@ CATALOG: dict[str, Row] = {
     # What kind of work a spec is (spec 2757): a key of `workItemTypes`.
     **_rows("specs", "write", "type"),
     **_rows("specs", "read", "rank"),
+    **_rows("specs", "read", "waiting"),
     # Flow metrics and the probabilistic forecast over the store's history (spec 754).
     **_rows("specs", "read", "flow", "forecast"),
     # The chat context: one bounded snapshot over the reads above (spec 757).
@@ -173,8 +184,12 @@ CATALOG: dict[str, Row] = {
     **_rows("components", "write", "bridge", "migrate"),
     **_rows("proof", "write", "readme"),
     **_rows("git", "read", "worktree slots"),
-    **_rows("git", "write", "worktree acquire", "refresh"),
-    "git_worktree_release": Row("git", ("worktree", "release"), "write", True),
+    **_rows("git", "write", "refresh"),
+    # `--remote` stays on the CLI for both slot verbs (`coverage.OMITTED`).
+    "git_worktree_acquire": Row("git", ("worktree", "acquire"), "write",
+                                hidden=frozenset({"remote"})),
+    "git_worktree_release": Row("git", ("worktree", "release"), "write", True,
+                                hidden=frozenset({"remote"})),
     **_rows("design", "write", "render", "import"),
     # The verbs the align and genre flows cite behind a launch-time `--root`, which the coverage
     # scan did not see before it skipped the flag.
@@ -630,11 +645,14 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
         cmd, as_json = argv(row, {k: v for k, v in args.items() if k != "root"}, root)
     except ToolArgs as exc:
         return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
+    held = server.CALLER_ROOT.set(args.get("root"))
     try:
         code, out, err = server.dispatch(router().main, cmd, cwd=root)
     except Exception as exc:  # a verb's crash is this call's error, never the server's exit
         return {"ok": False, "code": "mcp-core-failure",
                 "message": f"{type(exc).__name__}: {exc}"}, True
+    finally:
+        server.CALLER_ROOT.reset(held)
     hint = "narrow the call: a smaller path, fewer sections, or a filter the verb offers"
     if not as_json:
         return server.guard({"ok": code <= 1, "exit": code, "text": (out + err).strip()},
@@ -648,6 +666,9 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
         payload = {"ok": code <= 1, "result": payload}
     refused = (row.cls != "read" and payload.get("ok") is False
                and payload.get("reason") not in row.waits)
+    if name in ("git_history_diff", "git_history_show"):
+        payload = shorten.diff(name.removeprefix("git_"),
+                               canonical(SYNONYMS.get(name, {}), args), payload, root)
     return server.guard(payload, hint), code > 1 or refused
 
 

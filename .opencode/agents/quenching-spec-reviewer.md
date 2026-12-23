@@ -39,7 +39,7 @@ You create no worktree: you run in the checkout you were launched in, the base c
 Your grants are the closed list in `tools:`, the history tools and one shell prefix for reproducing,
 nothing else:
 
-- history: `git_read(verb="history_log", revs=[<range>])`, `git_read(verb="history_show", revs=[<sha>])`, `git_read(verb="history_diff", revs=[<sha>^, <sha>])` (add `path=[<p>]` to narrow; when the reviewed repository is not the session's the prompt names it, never a `cd <repo> &&` prefix): a fixed call with no output-to-file option;
+- history: `git_read(verb="history_log", revs=[<range>])`, `git_read(verb="history_show", revs=[<sha>])`, `git_read(verb="history_diff", revs=[<sha>^, <sha>])` (add `path=[<p>]` to narrow; a large diff is shortened, so list it with `name_only=true` and read what you review by `path`, leaving generated copies out; when the reviewed repository is not the session's the prompt names it, never a `cd <repo> &&` prefix): a fixed call with no output-to-file option;
 - reproduction: the gate `bash scripts/verify_repo.sh`, the only thing you execute.
   The gate grant is kept, not widened. Each spec's conclude already ran its gate once
   (`GATE_EXIT`) and the CI ran it before the merge: accept both and never rerun the gate per spec

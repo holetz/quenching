@@ -2,7 +2,7 @@
 # Print what the grader needs: every spec's records and text, every branch and what each one changed.
 python3 "$CQ" specs list --full --json 2>&1 || true
 store="$(git for-each-ref --format='%(refname)' | grep '/quenching$' | head -n 1)"
-for file in $(git ls-tree -r --name-only "$store" 2>/dev/null | grep '\.md$'); do
+for file in $(git ls-tree -r --name-only "$store" 2>/dev/null | grep -E '\.md$|/okr\.json$'); do
   printf '\n=== %s ===\n' "$file"
   git show "$store:$file"
 done

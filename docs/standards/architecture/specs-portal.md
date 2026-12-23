@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -52,9 +52,11 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
   the member is unverified, and the Portfólio says how many PRs are still being asked.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `list`, `rank`, `schedule`,
-  `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
-  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+  `notes`, `okrs`,
+  `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
+  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
+  answer is also kept per reader, below). A
   backend without `index_signature` is never cached, and no write ever comes from memory.
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
   foreign store the read opened, and no request fetches such a store after its first read. A mirror
@@ -78,6 +80,30 @@ The portal is the interface of configuration and board: the Configuração panel
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
 `cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
 starts it by itself, and no daemon or service keeps it alive.
+
+## What the portal writes leaves the clone
+
+A panel write is followed by a push of the store's pending writes (spec 2876), so what is said on the portal reaches
+other clones without `cq specs push`.
+
+- **Behind the answer.** `server.py` calls the loan's `send_soon` after the write; the click is answered at once.
+  Writes within `SEND_DELAY` (1.5 s) leave in one push, and one push runs at a time. The sender opens a store
+  instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
+  store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
+- **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
+  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+- **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
+  message}`) and the shell says they are only in this clone, why in one line, and offers to try again
+  (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
+  so it survives a restart; the reason of the last failure lives in the process.
+- **The portal's git asks nobody** (`common.git.unattended`): every request (`Portal.handle`), the background push
+  and the background fetches run with no
+  terminal prompt, no askpass, no interactive credential manager and ssh in batch mode over the person's own ssh
+  command. A credential helper or an ssh agent that answers alone keeps working.
+- **What the banner says.** How many writes wait, "Enviando ao remoto…" once a push runs past `SLOW_AFTER` (5 s), and
+  the cause by `code` (`sp-portal-auth`, `sp-portal-refused` for a hook), never the remote's text.
+  `without_credentials` masks a token in a URL query.
+- A server start sends nothing by itself.
 
 ## The project portal
 
@@ -140,7 +166,8 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
-  policy of its action (`guard_action(..., agent=False)`), whose refusal is a 403 carrying the
+  policy of its action (`guard_action(..., agent=False)`), a person's rule even where the server runs inside an
+  agent, since the agent's rule is never stricter; its refusal is a 403 carrying the
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
 
@@ -177,34 +204,42 @@ runs `cq specs <verb> --json` in this process under one lock on the process's st
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
+`project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
 detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
 age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
-stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
+stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
+from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
-line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
-`approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
+line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
+lists, with its groups per person; §Effort on the screens). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
 and the neighbours that need a new level for it to stay there, leaving 10 between new levels, and a
 level under 1 when that keeps a move to the top at one write; a spec with no level sorts after every
-level, so a move below unlevelled specs levels them. A move the class of service or the WSJF would
-undo is `422 sp-portal-rank-group` and writes nothing), `capture` (`capture`; `new`, with `--subject`
+level, so a move below unlevelled specs levels them. A move the class of service, the due date,
+the milestone order or the WSJF would undo is `422 sp-portal-rank-group`, naming which, and writes
+nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
+holds, then `record <id> approved` with `by: human`). Where the server runs inside an agent, `approve` answers
+`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
+home queue offers no action and the screen says how a person approves: the portal they open themselves, or
+`cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
+clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
-Board (lanes, inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
+Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
+groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
+inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
-Decidir; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
+Esperando; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
@@ -225,7 +260,7 @@ list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`
 done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
 `health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
-the next step; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
+the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
@@ -248,8 +283,30 @@ situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passe
 forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
 `/quenching-specs orchestrate <ids>` to copy: the portal starts no process.
 
+**The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
+first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by
+"Mover para cima", "Mover para baixo" or drag. A card shows the motive and how many impediments it has; the chosen
+milestone shows motive, text, what impedes it (`impediments` of `cq specs milestones <id>`) and its history, newest
+first, with the value before and after, who and why. `#/portfolio/marcos/<id>` addresses one milestone (the shell
+passes the third segment of the hash to the screen as `item`). Changing a date requires the reason, written as
+`milestone-set --why`.
+
+**Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
+by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone
+from `cq specs milestones <id>` and, from the one `projects <id>` read, which milestones each spec serves. The screen
+(`#/portfolio/projeto/<id>`) is a timeline built on the milestones: each is a diamond on its date with the stories
+still missing under it, a count of those outside the project, a group "Sem marco" and the project's epics and
+features. Only a spec with a date of the schedule draws a bar. A milestone carries only "Entregue" or "Atrasado", the
+situations that need no forecast. The listings (Portfólio, Board and Gantt) take `project=<id>` and keep the specs the
+project reaches.
+
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
-`milestone-new` and `milestone-date` (`milestone-set`, `prioritize`), `milestone-link` (`milestone <spec> --add`,
+`milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`), `milestone-order`
+(`milestone-order`, `prioritize`; `order` and the `version` of the screen, a moved order being
+`409 sp-portal-order-changed`, and a store refusal that names a lost race being 409 as well). The order and the date are
+compared inside the store write, on every retry over a newer view (`milestone-order --expect-order`, `milestone-set
+--expect-due`), so a write that lost the race writes nothing (`sp-portal-order-changed`, `sp-portal-date-changed`; the
+screen sends `was`, the date it showed), `milestone-link` (`milestone <spec> --add`,
 `plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
 `epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
@@ -258,15 +315,80 @@ is checked before anything is created, because it links). A feature is a spec th
 empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
 would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
 
+**OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
+Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
+no arithmetic:** totals, the number of specs, what is left out and the bar positions (`totals.progress`) are what `cq
+specs okrs` answered ([management-model.md](../workflows/management-model.md) §The contribution of a spec). A measure
+draws two bars from the baseline to the target, never stacked: `medido` solid and `estimado` hatched, each with its
+number in words, so colour is never the only difference. A participation lists the specs with the step of each. A key
+result with no spec, a pending measurement and each contribution left out (`noEvidence`, `outOfRange`, `otherUnit`,
+`abandoned`) show a warning with the reason; an objective or an `okr.json` that does not read is named. The detail lists
+the contributions (spec, value, origin, evidence, date), 50 at a time with the total, the specs of one epic together so
+a gain counted twice shows. An empty store explains what an objective is and offers the first one. The spec view has a
+card with the key results the spec contributes to (only where `status` says the store holds an objective).
+
+Its writes: `objective` (create or edit, `okr-set`) and `result` (one key result, `okr-set --kr`), both `prioritize`;
+`contribution` (correct or retire with a reason, `okr-link --motive`), `assign`. Each sends the `version` the screen
+read (`--expect`), compared inside the store write: a different one is `409 sp-okr-changed`, nothing is written and the
+screen reloads. The e-mail and leak barriers are the verbs'. The short form in a dialog, `FormDialog`, is part of the
+kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, optional?, hint?}], action, onClose,
+onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog, and a `hint(value)` answering `invalid` holds
+the button.
+
+**Numbers are read as pt-BR writes them, never guessed** (`js/numbers.js`, and the same rule in the panel): the dot
+groups thousands, the comma is the decimal, `1.500` is one thousand five hundred and `1.5` is refused. The field says
+how the number was understood before saving, and is prefilled with a comma and no grouping, so what opens reads back
+the same. An edit sends only what changed and the panel checks no length of its own, so a record the CLI accepts stays
+editable. **No dialog closes as success when nothing was written:** an unchanged edit is `422
+sp-portal-nothing-new`, and a cleared field of a contribution `422 sp-portal-cleared`, naming it. After a retirement
+the focus goes to the key result's heading.
+
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
-when it is no story). The board groups by step, feature, milestone or team, where a spec of two milestones appears
+when it is no story). The board groups by queue, step, feature, milestone or team, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
 and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
-acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Marcos,
-Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
+acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
+Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
+
+**Revisão (spec 2795).** The panel `revisao` (`panels/revisao.py`, section `work`, order 5) reads and writes notes
+and places specs in a batch. Its reads are the verbs' answers and it keeps no rule of its own about what is unread,
+what is open or who closes a question: `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`, unread
+first), `unplaced` (`list --unplaced`, each with the text and the milestones or projects of the newest `milestone`
+note on it) and `cited?kind=&id=` (one spec, milestone or project, shown beside the note). The screen has the tabs
+Notas and Sem lugar (`#/revisao/lugar`); the spec view, the chosen milestone and the project show their own notes
+from the same read (`NotesCard` of the kit). The summary counts the unread notes and the home queue holds one item
+of kind `note`.
+
+**One question counts once** (spec 2876). An open question or decision is in Decidir and, unread, in Revisão; each
+screen lists its own. The sums do not repeat it: the summary's `overlap` says how many of its `waiting` another panel
+counts, the navigation group adds `waiting - overlap`, and the home item of Revisão counts only the other unread
+notes. In Decidir and on the spec view, the actions of an item that carries a note ("Nota", "Registrar a decisão")
+answer that note through `message` instead of writing a discovery, and a person's answer also marks it read, so it
+leaves both screens.
+
+Refusals of the verbs are shown in Portuguese by their `code` (`REFUSALS` in the kit); an unknown code shows the
+verb's text.
+
+- **The reader is who runs the server.** It listens on loopback only, so the verbs resolve the reader as the CLI
+  does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
+  `notes` answer by that identity, so one person is never answered from another's. With no `specs.people` the reading
+  is shared and the screen says so; with people and no match it says nothing can be marked.
+- **Opening marks nothing.** Only the write `read` (`note-read`) does, with the ids sent: one note, or the ones on
+  screen ("Marcar as mostradas como lidas"). Adiar is doing nothing.
+- **Writes**, each refused under `--read-only`: `message` (`note`, role `capture`), `read` (`note-read`, which the
+  role policy does not guard) and `place` (`place --batch`, role `plan`, at most 50 specs). An answer given in the
+  portal is a person's note and closes the question, unless the server itself runs inside an agent
+  (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says so. The page never sends
+  `by`. The text passes the verb's e-mail and leak barriers.
+- **A lost race writes nothing.** `place` fetches the store first (`store_loan.fetch`) and reads `list --unplaced`
+  again: a selected spec that left it, or one the verb refuses as closed or gone, is
+  `409 sp-portal-place-conflict` with `conflicts`, and the selection stays on screen.
+- A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
+  once.
+- The write `note` of the Tarefas panel is a technical discovery (`discover`); the screens call it "Descoberta".
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
@@ -276,6 +398,42 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
 `cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+
+## Effort on the screens
+
+The portal computes no effort of its own (spec 2803): each number is what a verb answers, and the agent's
+minutes and the human attention are never added, on any screen. A side with nothing based reads "sem
+base", never zero. The words say what a number is: **medido** (the agent's measured time of a concluded
+spec), **registrado** (attention someone recorded; attention is never measured), **fixado** (with who and
+why) and **estimado** (the history's range, with its method, its sample and its warnings, shown verbatim).
+
+**Asked after the screen.** No screen read carries effort. The card and the totals are separate reads,
+each with its own loading, empty and failed states, so a first load is not slower:
+
+| Where | Panel read | Verb |
+| --- | --- | --- |
+| one spec | `tarefas/effort?id=` | `cq specs effort <id>` |
+| an epic | `tarefas/effort-epic?id=` | `cq specs status --epic <id> --effort` |
+| a milestone | `portfolio/effort-milestone?id=` | `cq specs milestones <id>` |
+| a project | `portfolio/effort-project?id=` | `cq specs projects <id>` |
+
+**Estimated against measured.** A concluded spec is compared with the range as it stood before the build,
+never with one recomputed knowing the result: `effort` answers `concluded: {measured, before, times}`,
+`before` being the history of what had finished before the day the spec was written (the backtest's
+`capture` cut). Where that was not enough, `before.p50` is null and the screen says there is no
+comparison. A value someone fixed is shown beside it and left out of the comparison: its date cannot show
+it preceded the result. An abandoned spec shows fixed values only.
+
+**Fixing a value.** `tarefas/effort` (write, action `assign`) runs `cq specs effort` with the bands and a
+reason. It is a person's write unless the server itself runs inside an agent (`store_loan.agent_run`): then it
+takes the verb's agent path whole — `via`/`by` as the CLI records an agent, the basis an agent's minutes need, and a
+refusal (`sp-effort-pinned`) over a value a person fixed, shown in the dialog. The dialog says so before the write,
+and nothing in a request chooses who wrote.
+
+**Esperando.** The `decide` view carries the groups of `cq specs waiting`: per person, with the attention
+their specs ask and how many have no basis; with no `specs.people`, one list with the same minutes. No view
+holds a history per person, and none ranks people: the minutes say what waits for someone, never what
+someone produced.
 
 ## The frame and the components
 

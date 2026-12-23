@@ -86,6 +86,27 @@ assert.doesNotMatch(shown, /NaN/);
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Unread(unittest.TestCase):
+    """A member whose store did not answer is counted apart and named as not read."""
+
+    def test_the_portfolio_says_how_many_were_not_read(self):
+        run("portfolio.js", """
+const row = {segments: {done: 0, build: 0, design: 0, blocked: 0, unread: 2}};
+assert.match(unreadText(row), /2 não lidas/);
+assert.deepEqual(segments(row).at(-1), ["unknown", 2]);
+assert.equal(total(row), 2);
+""")
+
+    def test_the_epic_screen_counts_an_unread_story_apart_from_design(self):
+        run("tarefas/epic.js", """
+const stories = [{label: "S1", done: false, lane: "unread"}];
+assert.match(Feature({id: "1", stories, open: false}), /1 não lida/);
+assert.deepEqual(parts(stories).filter(([, n]) => n), [["unknown", 1]]);
+assert.doesNotMatch(Member({m: stories[0]}), /Sem responsável/);
+""")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Abandoned(unittest.TestCase):
     """An abandoned spec is named as such and leaves the totals of the screens (spec 2840)."""
 
@@ -100,6 +121,18 @@ assert.equal(group.rows[0].item.state, "done");
 const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
+""")
+
+    def test_the_gantt_counts_the_stories_of_an_abandoned_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state, extra) => ({id, level: "story", state, features: [], epics: [], start: "2026-01-05", end: "2026-01-09", ...extra});
+const items = {1: item("1", "dropped", {level: "feature", epics: ["7"]}), 2: item("2", "done", {features: ["1"]}),
+               3: item("3", "design", {features: ["1"]}), 4: item("4", "design", {epics: ["7"]})};
+const groups = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(groups.map((g) => g.key), ["7"]);
+assert.deepEqual(groups[0].rows.map((r) => r.item.id).sort(), ["1", "2", "3", "4"]);
+assert.equal(groups[0].sub, "3 stories · 33%");
+assert.equal(groups[0].rows.find((r) => r.item.id === "1").item.state, "dropped");
 """)
 
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):

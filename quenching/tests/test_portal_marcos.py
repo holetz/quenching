@@ -4,17 +4,21 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import backends as backends_mod
-from quenching.specs import store_loan
+from quenching.specs import elements, store_loan
+from quenching.specs.backends import git as git_backend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
@@ -121,6 +125,17 @@ class Screen(MarcosCase):
         self.assertEqual(marcos.situation({}, {**totals, "remaining": 0}, None), "delivered")
 
 
+class Effort(MarcosCase):
+    def test_the_totals_of_a_milestone_are_the_ones_the_verb_answers_and_are_read_apart(self):
+        got = self.panel.reads()["effort-milestone"](self.ctx, {"id": "primeiro"})
+        self.assertEqual(got["effort"], self.cli("milestones", "primeiro")["effort"])
+        self.assertIsNone(got["effort"]["agent"]["minutes"])
+        self.assertNotIn("effort", self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.reads()["effort-milestone"](self.ctx, {"id": "nenhum"})
+        self.assertEqual(caught.exception.status, 404)
+
+
 class Seals(MarcosCase):
     def test_the_portfolio_shows_the_next_milestone_and_the_level_of_what_is_outside_epics(self):
         data = self.panel.portfolio(self.ctx, {})
@@ -158,6 +173,16 @@ class Seals(MarcosCase):
         self.assertIn(self.loose, board)
         self.assertIn(self.loose, {s["id"] for s in self.panel.portfolio(self.ctx, {})["loose"]})
         self.assertIn(self.loose, self.panel.gantt(self.ctx, {})["items"])
+
+
+class Ids(unittest.TestCase):
+    def test_the_portal_accepts_every_milestone_id_the_cli_accepts(self):
+        for ident in ("Q3-2026", "a" * 61, "V1.0_x"):
+            with self.subTest(ident):
+                self.assertEqual(ident, marcos.milestone_id(ident))
+        for ident in ("-x", "a b", "a" * 116, ""):
+            with self.subTest(ident), self.assertRaises(pm.Refused):
+                marcos.milestone_id(ident)
 
 
 class EpicScreen(MarcosCase):
@@ -360,12 +385,276 @@ class Abandoned(MarcosCase):
         left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
         self.assertEqual(left, totals["remaining"])
 
+    def test_an_abandoned_feature_keeps_its_stories_in_the_milestone(self):
+        live = self.add(spec("Viva"))
+        self.cli("link", "add", self.feature, live)
+        self.close(self.story, "done")
+        self.close(self.feature, "abandoned")
+
+        own = {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]}
+        self.assertFalse({self.story, live} & own, "the abandoned feature's own link brings nothing")
+        self.assertEqual(self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["totals"],
+                         self.cli("milestones", "primeiro")["totals"])
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
+        answer = self.cli("milestones", "primeiro")
+        rows = {str(r["id"]) for r in answer["specs"]}
+        self.assertLessEqual({self.story, live}, rows)
+        self.assertNotIn(self.feature, rows)
+        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (1, 3))
+
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["lane"], "dropped")
+        self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["trail"][-1]["title"], "Abandonada")
+
+    def test_a_story_moved_to_a_live_feature_leaves_the_abandoned_one(self):
+        home = self.add(spec("Novo lar", tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        self.close(self.feature, "abandoned")
+        self.cli("milestone", self.epic, "--add", "primeiro")
+
+        self.assertNotIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+        data = self.panel.portfolio(self.ctx, {})
+        (row,) = data["rows"]
+        self.assertEqual(sum(row["segments"].values()), 1)
+        self.assertIn(home, {s["id"] for s in data["loose"]})
+        (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+        self.assertEqual(feature["stories"], [])
+
+    def test_a_release_or_an_autopilot_composite_is_no_new_home(self):
+        for title, delivered, closed in (("Release 2026-12-01", True, False), ("Release 2026-12-01", True, True),
+                                         ("Release 2026-12-01", False, False), ("Release 2026-12-01", False, True),
+                                         ("Autopilot 2026-12-01 — rodada 3", False, False)):
+            with self.subTest(title=title, delivered=delivered, closed=closed):
+                self.setUp()
+                lister = self.add(spec(title, tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+                if delivered:
+                    self.close(self.story, "done")
+                if closed:
+                    self.close(lister, "done")
+                self.close(self.feature, "abandoned")
+                self.cli("milestone", self.epic, "--add", "primeiro")
+
+                self.assertIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
+                left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
+                self.assertEqual(left, self.cli("milestones", "primeiro")["totals"]["remaining"])
+                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (int(delivered), 2))
+                (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
+                self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
+                self.assertIn(self.feature, self.panel.gantt(self.ctx, {})["items"][self.story]["features"])
+
+    def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
+        self.close(self.base, "abandoned")
+        (dep,) = self.tasks.spec(self.ctx, {"id": self.story})["depends_on"]
+        self.assertEqual((dep["id"], dep["lane"]), (self.base, "dropped"))
+
     def test_a_loose_feature_does_not_count_its_abandoned_story(self):
         gone = self.add(spec("Desistida"))
         other = self.add(spec("Solta", tasks=f"\n## Tasks\n\n- [ ] S1 Um — spec: #{gone}\n"))
         self.close(gone, "abandoned")
         loose = {s["id"]: s for s in self.panel.portfolio(self.ctx, {})["loose"]}
         self.assertEqual(loose[other]["stories"], 0)
+
+
+class Leadership(git_store.GitStoreFixture):
+    """Order, reason, history and impediments over the git store, the only one that holds milestone elements."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = find_repo_root(os.path.realpath(self.clone("a")))
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"backend": "git"}, handle)
+        self.ctx = pm.PortalContext(self.root, "p")
+        self.panel = portfolio.Portfolio(loan=store_loan)
+        self.cli("milestone-set", "a", "--name=Primeiro", "--due=2099-01-10")
+        self.cli("milestone-set", "b", "--name=Segundo", "--due=2099-02-10", "--motive=O contrato vence")
+
+    def cli(self, *argv):
+        code, payload = store_loan.verb(self.root, list(argv))
+        self.assertEqual(code, 0, payload)
+        return payload
+
+    def read(self, ident="a"):
+        return self.panel.marcos(self.ctx, {"id": ident})
+
+    def test_the_cards_follow_the_leadership_order_and_the_write_moves_them(self):
+        data = self.read()
+        self.assertEqual([m["id"] for m in data["milestones"]], ["a", "b"])
+        self.panel.milestone_order(self.ctx, {"order": ["b", "a"], "version": data["version"]})
+        after = self.read()
+        self.assertEqual([(m["id"], m["order"], m["motive"]) for m in after["milestones"]],
+                         [("b", 1, "O contrato vence"), ("a", 2, None)])
+        self.assertNotEqual(after["version"], data["version"])
+
+    def test_an_order_made_over_a_stale_screen_is_a_409_and_writes_nothing(self):
+        version = self.read()["version"]
+        self.cli("milestone-order", "b,a")
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
+        self.assertEqual([m["id"] for m in self.read()["milestones"]], ["b", "a"])
+
+    def other_clone(self):
+        """A second writer on the same remote, whose writes this clone has not fetched."""
+        root = find_repo_root(os.path.realpath(self.clone("b")))
+        os.makedirs(os.path.join(root, ".agents"), exist_ok=True)
+        shutil.copy(os.path.join(self.root, ".agents", "quenching.json"), os.path.join(root, ".agents"))
+
+        def run(*argv):
+            code, payload = store_loan.verb(root, list(argv))
+            self.assertEqual(code, 0, payload)
+        return run
+
+    def remote_element(self, ident):
+        return json.loads(self.remote_file(elements.element_path("milestone", ident)))
+
+    def test_an_order_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
+        other = self.other_clone()
+        version = self.read()["version"]
+        other("milestone-order", "b,a")
+        tip = self.remote_tip()
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
+        self.assertEqual(self.remote_tip(), tip)
+        self.assertEqual([self.remote_element(i)["order"] for i in ("b", "a")], [1, 2])
+
+    def test_a_date_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
+        other = self.other_clone()
+        was = self.read()["selected"]["due"]
+        other("milestone-set", "a", "--due=2099-05-05", "--why=Cliente adiou")
+        tip = self.remote_tip()
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x", "was": was})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
+        self.assertEqual(self.remote_tip(), tip)
+        self.assertEqual(self.remote_element("a")["due"], "2099-05-05")
+
+    def test_the_cli_without_an_expected_value_still_writes_over_a_newer_store(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-order", "b,a")
+        self.cli("milestone-order", "a,b")
+        self.assertEqual([self.remote_element(i)["order"] for i in ("a", "b")], [1, 2])
+
+    def verb(self, *argv):
+        return store_loan.verb(self.root, list(argv))
+
+    def test_a_due_that_is_no_date_can_still_be_given_one(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"backend": "git", "specs": {"milestones": [{"id": "torto", "due": "soon"}]}}, handle)
+        backends_mod._BACKEND_CACHE.clear()
+        self.assertFalse(self.read("torto")["selected"]["due"])
+        self.panel.milestone_date(self.ctx, {"milestone": "torto", "due": "2099-03-01", "why": "x", "was": ""})
+        self.assertEqual(self.remote_element("torto")["due"], "2099-03-01")
+
+    def test_a_stale_screen_sending_its_own_date_again_is_a_409_and_is_then_reloaded(self):
+        other = self.other_clone()
+        was = self.read()["selected"]["due"]
+        other("milestone-set", "a", "--due=2099-05-05", "--why=Cliente adiou")
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": was, "why": "x", "was": was})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
+        self.assertEqual(self.read()["selected"]["due"], "2099-05-05")
+
+    def test_a_malformed_or_idle_expectation_says_so_instead_of_a_lost_race(self):
+        tip = self.remote_tip()
+        for argv, expected in ((("milestone-order", "b,a", "--expect-order=a"), "sp-bad-scalar"),
+                               (("milestone-order", "b,a", "--expect-order=a:x"), "sp-bad-scalar"),
+                               (("milestone-set", "a", "--due=2099-03-01", "--expect-due=soon"), "sp-bad-due"),
+                               (("milestone-set", "a", "--expect-due=2099-01-10"), "sp-scope-conflict")):
+            with self.subTest(argv=argv):
+                code, payload = self.verb(*argv)
+                self.assertEqual((code, payload.get("code")), (2, expected), payload)
+        self.assertEqual(self.remote_tip(), tip)
+
+    @unittest.skipIf(os.name == "nt", "the hanging remote is a shell command")
+    def test_a_remote_that_hangs_refuses_the_expecting_writes_soon_and_writes_nothing(self):
+        was = self.read()["selected"]["due"]
+        tip = self.remote_tip()
+        # The remote answers only after `hold` is gone (60 s at most), and then leaves `answered`:
+        # a write that waited for it is seen by that file, not by a clock.
+        parked = tempfile.mkdtemp(prefix="quenching-remote-")
+        self.addCleanup(shutil.rmtree, parked, True)
+        hold, answered = os.path.join(parked, "hold"), os.path.join(parked, "answered")
+        open(hold, "w").close()
+        script = (f"i=0; while [ $i -lt 600 ] && [ -e {shlex.quote(hold)} ]; do sleep 0.1; i=$((i+1)); "
+                  f"done; : > {shlex.quote(answered)}; false")
+        subprocess.run(["git", "-C", self.root, "config", "remote.origin.uploadpack", script], check=True)
+        for argv in (("milestone-set", "a", f"--due={was}", f"--expect-due={was}"),
+                     ("project-set", "p", "--name=P", "--add-milestones=a")):
+            with self.subTest(argv=argv), mock.patch.object(git_backend, "FRESH_FETCH_S", 1):
+                code, payload = self.verb(*argv)
+                self.assertFalse(os.path.exists(answered), "the write waited for the hanging remote")
+                self.assertEqual((code, payload.get("code")), (2, "sp-git-fetch-failed"), payload)
+        self.assertEqual(self.remote_tip(), tip)
+
+    def test_a_project_links_a_milestone_another_clone_just_declared(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-set", "novo", "--name=Novo", "--due=2099-07-07")
+        code, payload = self.verb("project-set", "p", "--name=P", "--add-milestones=novo")
+        self.assertEqual(code, 0, payload)
+
+    def test_a_project_refuses_a_milestone_another_clone_just_removed(self):
+        other = self.other_clone()
+        self.read()
+        other("milestone-set", "b", "--remove")
+        code, payload = self.verb("project-set", "p", "--name=P", "--add-milestones=b")
+        self.assertEqual((code, payload.get("code")), (2, "sp-unknown-milestone"), payload)
+
+    def test_the_text_of_a_new_milestone_says_it_was_created(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.root, "milestone-set", "c", "--due=2099-08-08"])
+        self.assertIn("created", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.root, "milestone-set", "c", "--due=2099-09-09"])
+        self.assertNotIn("created", out.getvalue())
+
+    def test_a_bad_order_refuses_before_any_verb(self):
+        for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):
+            with self.subTest(order=order), self.assertRaises(pm.Refused) as caught:
+                self.panel.milestone_order(self.ctx, {"order": order, "version": "x"})
+            self.assertEqual(caught.exception.status, 422)
+
+    def test_a_lost_race_of_the_store_is_a_409(self):
+        class Lost:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "milestone-set":
+                    return 2, {"ok": False, "code": "sp-git-stale-write", "message": "mudou"}
+                return store_loan.verb(root, argv, stdin)
+
+        with self.assertRaises(pm.Refused) as caught:
+            portfolio.Portfolio(loan=Lost()).milestone_date(
+                self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "x", "was": "2099-01-10"})
+        self.assertEqual(caught.exception.status, 409)
+
+    def test_a_new_date_needs_a_reason_and_the_history_shows_the_old_one(self):
+        with self.assertRaises(pm.Refused):
+            self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01"})
+        self.panel.milestone_date(self.ctx, {"milestone": "a", "due": "2099-03-01", "why": "Fornecedor atrasou",
+                                             "was": "2099-01-10"})
+        newest = self.read()["selected"]["history"][0]
+        self.assertEqual((newest["label"], newest["from"], newest["to"], newest["why"]),
+                         ("Data", "2099-01-10", "2099-03-01", "Fornecedor atrasou"))
+        self.assertEqual(newest["who"], "fixture")
+
+    def test_what_impedes_a_milestone_is_what_the_verb_answers(self):
+        backend = backends_mod.open_backend(self.root)[0]
+        backend.create_spec("plans", spec("Travada", "milestones: [a]\n",
+                                          "\n## Tasks\n\n- [!] 1. um — blocked: x\n"))
+        data = self.read()
+        verb = self.cli("milestones", "a")["impediments"]
+        self.assertEqual([(i["spec"], i["why"]) for i in data["selected"]["impediments"]],
+                         [(str(i["id"]), i["why"]) for i in verb])
+        self.assertEqual(len(verb), 1)
+        self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 1, "b": 0})
 
 
 if __name__ == "__main__":

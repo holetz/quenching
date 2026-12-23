@@ -6,12 +6,12 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
+from _timing import best_cpu, children_cpu
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-shell.py"
@@ -57,6 +57,12 @@ class Repository(unittest.TestCase):
         self.assertIn(text, out.get("systemMessage", ""), command)
         self.assertNotIn("permissionDecision", out["hookSpecificOutput"], command)
 
+    def assertAsked(self, command, text, cwd=None):
+        """A consent reason, whichever way this session answers it (`test_hook_consent.py`)."""
+        inner = run(command, cwd or self.root).get("hookSpecificOutput", {})
+        self.assertIn(inner.get("permissionDecision"), ("ask", "deny"), command)
+        self.assertIn(text, inner["permissionDecisionReason"])
+
     def assertSilent(self, command, cwd=None):
         self.assertEqual({}, run(command, cwd or self.root), command)
 
@@ -69,16 +75,21 @@ class ForcedPush(Repository):
             with self.subTest(command=command):
                 self.assertDenied(command, "--force-with-lease")
 
-    def test_a_lease_or_a_mention_passes(self):
-        for command in ("git push --force-with-lease", "git push --force-with-lease=x origin x",
-                        "git push origin x", "git push -o ci.skip origin x",
-                        "git push --force-if-includes", 'echo "git push --force"',
+    def test_a_mention_passes(self):
+        for command in ('echo "git push --force"',
                         "git commit -m 'never git push -f'", "ls # git push --force",
                         "cat <<'EOF'\ngit push --force\nEOF",
                         'git commit -m "$(cat <<\'EOF\'\nsay "no\ngit push -f\nEOF\n)"',
-                        "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
+                        ):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+    def test_a_push_outside_a_flow_asks_naming_the_flow(self):
+        for command in ("git push origin x", "git push -o ci.skip origin x",
+                        "git push --force-if-includes", "git push --force-with-lease=x origin x",
+                        "git commit -F - <<EOF\ngit push -f\nEOF\ngit push"):
+            with self.subTest(command=command):
+                self.assertAsked(command, "/quenching-git push")
 
     def test_copilot_shape_and_an_unparseable_command(self):
         out = run("git push -f", self.root, key="toolArgs")
@@ -177,7 +188,7 @@ class EachPartFailsAlone(Repository):
     def test_the_ansi_reading_sees_past_an_escaped_quote(self):
         self.assertEqual("deny", self.decision(self.ANSI))
         self.assertEqual("deny", self.decision("echo $'it\\'s' && git push -f origin main"))
-        self.assertEqual("allow", self.decision("echo $'it\\'s' && git push origin main"))
+        self.assertEqual("allow", self.decision("echo $'it\\'s' && git push --dry-run origin main"))
 
     def test_the_ansi_reading_that_raises_is_discarded_alone(self):
         with mock.patch.object(self.body, "judge_ansi", side_effect=RuntimeError("boom")):
@@ -627,7 +638,11 @@ class SelectivePromotion(Repository):
                             f'{create} --title "a {{b,c}} * \\$(d) # e" --body-file body.md',
                             f"{create} --title t # it's $(x) {{a,b}}"):
                 with self.subTest(command=command):
-                    self.assertSilent(command)
+                    # a push asks for a person (2872); neither shape is refused by the PR rule
+                    if command.startswith("git push"):
+                        self.assertAsked(command, "/quenching-git push")
+                    else:
+                        self.assertSilent(command)
 
     def test_a_text_that_bash_rewrites_denies(self):
         self.clean()
@@ -720,11 +735,16 @@ class BranchNames(Repository):
                 self.assertWarned(command, "branchPattern")
 
     def test_a_matching_branch_or_no_creation_is_silent(self):
-        for command in ("git checkout -b plan/8-y", "git switch develop", "git branch -d fix/x",
+        for command in ("git checkout -b plan/8-y", "git switch develop",
                         "git branch --list 'fix/*'", "git branch 2>/dev/null", "git branch",
                         "git checkout -b $NAME", 'echo "git checkout -b fix/x"'):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+    def test_deleting_a_branch_asks_naming_the_flow(self):
+        for command in ("git branch -d fix/x", "git branch -D fix/x", "git branch --delete fix/x"):
+            with self.subTest(command=command):
+                self.assertAsked(command, "/quenching-git cleanup")
 
     def test_it_is_opt_in(self):
         self.declare(FLOW)
@@ -1077,8 +1097,8 @@ class ReadingCost(Repository):
     def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
         """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
         recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
-        against the same reading of a quarter of the input, measured in this process (spec 2616):
-        the runner's load scales both, a blow-up does not. Measured (spec 2619): linear growth is
+        against the same reading of a quarter of the input (spec 2616), on the CPU the guard spends (spec
+        2863): the runner's load scales neither, a blow-up does not. Measured (spec 2619): linear growth is
         ~4.8x, 3.2x-7.2x with 14 parallel runs on 12 cores; the guard with `TAIL_DEPTH` removed
         (each level rereads the rest) is 12.9x and 26s, so the bound sits between the two."""
         def heredocs(count):
@@ -1087,10 +1107,9 @@ class ReadingCost(Repository):
 
         costs = {}
         for count in (85, 340):
-            began = time.monotonic()
-            out = run(heredocs(count), self.root)
-            costs[count] = time.monotonic() - began
-            self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+            text, answers = heredocs(count), []
+            costs[count] = best_cpu(lambda: answers.append(run(text, self.root)), 2, children_cpu)
+            self.assertEqual("deny", answers[-1]["hookSpecificOutput"]["permissionDecision"])
         # Linear growth is 4x (7.2x worst under load); the uncapped reading is 12.9x: allow 10x.
         self.assertLess(costs[340], 10 * costs[85] + 1)
 

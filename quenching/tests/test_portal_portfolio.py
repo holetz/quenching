@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.portal.panels import all_panels, portfolio, reading
+from quenching.portal.panels import all_panels, portfolio, reading, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
@@ -45,6 +45,22 @@ level: epic
 BROKEN_EPIC = "---\ntitle: Vazio\ndate: 2026-01-01\nlevel: epic\n---\n\n## Problem\n\nSem membros.\n"
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
+
+
+EPIC_OF_ANOTHER = """---
+title: Longe
+date: 2026-01-01
+level: epic
+---
+
+## Problem
+
+x
+
+## Tasks
+
+- [ ] S1 Fora — spec: owner/other#5
+"""
 
 
 class StoreCase(unittest.TestCase):
@@ -93,8 +109,10 @@ class Contract(StoreCase):
     def test_the_panel_writes_only_milestones_and_links_each_under_its_role_action(self):
         self.assertEqual({k: a.action for k, a in self.panel.writes().items()},
                          {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                          "milestone-order": "prioritize",
                           "epic-link": "plan", "epic-new": "capture", "epic-team": "scope", "rank": "prioritize"})
-        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos"})
+        self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto", "effort-milestone",
+                                                   "effort-project"})
 
     def test_without_the_store_loan_the_panel_is_unavailable(self):
         self.assertTrue(portfolio.Portfolio(loan=object()).available(self.ctx))
@@ -167,6 +185,20 @@ class Portfolio(StoreCase):
         self.assertIn("2 épicos", summary.text)
 
 
+class Unread(StoreCase):
+    """A member of a store that does not answer is said to be unread, never a story to define."""
+
+    def test_the_row_and_the_epic_say_the_member_was_not_read(self):
+        self.backend.create_spec("plans", EPIC_OF_ANOTHER)
+        epic = str(self.backend.list_specs("plans")[-1]["id"])
+        self.assertEqual("unreadable", self.cli("status", epic)["composition"]["items"][0]["status"])
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
+        self.assertEqual((1, 0), (row["segments"].get("unread"), row["segments"]["design"]))
+        self.assertEqual({"text": "Sem leitura: Fora", "spec": ""}, row["next"])
+        seen = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
+        self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
+
+
 class Checking(StoreCase):
     def test_the_page_says_when_prs_are_still_being_asked(self):
         class Asking:
@@ -226,6 +258,37 @@ class Gantt(StoreCase):
         with self.assertRaises(pm.Refused) as plain:
             self.panel.gantt(self.ctx, {"epic": self.alfa})
         self.assertEqual(plain.exception.code, "sp-portal-not-epic")
+
+
+class HumanSteps(StoreCase):
+    """A step the store holds stands apart from the specs, on the rows and in the counts."""
+
+    def hold(self, *rows):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        self.backend.read_elements = lambda kind: (list(rows) if kind == "step" else [], [])
+
+    def test_a_step_has_its_own_row_and_is_never_a_bar_a_group_or_an_undated_spec(self):
+        before = self.panel.gantt(self.ctx, {})
+        self.assertEqual([], before["steps"])
+        self.hold({"id": "regra", "name": "Definir a regra", "due": "2026-01-15", "specs": [self.alfa]},
+                  {"id": "aceite", "name": "Aceitar", "milestones": ["m1"]})
+        data = self.panel.gantt(self.ctx, {})
+        rows = {s["id"]: s for s in data["steps"]}
+        self.assertEqual({"regra", "aceite"}, set(rows))
+        self.assertEqual(("open", "2026-01-15", [self.alfa]),
+                         (rows["regra"]["state"], rows["regra"]["day"], rows["regra"]["specs"]))
+        self.assertIsNone(rows["aceite"]["day"])
+        self.assertEqual({b["id"] for b in before["bars"]}, {b["id"] for b in data["bars"]})
+        self.assertEqual([u["id"] for u in before["undated"]], [u["id"] for u in data["undated"]])
+        self.assertEqual(set(before["items"]), set(data["items"]))
+        bar = next(b for b in data["bars"] if b["id"] == self.alfa)
+        self.assertEqual((["step:regra"], []), (bar["waits_for"], bar["depends_on"]))
+        self.assertEqual("step:regra" in data["critical_path"], rows["regra"]["critical"])
+
+    def test_an_epic_shows_only_the_steps_its_specs_wait_for(self):
+        self.hold({"id": "regra", "name": "Definir a regra", "specs": [self.alfa]},
+                  {"id": "outra", "name": "Outra", "specs": [self.loose]})
+        self.assertEqual(["regra"], [s["id"] for s in self.panel.gantt(self.ctx, {"epic": self.epic})["steps"]])
 
 
 class Undated(StoreCase):

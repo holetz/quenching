@@ -19,7 +19,9 @@ import _paths  # noqa: F401  (temp root and git isolation)
 TESTS = pathlib.Path(__file__).resolve().parent
 HOOKS = TESTS.parent / "assets" / "hooks"
 CORPUS = TESTS / "fixtures" / "hooks" / "cases.json"
-DECISIONS = ("allow", "warn", "deny")
+DECISIONS = ("allow", "warn", "ask", "deny")
+# A session where a person can answer: the only one in which the guard asks instead of denying.
+ANSWERED = {"CLAUDE_CODE_ENTRYPOINT": "cli"}
 OPT_OUTS = {name: "" for name in (*rules.CONSTANTS["optOuts"], rules.CONSTANTS["releaseExempt"])}
 
 
@@ -36,6 +38,8 @@ def of_output(out: dict) -> tuple[str, str]:
     inner = out.get("hookSpecificOutput") or {}
     if inner.get("permissionDecision") == "deny":
         return "deny", inner.get("permissionDecisionReason", "")
+    if inner.get("permissionDecision") == "ask":
+        return "ask", inner.get("permissionDecisionReason", "")
     if out.get("systemMessage"):
         return "warn", out["systemMessage"]
     if inner.get("additionalContext"):
@@ -53,7 +57,7 @@ def run(case: dict, root: pathlib.Path) -> tuple[str, str]:
         return of_refusals(load(body).judge(str(root), event["message"]))
     if body == "protect-branches":
         return of_refusals(load(body).judge(str(root), event["mode"], event.get("lines", "")))
-    return of_output(load(body).decide(json.dumps(event)))
+    return of_output(load(body).decide(json.dumps({"permission_mode": "default", **event})))
 
 
 def write_history(root: pathlib.Path, branch: str, history: str) -> None:
@@ -107,7 +111,7 @@ class Corpus(unittest.TestCase):
                         (root / rel).write_text(content, encoding="utf-8")
                     for rel in case.get("executable", []):
                         (root / rel).chmod(0o755)
-                    with mock.patch.dict(os.environ, {**OPT_OUTS, **env}):
+                    with mock.patch.dict(os.environ, {**OPT_OUTS, **ANSWERED, **env}):
                         decision, text = run(case, root)
                 expected = case["expect"]
                 self.assertEqual(expected["decision"], decision, text)

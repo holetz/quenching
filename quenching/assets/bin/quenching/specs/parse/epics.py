@@ -25,7 +25,7 @@ from quenching.specs.parse.refs import is_remote, local_key, member_key, split_r
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import SPEC_REF_RE, TAIL_RE, task_progress
 from quenching.specs.parse.text import HEADING_RE
-from quenching.specs.schema import is_done
+from quenching.specs.schema import is_abandoned, is_done
 
 # The 100-sub-issue ceiling a GitHub parent card carries (to be confirmed); `validate` warns.
 MAX_ITEMS = 100
@@ -33,6 +33,9 @@ MAX_ITEMS = 100
 # The title the release flow writes on the composite that conducts it: the one mark of a release.
 RELEASE_TITLE = re.compile(r"Release \d{4}-\d{2}-\d{2}\b")
 
+# The title autopilot writes on its own composites, a round or "decide with the human": queues of stories that
+# stay with the epics they belong to.
+AUTOPILOT_TITLE = re.compile(r"Autopilot \d{4}-\d{2}-\d{2}\b")
 _LABEL_NUM_RE = re.compile(r"(\d+)$")
 
 
@@ -284,11 +287,11 @@ def derive_epic(info: dict, members: dict[str, dict | None],
 derive_composition = derive_epic
 
 
-def _groups(info: dict, items: list[dict]) -> list[dict]:
+def _groups(info: dict, items: list[dict], under: list[dict] = ()) -> list[dict]:
     titles = group_titles(info)
     out = []
     for n in sorted({i["group"] for i in items}):
-        its = [i for i in items if i["group"] == n]
+        its = [i for i in (*items, *under) if i["group"] == n and not given_up(i)]
         out.append({"group": n, "title": titles[n - 1] if 0 < n <= len(titles) else None,
                     "done": sum(1 for i in its if i["status"] == "done"),
                     "blocked": sum(1 for i in its if i["status"] == "blocked"),
@@ -351,6 +354,12 @@ def is_declared_epic(info: dict) -> bool:
     return declared_level(info) in DECLARED_LEVELS
 
 
+def organises_work(title: object) -> bool:
+    """Whether a composite of this title can be a story's new home: a release ships it and an autopilot composite
+    queues it, neither takes it from where it was."""
+    return not (RELEASE_TITLE.match(str(title or "")) or AUTOPILOT_TITLE.match(str(title or "")))
+
+
 def presentation_level(info: dict) -> str:
     """`story`, `feature`, `release` or `epic` — the one place the level is decided.
 
@@ -377,21 +386,28 @@ def render_item(label: str, title: str, spec_id: str, after: list[str]) -> str:
     return line + (f" — after: {','.join(after)}" if after else "")
 
 
-def open_items(info: dict, members: dict[str, dict | None],
-               pr_state: dict[str, str] | None = None,
-               unreadable: set[str] | None = None) -> list[dict]:
-    """Items that keep a composite from being archived as `done`. With `pr_state` (the
-    caller's PR lookup) a member whose PR is not merged, or could not be read, stays open.
-    A member archived with `outcome: abandoned` was given up explicitly, so its item does not
-    keep the composite open (it still never unblocks its dependents, which stay `waiting`)."""
-    return [i for i in derive_epic(info, members, pr_state, unreadable)["items"]
-            if i["status"] != "done" and not _given_up(i)]
+def still_open(derived: dict) -> list[dict]:
+    """THE definition of a complete epic: it is one when this is empty, and every reader asks here.
+
+    Open is each item not done, plus each story `under` an abandoned feature (`completeness.derive`)
+    that is not done. With `pr_state` (the caller's PR lookup) a member whose PR is not merged, or
+    could not be read, stays open. A member archived with `outcome: abandoned` was given up
+    explicitly, so it does not keep the composite open (it still never unblocks its dependents,
+    which stay `waiting`)."""
+    return [i for i in (*derived["items"], *derived.get("under", ()))
+            if i["status"] != "done" and not closed_past(i)]
 
 
-def _given_up(item: dict) -> bool:
+def closed_past(item: dict) -> bool:
+    """Only an explicit `abandoned` lets the composite close past a member."""
+    return (item["status"] == "dropped" and given_up(item)
+            and str(item["member"]["frontmatter"].get("outcome", "")).strip() == "abandoned")
+
+
+def given_up(item: dict) -> bool:
+    """Whether the item's member was abandoned, which takes it out of every count."""
     member = item.get("member")
-    return (item["status"] == "dropped" and member is not None
-            and str(member["frontmatter"].get("outcome", "")).strip() == "abandoned")
+    return member is not None and is_abandoned(member["phase"], member["frontmatter"].get("outcome"))
 
 
 def composition_findings(info: dict, members: dict[str, dict | None],

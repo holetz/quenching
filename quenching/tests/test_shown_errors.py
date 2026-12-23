@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
+import random
 import unittest
 from unittest import mock
 
@@ -15,6 +15,9 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from _timing import assert_linear
+from quenching.common import leak
+from quenching.common import remote as remotes
 from quenching.common.leak import normalize_paths, shown_error
 from quenching.components import bench_cycle
 from quenching.git import commit, preflight, promotion, pull
@@ -95,6 +98,23 @@ class BareTokens(unittest.TestCase):
             self.assertEqual(named + "***", shown_error(named + self.PAT))
             self.assertEqual(named + "***", shown_error(named + self.PAT + "ab" * 16))
 
+    def test_the_other_provider_prefixes_are_masked_and_slugs_stay(self):
+        for prefix in ("sk-", "sk-proj-", "sk-svcacct-"):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {prefix}{self.BODY} here"))
+        for text in ("task-" + self.BODY, "a disk-sk-" + self.BODY,
+                     "branch sk-proj-rename-the-long-module-of-the-store",
+                     "branch sk-proj-migrate-the-store-v2-layout",
+                     "sk-learn-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_a_slug_of_long_words_stays_and_a_key_of_mixed_runs_is_masked(self):
+        for text in ("branch sk-proj-fix-internationalization-bug-12",
+                     "branch sk-svcacct-reorganize-internationalization"):
+            self.assertEqual(text, shown_error(text))
+        for run in ("abcdefgh1jklmnop", "abcdefghIjklmnop", "ABCDEFGH1JKLMNOP"):
+            for key in ("sk-proj-" + run + "-xyzw", "sk-proj-ab_cd-" + run):
+                self.assertEqual("bad key *** here", shown_error(f"bad key {key} here"))
+
     def test_ordinary_text_is_left_as_it_came(self):
         for text in ("commit " + "0f" * 20 + " not found", "token " + "0f" * 20 + " is a sha",
                      "tree " + "ab" * 32, "run 12345678-90ab-cdef-1234-567890abcdef failed",
@@ -116,23 +136,88 @@ class BareTokens(unittest.TestCase):
                      "Authorization: see " + "docs" + "/authentication-setup", "invalid password: account locked"):
             self.assertEqual(text, shown_error(text))
 
-    def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
-        def took(text):
-            best = float("inf")
-            for _ in range(3):
-                start = time.perf_counter()
-                shown_error(text)
-                best = min(best, time.perf_counter() - start)
-            return best
+    def test_a_url_login_that_holds_password_is_read_before_the_mask(self):
+        value, long = "Zq7" * 4, "k9" * 2500
+        for head in (value, long):
+            for separator in (":password:", ":password="):
+                said = shown_error(f"fatal: https://{head}{separator}x@h.test/r")
+                self.assertNotIn(head, said, separator)
+                self.assertNotIn("h.test", said)        # the mask took the `@host` before, and still does
+        self.assertNotIn(value, shown_error(f"{value}:password:x@h.test: denied"))
+        # A login that takes the word the mask needs shows nothing the mask hid.
+        self.assertNotIn(value, shown_error(f"https://password=@{value}"))
 
+    def test_a_password_after_a_blank_or_between_quotes_is_hidden_whole(self):
+        value = "Zq7" * 4
+        for head in ("password: ", "password= ", "PGPASSWORD:\t"):
+            self.assertEqual(f"{head}*** rest", shown_error(f"{head}{value} rest"))
+        self.assertEqual("password: *** rest", shown_error("password: kx#vw rest"))
+        for quote in "\"'":
+            said = shown_error(f"password={quote}um {value} &; dois{quote} rest")
+            self.assertEqual(f"password={quote}***{quote} rest", said)
+            self.assertEqual(f"password: {quote}***{quote}", shown_error(f"password: {quote}um dois{quote}"))
+            self.assertEqual(f"password={quote}***", shown_error(f"password={quote}um {value}"))
+        self.assertNotIn(value, shown_error(f'password="a \\" {value}" rest'))
+        # A quoted value that holds `password=` does not hide the one that follows it.
+        self.assertNotIn(value, shown_error(f'password="abc password="{value}"'))
+        for text in ("password: não informado", "password: (empty)", "password: <value>",
+                     'password: "$VAR"', "'password=' is not set", "password: ***"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_a_token_glued_to_another_is_hidden_with_it(self):
+        self.assertEqual("***", shown_error("glpat-" + "A" * 8 + "-ghp_" + "B" * 36))
+
+    def test_tokens_glued_together_show_nothing_the_patterns_hid_one_by_one(self):
+        def as_before(text):                # every token read on the text as it came, then the names
+            text = leak._masked(text, leak._BARE_TOKENS)
+            for pattern in leak._NAMED_SECRETS:
+                text = pattern.sub(r"\1***", text)
+            hidden = bytearray(len(text))
+            remotes._logins(text, hidden)
+            return "".join(c for c, gone in zip(text, hidden) if not gone)
+
+        def inside(shown, before):
+            left = iter(before.replace("*", ""))
+            return all(char in left for char in shown.replace("*", ""))
+
+        heads = ("ghp_", "github_pat_", "AKIA", "sk-ant-", "sk-proj-", "xoxb-", "glpat-")
+        pieces = heads + ("A" * 8, "B" * 16, "c1" * 18, "-", "_", ".", " ", "password=", "token ",
+                          "Authorization: ", "https://", "@", ":", "/", "'", '"')
+        rng = random.Random(2847)
+        for _ in range(3000):
+            text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
+            self.assertTrue(inside(shown_error(text), as_before(text)), repr(text))
+
+    def test_payment_google_and_npm_keys_are_masked_and_slugs_stay(self):
+        body = "Zq7a" * 9                   # assembled here, so no scanner reads a key
+        for value in ("sk_" + "live_" + body[:24], "rk_" + "live_" + body[:24],
+                      "AI" + "za" + body[:35], "np" + "m_" + body[:36]):
+            self.assertEqual("bad key *** here", shown_error(f"bad key {value} here"))
+        for text in ("npm_config_registry_of_the_very_long_project_name_2024",
+                     "branch desk_live_reload_of_the_dashboard", "sk_live_mode",
+                     "Aizawa-pipeline-with-a-very-long-descriptive-name-2024"):
+            self.assertEqual(text, shown_error(text))
+
+    def test_the_quote_that_closes_a_cited_name_opens_no_value(self):
+        for text in ("error: pathspec 'password=' did not match any file(s) known to 'git'",
+                     'missing value for "password=" (see "gh help")',
+                     "can't read '--password:' from 'config'", 'say "enter password: " then "ok"'):
+            self.assertEqual(text, shown_error(text))
+        for head in ("", "can't log in: ", "'a' ", "'password=' "):
+            self.assertEqual(f"{head}password='***' rest", shown_error(f"{head}password='two words' rest"))
+        self.assertEqual('password: "***"', shown_error('password: "two words"'))
+
+    def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
         for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
                            ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
-                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("", "authorization:"),
+                           ("", "a_"), ("", "ghp_-"), ("", "password="), ("https://", "a"),
+                           ("https://a:password:", "a"),
+                           ("password:", " "), ("password: ", "a"), ("", "password: a "), ("", "password=\""),
+                           ("", "password: 'x "), ("password=\"", "\\"), ("", "password=\" "), ("", "authorization:"),
                            ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
-                short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
-                # 8 times the text: a linear pass takes about 8 times as long, a quadratic one 64.
-                self.assertLess(long, max(24 * short, 0.05))
+                assert_linear(self, shown_error,
+                              lambda size: head + unit * (size // len(unit)), 4000)
 
     def test_the_local_origin_of_a_failed_repo_view_is_shortened(self):
         home = "/home/quenching-fixture"

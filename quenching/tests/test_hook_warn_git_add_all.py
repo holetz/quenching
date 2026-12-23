@@ -8,6 +8,8 @@ import subprocess
 import sys
 import unittest
 
+from _timing import assert_linear
+
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "warn-git-add-all.py"
 
@@ -179,13 +181,14 @@ class TheFastPathCost(unittest.TestCase):
             self.assertEqual(before, new, repr(command[:200]))
 
     def test_ten_thousand_git_lines_take_one_pass(self):
-        import time
+        def event(lines):
+            command = "git push --force origin HEAD\n" + "git rebase origin/develop\n" * lines
+            return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+
         command = "git push --force origin HEAD\n" + "git rebase origin/develop\n" * 10000
-        raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
-        start = time.monotonic()
-        self.assertEqual({}, self.body.decide(raw))
+        self.assertEqual({}, self.body.decide(event(10000)))
         # the regexes took ~45 s here: quadratic in the number of `git`
-        self.assertLess(time.monotonic() - start, 5)
+        assert_linear(self, self.body.decide, event, 1250)
         flagged = self.body.decide(json.dumps({"tool_input": {"command": command + "git add -A\n"}}))
         self.assertIn("/quenching-git commit", flagged["systemMessage"])
 

@@ -2,16 +2,17 @@
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
-  ago, plural, shortDate, dayMonth, waveName,
+  ago, plural, shortDate, dayMonth, waveName, EffortTotals,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
 const NODE = { w: 210, h: 58, gx: 70, gy: 18, top: 34 };
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
-const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked" };
-const parts = (members) => ["done", "build", "design", "blocked"].map((name) => [name, members.filter((m) => (PART[m.lane] || "design") === name).length]);
-const ORDER = ["blocked", "build", "review", "design", "triage", "done"];
+const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unread: "unknown" };
+const parts = (members) => ["done", "build", "design", "blocked", "unknown"].map((name) => [name, members.filter((m) => (PART[m.lane] || "design") === name).length]);
+const ORDER = ["blocked", "build", "review", "unread", "design", "triage", "done"];
+const unreadCount = (members) => members.filter((m) => m.lane === "unread").length;
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
 // Membros numa grade (coluna = onda, linha = ordem na onda) com cada aresta "after" desenhada como um path.
@@ -59,7 +60,7 @@ function Member({ m, plain }) {
     <span><span class="marco-id"><code>${m.spec || m.label}</code>${m.level === "release" ? html`<${LevelTag} level="release" />` : null}<${TypeTag} id=${m.type_id} name=${m.type} /></span>${m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${m.title}</a>` : html`<strong>${m.title}</strong>`}
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
     <span data-test="member-state">${m.dropped ? html`<${Tag} tone="outline">Abandonada<//>` : html`<${StepPill} step=${m.lane} />`}</span>
-    <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done || m.dropped ? "" : "Sem responsável")}</span>
+    <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done || m.dropped || m.lane === "unread" ? "" : "Sem responsável")}</span>
     <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.done ? "done" : "build"} unit="tasks" />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label="concluída" />` : null}</span>
     <span class="age">${ago(m.age_days)}</span></div>`;
 }
@@ -80,7 +81,7 @@ function Feature({ id, kicker, title, lane, stories, team, dates, open, selected
       <button type="button" class="wave-pick" aria-pressed=${selected} onClick=${onPick}>
         <span><span class="kicker">${kicker}</span><strong>${title}</strong></span>
         ${lane === "dropped" ? html`<${Tag} tone="outline">Abandonada<//>` : html`<${StepPill} step=${lane} />`}
-        <span><${SegBar} parts=${parts(work)} thin /><span class="sub">${done} de ${plural(work.length, "story", "stories")} · ${share}%</span></span>
+        <span><${SegBar} parts=${parts(work)} thin /><span class="sub">${done} de ${plural(work.length, "story", "stories")} · ${share}%${unreadCount(work) ? ` · ${plural(unreadCount(work), "não lida", "não lidas")}` : ""}</span></span>
         <span class="sub">${team ? html`<strong>${team}</strong><br />` : null}${dates}</span></button>
       ${onAdd ? html`<button type="button" class="btn btn-small" onClick=${onAdd}>+ story</button>` : null}</div>
     ${open ? stories.map((s) => html`<${Member} m=${s} key=${s.label} />`) : null}`;
@@ -95,8 +96,8 @@ function FeatureDetail({ feature, number }) {
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? "feito" : "em aberto"} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
     ${feature.depends_on.length ? html`<div><h3>Depende de</h3><p>${feature.depends_on.map((d, i) => html`${i ? " · " : ""}<a href=${viewHref("spec:" + d.id)}>${d.title}</a>`)}</p></div>` : null}
-    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>Decidir: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
-      <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story para decidir</a></div>`)}
+    ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? "Responder" : "Decidir"}: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
+      <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story</a></div>`)}
     <p class="note"><a href=${viewHref("spec:" + feature.spec)}>Abrir a feature</a> · <a href=${viewHref("board")}>Ver stories no board</a> · <a href="#/portfolio/gantt">Ver no Gantt</a></p></div><//>`;
 }
 
@@ -183,14 +184,16 @@ export function EpicView({ id, tick }) {
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
-      <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)} />
+      <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)}
+        text=${unreadCount(stories) ? plural(unreadCount(stories), "não lida", "não lidas") : ""} />
       ${features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${features.length}`} text=${doneFeatures === features.length ? "todas concluídas" : ["build", "review", "design", "triage", "blocked"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
         .filter(([, n]) => n).map(([step, n]) => `${n} em ${STEP_WORD[step].toLowerCase()}`).join(" · ")} />` : null}
       ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">Esperando você</span>
         <span class="kpi-value">${plural(e.waiting.length, "decisão", "decisões")}</span>
-        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.kind === "approval" ? "para aprovar" : "bloqueada"}`).join(", ") : "nada espera por você"}</span></div>
+        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : "nada espera por você"}</span></div>
     </div>
+    <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />
     <div class="columns-2">
       <div class="wide stack">
         ${e.objective || e.done_when ? html`<${Card}><div class="split">

@@ -15,8 +15,8 @@ from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos, tarefas
-from quenching.portal.panels.reading import (abandoned, lane, marked, membership, partial, person_of, progress, spec_ref,
+from quenching.portal.panels import marcos, projetos, tarefas
+from quenching.portal.panels.reading import (abandoned, lane, marked, membership, moved, partial, person_of, progress, spec_ref,
                                               wave_title)
 
 STORE = "portal.store"
@@ -24,6 +24,8 @@ CQ = "cq specs"
 ZOOMS = ("week", "month")
 #: The history behind the indicators moves by the day: one reading serves this many seconds.
 FLOW_SECONDS = 600.0
+#: A refusal code naming a write that lost a race: the page reloads and asks again.
+CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 #: The words of an epic's health, heaviest first.
 HEALTH = ("late", "risk", "on-time", "undated")
 
@@ -62,11 +64,14 @@ def _member(item: Mapping[str, Any]) -> dict[str, Any]:
 
 def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
     """Where a member stands in the segmented bar: `done`, `blocked`, `build` (execution and review) or `design`
-    (triage, design, and a member with no spec yet). A member that only waits for another is not blocked."""
+    (triage, design, and a member with no spec yet); `unread` when its store could not be read, which says nothing
+    about it. A member that only waits for another is not blocked."""
     if member["status"] == "dropped":
         return "dropped"
     if member["status"] == "done":
         return "done"
+    if member["status"] == "unreadable":
+        return "unread"
     row = rows.get(member["spec"] or "", {})
     if member["status"] == "blocked" or member["stage"] == "blocked" or (row.get("tasks") or {}).get("blocked"):
         return "blocked"
@@ -74,12 +79,16 @@ def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
 
 
 def _count(states: list[str]) -> dict[str, int]:
-    return {name: states.count(name) for name in ("done", "build", "design", "blocked")}
+    """The states by name; `unread` is there only when some store could not be read."""
+    unread = states.count("unread")
+    return {**{name: states.count(name) for name in ("done", "build", "design", "blocked")},
+            **({"unread": unread} if unread else {})}
 
 
 def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
     """The one move the epic waits for, from its members in order: unblock, approve, finish what runs, take the next
-    one that waits for nobody; an epic with every member done waits to be closed."""
+    one that waits for nobody; with none of those, say which member's store was not read. An epic with every member
+    done waits to be closed."""
     free = [m for m in members if not m["waiting_on"]]
     for verb, wanted in (("Destravar", lambda m: m["state"] == "blocked"),
                          ("Aprovar", lambda m: m["stage"] == "ready"),
@@ -88,6 +97,9 @@ def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
         found = next((m for m in free if m["state"] != "done" and wanted(m)), None)
         if found:
             return {"text": f"{verb} {found['title']}", "spec": found["spec"] or ""}
+    unread = next((m for m in members if m["state"] == "unread"), None)
+    if unread:
+        return {"text": f"Sem leitura: {unread['title']}", "spec": ""}
     over = members and all(m["state"] in ("done", "dropped") for m in members)
     return {"text": "Concluir o épico" if over else "", "spec": ""}
 
@@ -153,7 +165,8 @@ class Portfolio(Panel):
     section = "work"
     order = 10
     icon = "portfolio"
-    links = (Link("", "Portfólio", "portfolio"), Link("marcos", "Marcos", "marcos"), Link("gantt", "Gantt", "gantt"))
+    links = (Link("", "Portfólio", "portfolio"), Link("projeto", "Projeto", "panel"), Link("marcos", "Marcos", "marcos"),
+             Link("gantt", "Gantt", "gantt"))
     screen = True
     source = "o store de specs deste projeto (cronograma e épicos, só leitura)"
     cli = f"{CQ} schedule --all --json"
@@ -178,7 +191,11 @@ class Portfolio(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            raise Refused(422, name, str(payload.get("message") or payload.get("error") or name))
+            message = str(payload.get("message") or payload.get("error") or name)
+            # `sp-scope-conflict` and friends are bad requests, not a lost race.
+            if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
+                raise Refused(409, name, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
+            raise Refused(422, name, message)
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
@@ -200,6 +217,7 @@ class Portfolio(Panel):
         progress = comp.get("progress") or {}
         return {"groups": [str(g.get("title", "")) for g in comp.get("groups") or ()],
                 "members": [_member(i) for i in comp.get("items") or ()],
+                "under": [_member(i) for i in comp.get("under") or ()],
                 "progress": {k: int(progress.get(k, 0)) for k in ("done", "total", "blocked", "ready")}}
 
     def _schedule(self, ctx: PortalContext) -> dict:
@@ -237,7 +255,8 @@ class Portfolio(Panel):
                     "progress": None, "segments": _count([]), "health": "undated", "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
         members = [{**m, "state": "dropped" if m["spec"] in gone else "done" if m["spec"] and m["status"] == "dropped"
-                    else _state(m, specs), "release": m["spec"] in releases} for m in epic["members"]]
+                    else _state(m, specs), "release": m["spec"] in releases}
+                   for m in (*epic["members"], *epic["under"])]
         for m in members:
             under = stories_of.get(m["spec"] or "", ())
             states = {s: "dropped" if s in gone else "done" if s not in specs else _state(
@@ -296,11 +315,14 @@ class Portfolio(Panel):
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
-        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos}
+        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
+                "effort-project": lambda ctx, query: projetos.effort_totals(self._verb, ctx, query.get("id") or "")}
 
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
@@ -316,10 +338,12 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
         members = {m["spec"] for r in rows for m in r["members"]}
+        everything = self._everything(ctx)
         # The epics' own members, and the stories of the features among them.
         inside = members | {spec for spec, listed in composites.items()
-                            if any(c["level"] == "feature" and str(c["epic"]) in members for c in listed)}
-        stories_of = self._stories_of(composites)
+                            if any(c["level"] == "feature" and str(c["epic"]) in members
+                                   and not moved(spec, str(c["epic"]), composites, everything) for c in listed)}
+        stories_of = self._stories_of(composites, everything)
         releases = self._releases(composites)
         for row in rows:
             listed = [m["spec"] for m in row["members"] if m["spec"]]
@@ -352,6 +376,11 @@ class Portfolio(Panel):
                 "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
                 "releases": len(releases.intersection(below)),
             })
+        project = query.get("project", "")
+        within = projetos.scope(self._verb, ctx, project)
+        if within is not None:
+            rows = [r for r in rows if r["id"] in within or any(m["spec"] in within for m in r["members"])]
+            loose = [s for s in loose if s["id"] in within]
         people, teams = marcos.people_names(config), marcos.team_names(config)
         for item in (*rows, *loose):
             item["team"] = teams.get(item["team"], item["team"]) if item.get("team") else None
@@ -362,6 +391,7 @@ class Portfolio(Panel):
                 "default_subject": default_subject,
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
+                "projects": projetos.listing(self._verb, ctx), "filters": {"project": project},
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list if not m["delivered"]],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
                 "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
@@ -373,8 +403,10 @@ class Portfolio(Panel):
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [marcos.card(m) for m in milestones.list]
+        cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
+                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
+                "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
@@ -416,10 +448,25 @@ class Portfolio(Panel):
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
+            "motive": current["motive"], "text": current["text"],
+            "history": marcos.history(current, people), "impediments": marcos.impediments(current),
             "shared": marcos.shared(milestones, current["id"]),
             "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
         }
         return base
+
+    def projeto(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """Every project and the one asked for, else the first active: progress, milestones with what is missing, the
+        stories in no milestone and its epics. Dates are the schedule's."""
+        listed = projetos.listing(self._verb, ctx)
+        wanted = query.get("id") or next((p["id"] for p in listed if p["state"] == "active"),
+                                         listed[0]["id"] if listed else "")
+        selected = None
+        if wanted:
+            spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
+            selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
+        return {"projects": listed, "selected": selected, "today": marcos.today(),
+                "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -428,6 +475,10 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
+
+    def milestone_order(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.reorder(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -480,12 +531,12 @@ class Portfolio(Panel):
             raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
 
     @staticmethod
-    def _stories_of(composites: Mapping[str, list[dict]]) -> dict[str, list[str]]:
-        """`{feature id: its story ids}`."""
+    def _stories_of(composites: Mapping[str, list[dict]], rows: Mapping[str, dict]) -> dict[str, list[str]]:
+        """`{feature id: its story ids}`; a story that moved out of an abandoned feature is not its own."""
         found: dict[str, list[str]] = {}
         for spec, listed in composites.items():
             for c in listed:
-                if c["level"] == "feature":
+                if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows):
                     found.setdefault(str(c["epic"]), []).append(spec)
         return found
 
@@ -501,11 +552,12 @@ class Portfolio(Panel):
     def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict], set[str]]:
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
-        stories_of = self._stories_of(schedule.get("composites") or {})
         spans, slips = self._spans(nodes), self._slips(nodes)
         specs = self._open_specs(ctx)
         releases = self._releases(schedule.get("composites") or {})
-        gone = {i for i, r in self._everything(ctx).items() if abandoned(r)}
+        everything = self._everything(ctx)
+        gone = {i for i, r in everything.items() if abandoned(r)}
+        stories_of = self._stories_of(schedule.get("composites") or {}, everything)
         return specs, [self._row(ctx, e, spans, slips, specs, n, stories_of, releases, gone)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
@@ -553,7 +605,7 @@ class Portfolio(Panel):
             raise Refused(422, "sp-portal-bad-input", f"zoom deve ser {' ou '.join(ZOOMS)}")
         epic_id = query.get("epic", "").lstrip("#")
         schedule = self._schedule(ctx)
-        nodes_all = list(schedule.get("nodes") or ())
+        nodes_all = [n for n in schedule.get("nodes") or () if n.get("kind") != "step"]
         path = [str(c) for c in schedule.get("criticalPath") or ()]
         members = {m["spec"] for m in self._epic(ctx, epic_id)["members"] if m["spec"]} if epic_id else None
         specs = self._open_specs(ctx)
@@ -569,7 +621,22 @@ class Portfolio(Panel):
         states = {m["spec"]: _state(m, specs) for e in lists.values() for m in e["members"] if m["spec"]}
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
+        project = query.get("project", "")
+        within = projetos.scope(self._verb, ctx, project)
+        if within is not None:
+            # An abandoned feature is in no scope, and gantt.js needs it to place the stories it lists in their epic.
+            composites = schedule.get("composites") or {}
+            kept = within | {str(c["epic"]) for i in within for c in composites.get(i) or ()
+                             if c["level"] == "feature" and str(c["epic"]) in gone
+                             and not moved(str(i), str(c["epic"]), composites, everything)}
+            nodes_all = [n for n in nodes_all if str(n["id"]) in kept]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
+        # A human step is no spec: it has its own rows, never a bar, a count or an undated entry.
+        waits = {str(i) for n in nodes for i in n.get("afterSteps") or ()}
+        if project:
+            waits |= {f"step:{i}" for i in projetos.step_ids(self._verb, ctx, project)}
+        step_nodes = [n for n in schedule.get("nodes") or () if n.get("kind") == "step"
+                      and (members is None and within is None or str(n["id"]) in waits)]
         shown = {str(n["id"]) for n in nodes}
         bars, undated = [], []
         for node in nodes:
@@ -587,6 +654,7 @@ class Portfolio(Panel):
                 "tasks": progress((specs.get(node_id) or {}).get("tasks")),
                 "person": person_of(specs.get(node_id) or {}),
                 "depends_on": [str(d) for d in node.get("dependsOn") or () if str(d) in shown],
+                "waits_for": [str(d) for d in node.get("afterSteps") or ()],
             })
         bar_ids = {b["id"] for b in bars}
         reason = None
@@ -605,19 +673,28 @@ class Portfolio(Panel):
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
         labels, team_of = marcos.type_names(config), marcos.team_names(config)
         used = {i["type_id"] for i in items.values() if i["type_id"]}
+        listed = milestones.list
+        if within is not None:
+            listed = [m for m in listed if within.intersection(m["rows"])]
+            epics = [e for e in epics if e["id"] in within or any(e["id"] in i["epics"] for i in items.values())]
         return {
+            "projects": projetos.listing(self._verb, ctx),
             "groups": groups,
             "items": items,
             "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
-                            "done": m["delivered"]} for m in milestones.list],
+                            "done": m["delivered"]} for m in listed],
             "teams": [{"id": k, "name": team_of.get(k, k)}
                       for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
             "types": [{"id": k, "name": marcos.type_label(labels, k)} for k in sorted((set(labels) | used) - {"epic"})],
             "bars": bars,
+            "steps": [{**row, "critical": bool(node.get("critical")),
+                       "specs": [str(n["id"]) for n in nodes if str(node["id"]) in (n.get("afterSteps") or ())]}
+                      for node, row in zip(step_nodes, projetos.step_rows(
+                          [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
             "today": datetime.now(timezone.utc).date().isoformat(),
-            "zoom": zoom, "epics": epics, "filters": {"epic": epic_id}, "reason": reason,
+            "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
 
@@ -647,7 +724,8 @@ class Portfolio(Panel):
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
                 "person_team": home.get(str(who)),
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
-                "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
+                "features": [str(c["epic"]) for c in listed
+                             if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
             }

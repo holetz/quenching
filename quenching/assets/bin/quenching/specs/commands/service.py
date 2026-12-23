@@ -11,9 +11,10 @@ import json
 
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
+from quenching.specs.commands.effort import agent_history
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
-from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
+from quenching.specs.commands.read import (_matches, epic_meta, mark_waits, plan_filters, plan_row,
                                           project_scope, scope_filters)
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
@@ -63,7 +64,8 @@ def cmd_service_field(args, root: str, out: Emitter) -> int:
         return _refuse(args, out, "sp-scope-conflict", "give a value or --clear — one of them")
 
     if args.value is None and not clear:
-        service = spec_service(info, cfg, scope=load_scope(backend, cfg))
+        service = spec_service(info, cfg, scope=load_scope(backend, cfg),
+                               history=agent_history(backend))
         out.emit(args.json, {"ok": True, "id": info["id"], key: current, "service": service},
                  f"{info['id']} — {key}: {_shown(key, current, service)}")
         return 0
@@ -161,11 +163,12 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
             continue
         listed[s["id"]] = s
         infos.append({**info, "id": s["id"]})
-    ranked = [r for r in order_front(infos, cfg, day, reach)
+    ranked = [r for r in order_front(infos, cfg, day, reach, agent_history(backend))
               if not wanted or r[2]["classOfService"] == wanted]
     kept = ranked if limit is None else ranked[:limit]
     rows = [_rank_row(n, key, listed[info["id"]], info, service, policy, cfg, root, reach)
             for n, (key, info, service) in enumerate(kept, 1)]
+    mark_waits(backend, rows, {str(info["id"]): info for _, info, _ in kept})
     obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
            **({"returned": len(rows)} if limit is not None else {}),
            **({"scope": {**flt, **{k: v for k, v in pflt.items()

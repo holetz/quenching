@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
@@ -38,7 +38,7 @@ nothing changes for any repository.
 
 | Branch | Role |
 | --- | --- |
-| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — and the static functional guard), and `shared.ci.integrationEnforce`. Its `concurrency` gives each push a group of its own (the sha), so no later merge cancels or replaces a push run and every merge gets its complete run — a push tests only its own diff, and a group keeps [one running and one pending run](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency); a PR keeps the group of its ref, where a newer commit cancels the older run. |
+| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — and the static functional guard), and `shared.ci.integrationEnforce`. That gate runs with every `refs/remotes/origin/*` of the checkout removed (the base is passed as a sha), so a test that reads the checkout's own refs fails on the spec PR and not first on the promote, whose checkout has none. Its `concurrency` gives each push a group of its own (the sha), so no later merge cancels or replaces a push run and every merge gets its complete run — a push tests only its own diff, and a group keeps [one running and one pending run](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency); a PR keeps the group of its ref, where a newer commit cancels the older run. |
 | `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` and a hotfix PR (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
 
 A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
@@ -255,8 +255,9 @@ alike, and every exit 1 of `check` carries `held: true`:
 
 Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
 written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
-And an unreadable `window.json` is not closed by `cq git window close`, not even with `--abandon`
-(`git-window-git`): delete the ref by hand, `git push origin :refs/quenching/release-window`.
+And `cq git window close` closes only a readable window: on an unreadable `window.json`, `--abandon`
+included, it answers `git-window-git` and no verb closes it. A person deletes the ref
+`refs/quenching/release-window` on `origin` from their own terminal; an agent's push of it is guarded.
 
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
@@ -273,9 +274,22 @@ Both lists match like the promotion's (`fnmatch` on the whole path, `*` crossing
 runs. A malformed `ignore` opens no window and holds every PR that an open one judges. A window opened
 before the unit changed carries `dirs` and is judged by directory, and answers `dirs`, until it closes.
 
-**Two heads pass**: the primary itself, the back-merge that ends the release; and the work branch of a
-member, because the fix of a failed test goes to the member spec by PR during the window. A fork's
-branch passes under neither name.
+**What passes.** Two branch names: the primary itself, the back-merge that ends the release, and the
+work branch of a member, because the fix of a failed test goes to the member spec by PR during the
+window. And a back-merge under any other name, such as the recipe's `back-merge/<date>` after a
+conflict, when it is proven: the head holds the tip of the primary and, beyond the primary and the
+integration branch, at most one commit, a two-parent merge that differs from git's own merge of its
+parents only in the files that conflict, each keeping the type and mode one parent gives it: a
+resolution that turns a file into a symlink or a submodule, or changes its executable bit against both
+parents, is held, and a conflicted file may be deleted only where one side lacks it. A shallow
+checkout is held. A proven pass says so, `provenBackMerge.conflicted` in the answer of `window check`
+and of `pr merge`, so the reviewer reads those files. The name alone never passes it, so a `back-merge/x` with work
+of its own is held, and so is work carried inside the merge commit. What git cannot answer, a git
+without `merge-tree --write-tree` (2.38) included, is not proven. The resolution inside a conflicted
+file is the PR review's to judge. A fork's branch never passes.
+
+**The way out by hand.** A back-merge that cannot be proven, for instance after the primary moved past
+it, goes through with `cq git window close --spec <release>`, then the merge. The refusal says so.
 
 **Who opens and closes.** `/quenching-git release` opens it before the test and closes it after the
 back-merge. No merge closes it by itself: a hotfix's back-merge in the middle of a release would end

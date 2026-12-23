@@ -478,7 +478,7 @@ class MachineDefault(AliasCase):
                 self.origin(AZ_ALIAS, **config)
                 if config["backend"] == "git":
                     self.assertEqual(self.cq("specs", "new", "Uma spec")[0], 0)
-                    self.assertEqual(self.cq("git", "push", "--branch", "main")[0], 0)
+                    self.git("push", "-q", "origin", "main")
                     code, got = self.cq("specs", "title", "--spec", "5", "Outro nome")
                     self.assertEqual(code, 0, got)
                 self.git("branch", "-f", "x", "main")
@@ -500,6 +500,7 @@ class MachineDefault(AliasCase):
         for config in self.configs():
             with self.subTest(backend=config["backend"]):
                 self.origin("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", **config)
+                self.git("push", "-q", "origin", "x")
                 code, got = self.cq("git", "pr", "create", "--base", "main", "--head", "x",
                                     "--title", "t", "--body", "text",
                                     FAKE_DEFAULTS=machine(OTHER, "outro"))

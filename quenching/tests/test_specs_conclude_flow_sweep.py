@@ -75,6 +75,13 @@ class ConcludeFlowSweep(unittest.TestCase):
                          contains=("report-mold.md",))
 
 
+class ConcludeTellsThePo(unittest.TestCase):
+    def test_the_sweep_step_cites_the_notes_rule_before_it_closes(self):
+        step = (CONCLUDE.parent / "specs-conclude/step-6-sweep.md"
+                ).read_text(encoding="utf-8")
+        self.assertLess(step.index("specs-develop/notes.md"), step.index("## Closing the step"))
+
+
 class ConcludeArchivesAfterTheMerge(unittest.TestCase):
     """The store is a git ref every reader sees at once, so a `done` archive before the merge
     publishes a close over a PR that can still stall (specs 1518, 1028798, 1030888)."""

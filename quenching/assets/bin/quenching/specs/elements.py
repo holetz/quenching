@@ -18,11 +18,12 @@ import json
 import re
 
 ELEMENTS_ROOT = "specs/artifacts"
-KINDS = {"milestone": "_milestones", "okr": "_okrs", "project": "_projects"}
+KINDS = {"milestone": "_milestones", "okr": "_okrs", "project": "_projects",
+         "step": "_steps"}
 # The list fields joined item by item, on the `id` of each item, instead of taken whole.
 KEYED = ("keyResults",)
 # The lists of ids two writers join as sets: what either added stays, what either removed leaves.
-SETS = ("epics", "milestones", "specs")
+SETS = ("epics", "milestones", "projects", "specs")
 # An id is a file name: what `ARTIFACT_NAME` admits, less the room `.json` takes.
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,114}$")
 _SUFFIX = ".json"

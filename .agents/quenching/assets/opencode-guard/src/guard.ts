@@ -6,7 +6,7 @@ import { hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
-  type Env, type Found,
+  NOBODY, type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
 import { realpathSync } from "node:fs"
@@ -103,6 +103,7 @@ function directoryOf(event: PermissionEvaluation, fallback: string): string {
 
 const merge = (...all: Found[]): Found => ({
   deny: all.flatMap((found) => found.deny),
+  ask: all.flatMap((found) => found.ask),
   warn: all.flatMap((found) => found.warn),
 })
 
@@ -306,9 +307,10 @@ export function guard(
       }
       if (!found) return
       const { decision, text } = verdict(found)
-      if (decision === "deny") {
+      // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
+      if (decision === "deny" || decision === "ask") {
         event.effect = "deny"
-        event.message = text
+        event.message = decision === "ask" ? `${text} ${NOBODY}` : text
         return host ? begin(event.sessionID) : undefined
       }
       if (decision === "warn") note(event.sessionID, found.warn)

@@ -6,6 +6,7 @@ rest of the specs suite uses.
 """
 import io
 import json
+from datetime import date
 import os
 import pathlib
 import subprocess
@@ -209,19 +210,78 @@ class Tools(unittest.TestCase):
         self.assertFalse(failed, payload)
         self.assertEqual([sorted(row) for row in payload["specs"]],
                          [["id", "stage"], ["found", "id"]])
-        for bad in ("stage", [], ["--help"]):
+        payload, failed = self.call("specs_status", {"spec": 1, "fields": "tasks.checked, id"})
+        self.assertFalse(failed, payload)
+        self.assertEqual(payload, {"id": 1, "tasks.checked": 1})
+        for bad in ("", "stage,", "--help", '["stage"', [], ["--help"], ["stage,id"]):
             payload, failed = self.call("specs_status", {"spec": 1, "fields": bad})
             self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), bad)
 
-    def test_show_refuses_a_section_argument_with_the_section_call_ready(self):
-        for key in ("section", "sections", "heading", "headings"):
-            payload, failed = self.call("specs_show", {"spec": 1, key: "Design"})
-            self.assertTrue(failed, key)
-            self.assertEqual("mcp-bad-arguments", payload["code"])
-            self.assertIn('specs_read(verb="section", spec=1, headings=["Design"])',
-                          payload["message"], key)
-        payload, _ = self.call("specs_show", {"spec": 1, "sections": ["Design", "Tasks"]})
-        self.assertIn('headings=["Design", "Tasks"]', payload["message"])
+    def test_section_heading_takes_a_list_as_headings_does(self):
+        for value in (["Problem"], '["Problem"]'):
+            self.assertEqual(mcp._section({"spec": 1, "heading": value}),
+                             ["section", "1", "Problem"], value)
+        for bad in ([], ["a,b"]):
+            payload, failed = self.call("specs_section", {"spec": 1, "heading": bad})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), bad)
+
+    def test_epic_progress_reads_spec_as_epic(self):
+        with mock.patch.object(mcp, "run_core", return_value=(0, {"ok": True}, "")) as core:
+            payload, failed = self.call("specs_epic_progress", {"spec": 1})
+        self.assertFalse(failed, payload)
+        self.assertEqual(core.call_args.args[0], ["status", "--epic", "1"])
+        payload, failed = self.call("specs_epic_progress", {"spec": 1, "epic": 2})
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+
+    def canonical(self, name, args):
+        payload, failed = self.call(name, args)
+        self.assertFalse(failed, (name, args, payload))
+        return payload.pop("canonicalCall", None), payload
+
+    def test_a_single_meaning_section_read_answers_as_section_and_names_the_call(self):
+        wanted, _ = self.call("specs_section", {"spec": 1, "headings": ["Problem"]})
+        call = 'specs_read(verb="section", spec=1, headings=["Problem"])'
+        for name in ("specs_show", "specs_read", "specs_section_read", "specs_get",
+                     "specs_section"):
+            for key in ("section", "sections", "heading", "headings", "name"):
+                if name == "specs_section" and key in ("heading", "headings"):
+                    continue
+                for value in ("Problem", ["Problem"], '["Problem"]'):
+                    self.assertEqual((call, wanted),
+                                     self.canonical(name, {"spec": 1, key: value}), (name, key))
+
+    def test_a_moment_reads_as_section_under_the_read_aliases(self):
+        wanted, _ = self.call("specs_section", {"spec": 1, "moment": "build"})
+        for name in ("specs_show", "specs_read", "specs_section_read", "specs_get"):
+            call, got = self.canonical(name, {"spec": 1, "moment": "build"})
+            self.assertEqual(wanted, got, name)
+            self.assertEqual('specs_read(verb="section", spec=1, moment="build")', call)
+
+    def test_read_without_a_section_answers_as_show(self):
+        for args in ({"spec": 1}, {"spec": 1, "full": True}, {"spec": 1, "tasks": ["1.2"]}):
+            wanted, _ = self.call("specs_show", args)
+            call, got = self.canonical("specs_read", args)
+            self.assertEqual(wanted, got, args)
+            self.assertIn('specs_read(verb="show", spec=1', call)
+
+    def test_a_contradiction_or_an_ambiguous_read_is_refused_with_the_ready_call(self):
+        ready = 'specs_read(verb="section", spec=1, headings=["Problem", "Tasks"])'
+        for name, args in (("specs_show", {"sections": "Problem", "heading": "Tasks"}),
+                           ("specs_section", {"name": "Problem", "headings": ["Tasks"]}),
+                           ("specs_read", {"section": "Problem", "name": "Tasks"})):
+            payload, failed = self.call(name, {"spec": 1, **args})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), name)
+            self.assertIn(ready if "sections" not in args else "Tasks", payload["message"], args)
+            self.assertIn('specs_read(verb="section", spec=1', payload["message"], args)
+        for extra in ({"full": True}, {"tasks": ["1.2"]}):
+            payload, failed = self.call("specs_show", {"spec": 1, "section": "Problem", **extra})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), extra)
+            self.assertIn('specs_read(verb="section", spec=1, headings=["Problem"])',
+                          payload["message"])
+        for name in ("specs_section_read", "specs_get"):
+            payload, failed = self.call(name, {"spec": 1})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), name)
+            self.assertIn('specs_read(verb="show", spec=1)', payload["message"])
 
     def test_show_returns_the_map_or_only_the_named_task(self):
         payload, _ = self.call("specs_show", {"spec": 1})
@@ -285,6 +345,12 @@ class Tools(unittest.TestCase):
         self.assertEqual(payload["code"], "sp-unknown-id")
         payload, _ = self.call("specs_status", {"spec": 999})
         self.assertEqual((payload["ok"], payload["code"]), (False, "sp-unknown-id"))
+
+    def test_epic_progress_totals_the_effort_only_when_asked(self):
+        payload, failed = self.call("specs_epic_progress", {"epic": 1})
+        self.assertEqual((False, False), (failed, "effort" in payload))
+        payload, failed = self.call("specs_epic_progress", {"epic": 1, "effort": True})
+        self.assertEqual((False, 1), (failed, payload["effort"]["specs"]), payload)
 
     def test_a_core_exit_two_is_flagged_is_error(self):
         backends_mod._BACKEND_CACHE.clear()
@@ -505,12 +571,68 @@ class Writes(unittest.TestCase):
                                                         "fields": {"outcome": "done"}})
         self.assertEqual((failed, payload["code"]), (True, "mcp-bad-arguments"))
 
-    def test_approved_takes_no_fields_and_is_written_by_human_only_after_confirmation(self):
-        payload, failed, _ = self.call("specs_record", {"spec": 1, "name": "approved",
-                                                        "fields": {"by": "human"}})
-        self.assertEqual(payload["code"], "mcp-bad-arguments")
-        self.assertIn("pass `by` beside `name`", payload["message"])
-        self.assertIn("orchestrator-forced", payload["message"])
+    def test_by_beside_a_free_record_is_read_as_fields_by(self):
+        run = {"spec": 1, "name": "run", "by": "verifier",
+               "fields": {"state": "done", "verifier": "pass"}}
+        self.assertEqual(mcp._w_record(run),
+                         mcp._w_record({"spec": 1, "name": "run",
+                                        "fields": {**run["fields"], "by": "verifier"}}))
+        self.assertEqual(mcp._w_record({**run, "fields": {**run["fields"], "by": "verifier"}}),
+                         mcp._w_record(run))
+        self.assertIsNone(mcp._gate_record(run))
+        payload, failed, _ = self.call("specs_record", run)
+        self.assertFalse(failed, payload)
+        self.assertEqual(self.frontmatter()["run"]["by"], "verifier")
+        payload, failed, _ = self.call("specs_record",
+                                       {**run, "fields": {**run["fields"], "by": "other"}})
+        self.assertEqual((failed, payload["code"]), (True, "mcp-bad-arguments"))
+
+    def test_approved_by_inside_fields_is_the_same_call_as_by_beside_name(self):
+        today = date.today().isoformat()
+        base = {"spec": 1, "name": "approved"}
+        for by in mcp.APPROVED_BY:
+            beside = {**base, "by": by}
+            for inside in ({**base, "fields": {"by": by}},
+                           {**base, "fields": {"by": by, "date": today}},
+                           {**beside, "fields": {"by": by}},
+                           {**beside, "fields": {"date": today}}):
+                with self.subTest(args=inside):
+                    self.assertEqual(mcp._w_record(inside), mcp._w_record(beside))
+                    self.assertEqual(mcp._gate_record(inside), mcp._gate_record(beside))
+        only_date = {**base, "fields": {"date": today}}
+        self.assertEqual(mcp._gate_record(only_date), mcp._gate_record(base))
+        self.assertIsNotNone(mcp._gate_record(only_date))
+
+    def test_approved_refuses_another_date_field_or_contradicting_by(self):
+        today = date.today().isoformat()
+        for extra in ({"fields": {"date": "2000-01-01"}},
+                      {"fields": {"date": None}},
+                      {"fields": {"by": "low-gear"}},
+                      {"fields": {"by": None}},
+                      {"fields": {"by": "session", "mode": "x"}},
+                      {"fields": {}},
+                      {"fields": {"date": today}, "supersede": "x", "by": "nobody"},
+                      {"by": "human", "fields": {"by": "session"}},
+                      {"by": "session", "fields": {"by": "human"}}):
+            args = {"spec": 1, "name": "approved", **extra}
+            payload, failed, asked = self.call("specs_record", args)
+            self.assertEqual((failed, payload["code"], asked), (True, "mcp-bad-arguments", []),
+                             args)
+        self.assertNotIn("approved", self.frontmatter())
+
+    def test_approved_by_human_inside_fields_is_asked_and_a_refusal_writes_nothing(self):
+        self.fill_ready()
+        args = {"spec": 1, "name": "approved", "fields": {"by": "human"}}
+        payload, failed, asked = self.call("specs_record", args, {"action": "decline"})
+        if payload.get("code") == "mcp-not-ready":
+            self.skipTest("the memory fixture cannot reach ready: " + str(payload.get("missing")))
+        self.assertEqual((failed, payload["code"]), (True, "mcp-confirmation-refused"))
+        self.assertEqual(len(asked), 1)
+        payload, failed, _ = self.call("specs_record", args, "unasked")
+        self.assertEqual(payload["code"], "mcp-confirmation-unavailable")
+        self.assertNotIn("approved", self.frontmatter())
+
+    def test_approved_on_an_unready_spec_is_refused_before_the_human_is_asked(self):
         payload, failed, asked = self.call("specs_record", {"spec": 1, "name": "approved"},
                                            {"action": "accept", "content": {"confirm": True}})
         # the ready gate is unmet for this skeleton: refused before the human is even asked
@@ -593,9 +715,7 @@ class Writes(unittest.TestCase):
                                             "by": "human-in-context"}))
         self.assertEqual(mcp._w_record({"spec": 1, "name": "approved", "by": "session"})[-1],
                          "by=session")
-        for args in ({"spec": 1, "name": "approved", "by": "low-gear"},
-                     {"spec": 1, "name": "refined", "by": "session",
-                      "fields": {"mode": "compose"}}):
+        for args in ({"spec": 1, "name": "approved", "by": "low-gear"},):
             payload, failed, _ = self.call("specs_record", args)
             self.assertEqual((failed, payload["code"]), (True, "mcp-bad-arguments"), args)
 

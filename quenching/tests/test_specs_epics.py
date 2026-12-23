@@ -169,7 +169,16 @@ class Scenarios:
         archive(b, 2, outcome="abandoned")
         self.assertEqual([], ready_labels(b))
         _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
-        self.assertEqual(["dropped"], [x["status"] for x in got["blocked"]])
+        self.assertEqual("dropped", {i["label"]: i["status"] for i in got["items"]}["S1"])
+
+    def test_an_abandoned_member_leaves_every_count(self):
+        b = self.diamond()
+        archive(b, 2, outcome="abandoned")
+        _, got = run(read_cmd.cmd_status, b, epic=EPIC_ID, spec=None)
+        self.assertEqual({"done": 0, "total": 3, "blocked": 0, "ready": 0}, got["progress"])
+        self.assertEqual(3, sum(g["total"] for g in got["groups"]))
+        self.assertEqual([], got["blocked"])
+        self.assertEqual(4, len(got["items"]))
 
     def test_an_archived_member_with_a_merge_record_and_no_outcome_is_not_dropped(self):
         from quenching.specs.parse.epics import member_state
@@ -385,6 +394,16 @@ class Scenarios:
         self.assertEqual((2, "sp-open-tasks"), (code, got.get("code")))
         self.assertEqual(4, got["open"])
 
+    def test_a_declared_epic_with_no_member_is_not_archived_as_done(self):
+        b = self.backend
+        b.create_spec("plans", epic_doc("## Problem\n\nThe program.\n\n").replace("---\n", "---\nlevel: epic\n", 1))
+        info, _ = b.read_spec(EPIC_ID)
+        b.write_spec(info, info["text"] + "## Proposal\n\nx\n\n## Out of Scope\n\n- none — x\n"
+                     "## Validation\n\nx\n\n## Design\n\nx\n\n## Outcome\n\nx\n")
+        kw = dict(spec=EPIC_ID, to=None, outcome="done", force=True, dry_run=True)
+        code, got = run(promote_cmd.cmd_promote, b, **kw)
+        self.assertEqual((2, "sp-epic-empty"), (code, got.get("code")), got)
+
     def _promote_dry_with_members(self, abandoned_outcome):
         b = self.backend
         b.create_spec("plans", epic_doc())
@@ -454,7 +473,8 @@ class GitStoreEpics(Scenarios, GitStoreFixture):
         with mock.patch.object(fresh, "_snapshot",
                                side_effect=lambda tip: calls.append(tip) or real(tip)):
             run(read_cmd.cmd_status, fresh, epic=EPIC_ID, spec=None)
-        self.assertEqual(2, len(calls))      # the epic, then ALL four members at once
+        # the epic, then ALL four members at once, then the human steps (spec 2889): no git call
+        self.assertEqual(3, len(calls))
 
 
 class PureDerivation(unittest.TestCase):

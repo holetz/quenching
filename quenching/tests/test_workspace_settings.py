@@ -467,3 +467,7 @@ class TheDeploy(unittest.TestCase):
         self.assertEqual("ct-deploy-workspace", payload["code"])
         self.assertFalse((self.target / ".vscode").exists())
         self.assertFalse((self.target / ".agents" / ".quenching-deploy.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

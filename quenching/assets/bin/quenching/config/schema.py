@@ -97,6 +97,11 @@ _k("shared.regenerablePaths", "paths", [], "worktrees", "project",
    "cq git worktree retire / release, cq git stale",
    ("Regenerable paths", "Ignored paths that may be discarded with a worktree (caches)."),
    ("Caminhos regeneráveis", "Caminhos ignorados que podem ser descartados (caches)."))
+_k("shared.buildDirs", "strings", [], "worktrees", "project", "cq git builds",
+   ("Build folders", "Folders outside the repository whose contents cleanup lists and, on your "
+                     "confirmation, removes."),
+   ("Pastas de build", "Pastas fora do repositório cujo conteúdo a limpeza lista e, com a sua "
+                       "confirmação, apaga."))
 _k("shared.workHost.target", "string", WORK_HOST["target"], "worktrees", "machine",
    "cq config host",
    ("Work host", "Where heavy commands run: an ssh host or a Docker context; empty runs here."),
@@ -493,6 +498,20 @@ _k("shared.opencodeModels", "object", None, "ops", "project", "cq deploy",
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
    ("Projeções por cliente", "As famílias de arquivos por cliente que o cq deploy escreve da mesma fonte; `github` escreve `.github/agents/`, `.github/instructions/` e `.github/workflows/copilot-setup-steps.yml`, e semeia o `REVIEW.md`."))
+
+_k("shared.evalGrader.harness", "string", "gateway", "proof", "either", "scripts/run_evals.py, command-eval",
+   ("Eval grader harness", "The harness that grades evaluation runs: a profile name such as `claude`, `opencode` or `gateway`."),
+   ("Harness do avaliador", "O harness que dá nota às avaliações: nome de um perfil, como `claude`, `opencode` ou `gateway`."))
+_k("shared.evalGrader.model", "string", "system.ai.deepseek-v4-1-flash-1017", "proof", "either",
+   "scripts/run_evals.py, command-eval",
+   ("Eval grader model", "The grader's model; on OpenCode `providerID/modelID`, optionally with `#variant`."),
+   ("Modelo do avaliador", "O modelo do avaliador; no OpenCode `providerID/modelID`, com `#variante` opcional."))
+_k("shared.evalGrader.effort", "string", None, "proof", "either", "scripts/run_evals.py, command-eval",
+   ("Eval grader effort", "The grader's effort, in the harness's own terms (claude `--effort`, OpenCode variant)."),
+   ("Esforço do avaliador", "O esforço do avaliador, nos termos do harness (`--effort` do claude, variante do OpenCode)."))
+_k("shared.evalHostFallback", "boolean", True, "proof", "either", "scripts/run_evals.py",
+   ("Eval host fallback", "When the container cannot run (no image or no credential), run the arms on the host with broad permission; false refuses instead."),
+   ("Queda para o host", "Quando o contêiner não pode rodar (sem imagem ou credencial), os braços rodam no host com permissão ampla; false recusa."))
 
 # — Knowledge —
 _k("shared.okfValidate.warnAsError", "boolean", False, "knowledge", "either",

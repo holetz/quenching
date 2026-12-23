@@ -55,6 +55,18 @@ class BuildSizeApproval(unittest.TestCase):
             self.assertIn(marker, text)
 
 
+class HumanAttentionAtDevelop(unittest.TestCase):
+    def test_only_the_exception_is_classified_at_develop_and_recorded(self):
+        refs = CLOSE.parent
+        compose = (refs / "step-4-compose.md").read_text(encoding="utf-8")
+        for marker in ("`decide`", "`review`", "`act`", "`0, 5, 15, 30, 60, 120`",
+                       "Record nothing, except", "a written reason to pass the default",
+                       "Never ask an agent how long"):
+            self.assertIn(marker, compose)
+        apply = (refs / "step-7-apply.md").read_text(encoding="utf-8")
+        self.assertIn('specs_write(verb="effort", spec=<id>, decide=<n>', apply)
+
+
 class ObservedCostAtConclude(unittest.TestCase):
     def test_measurement_precedes_archive_and_has_explicit_build_scope(self):
         # Order: step 4 runs the meter, then the record write, then the archive.

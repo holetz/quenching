@@ -25,6 +25,9 @@ git worktree list
 # and the hook probe of 2b, in this same turn
 ```
 
+**A `notes` block in that `status`:** read it before any code —
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
+
 `git status --porcelain` non-empty → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff
 as that task's interrupted attempt** and go on, per
@@ -40,7 +43,9 @@ specs_external(verb="claim_acquire", claim_id=<id>)
 
 Exit 0 → the lease is this machine's for `shared.autonomy.claimMinutes` (45), a re-acquire by the
 same machine in another session included. Exit 1 `held` → another machine is building it: **stop**
-with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 2 (git could not answer) → report it and build without a reservation.
+with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 1 `waits-step` → the spec waits for a human step (`waitsFor`: name, owner, due): **stop**, cut and write nothing, and name each one; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: waits-step: <name>, <owner>, <due>`. Closing it is the person's (`step-set <step> --done "<result>"`), and an agent writes it only as the person's literal answer in this conversation (`by="human-in-context"`). Exit 2 (git could not answer) → report it and build without a reservation.
+
+**A `done` step in `status.steps`** carries a `result`: it binds the build as an answered decision.
 
 **Then resolve the work ref, and check before offering.** The spec's work branch is the `branch`
 record's `work` when the `status` payload carries one, else the `<prefix>/<id>-…` ref already listed, whatever prefix `branchName` declares.
@@ -124,7 +129,7 @@ committed attempt: close it per
 [execution.md](.agents/quenching/references/specs-execute/execution.md) §The precondition, never
 by amend or reset. Nothing checked yet → run the baseline once, before any code, scoped: only the first task's `files:` tests, else the narrowest `## Validation` command; never `--affected` (an empty diff runs the whole suite) and never its whole `verify:` (the post-code `verify:` runs it whole), skipping a command that spends billed sessions and saying so in the report. A red there is the base's by construction (clean tree, setup already run): route **5i** directly, no `.quenching/red` worktree — unless it only names code this task itself will create, which is the task's own RED.
 
-**Done when:** the tree is clean or its diff was adopted as the next task's interrupted attempt, the build is reserved (or stopped `held-by:`, or reported
+**Done when:** the tree is clean or its diff was adopted as the next task's interrupted attempt, the build is reserved (or stopped `held-by:` or `waits-step:`, or reported
 unreserved on exit 2), the worktree (or the requested branch) has been taken or found
 already held, any unresolved hook has been reported, and a resume's last checked task still
 verifies.
