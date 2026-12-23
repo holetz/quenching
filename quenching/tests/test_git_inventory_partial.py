@@ -197,6 +197,112 @@ class Partial(unittest.TestCase):
                          f"copy\n\n(cherry picked from commit {sha})")
         self.assertGone()
 
+    # --- nothing left to promote -----------------------------------------------------------------
+    def test_a_left_out_path_that_is_the_same_at_both_tips_raises_no_doubt(self):
+        sha = self.ten()
+        self.take(sha, "b.txt", "hotfix/urgent")
+        self.land_on_main("hotfix/urgent")
+        self.assertDoubt(sha, ["b.txt"])
+        self.flow.hotfix({"b.txt": "b\n"}, "the rest, with no trailer")
+        self.assertGone()
+
+    def test_a_part_missing_on_both_sides_after_a_revert_is_still_reverted(self):
+        landed = self.flow.spec("plan/10-a", {"a.txt": "a\n", "b.txt": "b\n"})
+        self.take(landed["commit"], "b.txt", "hotfix/urgent")
+        self.land_on_main("hotfix/urgent")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "revert", "--no-edit", "-m", "1", landed["merge"])
+        self.flow.push()
+        out = self.inventory()
+        self.assertEqual(([r["spec"] for r in out["reverted"]], out["doubtful"]), (["10"], []))
+
+    # --- one copy of several commits -------------------------------------------------------------
+    def two_commits(self, first: dict[str, str], second: dict[str, str]) -> tuple[str, str]:
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "checkout", "-q", "-b", "plan/10-a")
+        shas = []
+        for at, files in enumerate((first, second)):
+            for path, text in files.items():
+                self.flow.write(path, text)
+            shas.append(self.flow.commit(f"plan/10-a: 1.{at + 1} work"))
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #1 from owner/plan/10-a", "plan/10-a")
+        self.flow.push()
+        return shas[0], shas[1]
+
+    def squashed_on_main(self, files: dict[str, str], *shas: str) -> None:
+        self.flow.hotfix(files, "squash\n\n" + "\n".join(
+            f"(cherry picked from commit {sha})" for sha in shas))
+
+    def test_only_the_commit_that_owns_a_lacked_line_is_in_doubt(self):
+        first, second = self.two_commits({"x.txt": "v1\n", "y.txt": "a\n"},
+                                         {"x.txt": "v2\n", "y.txt": "a\nb\n"})
+        self.squashed_on_main({"x.txt": "v2\n", "y.txt": "a\n"}, first, second)
+        self.assertDoubt(second, ["y.txt"])   # the first counts as promoted
+
+    # --- what does not count as whole ------------------------------------------------------------
+    def test_a_dropped_move_beside_another_change_is_a_part_left_out(self):
+        moved = FILE.replace("line 3\n", "").replace("line 18\n", "line 18\nline 3\n")
+        sha = self.ten({"long.txt": moved.replace("line 10\n", "line ten\n")})
+        self.flow.hotfix({"long.txt": FILE.replace("line 10\n", "line ten\n")},
+                         f"copy\n\n(cherry picked from commit {sha})")
+        self.assertDoubt(sha, ["long.txt"])
+
+    def test_an_empty_merge_declares_nothing(self):
+        sha = self.ten()
+        git(self.repo, "checkout", "-q", "-b", "side", "main")
+        git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "-m", "nothing")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            f"Merge side\n\n(cherry picked from commit {sha})", "side")
+        self.flow.push()
+        self.assertDoubt(sha, ["a.txt", "b.txt"])
+
+    def test_a_generated_glob_that_hides_everything_warns(self):
+        self.assertNotIn("warnings", self.inventory())
+        for glob in ("*", "**"):
+            with self.subTest(glob=glob):
+                git(self.repo, "checkout", "-q", "develop")
+                self.flow.declare({"shared": {"git": {**SELECTIVE["shared"]["git"],
+                                                      "generated": [glob, "gen/**"]}}})
+                out = self.inventory()
+                self.assertEqual(out["warnings"][0]["globs"], [glob])
+                self.assertIn("warning: shared.git.generated", self.cq("inventory")[1])
+                git(self.repo, "checkout", "-q", "--", ".agents")
+
+    def test_release_status_sees_the_same_undone_specs_as_the_inventory(self):
+        sha = self.ten()
+
+        def promote() -> None:
+            git(self.repo, "checkout", "-q", "main")
+            git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "promotion", "develop")
+            self.flow.push()
+
+        promote()
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "rm", "-q", "a.txt", "b.txt")
+        self.flow.commit("plan/20-drop: 1.1 drop")
+        git(self.repo, "checkout", "-q", "-b", "side")
+        git(self.repo, "cherry-pick", "-n", sha)
+        middle = self.flow.commit(f"fix: back\n\n(cherry picked from commit {sha})")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "checkout", "-q", "-b", "plan/30-back")
+        git(self.repo, "cherry-pick", "-x", middle)
+        back = self.flow.head()
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #3 from owner/plan/30-back", "plan/30-back")
+        promote()
+        git(self.repo, "revert", "--no-edit", back)
+        self.flow.push()
+        self.flow.direct({"later.txt": "l\n"}, "plan/40-later: 1.1 waiting")
+        undone = sorted(r["spec"] for r in self.inventory()["undone"])
+        self.assertEqual(undone, ["10", "30"])
+        status = json.loads(self.cq("release", "status", "--json")[1])
+        seen = next(s["signal"] for s in status["stages"] if s["name"] == "promote")
+        self.assertEqual(sorted(seen["undone"]), undone)
+
     # --- the rows --------------------------------------------------------------------------------
     def test_a_spec_with_other_work_pending_stays_listed_with_the_doubt(self):
         sha = self.ten()

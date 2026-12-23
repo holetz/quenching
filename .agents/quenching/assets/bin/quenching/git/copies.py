@@ -22,6 +22,11 @@ def is_generated(path: str, globs: list[str]) -> bool:
     return False
 
 
+def hides_everything(globs: list[str]) -> list[str]:
+    """The `shared.git.generated` globs that match any path, under which no copy is ever in part."""
+    return [glob for glob in globs if all(is_generated(path, [glob]) for path in ("a", "b/c.d"))]
+
+
 def parse(diffs: str) -> dict[str, Delta]:
     """`{sha: Delta}` of a `diff-tree --stdin -p --no-renames --no-prefix --full-index` output; a
     commit that changes nothing has no entry. A binary file's blobs and a file's mode are lines of
@@ -89,9 +94,9 @@ def _goes(net: Counter) -> bool:
 
 def left_out(required: list[Delta], have: list[Delta], globs: list[str]) -> list[str]:
     """The paths where `have`, together, does not bring all that `required`, together, adds and
-    removes. More than that is not a part left out. Lines count as they are for one source; the net
-    effect counts as well, which is how several sources compose and how the same change reads when
-    git cuts its hunks another way. A generated file is never compared: the target rewrites it."""
+    removes. More than that is not a part left out. For one source, lines count as they are, so a
+    line it moved has to move. Several sources compose by their net effect, since a later one may
+    rewrite what an earlier one added. A generated file is never compared: the target rewrites it."""
     wanted, got = _total(required), _total(have)
     missing = []
     for path, side in wanted.items():
@@ -101,10 +106,23 @@ def left_out(required: list[Delta], have: list[Delta], globs: list[str]) -> list
         net, mine = _net(side), _net(other)
         if _goes(net) and _goes(mine):   # deleted on both, whatever each version held
             continue
-        if len(required) == 1 and not (side[0] - other[0]) and not (side[1] - other[1]):
-            continue
-        if (net or len(required) > 1) and all(
-                mine[line] >= n if n > 0 else mine[line] <= n for line, n in net.items()):
+        if len(required) == 1:
+            if not (side[0] - other[0]) and not (side[1] - other[1]):
+                continue
+        elif all(mine[line] >= n if n > 0 else mine[line] <= n for line, n in net.items()):
             continue
         missing.append(path)
     return sorted(missing)
+
+
+def owns(part: Delta, required: list[Delta], have: Delta, path: str) -> bool:
+    """Whether `part`, one of the several sources of a copy, adds or removes a line of `path` that
+    the copy lacks of all `required` together. Each lacked line has a source that owns it; a source
+    that only shares the file with it is not the one in doubt."""
+    if len(required) == 1:
+        return True
+    nothing = (Counter(), Counter())
+    wanted = _net(_total(required).get(path, nothing))
+    got, mine = _net(have.get(path, nothing)), _net(part.get(path, nothing))
+    return any(mine[line] * n > 0 for line, n in wanted.items()
+               if (got[line] < n if n > 0 else got[line] > n))

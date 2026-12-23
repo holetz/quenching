@@ -12,7 +12,7 @@ dropped, never applied.
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
 the copy must also have brought the commit whole (`copies.left_out`, `_partial`); else it is in doubt
-with the paths left out (spec 2776). Under `selective`
+with the paths left out, those the same at both tips aside (spec 2776). Under `selective`
 an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
 the commit does not descend from puts it in doubt (`_patch_matches`). A spec whose pending commits
 are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
@@ -269,9 +269,9 @@ def _patch_matches(repo: str, release: str, pending: set[str], within: set[str])
     return matches
 
 
-def _deltas(repo: str, shas: set[str]) -> dict[str, copies.Delta]:
-    """What each of `shas` adds and removes, against its first parent, read in one `diff-tree`; a
-    commit that changes nothing has no entry."""
+def _deltas(repo: str, shas: set[str]) -> tuple[dict[str, copies.Delta], set[str]]:
+    """`(deltas, merges)`: what each of `shas` adds and removes, against its first parent, read in
+    one `diff-tree`, a commit that changes nothing having no entry; and which of them are merges."""
     listed = "".join(f"{sha}\n" for sha in sorted(shas))
     parents = _read(repo, "log", "--no-walk", "--stdin", "--format=%H %P", stdin=listed).splitlines()
     code, out, err = _git_run(
@@ -281,13 +281,24 @@ def _deltas(repo: str, shas: set[str]) -> dict[str, copies.Delta]:
         stdin="".join(" ".join(line.split()[:2]) + "\n" for line in parents), raw=True)
     if code != 0:
         raise _refusal("git-inventory-git-failed", f"git diff-tree failed: {err.strip() or f'exit {code}'}")
-    return copies.parse(out)
+    return copies.parse(out), {line.split()[0] for line in parents if len(line.split()) > 2}
 
 
-def _partial(repo: str, standing: dict[str, list[str]], pending: set[str],
+def _differing(repo: str, release: str, integration: str) -> set[str]:
+    """The paths whose content or mode differs between the two tips, written as a diff header of
+    `_deltas` writes them."""
+    code, out, err = _git_run(repo, "-c", "core.quotePath=false", "diff-tree", "-r", "--name-only",
+                              "--no-renames", release, integration, "--", raw=True)
+    if code != 0:
+        raise _refusal("git-inventory-git-failed", f"git diff-tree failed: {err.strip() or f'exit {code}'}")
+    return {line for line in out.split("\n") if line}
+
+
+def _partial(repo: str, tips: tuple[str, str], standing: dict[str, list[str]], pending: set[str],
              globs: list[str]) -> dict[str, dict]:
     """`{sha: {primary, paths}}` of each of `pending` that a trailer on the primary names and no copy
-    brought whole (spec 2776). An empty commit declares it, and copies of the same sha add up."""
+    brought whole (spec 2776). An empty commit declares it, and copies of the same sha add up. A
+    path that is the same at both `tips` has nothing left to promote."""
     named = {sha: standing[sha] for sha in pending if sha in standing}
     if not named:
         return {}
@@ -297,14 +308,25 @@ def _partial(repo: str, standing: dict[str, list[str]], pending: set[str],
             sources.setdefault(copy, []).append(sha)
     wanted = {copy for mine in named.values() for copy in mine}
     wanted |= {sha for copy in wanted for sha in sources[copy] if _in_clone_commit(repo, sha)}
-    delta = _deltas(repo, wanted)
+    delta, merges = _deltas(repo, wanted)
     found = {}
+    differing: set[str] | None = None
     for sha, mine in named.items():
-        if any(copy not in delta for copy in mine):   # empty: someone declared it
+        # an empty commit is someone's declaration; an empty merge says nothing of its own
+        if any(copy not in delta and copy not in merges for copy in mine):
             continue
         groups = [[delta.get(s, {}) for s in sources[copy] if s in wanted] for copy in mine]
-        lost = [copies.left_out(group, [delta[copy]], globs) for group, copy in zip(groups, mine)]
-        paths = copies.left_out([delta.get(sha, {})], [delta[copy] for copy in mine], globs)
+        had = [delta.get(copy, {}) for copy in mine]
+        lost = [copies.left_out(group, [got], globs) for group, got in zip(groups, had)]
+        paths = copies.left_out([delta.get(sha, {})], had, globs)
+        # of a copy of several commits, only the one that owns a lacked line is in doubt: a later
+        # source may have rewritten what this one added
+        paths = [p for p in paths if all(
+            p in missing and copies.owns(delta.get(sha, {}), group, got, p)
+            for missing, group, got in zip(lost, groups, had))]
+        if paths and all(lost):
+            differing = _differing(repo, *tips) if differing is None else differing
+            paths = [p for p in paths if p in differing]
         if paths and all(lost):
             found[sha] = {"primary": mine, "paths": paths}
     return found
@@ -318,7 +340,7 @@ def _carried(repo: str, undone: list[tuple[str, str]]) -> set[str]:
         inherited = {s for s in set(TRAILER_RE.findall(text)) - copied_from(repo, text, strict=True)
                      if _in_clone_commit(repo, s)}
         if inherited:
-            delta = _deltas(repo, inherited | {sha})
+            delta, _ = _deltas(repo, inherited | {sha})
             found |= {s for s in inherited
                       if s in delta and sha in delta and not copies.left_out([delta[s]], [delta[sha]], [])}
     return found
@@ -719,7 +741,12 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     partial: dict[str, dict] = {}
     if promotion == "selective":
         inside = {c["sha"] for e in entries for c in e["commits"]}
-        partial = _partial(repo, standing, inside, declared_generated(cfg)[0])
+        globs = declared_generated(cfg)[0]
+        if wide := copies.hides_everything(globs):
+            payload["warnings"] = [{"code": "git-inventory-generated-hides-all", "globs": wide,
+                                    "message": "shared.git.generated matches every path, so no copy "
+                                               "is ever seen to leave a part out: " + " ".join(wide)}]
+        partial = _partial(repo, (release, integration), standing, inside, globs)
         promoted -= partial.keys()
         matched = _patch_matches(repo, release, inside - promoted, set(owner))
         doubts = {**{sha: {"primary": found} for sha, found in matched.items()}, **partial}
@@ -810,9 +837,10 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     return payload
 
 
-def undone_in(repo: str, release: str, integration: str) -> tuple[list[dict], list[dict]]:
+def undone_in(repo: str, release: str, integration: str,
+              selective: bool = False) -> tuple[list[dict], list[dict]]:
     """`_undone` alone, for who asks nothing about what still waits on the integration branch."""
-    return _undone(repo, release, integration, _reverts(repo, release, integration)[1])
+    return _undone(repo, release, integration, _reverts(repo, release, integration, selective)[1])
 
 
 def doubt_reason(doubt: dict) -> str:
@@ -851,10 +879,10 @@ def undone_text(row: dict) -> str:
 def doubted_shas(payload: dict) -> str:
     """What `--doubts` prints: one trailer line per commit in doubt, with whose it is."""
     lines = []
-    for row in payload["specs"] + payload["doubtful"]:
+    for row in payload["specs"] + payload["doubtful"] + payload["reverted"]:
         subjects = {c["sha"]: c["subject"] for c in row["commits"]}
         lines += [f"(cherry picked from commit {d['sha']})  spec {row['spec']}: {subjects[d['sha']]}"
-                  for d in row["doubts"]]
+                  for d in row.get("doubts", [])]
     lines += [f"(cherry picked from commit {u['sha']})  unowned: {u['subject']}"
               for u in payload["unownedDoubtful"]]
     return "\n".join(lines) or "no commit in doubt"
@@ -862,6 +890,7 @@ def doubted_shas(payload: dict) -> str:
 
 def _human(payload: dict) -> str:
     lines = [f"promotion: {payload['promotion']}", f"range: {payload['range'] or '-'}"]
+    lines += [f"warning: {w['message']}" for w in payload.get("warnings", [])]
     for row in payload["specs"]:
         deps = ", ".join(d["spec"] for d in row["probableDependencies"]) or "-"
         lines.append(f"spec {row['spec']}  entered {row['entered'][:10]}  age {row['ageDays']}d  "
