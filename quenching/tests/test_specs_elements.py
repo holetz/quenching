@@ -262,6 +262,38 @@ class Order(store.GitStoreFixture):
         self.assertEqual((2, "sp-element-unreadable", ["d"]), (code, said["code"], said["ids"]))
         self.assertEqual({"a": None, "b": None, "c": None}, self.orders())
 
+    def elsewhere(self, value) -> None:
+        """Another clone writes `specs.milestones`, while this one's read cache is fresh."""
+        other = GitBackend(self.clone("other"))
+        other.update_config(lambda specs: {**specs, "milestones": value})
+        other.push()
+
+    def declared(self):
+        fresh = GitBackend(self.clone("fresh"))
+        return fresh.read_config()["milestones"]
+
+    def test_a_declared_value_that_is_no_list_is_never_written_over(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere({"note": "typed by hand"})
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual((2, "sp-milestone-malformed"), (code, said.get("code")), said)
+        self.assertEqual({"note": "typed by hand"}, self.declared())
+
+    def test_elements_are_ordered_beside_a_value_that_is_left_and_said(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere("soon")
+        code, said = self.run_cli("milestone-order", "a")
+        self.assertEqual(0, code, said)
+        self.assertIn("a string, not a list", said["declared"])
+        self.assertEqual("soon", self.declared())
+
+    def test_entries_another_clone_added_to_the_list_stay(self):
+        self.assertEqual({"a", "b", "c"}, set(self.orders()))
+        self.elsewhere([{"id": "b"}, {"id": "c"}, {"id": "new", "name": "theirs"}, "odd"])
+        code, said = self.run_cli("milestone-order", "b")
+        self.assertEqual(0, code, said)
+        self.assertEqual([{"id": "c"}, {"id": "new", "name": "theirs"}, "odd"], self.declared())
+
     def test_a_store_without_elements_says_why_it_refuses(self):
         with mock.patch.object(GitBackend, "update_elements",
                                backends_mod.base.SpecBackend.update_elements):

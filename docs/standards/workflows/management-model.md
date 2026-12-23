@@ -261,7 +261,9 @@ repeated in another.
   milestone whose place changes, with who ordered; the queue shows the milestone's `motive`, never
   the `--why`. It writes nothing when an id is unknown or of the old format
   (`sp-milestone-id-format`), or when an element cannot be read (`sp-element-unreadable`): an order
-  written around it would move it. Its role is the prioritizing one, and only the git store orders
+  written around it would move it. A `specs.milestones` that is not a list is never written over:
+  the answer says it in `declared`, and the order is refused (`sp-milestone-malformed`) when a
+  milestone given has no element. Its role is the prioritizing one, and only the git store orders
   (`sp-milestone-unsupported`); every read is the same on the others. The position is the `order`
   field and never the place in the list, which the union of the store rearranges.
 - **A spec's list** is the frontmatter key `milestones: [a, b]`; the older `milestone:` key is read

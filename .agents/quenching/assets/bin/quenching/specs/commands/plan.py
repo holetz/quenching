@@ -475,11 +475,22 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
         # Runs again over a newer view after a lost push: everything is read from it.
         said.clear()
         held = specs.get("milestones")
-        listed = held if isinstance(held, list) else cfg["declaredMilestones"]
+        # What this clone read is stale by now: it stands in only where the newer view declares
+        # nothing, and a value that is no list is never written over.
+        listed = cfg["declaredMilestones"] if held is None else held
+        problem = declared_problem("milestones", listed)
+        if problem:
+            said["declared"] = problem
+        writable = isinstance(listed, list)
+        listed = listed if writable else []
         items, kept = {}, list(listed)
         for place, ident in enumerate(wanted, 1):
             entries = [e for e in listed if _is_entry(e, ident)]
             if current.get(ident) is None and not entries:
+                if not writable:
+                    raise BackendRefusal({"ok": False, "code": "sp-milestone-malformed",
+                                          "exit": 2, "message": f"`{ident}` has no element: "
+                                          f"{problem}"})
                 raise BackendRefusal({**unknown("milestone", ident, cfg), "exit": 2})
             _, item, _, leftover = _element_edit(
                 current.get(ident), entries, ident, lambda before: {"order": place}, at=at,
@@ -502,10 +513,11 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     order = [{"id": i, "order": held[i].get("order"), "motive": held[i].get("motive")}
              for i in wanted]
     out.emit(args.json, {"ok": True, "order": order, "cleared": sorted(said.get("cleared", [])),
-                         **({"discarded": said["discarded"]} if said.get("discarded") else {})},
+                         **{k: said[k] for k in ("discarded", "declared") if said.get(k)}},
              "\n".join(["milestones in order:"]
                        + [f"  {r['order']}. {r['id']}"
-                          + (f" — {r['motive']}" if r["motive"] else "") for r in order]))
+                          + (f" — {r['motive']}" if r["motive"] else "") for r in order]
+                       + ([f"  {said['declared']}"] if "declared" in said else [])))
     return 0
 
 
