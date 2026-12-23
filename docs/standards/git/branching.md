@@ -278,7 +278,11 @@ work branch of a member, because the fix of a failed test goes to the member spe
 window. And a back-merge under any other name, such as the recipe's `back-merge/<date>` after a
 conflict, when it is proven: the head holds the tip of the primary and, beyond the primary and the
 integration branch, at most one commit, a two-parent merge that differs from git's own merge of its
-parents only in the files that conflict. The name alone never passes it, so a `back-merge/x` with work
+parents only in the files that conflict, each keeping the type and mode one parent gives it: a
+resolution that turns a file into a symlink or a submodule, or changes its executable bit against both
+parents, is held, and a conflicted file may be deleted only where one side lacks it. A shallow
+checkout is held. A proven pass says so, `provenBackMerge.conflicted` in the answer of `window check`
+and of `pr merge`, so the reviewer reads those files. The name alone never passes it, so a `back-merge/x` with work
 of its own is held, and so is work carried inside the merge commit. What git cannot answer, a git
 without `merge-tree --write-tree` (2.38) included, is not proven. The resolution inside a conflicted
 file is the PR review's to judge. A fork's branch never passes.

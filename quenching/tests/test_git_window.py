@@ -641,7 +641,7 @@ class TheBackMerge(WindowRepo):
         self.open()
         self.flow.hotfix({self.HELD: "hotfix\n", "m.txt": "m\n"})
 
-    def resolve(self, extra: dict[str, str] | None = None) -> str:
+    def resolve(self, extra: dict[str, str] | None = None, then=lambda: None) -> str:
         """The recipe: cut from the primary, merge the integration, resolve, push."""
         git(self.repo, "checkout", "-q", "--no-track", "-B", self.BRANCH, "origin/main")
         merged = subprocess.run(["git", "merge", "-q", "--no-ff", "origin/develop"], cwd=self.repo,
@@ -649,6 +649,7 @@ class TheBackMerge(WindowRepo):
         self.assertEqual(1, merged.returncode, merged.stderr)
         for path, text in {self.HELD: "both\n", **(extra or {})}.items():
             self.flow.write(path, text)
+        then()
         return self.push(self.flow.commit("Merge develop into the back-merge"))
 
     def push(self, sha: str) -> str:
@@ -668,10 +669,69 @@ class TheBackMerge(WindowRepo):
 
     def test_the_recipe_passes_the_check_and_both_providers(self):
         head = self.resolve()
-        self.assertEqual((0, {"ok": True, "held": False}), self.check(head))
+        proof = {"conflicted": [self.HELD]}
+        self.assertEqual((0, {"ok": True, "held": False, "provenBackMerge": proof}),
+                         self.check(head))
         for merge in (self.github, self.azure):
             code, result = merge(self.BRANCH, head)
-            self.assertEqual(0, code, result)
+            self.assertEqual((0, proof), (code, result.get("provenBackMerge")), result)
+
+    def test_the_text_answer_names_the_conflicted_files(self):
+        head = self.resolve()
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                git_pillar.main(["window", "check", "--base", "develop", "--head", head])
+        finally:
+            os.chdir(before)
+        self.assertIn(f"proven back-merge, read the conflicted files: {self.HELD}", out.getvalue())
+
+    def test_a_conflicted_file_of_another_type_or_mode_is_held(self):
+        path = pathlib.Path(self.repo, self.HELD)
+
+        def symlink():
+            path.unlink()
+            path.symlink_to("/etc/passwd")
+            git(self.repo, "add", self.HELD)
+
+        def gitlink():
+            sha = self.flow.head("origin/main")
+            git(self.repo, "update-index", "--cacheinfo", f"160000,{sha},{self.HELD}")
+
+        def executable():
+            git(self.repo, "update-index", "--chmod=+x", self.HELD)
+
+        def deleted():
+            git(self.repo, "rm", "-q", "-f", self.HELD)
+
+        for then in (symlink, gitlink, executable, deleted):
+            with self.subTest(then.__name__):
+                git(self.repo, "reset", "-q", "--hard")
+                self.assert_held(self.resolve(then=then))
+
+    def test_a_file_one_side_deleted_may_stay_deleted(self):
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "rm", "-q", "README.md")
+        self.flow.commit("fix: drop the readme")
+        self.flow.push()
+        self.flow.spec("plan/14-d", {"README.md": "changed\n"})
+        head = self.resolve(then=lambda: git(self.repo, "rm", "-q", "-f", "README.md"))
+        code, result = self.check(head)
+        self.assertEqual((0, ["README.md", self.HELD]),
+                         (code, result.get("provenBackMerge", {}).get("conflicted")), result)
+
+    def test_a_shallow_checkout_is_held(self):
+        head = self.resolve()
+        shallow = os.path.join(self.flow.root, "shallow")
+        git(self.flow.root, "clone", "-q", "--depth", "2", "--no-single-branch",
+            pathlib.Path(self.flow.bare).as_uri(), shallow)
+        self.assertEqual("true\n", git(shallow, "rev-parse", "--is-shallow-repository"))
+        os.makedirs(os.path.join(shallow, ".agents"), exist_ok=True)
+        pathlib.Path(shallow, ".agents", "quenching.json").write_text(json.dumps(DOC),
+                                                                      encoding="utf-8")
+        self.repo = shallow
+        self.assert_held(head)
 
     def test_it_still_passes_after_the_integration_moves_on(self):
         head = self.resolve()

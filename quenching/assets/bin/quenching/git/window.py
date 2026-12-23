@@ -147,32 +147,47 @@ def _pr_files(repo: str, base: str, source: str, head: str, globs: dict) -> set[
                        "--", raw=True), globs)
 
 
-def _proven_back_merge(repo: str, base: str, head: str, release: str) -> bool:
-    """The head holds the tip of the primary and, beyond the primary and `base`, at most one commit:
+def _modes(repo: str, rev: str) -> dict[str, str]:
+    """Each path of `rev` with its git mode: file, executable, symlink or gitlink."""
+    rows = _run(repo, "ls-tree", "-r", "-z", "--full-tree", rev, raw=True).split("\0")
+    return {path: meta.split()[0] for meta, _, path in (row.partition("\t") for row in rows) if path}
+
+
+def _proven_back_merge(repo: str, base: str, head: str, release: str) -> list[str] | None:
+    """The conflicted files of a proven back-merge, None when it is not proven. The head holds the tip of the primary and, beyond the primary and `base`, at most one commit:
     a two-parent merge that differs from git's own merge of its parents only in the files that
-    conflict. What git cannot answer is not proven."""
+    conflict, each keeping the type and mode one parent gives it (absent counts: only a file a side
+    lacks may be deleted). A shallow checkout and what git cannot answer are not proven."""
     tracked = [f"refs/remotes/{REMOTE}/{name}" for name in (release, base)]
     try:
+        if _run(repo, "rev-parse", "--is-shallow-repository").strip() != "false":
+            return None
         _run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE,
              *(f"+refs/heads/{name}:refs/remotes/{REMOTE}/{name}" for name in (release, base)))
         sha = _run(repo, "rev-parse", "--verify", "--end-of-options", f"{head}^{{commit}}").strip()
         _run(repo, "merge-base", "--is-ancestor", tracked[0], sha)
         own = _run(repo, "rev-list", "--parents", sha, "--not", *tracked).splitlines()
         if not own:
-            return True
+            return []
         commit, *parents = own[0].split()
         if len(own) != 1 or len(parents) != 2:
-            return False
+            return None
         code, out, _err = _git_run(repo, "merge-tree", "--write-tree", "--name-only",
                                    "--no-messages", "-z", *parents, raw=True)
         if code not in (0, 1) or not out:   # 1 is a merge with conflicts
-            return False
-        tree, *conflicted = out.split("\0")
+            return None
+        tree, *listed = out.split("\0")
+        conflicted = {name for name in listed if name}
         changed = _run(repo, "diff-tree", "-r", "--no-renames", "--ignore-submodules=none",
                        "--name-only", "-z", tree, f"{commit}^{{tree}}", raw=True)
-        return {name for name in changed.split("\0") if name} <= set(conflicted)
+        if {name for name in changed.split("\0") if name} - conflicted:
+            return None
+        merged, *sides = (_modes(repo, rev) for rev in (commit, *parents))
+        if any(merged.get(name) not in {side.get(name) for side in sides} for name in conflicted):
+            return None
+        return sorted(map(path_text, conflicted))
     except WindowError:
-        return False
+        return None
 
 
 def _unreadable(why) -> dict:
@@ -198,12 +213,23 @@ def _malformed_flow(cfg: dict) -> str | None:
     return None
 
 
-def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> dict | None:
+def proven_note(payload: dict) -> str:
+    """The text line of a PR that passed the window as a proven back-merge, empty otherwise."""
+    proof = payload.get("provenBackMerge")
+    if proof is None:
+        return ""
+    return ("\npassed the release window as a proven back-merge, read the conflicted files: "
+            f"{', '.join(proof['conflicted']) or 'none'}")
+
+
+def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
+                  note: dict | None = None) -> dict | None:
     """`{reason, message, …}` when an open window holds this pull request, else None. Outside the
     integration flow, or for a PR into another base, no window is read. A configuration that does
     not parse or declares the flow with a wrong type, an integration flow with no PR base, and, with
     no integration branch declared, a directory outside any git repository cannot be judged and are
-    held. With one declared, another base reads no repository and is free."""
+    held. With one declared, another base reads no repository and is free. A PR that passes only as a
+    proven back-merge writes `provenBackMerge` into `note`."""
     cfg = load_config(cwd, detect_provider_info=False)
     integration, _ = declared_flow(cfg)
     if cfg["unparseable"]:
@@ -233,8 +259,12 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool) -> di
         if unit == "dirs":
             touched = {posixpath.dirname(name) or "." for name in touched}
         held = sorted(touched & set(window[unit]))
-        if held and not fork and _proven_back_merge(repo, base, head, release):
-            return None
+        if held and not fork:
+            conflicted = _proven_back_merge(repo, base, head, release)
+            if conflicted is not None:
+                if note is not None:
+                    note["provenBackMerge"] = {"conflicted": conflicted}
+                return None
     except (WindowError, GitFlowRefusal) as exc:
         return _unreadable(exc)
     if not held:
@@ -424,11 +454,12 @@ def _unknown_base(cwd: str, base: str) -> dict | None:
 
 
 def _check(args) -> int:
-    cwd, base = os.getcwd(), _base(args.base)
-    held = (merge_refusal(cwd, base, _branch(args.source), args.head.strip(), args.fork)
+    cwd, base, note = os.getcwd(), _base(args.base), {}
+    held = (merge_refusal(cwd, base, _branch(args.source), args.head.strip(), args.fork, note)
             or _unknown_base(cwd, base))
     if held is None:
-        emit(args.json, {"ok": True, "held": False}, "no release window holds this PR")
+        emit(args.json, {"ok": True, "held": False, **note},
+             "no release window holds this PR" + proven_note(note))
         return OK
     message = held["message"] + ("; run this check again then, nothing re-runs it by itself"
                                  if held["reason"] == REASON else "")

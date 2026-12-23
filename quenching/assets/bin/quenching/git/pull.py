@@ -277,8 +277,10 @@ def _merged(args, payload: dict, human: str) -> int:
             payload.update(ok=False, reason="stamp-failed", message=stamp["message"])
             emit(args.json, payload, f"{human}; `merge` record not stamped: {stamp['message']}")
             return FINDINGS
+    from quenching.git.window import proven_note
+
     payload["specs"] = specs = sync_store(find_repo_root(os.getcwd()))
-    emit(args.json, payload, human + _specs_note(specs))
+    emit(args.json, payload, human + proven_note(payload) + _specs_note(specs))
     return OK
 
 
@@ -381,7 +383,7 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     now_base, now_source, now_fork = refs or ("", "", True)
-    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork)
+    held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork, payload)
     if held is not None:   # again: a window may have opened during the CI wait
         payload.update(held)
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
