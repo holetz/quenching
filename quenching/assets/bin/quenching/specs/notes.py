@@ -99,8 +99,10 @@ def answered(notes: list[dict]) -> set[str]:
 
 
 def open_ids(notes: list[dict]) -> set[str]:
+    """The questions and decisions still waiting; an answer given in the chat asks nothing."""
     held = answered(notes)
-    return {n["id"] for n in notes if n["subject"] in ASKS and n["id"] not in held}
+    return {n["id"] for n in notes
+            if n["subject"] in ASKS and n["id"] not in held and not n.get("by")}
 
 
 def is_target(note: dict, kind: str, ident: str) -> bool:

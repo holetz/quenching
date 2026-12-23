@@ -503,7 +503,8 @@ read mark per person.
   keeps both facts, `agent: true` and `by`. It is the person's literal answer from the same
   conversation, never a paraphrase of intent, a default or a silence, and never written in an
   autonomous run. The tool cannot check that: the rule binds the flow that writes. `--by` without
-  `--reply` is refused (`sp-note-invalid`).
+  `--reply` is refused (`sp-note-invalid`). The answer
+  itself is never open, whatever its subject.
 - **Verbs.** `cq specs note <target> --subject S [--refs …] [--reply ID [--by human-in-context]] -- <text>` writes (role
   action `capture`); `notes` reads, oldest first, narrowed by `--unread`, `--open`, `--since`,
   `--subject`, `--author`, `--spec`, `--milestone` and `--project` (each of the last three matches

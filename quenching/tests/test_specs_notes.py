@@ -269,7 +269,9 @@ class SpokenAnswer(Store):
         said = self.reply(asked, "--by", "human-in-context", agent=True)
         self.assertEqual((True, "human-in-context", "ana"),
                          (said["agent"], said["by"], said["author"]))
+        self.assertEqual(1, len(self.open_ids()))      # only the first, undeclared reply
         self.assertNotIn(asked["id"], self.open_ids())
+        self.assertNotIn(said["id"], self.open_ids())
         payload = self.run_cli(self.a, "notes", "--contract", "management/v1", "--json")[1]
         self.assertEqual([], contract.validate(payload))
         self.assertEqual(["human-in-context"],
