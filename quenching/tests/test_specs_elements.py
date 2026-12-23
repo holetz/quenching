@@ -74,16 +74,17 @@ class Rules(unittest.TestCase):
         self.assertEqual(["r1"], elements.shadowed(entries, held))
         self.assertEqual("broken", elements.unite("broken", []))
 
-    def test_dropping_the_entry_keeps_the_values_the_element_overrides(self):
+    def test_dropping_the_entries_keeps_the_values_the_element_overrides(self):
         element = {"id": "r1", "due": "2", "name": "n"}
-        entry = {"id": "r1", "due": "1", "name": "n", "owner": "bo", "team": ""}
-        kept, discarded = elements.absorb(element, entry, at="t", actor="ana", agent=False)
-        self.assertEqual({"due": "1", "owner": "bo"}, discarded)
-        self.assertEqual([("due", "1", "2"), ("owner", "bo", None)],
+        entries = [{"id": "r1", "due": "1", "name": "n", "owner": "bo", "team": ""},
+                   {"id": "r1", "due": "3", "owner": "bo"}]
+        kept, discarded = elements.absorb(element, entries, at="t", actor="ana", agent=False)
+        self.assertEqual({"due": ["1", "3"], "owner": ["bo"]}, discarded)
+        self.assertEqual([("due", "1", "2"), ("due", "3", "2"), ("owner", "bo", None)],
                          [(r["field"], r["from"], r["to"]) for r in kept["history"]])
         self.assertEqual("2", kept["due"])
         self.assertEqual((element, {}),
-                         elements.absorb(element, {"id": "r1", "due": "2"}, at="t",
+                         elements.absorb(element, [{"id": "r1", "due": "2"}], at="t",
                                          actor="ana", agent=False))
 
     def test_a_store_without_elements_refuses(self):
@@ -228,6 +229,20 @@ class Reads(store.GitStoreFixture):
             backend = open_git_backend(path)[0]
             backend._fetch()
             self.assertIsNone(refused_read(path))
+
+    def test_every_dropped_entry_is_said_beside_what_the_edit_replaced(self):
+        path = self._repo("a")
+        _set(GitBackend(path), due="2027-01-01")
+        GitBackend(path).update_config(lambda specs: {**specs, "milestones": [
+            {"id": "r1", "due": "2027-02-02"}, {"id": "r1", "due": "2027-03-03"}]})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["--root", path, "milestone-set", "r1", "--due", "2027-04-04", "--json"])
+        said = json.loads(out.getvalue())
+        self.assertEqual("2027-01-01", said["replaced"]["due"])
+        self.assertEqual(["2027-02-02", "2027-03-03"], said["discarded"]["due"])
+        self.assertEqual({"2027-02-02", "2027-03-03"},
+                         {r["from"] for r in _read(GitBackend(path))["history"]
+                          if r["why"] and "dropped" in r["why"]})
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

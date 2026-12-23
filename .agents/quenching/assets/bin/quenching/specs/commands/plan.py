@@ -327,27 +327,34 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             # Runs again over a newer view after a lost push: everything is read from it.
             listed = specs.get("milestones")
             listed = listed if isinstance(listed, list) else cfg["declaredMilestones"]
-            entry = next((e for e in listed if _is_entry(e, ident)), None)
+            dropped = [e for e in listed if _is_entry(e, ident)]
+            entry = dropped[0] if dropped else None
             without = None if entry is None else \
                 {**specs, "milestones": [e for e in listed if not _is_entry(e, ident)]}
             if remove:
                 return None, without
-            before, listed_as = current, None
-            if entry is not None:
-                listed_as = {k: v for k, v in entry.items() if v not in (None, "", [])}
-                listed_as["id"] = ident
-                if "doneWhen" in listed_as:
-                    listed_as["doneWhen"] = done_when(listed_as["doneWhen"])
-            if before is None:
-                before = listed_as
+            listed_as = []
+            for one in dropped:
+                clean = {k: v for k, v in one.items() if v not in (None, "", [])}
+                clean["id"] = ident
+                if "doneWhen" in clean:
+                    clean["doneWhen"] = done_when(clean["doneWhen"])
+                listed_as.append(clean)
+            before = current
+            if before is None and listed_as:
+                before = listed_as[0]          # the one the list's reader reads
             item, replaced = revise(before or {"id": ident}, edited(before or {}), at=at,
                                     actor=author, agent=agent, why=why)
-            if current is not None and listed_as is not None:
-                item, discarded = absorb(item, listed_as, at=at, actor=author, agent=agent)
-                replaced = {**discarded, **replaced}
-            said.update(created=before is None, replaced=replaced)
+            said.pop("discarded", None)        # this runs again after a lost push
             if current is None and entry is not None and item == before:
-                return None, None          # nothing changes: the entry stays where it is
+                said.update(created=False, replaced=replaced)
+                return None, None          # nothing changes: the entries stay where they are
+            item, discarded = absorb(item, listed_as if current is not None else listed_as[1:],
+                                     at=at, actor=author, agent=agent)
+            if discarded:
+                said["discarded"] = discarded
+                replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
+            said.update(created=before is None, replaced=replaced)
             return item, without
 
         backend.update_element("milestone", ident, write)
@@ -375,7 +382,9 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     item = {**item, "state": milestone_state(item)}
     out.emit(args.json, {"ok": True, "milestone": item, **said},
              "\n".join([_line("milestone", item)]
-                       + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]))
+                       + [f"  replaced {k}: {v}" for k, v in said["replaced"].items()]
+                       + [f"  discarded from the list, {k}: {', '.join(map(str, v))}"
+                          for k, v in said.get("discarded", {}).items()]))
     return 0
 
 

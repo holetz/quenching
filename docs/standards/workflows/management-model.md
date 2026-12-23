@@ -305,7 +305,9 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **An older `cq`** does not see a migrated milestone (`sp-unknown-milestone`, visible on purpose)
   and may recreate the entry: the element still wins and `cq specs doctor` warns `sp-milestone-both`.
   The write that drops the entry records each value of it that differs from the element: a `history`
-  row (`from` the entry's, `to` the element's) and `replaced` in the answer. `--remove` discards the
+  row (`from` the entry's, `to` the element's), and `discarded` (field to values, every dropped
+  entry) in the answer; `replaced` keeps what the edit itself replaced, and takes a discarded
+  value only for a field the edit left alone. `--remove` discards the
   milestone whole and records nothing. An element that is no JSON object is not read
   (`sp-element-unreadable`).
 - **A refused read is said.** The config loader answers without what it could not read, and the
