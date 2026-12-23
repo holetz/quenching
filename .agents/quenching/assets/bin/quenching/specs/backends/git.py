@@ -2074,6 +2074,8 @@ class GitBackend(SpecBackend):
             changes = apply(_Tree(self, replay["view"]))[0] if apply else {}
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
+            if pending:
+                self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
                 self._close(pending, tip, tip)
@@ -2125,6 +2127,52 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
+        """Refuse to send a queued spec that newly cites a milestone which the tree about to be
+        pushed does not declare: it was removed after the write was made. Nothing is dropped;
+        the pending writes stay until the citation is taken off."""
+        cited = [(spec_id, value) for path, value in queued.items()
+                 if (spec_id := _spec_id(path)) is not None and value is not None
+                 and changes.get(path) is not None]
+        if not cited:
+            return
+        from quenching.common.frontmatter import parse_frontmatter
+        from quenching.specs.iterations import declared_milestones
+        base = self._snapshot(tip)
+        index = self._index(base)
+        final = {**{path: _Blob(blob) for path, blob in base.blobs.items()}, **changes}
+
+        def text(value) -> str:
+            return self._texts([value])[value] if isinstance(value, _Blob) else value
+
+        added = []
+        for spec_id, value in cited:
+            now = declared_milestones(parse_frontmatter(text(value)))
+            was = declared_milestones(parse_frontmatter(base[index[spec_id][1]][1])) \
+                if spec_id in index else []
+            added += [(spec_id, m) for m in now if m not in was]
+        if not added:
+            return
+        known = {ident for path, value in final.items()
+                 if value is not None and (ident := elements.ident_of("milestone", path))}
+        config = final.get(CONFIG_PATH)
+        specs = _specs_namespace(text(config) if config is not None else None)
+        listed = specs.get("milestones")
+        if listed is None:
+            from quenching.common.config import repository_document
+            obj, _info, _err = repository_document(self.repo_root)
+            listed = (obj.get("specs") or {}).get("milestones") if isinstance(obj, dict) else None
+        known |= {str(m.get("id")).strip() for m in listed if isinstance(m, dict)} \
+            if isinstance(listed, list) else set()
+        gone = [(spec_id, m) for spec_id, m in added if m not in known]
+        if gone:
+            named = "; ".join(f"spec {spec_id} cites milestone `{m}`" for spec_id, m in gone)
+            remedy = "; ".join(f"cq specs milestone {spec_id} --remove {m}" for spec_id, m in gone)
+            raise _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
+                           "was sent and every pending write is kept — take it off "
+                           f"(`{remedy}`) or create the milestone again, then push",
+                           ids=sorted({spec_id for spec_id, _ in gone}), remedy=remedy)
 
     def _report_element_conflicts(self, conflicts: list[dict]) -> None:
         """Say which values of the remote an element write of this clone replaced."""
