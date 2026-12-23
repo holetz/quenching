@@ -539,7 +539,8 @@ class ErrorRule(unittest.TestCase):
     def test_a_pending_merge_is_an_answer_and_any_other_reason_is_not(self):
         args = {"url": "https://github.com/o/r/pull/1"}
         for reason, expected in (("pending", False), ("failed", True), ("base-moved", True),
-                                 ("window-open", True)):
+                                 ("window-open", True), ("merge-refused", True),
+                                 ("merge-state", True)):
             with self.subTest(reason):
                 self.assertIs(self.failed("git_pr_merge", 1, {"ok": False, "reason": reason}, args),
                               expected)

@@ -68,13 +68,20 @@ and their schemas (`of=<verb>` narrows it to one), a bad argument is refused wit
 `inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs. The description
 names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
 
+**A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
+an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
+objects too, only where the declared type leaves one reading: `true` or `false` for a boolean, plain
+digits (18 at most) for a number, JSON of that very type with no repeated key for an array or an object. A field
+typed `string`, a union that admits `string` (a spec id) and an untyped one are never converted.
+Anything else stays as sent and the verb's validation refuses it, naming the argument.
+
 **The list says the arguments.** The description of the `verb` property carries each verb's compact
 signature, `history_diff(revs, path?, name_only?)`, `?` marking the optional ones. `grouped.signature`
 reads it off the schema that validates the call and nothing is written by hand; types and
 descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
 `as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
 `gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
-32,000 characters and below a third of the one-tool-per-verb list.
+37,000 characters and below a third of the one-tool-per-verb list.
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
