@@ -261,6 +261,9 @@ class Revisao(Panel):
         if reply:
             flags.append(f"--reply={reply}")
         note = self._verb(ctx, "note", *flags, "--", f"{kind}:{ident}", text)["note"]
+        if reply and not note["agent"]:
+            # who answers has read it: the item leaves "Para ler" too. No person to mark for is no failure.
+            self.loan().verb(ctx.root, ["note-read", str(reply)], None)
         return {"note": note["id"], "agent": note["agent"]}
 
     def read(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
