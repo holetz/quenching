@@ -71,6 +71,69 @@ class Readers(unittest.TestCase):
         self.assertIn("shared.hooks", " ".join(json.loads(done.stdout)["warnings"]))
 
 
+class Layers(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name) / "repo"
+        (self.repo / ".agents").mkdir(parents=True)
+        self.user = Path(temp.name) / "config.json"
+        self.local = self.repo / ".agents" / "quenching.local.json"
+        self.config = self.repo / ".agents" / "quenching.json"
+        self.config.write_text("{}", encoding="utf-8")
+        env = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(self.user)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def cq(self, *args):
+        return subprocess.run([sys.executable, str(CQ), *args], cwd=self.repo, capture_output=True,
+                              encoding="utf-8", timeout=120)
+
+    def test_check_and_doctor_name_the_other_layers_without_refusing(self):
+        before = self.cq("config", "check", "--json").returncode
+        self.local.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
+        self.user.write_text('{"specs": {}, "specs": {}}', encoding="utf-8")
+        done = self.cq("config", "check", "--json")
+        self.assertEqual(before, done.returncode, done.stdout + done.stderr)
+        warnings = json.loads(done.stdout)["warnings"]
+        self.assertEqual(2, len(warnings), warnings)
+        for text in (done.stderr, _config_line(config_report(str(self.repo)), str(self.config))):
+            self.assertIn(f"{self.user} declares", text)
+            self.assertIn("quenching.local.json declares", text)
+
+    def test_the_repository_refusal_still_names_the_other_layers(self):
+        self.config.write_text(NESTED, encoding="utf-8")
+        self.local.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
+        done = self.cq("config", "check", "--json")
+        self.assertEqual(2, done.returncode, done.stderr)
+        self.assertIn("quenching.local.json", json.loads(done.stdout)["warnings"][0])
+
+    def test_no_reader_prints_a_control_character_of_a_key(self):
+        key = json.dumps("x\x1b[2J\x9b\ny")
+        self.config.write_text('{"shared": {%s: 1, %s: 2}}' % (key, key), encoding="utf-8")
+        for args in (("config", "check"), ("config", "export"), ("doctor",)):
+            done = self.cq(*args)
+            said = done.stdout + done.stderr
+            self.assertEqual([], [c for c in said if c != "\n" and not c.isprintable()], args)
+        self.config.write_text('{"shared": {%s: 1}}' % key, encoding="utf-8")
+        for args in (("config", "check"), ("config", "export")):
+            said = self.cq(*args).stdout
+            self.assertIn("\\x1b" if args[1] == "check" else "\\u001b", said)
+            self.assertNotIn("\x9b", said)
+
+    def test_a_deeply_nested_document_is_answered_without_a_traceback(self):
+        # 3.11's parser itself stops near 1000 levels and refuses; later ones read the document
+        for depth in (1500, 200_000 if sys.version_info >= (3, 12) else 5000):
+            self.config.write_text('{"shared": ' + '{"a": ' * depth + "1" + "}" * depth + "}",
+                                   encoding="utf-8")
+            for args in (("config", "check"), ("config", "export"), ("doctor",),
+                         ("config", "show", "--effective")):
+                if depth > 1500 and (args[0] == "doctor" or args[1] == "show"):
+                    continue
+                done = self.cq(*args)
+                self.assertNotIn("Traceback", done.stderr, (depth, args, done.stderr[-600:]))
+
+
 class UnreadStore(store.GitStoreFixture):
     def test_a_repeated_key_and_a_refused_store_read_are_both_said(self):
         path = self.clone("a")

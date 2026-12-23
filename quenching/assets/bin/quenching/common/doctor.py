@@ -29,8 +29,9 @@ from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
 from quenching.common.config import (active_provider, config_name, config_path,
-                                     find_repo_root, load_config, prepare_minimal_config,
-                                     repository_document, write_minimal_config)
+                                     find_repo_root, layer_duplicate_warnings, load_config,
+                                     prepare_minimal_config, repository_document,
+                                     write_minimal_config)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
 from quenching.common.io import read_text
 from quenching.common.jsonkeys import duplicate_keys_message
@@ -144,6 +145,13 @@ def _missing_payload(report: dict) -> dict:
 
 
 def config_report(root: str) -> dict | None:
+    """`_repository_report`, plus `warnings` naming a user or local layer that repeats a key."""
+    report = _repository_report(root)
+    warnings = layer_duplicate_warnings(find_repo_root(root)) if report is not None else []
+    return {**report, "warnings": warnings} if warnings else report
+
+
+def _repository_report(root: str) -> dict | None:
     """`{present, missing}` for the seeded keys, or `None` where this module ships no seed.
 
     Reports only: a missing key is information, never a failed prerequisite.
@@ -174,6 +182,12 @@ def config_report(root: str) -> dict | None:
 def _config_line(config: dict | None, path: str | None = None) -> str | None:
     if config is None:
         return None
+    lines = [_repository_line(config, path),
+             *(f"config: {warning}" for warning in config.get("warnings", []))]
+    return "\n  ".join(lines)
+
+
+def _repository_line(config: dict, path: str | None) -> str:
     if config.get("refusal"):
         return f"config: {config['refusal']}"
     if not config["present"] and config.get("provider") not in (None, "file"):

@@ -15,7 +15,7 @@ from quenching.common.remote import (alias_provider, azure_undetected, declared_
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
 from quenching.common.io import read_text, write_text
-from quenching.common.jsonkeys import loads_noting_duplicates
+from quenching.common.jsonkeys import duplicate_keys_message, loads_noting_duplicates
 from quenching.common.paths import native_path
 
 
@@ -535,6 +535,13 @@ def _load_local_layer(repo_root: str) -> dict:
     out["namespaces"] = {k: v for k, v in obj.items() if k in NAMESPACES and isinstance(v, dict)}
     out["ignoredKeys"] = sorted(k for k in obj if k not in out["namespaces"])
     return out
+
+
+def layer_duplicate_warnings(repo_root: str) -> list[str]:
+    """One warning for each of the user and local layer files that declares a key twice."""
+    layers = (_load_user_layer(), _load_local_layer(repo_root))
+    return [duplicate_keys_message(layer["path"], layer["duplicateKeys"])
+            for layer in layers if layer.get("duplicateKeys")]
 
 
 def _has_path(document: dict, parts: list[str]) -> bool:

@@ -15,8 +15,8 @@ import sys
 from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
                                       DEFAULT_PROVIDER, PROVIDER_ENV, active_provider,
-                                      find_repo_root, local_config_path, posix_path,
-                                      repository_document)
+                                      find_repo_root, layer_duplicate_warnings,
+                                      local_config_path, posix_path, repository_document)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import keep_eol, write_text
 from quenching.common.jsonkeys import duplicate_keys_message, loads_noting_duplicates
@@ -107,8 +107,14 @@ def cmd_export(args) -> int:
         print(f"warning: {warning}", file=sys.stderr)
     emit(args.json, {"ok": True, "provider": info["name"], "path": posix_path(info["path"]),
                      "document": document, **({"warnings": warnings} if warnings else {})},
-         json.dumps(document, indent=2, ensure_ascii=False))
+         _terminal_safe(json.dumps(document, indent=2, ensure_ascii=False)))
     return OK
+
+
+def _terminal_safe(text: str) -> str:
+    """Indented JSON with each unprintable character it left raw written as a `\\u` escape, which
+    reads back as the same document."""
+    return "".join(c if c == "\n" or c.isprintable() else json.dumps(c)[1:-1] for c in text)
 
 
 def cmd_init(args) -> int:
@@ -140,24 +146,30 @@ def cmd_check(args) -> int:
         return refused
     root = resolve_root(args.root)
     path = config_path(find_repo_root(root))
+    # the user and local layers are each checkout's own: named, never refused
+    warnings = layer_duplicate_warnings(find_repo_root(root))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    named = {"warnings": warnings} if warnings else {}
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,
             "message": f"{config_name(path)} does not exist",
-            "remedy": "run `cq config init --write` to seed it",
+            "remedy": "run `cq config init --write` to seed it", **named,
         }, args.json)
     document, info, _refusal = repository_document(root)
     if info.get("duplicateKeys"):
         return refuse({
             "code": "cq-config-duplicate-key", "config": path, "keys": info["duplicateKeys"],
             "message": duplicate_keys_message(config_name(path), info["duplicateKeys"]),
-            "remedy": "join the declarations of each key into one",
+            "remedy": "join the declarations of each key into one", **named,
         }, args.json, [])
     if document is None:
+        why = f": {info['unparseable']}" if info["unparseable"] else ""
         return refuse({
             "code": "cq-config-unparseable", "config": path,
-            "message": f"{config_name(path)} is not a JSON object",
-            "remedy": "fix the file by hand; check reads only a valid object",
+            "message": f"{config_name(path)} is not a JSON object{why}",
+            "remedy": "fix the file by hand; check reads only a valid object", **named,
         }, args.json)
     missing = missing_keys(document, root)
     unknown = unknown_leaves(document)
@@ -167,7 +179,8 @@ def cmd_check(args) -> int:
         human += ("\nkeys nothing reads (a typo yields the default):\n"
                   + "\n".join(f"  {k}" for k in unknown))
     found = bool(missing or unknown)
-    emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing, "unknown": unknown}, human)
+    emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
+                     "unknown": unknown, **named}, human)
     return FINDINGS if found else OK
 
 
