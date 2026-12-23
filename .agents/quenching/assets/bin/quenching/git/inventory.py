@@ -16,6 +16,10 @@ the commit does not descend from puts it in doubt (`_patch_matches`). A spec who
 are all in doubt goes to `doubtful`; one with only some stays in `specs` with them in `doubts`; a
 commit no spec owns goes to `unownedDoubtful` instead of `unowned`. None is dropped.
 
+What a promote delivered stays an ancestor of the primary after a revert there, outside the range.
+`undone` names it by spec, and `undoneDoubtful` what may be a revert and cannot be told (spec 2816,
+`_undone`).
+
 A spec with a revert in its history is never promoted by the verb (spec 2734): it goes to `reverted`,
 with each revert, what is still to promote and the way to do it by hand. `This reverts commit <sha>`,
 in the range or on the primary, reaches the spec that brought the revert and the specs of what it
@@ -43,6 +47,7 @@ TRAILER_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{40})\)")
 _REVERTS_RE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)   # `revert.reference` abbreviates
 _AZURE_PR_RE = re.compile(r"^Merged PR (\d+):")
 _WORK_ITEMS_RE = re.compile(r"Related work items:\s*#(\d+)")
+_SAYS_REVERT_RE = re.compile(r"^(revert\b|This reverts )", re.I | re.M)
 _SQUASH_REMEDY = ("merge the spec's PR into the integration branch with a merge commit; "
                   "a commit of one parent is never promoted")
 _UNKNOWN_REMEDY = ("name the spec in the merged branch (`plan/<id>-…`), in `Related work items: "
@@ -277,6 +282,178 @@ def _bringers(repo: str, tips: tuple[str, str], shas: set[str]) -> dict[str, set
     return found
 
 
+def _history(repo: str, tip: str) -> dict[str, dict]:
+    """Every commit `tip` reaches, with its parents, message and the `(path, old blob, new blob)` it
+    changes, a merge against its first parent."""
+    out = _read(repo, "log", "--topo-order", "--no-renames", "--diff-merges=first-parent", "--raw",
+                "--no-abbrev", "--format=%x1e%H%x1f%P%x1f%B%x1d", tip, "--")
+    found = {}
+    for record in out.split("\x1e")[1:]:
+        head, _, raw = record.rpartition("\x1d")
+        sha, parents, body = head.split("\x1f", 2)
+        changes = set()
+        for line in raw.split("\n"):
+            if line.startswith(":"):
+                meta, _, path = line.partition("\t")
+                fields = meta.split()
+                changes.add((path, fields[2], fields[3]))
+        found[sha] = {"parents": parents.split(), "body": body, "changes": changes,
+                      "subject": body.partition("\n")[0]}
+    return found
+
+
+def _reaches(history: dict[str, dict], tip: str, stop: set[str]) -> set[str]:
+    """`tip` and its ancestors, short of `stop`."""
+    found: set[str] = set()
+    todo = [tip]
+    while todo:
+        sha = todo.pop()
+        if sha not in found and sha not in stop and sha in history:
+            found.add(sha)
+            todo += history[sha]["parents"]
+    return found
+
+
+def _inverse(changes: set) -> set:
+    return {(path, new, old) for path, old, new in changes}
+
+
+def _merges_specs(history: dict[str, dict], tip: str, new: set[str]) -> bool:
+    """Whether the first-parent line of `tip`, within `new`, holds a spec's merge: what an integration
+    branch looks like once a fast-forward back-merge took its line."""
+    while tip in new:
+        row = history[tip]
+        if len(row["parents"]) > 1 and identify(row["subject"], row["body"], [])[0]:
+            return True
+        tip = next(iter(row["parents"]), "")
+    return False
+
+
+def _deliveries(repo: str, history: dict[str, dict], release: str,
+                integration: str) -> tuple[list[tuple[str, set[str], bool]], dict[str, int]]:
+    """`(entries, at)` of the primary's first-parent line, oldest first: each `(commit, what it
+    brought, whether that is a promote)`, and of each delivered commit the entry that did. A promote
+    is a merge whose second parent is on the integration's first parent, or has spec merges on its
+    own; after a fast-forward, a spec's own merge or commit on both lines was delivered too."""
+    line = []
+    sha = _read(repo, "rev-parse", "--verify", release).strip()
+    while sha in history:
+        line.append(sha)
+        sha = next(iter(history[sha]["parents"]), "")
+    shared = set(_read(repo, "rev-list", "--first-parent", integration, "--").split())
+    entries, at, seen = [], {}, set()
+    for index, sha in enumerate(reversed(line)):
+        row = history[sha]
+        new = _reaches(history, sha, seen)
+        seen |= new
+        promote = len(row["parents"]) > 1 and (
+            row["parents"][1] in shared or _merges_specs(history, row["parents"][1], new))
+        delivered = new - {sha} if promote else set()
+        if not promote and sha in shared and identify(row["subject"], row["body"], [])[0]:
+            delivered = new
+        entries.append((sha, new, bool(delivered)))
+        at.update(dict.fromkeys(delivered, index))
+    return entries, at
+
+
+def _settle(who: str, shas: list[str]) -> str:
+    lines = " ".join(f'-m "(cherry picked from commit {sha})"' for sha in shas)
+    return f'`git commit --allow-empty -m "settle {who}" {lines}`'
+
+
+def _undone(repo: str, release: str, integration: str,
+            reverts: list[dict]) -> tuple[list[dict], list[dict]]:
+    """`(undone, doubtful)`: by spec, what a promote delivered and a revert of the primary's own
+    still undoes; and the primary's commits that may undo some of it and do not say which. A revert a
+    promote brought is the integration's intent. A later revert of the revert, or a primary commit
+    descending from it that names the sha in a `cherry picked` trailer, settles it."""
+    history = _history(repo, release)
+    entries, at = _deliveries(repo, history, release, integration)
+    if not at:
+        return [], []
+    on = [r for r in reverts if r["on"] == release]
+    reverting = {r["sha"] for r in on}
+    cancelled: set[str] = set()
+    live = []
+    for revert in on:   # a child before its parent
+        if revert["sha"] not in cancelled:
+            cancelled |= revert["hits"] & reverting
+            live.append(revert)
+    named = {sha: copied_from(repo, row["body"]) for sha, row in history.items()
+             if TRAILER_RE.search(row["body"])}
+
+    def settled(by: str, shas: set[str]) -> set[str]:
+        return {s for d, copies in named.items() if copies & shas and d != by
+                and by in _reaches(history, d, set()) for s in copies & shas}
+
+    order = {sha: index for index, (_, new, _) in enumerate(entries) for sha in new}
+    hits: dict[str, list[dict]] = {}
+    for revert in live:
+        sha = revert["sha"]
+        # a copy of an integration's commit follows the integration, as in `_reverts`
+        if sha in at or named.get(sha):
+            continue
+        undone = {h for h in revert["hits"] if h in at and at[h] < order[sha]
+                  and len(history[h]["parents"]) == 1}
+        for h in undone - settled(sha, undone):
+            hits.setdefault(h, []).append(revert)
+
+    unsure: list[tuple[str, str, set[str]]] = []
+    explained = {r["sha"] for r in on if r["hits"]}
+    delivered: set = set()   # the changes the promotes made, up to the entry being read
+    for index, (sha, new, promote) in enumerate(entries):
+        row = history[sha]
+        if promote:
+            delivered |= row["changes"].union(*(history[c]["changes"] for c in new if at.get(c) == index))
+            continue
+        if not delivered or not row["changes"] or new & (explained | cancelled):
+            continue
+        paths = {path for path, _, _ in delivered}
+        if _inverse(row["changes"]) <= delivered:
+            reason = "its diff is the exact inverse of what a promote delivered"
+        elif (any(_SAYS_REVERT_RE.search(history[c]["body"]) for c in new)
+              and paths & {path for path, _, _ in row["changes"]}):
+            reason = "it says it reverts and changes what a promote delivered"
+        else:
+            continue
+        if any(_inverse(row["changes"]) <= history[later]["changes"]
+               for later, _, _ in entries[index + 1:]) or settled(sha, {sha}):
+            continue
+        touched = {path for path, _, _ in row["changes"]}
+        unsure.append((sha, reason, {c for c, i in at.items()
+                                     if i < index and len(history[c]["parents"]) == 1
+                                     and touched & {p for p, _, _ in history[c]["changes"]}}))
+
+    wanted = set(hits).union(*(commits for _, _, commits in unsure))
+    brought = _bringers(repo, (release, integration), wanted) if wanted else {}
+
+    def specs_of(commit: str) -> set[str | None]:
+        return brought[commit] or {_spec_of_subjects([history[commit]])}
+
+    rows: dict[str | None, dict] = {}
+    for commit in sorted(hits, key=lambda c: (at[c], order[c], history[c]["subject"])):
+        for spec in specs_of(commit):
+            row = rows.setdefault(spec, {"spec": spec, "reverts": [], "commits": []})
+            row["commits"].append({"sha": commit, "subject": history[commit]["subject"]})
+            row["reverts"] += [{k: r[k] for k in ("sha", "subject", "undoes")} for r in hits[commit]
+                               if r["sha"] not in {seen["sha"] for seen in row["reverts"]}]
+    for spec, row in rows.items():
+        who = f"spec {spec}" if spec else "the commit"
+        row["remedy"] = (
+            "merging the integration branch again brings nothing back, the commits are already "
+            "ancestors of the primary. To promote it again, on a branch cut from the primary run "
+            f"`git revert {' '.join(r['sha'] for r in row['reverts'])}` and open its PR. If the "
+            f"primary already has it some other way, declare that there: "
+            f"{_settle(who, [c['sha'] for c in row['commits']])}")
+    doubtful = [{"sha": sha, "subject": history[sha]["subject"], "reason": reason,
+                 "specs": sorted({s for c in commits for s in specs_of(c) if s}),
+                 "remedy": "a person reads it. If it undid a promote, revert it (`git revert`, with "
+                           "`-m 1` on a merge) through a PR; if it did not, declare that on the "
+                           f"primary: {_settle('commit ' + sha[:9], [sha])}"}
+                for sha, reason, commits in unsure]
+    return list(rows.values()), doubtful
+
+
 def _age_days(iso: str, now: datetime) -> int | None:
     try:
         when = datetime.fromisoformat(iso)
@@ -292,7 +469,8 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     payload = {"promotion": promotion, "flow": flow["flow"], "remote": remote,
                "integrationBranch": flow["base"] if flow["flow"] == "integration" else None,
                "releaseBranch": flow["releaseBranch"], "range": None,
-               "specs": [], "doubtful": [], "unowned": [], "unownedDoubtful": [], "reverted": []}
+               "specs": [], "doubtful": [], "unowned": [], "unownedDoubtful": [], "reverted": [],
+               "undone": [], "undoneDoubtful": []}
     if flow["flow"] != "integration":
         return payload
     release, integration = f"{remote}/{flow['releaseBranch']}", f"{remote}/{flow['base']}"
@@ -303,6 +481,7 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
     now = now or datetime.now(timezone.utc)
     payload["range"] = f"{release}..{integration}"
     standing, reverts = _reverts(repo, release, integration)
+    payload["undone"], payload["undoneDoubtful"] = _undone(repo, release, integration, reverts)
     promoted = set(standing)
     if promotion != "selective":
         promoted |= {line[2:].strip() for line in _read(repo, "cherry", release, integration)
@@ -423,6 +602,13 @@ def doubt_text(row: dict) -> str:
             f"commits: {matched}: {row['remedy']}")
 
 
+def undone_text(row: dict) -> str:
+    who = f"spec {row['spec']}" if row["spec"] else "commits of no spec"
+    return (f"{who}: a promote was undone on the primary by "
+            + ", ".join(r["sha"][:9] for r in row["reverts"]) + " ("
+            + " ".join(c["sha"][:9] for c in row["commits"]) + f"): {row['remedy']}")
+
+
 def doubted_shas(payload: dict) -> str:
     """What `--doubts` prints: one trailer line per commit in doubt, with whose it is."""
     lines = []
@@ -449,12 +635,19 @@ def _human(payload: dict) -> str:
         lines.append(f"doubtful: {doubt_text(row)}")
     for row in payload["reverted"]:
         lines.append(f"reverted: {reverted_text(row)}")
+    for row in payload["undone"]:
+        lines.append(f"undone: {undone_text(row)}")
+    for row in payload["undoneDoubtful"]:
+        lines.append(f"doubtful undone: {row['sha'][:9]} {row['subject']} (specs "
+                     f"{', '.join(row['specs']) or '-'}): {row['reason']}, and its message names no "
+                     f"commit this clone can read: {row['remedy']}")
     for row in payload["unowned"]:
         lines.append(f"unowned: {row['sha'][:7]} {row['subject']} ({row['reason']})")
     for row in payload["unownedDoubtful"]:
         lines.append(f"doubtful unowned: {row['sha'][:9]} {row['subject']}: same patch as "
                      f"{', '.join(p[:9] for p in row['primary'])} on the primary: {row['remedy']}")
-    if not any(payload[k] for k in ("specs", "doubtful", "unowned", "unownedDoubtful", "reverted")):
+    if not any(payload[k] for k in ("specs", "doubtful", "unowned", "unownedDoubtful", "reverted",
+                                    "undone", "undoneDoubtful")):
         lines.append("nothing on the integration branch is missing from the primary")
     return "\n".join(lines)
 
