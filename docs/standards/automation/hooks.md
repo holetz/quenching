@@ -694,17 +694,24 @@ The full pricing doctrine lives once, in
 this standard is the repo-side projection of it. An unparseable `settings*.json` is
 `sk-hook-unparseable` — every hook wired in it is dead.
 
-## Git outside a flow warns
+## Git outside a flow asks
 
-The flows call git through the MCP server (`git_external`, a subprocess of the server), with a few steps that run it in the model's shell: the release publish (`QUENCHING_RELEASE=1 git push`), the lease push of `/quenching-git push` and the branch delete offered for an abandoned spec. `guard-shell` keeps no flow state, so a `git push`, a `git branch -d` or a `git commit -a` that reaches it is taken as outside a flow. Of those steps, the release push says so in its own command and is silent, the lease push takes no warning, and the abandoned-branch delete is warned. Each is **warned, never blocked** (warn by default; block by consent), through the same `warns` channel as the other `guard-shell` warnings (`systemMessage` plus `additionalContext`), so the text reaches the model at the moment of the action:
+**`git push` and deleting a branch wait for a person** (the owner's authorization, 2026-12-23, spec 2872). A warning arrived after the command and changed nothing (measured in spec 2851), so these two are decided before it runs. The flows call git through `cq` (`git_external`, a subprocess), which no hook reads.
 
-| Call | Warning points to |
+| Call | Answer names |
 | --- | --- |
-| `git push` with no force form and no `--force-with-lease`, except a dry run (`-n`, `--dry-run`), a help call (`-h`, `--help`) and one prefixed `QUENCHING_RELEASE=1` | `/quenching-git push`, or `/quenching-git pr-create` to open a PR: a push runs only when the request names it |
-| `git branch -d`, `-D`, `--delete` (grouped or abbreviated included; a `d` inside the attached value of `-u` or `-t` does not count) | `/quenching-git cleanup`, only when named; never `-D` |
-| `git commit -a`, `--all` (a short cluster holding `a` before a value letter, as `-am`) | `/quenching-git commit`: a commit takes only the index |
+| `git push` that publishes, a `--force-with-lease` one included; a dry run (`-n`, `--dry-run`) and a help call pass | `/quenching-git push` and `cq git push --branch <branch>` |
+| `git push --delete`, `-d` or `origin :branch`; `git branch -d`, `-D`, `--delete` (grouped or abbreviated) | `/quenching-git cleanup` and `cq git prune` |
 
-The three texts are byte-stable (they are in the cached prefix) and identical in `guard-shell.py` and in `judgeGit` of `integrations/opencode-guard/src/judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both. A forced push stays a denial, and `cq git push` is no `git` call, so neither takes the new warning.
+Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`, `nice`, `stdbuf` and `timeout`, where a forced push is denied. The other rules do not read inside those wrappers. A forced push and the other denials keep their answer, and `git commit -a` takes none.
+
+**`ask` only where a person can answer.** The hook asks when the input's `permission_mode` is `default` or `acceptEdits`, it carries no `agent_id` and `CLAUDE_CODE_ENTRYPOINT` is `cli`. Everything else is **denied**, with the same reason plus that a person can run the command in their own terminal: bypass, auto, don't-ask and plan modes, a subagent, a headless run, an SDK or IDE host, Copilot. No flag or variable lifts it, `QUENCHING_RELEASE=1` included. Measured on Claude Code 2.1.356: headless blocked an `ask` in every mode, and the interactive terminal prompted in default, acceptEdits, auto, don't-ask and bypass. The three last ones still deny, by the owner's rule, because other versions are reported to approve them in silence.
+
+**OpenCode always denies.** The permission event carries no mode, and `--auto` approves every permission that is not denied.
+
+`dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy wires `guard-shell` on `*git *push*` and `*git *branch*` besides `git *`, so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
+
+The typed steps with no `cq` verb yet, asked in the interactive terminal and denied elsewhere: the lease push of `/quenching-git push` and the release push with its tag.
 
 ## OpenCode: the `quenching-guard` plugin
 

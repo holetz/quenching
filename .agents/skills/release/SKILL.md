@@ -144,7 +144,8 @@ makes the release one atomic fact on the branch that publishes
 The `cd` in the subshell is what picks the repository — `cq specs` resolves it from the cwd, and
 refuses (exit 2, `sp-release-wrong-branch`) any checkout not on the primary branch. The verb exports
 `QUENCHING_RELEASE=1` to its commit; the push declares it too, because the branch protection
-githooks refuse any other direct write to the primary.
+githooks refuse any other direct write to the primary. `guard-shell` asks before the push runs; where
+it denies instead (no one to ask, or OpenCode), stop and hand the command to the human.
 ```bash
 ( cd <primary checkout from step 1> && python3 quenching/assets/bin/cq specs release <version> --json )
 QUENCHING_RELEASE=1 git -C <primary checkout from step 1> push origin <primary-branch> <version>
