@@ -183,6 +183,7 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
             for root, dirs, files in os.walk(modules, onerror=_raise):
                 if _is_gitdir({*dirs, *files}):
                     found += _gitdir_blockers(root)
+    if own:
         listed = worktree_list(checkout)
         if any(os.path.exists(w["path"]) and not _within(w["path"], child) for w in listed):
             found.append("worktrees-outside-it")

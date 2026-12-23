@@ -416,5 +416,357 @@ class Builds(RepoCase):
         self.assertEqual(result["partial"], [os.path.join(self.builds, "one")])
 
 
+    # One test per blocker: it alone keeps the entry through `--delete`; without it, it goes.
+
+    def _alone(self, path, blocker):
+        entry = builds.survey(self.repo, {path})["folders"][0]["entries"][0]
+        self.assertEqual(entry["blockers"], [blocker])
+        refusal, result = builds.delete(self.repo, [path])
+        self.assertIsNone(refusal)
+        self.assertEqual((result["removed"], result["refused"]),
+                         ([], [{"path": path, "blockers": [blocker]}]))
+        self.assertTrue(os.path.lexists(path))
+
+    def _free(self, path):
+        entry = builds.survey(self.repo, {path})["folders"][0]["entries"][0]
+        self.assertEqual(entry["blockers"], [])
+        self.assertEqual(builds.delete(self.repo, [path])[1]["removed"], [path])
+        self.assertFalse(os.path.lexists(path))
+
+    def _plain(self, name="one"):
+        self._file("builds", name, "sub", "f")
+        return os.path.join(self.builds, name)
+
+    def _away(self, name):
+        """A pushed clone outside every declared folder."""
+        away = os.path.join(self.tmp, "away-" + name)
+        os.rename(self._clone(name), away)
+        return away
+
+    def _linked(self, name="linked"):
+        """A clean, pushed linked worktree, in the build folder, of a repository elsewhere."""
+        main = self._away("main-" + name)
+        path = os.path.join(self.builds, name)
+        self._git(main, "worktree", "add", "-q", "--detach", path)
+        return main, path
+
+    def _deinited(self, name="slot"):
+        """A slot whose submodule lives only in `.git/modules/lib`."""
+        path, _lib = self._super(name)
+        self._git(path, "submodule", "deinit", "-q", "-f", "lib")
+        return path, os.path.join(path, ".git", "modules", "lib")
+
+    def _junk(self, *parts):
+        self._file(*parts, text="junk")
+
+    def test_alone_symlink(self):
+        path = os.path.join(self.builds, "alias")
+        os.symlink(self._dir("elsewhere"), path)
+        self._alone(path, "symlink")
+        os.remove(path)
+        self._free(self._plain("alias"))
+
+    def test_alone_not_owned(self):
+        path = self._file("builds", "one")
+        real = os.lstat
+
+        def other(target, *args, **kwargs):
+            info = real(target, *args, **kwargs)
+            if target != path:
+                return info
+            values = list(info)
+            values[4] = info.st_uid + 1
+            return os.stat_result(values, {"st_blocks": info.st_blocks,
+                                           "st_mtime": info.st_mtime})
+
+        with mock.patch.object(builds.os, "lstat", other):
+            self._alone(path, "not-owned")
+        self._free(path)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every directory")
+    def test_alone_inspection_failed_on_an_unreadable_folder(self):
+        path = self._plain()
+        os.chmod(os.path.join(path, "sub"), 0)
+        self.addCleanup(lambda: os.path.isdir(os.path.join(path, "sub"))
+                        and os.chmod(os.path.join(path, "sub"), 0o700))
+        self._alone(path, "inspection-failed")
+        os.chmod(os.path.join(path, "sub"), 0o700)
+        self._free(path)
+
+    def test_alone_inspection_failed_on_an_unexpected_error(self):
+        path = self._plain()
+        with mock.patch.object(builds, "processes_in", side_effect=RuntimeError("x")):
+            self._alone(path, "inspection-failed")
+        self._free(path)
+
+    def test_alone_bare_repository(self):
+        path = self._dir("builds", "bare")
+        self._git(path, "init", "-q", "--bare")
+        self._alone(path, "bare-repository")
+        os.remove(os.path.join(path, "HEAD"))
+        self._free(path)
+
+    def test_alone_mount_point_in_the_table(self):
+        path = self._plain()
+        with mock.patch.object(builds, "_mount_points",
+                               return_value=[os.path.join(path, "sub")]):
+            self._alone(path, "mount-point")
+        self._free(path)
+
+    def test_alone_mount_point_by_device(self):
+        path = self._plain()
+        real = os.scandir
+
+        class Entry:
+            def __init__(self, item):
+                self.name, self.path, self.item = item.name, item.path, item
+
+            def stat(self, **kwargs):
+                info = self.item.stat(**kwargs)
+                if self.name != "sub":
+                    return info
+                values = list(info)
+                values[2] = info.st_dev + 1
+                return os.stat_result(values, {"st_blocks": info.st_blocks,
+                                               "st_mtime": info.st_mtime})
+
+        class Scan(list):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def scandir(where):
+            with real(where) as scan:
+                return Scan(Entry(item) for item in scan)
+
+        with mock.patch.object(builds.os, "scandir", scandir):
+            self._alone(path, "mount-point")
+        self._free(path)
+
+    def test_alone_mount_lookup_unavailable(self):
+        path = self._plain()
+        with mock.patch.object(builds, "_mount_points", return_value=None):
+            self._alone(path, "mount-lookup-unavailable")
+        self._free(path)
+
+    def test_alone_process_lookup_unavailable(self):
+        path = self._plain()
+        with mock.patch.object(builds, "processes_in", return_value=None):
+            self._alone(path, "process-lookup-unavailable")
+        self._free(path)
+
+    def test_alone_process_inside(self):
+        path = self._plain()
+        process = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+                                   cwd=path, stdin=subprocess.PIPE)
+        try:
+            self._alone(path, "process-inside")
+        finally:
+            process.communicate(b"")
+        self._free(path)
+
+    def test_alone_inside_a_repository(self):
+        outer = self._dir("outer")
+        self._git(outer, "init", "-q")
+        self._file("outer", "builds", "one", "f")
+        self._declare(os.path.join(outer, "builds"))
+        path = os.path.join(outer, "builds", "one")
+        self._alone(path, "inside-a-repository")
+        os.rename(os.path.join(outer, ".git"), os.path.join(self.tmp, "outer-git"))
+        self._free(path)
+
+    def test_alone_index_lock(self):
+        path = self._clone("slot")
+        self._junk("builds", "slot", ".git", "index.lock")
+        self._alone(path, "index-lock")
+        os.remove(os.path.join(path, ".git", "index.lock"))
+        self._free(path)
+
+    def test_alone_index_lock_of_a_stored_submodule(self):
+        path, gitdir = self._deinited()
+        lock = os.path.join(gitdir, "index.lock")
+        pathlib.Path(lock).write_text("", encoding="utf-8")
+        self._alone(path, "index-lock")
+        os.remove(lock)
+        self._free(path)
+
+    def test_alone_unpushed_commits(self):
+        path = self._clone("slot")
+        self._git(path, "commit", "-qm", "b", "--allow-empty")
+        self._alone(path, "unpushed-commits")
+        self._git(path, "push", "-q", "origin", "HEAD")
+        self._free(path)
+
+    def test_alone_unpushed_commits_of_a_stored_submodule(self):
+        path, lib = self._super()
+        self._orphan_work(lib)
+        self._git(path, "submodule", "deinit", "-q", "-f", "lib")
+        self._alone(path, "unpushed-commits")
+        self._git(path, "submodule", "update", "-q", "--init", "lib")
+        self._git(lib, "push", "-q", "origin", "never-pushed")
+        self._git(path, "submodule", "deinit", "-q", "-f", "lib")
+        self._free(path)
+
+    def test_alone_unpushed_commits_of_a_linked_worktree_and_of_its_submodules(self):
+        _main, path = self._linked()
+        self._git(path, "commit", "-qm", "only HEAD", "--allow-empty")
+        self._alone(path, "unpushed-commits")
+        other, _lib = self._super("other")
+        os.rename(other, os.path.join(self.tmp, "away-other"))
+        away = os.path.join(self.builds, "withsub")
+        self._git(os.path.join(self.tmp, "away-other"), "worktree", "add", "-q", "--detach", away)
+        self._git(away, "submodule", "update", "-q", "--init")
+        self._orphan_work(os.path.join(away, "lib"))
+        self._git(away, "submodule", "deinit", "-q", "-f", "--all")
+        self._alone(away, "unpushed-commits")
+
+    def test_alone_uncommitted_changes(self):
+        path = self._clone("slot")
+        self._junk("builds", "slot", "new.txt")
+        self._alone(path, "uncommitted-changes")
+        os.remove(os.path.join(path, "new.txt"))
+        self._free(path)
+
+    def test_alone_uncommitted_changes_staged_in_a_stored_submodule(self):
+        path, lib = self._super()
+        self._junk("builds", "slot", "lib", "a.txt")
+        self._git(lib, "add", "a.txt")
+        self._git(path, "submodule", "deinit", "-q", "-f", "lib")
+        self._alone(path, "uncommitted-changes")
+        self._free(self._deinited("clean")[0])
+
+    def test_alone_git_unreadable_filters(self):
+        path = self._clone("slot")
+
+        def unreadable(cwd, errors):
+            errors.append({"read": "config"})
+            return dict(os.environ)
+
+        with mock.patch.object(builds, "_inert_env", unreadable):
+            self._alone(path, "git-unreadable")
+        self._free(path)
+
+    def test_alone_git_unreadable_other_top_level(self):
+        path = self._clone("slot")
+        self._git_config(path, "core.worktree", self._dir("elsewhere"))
+        self._alone(path, "git-unreadable")
+        self._git(path, "--work-tree", path, "config", "--unset", "core.worktree")
+        self._free(path)
+
+    def test_alone_git_unreadable_git_directory(self):
+        path = self._clone("slot")
+        real = builds._reader
+
+        def reader(cwd, *where):
+            read = real(cwd, *where)
+            return lambda *argv: (128, "") if "--git-common-dir" in argv else read(*argv)
+
+        with mock.patch.object(builds, "_reader", reader):
+            self._alone(path, "git-unreadable")
+        self._free(path)
+
+    def test_alone_git_unreadable_status(self):
+        path = self._clone("slot")
+        index = pathlib.Path(path, ".git", "index")
+        good = index.read_bytes()
+        index.write_text("junk", encoding="utf-8")
+        self._alone(path, "git-unreadable")
+        index.write_bytes(good)
+        self._free(path)
+
+    def test_alone_git_unreadable_history(self):
+        path = self._clone("slot")
+        self._junk("builds", "slot", ".git", "packed-refs")
+        pathlib.Path(path, ".git", "packed-refs").write_text("0" * 39 + "1 refs/heads/gone\n",
+                                                             encoding="utf-8")
+        self._alone(path, "git-unreadable")
+        os.remove(os.path.join(path, ".git", "packed-refs"))
+        self._free(path)
+
+    def test_alone_git_unreadable_history_of_a_stored_submodule(self):
+        path, gitdir = self._deinited()
+        ref = pathlib.Path(gitdir, "refs", "heads", "gone")
+        ref.write_text("0" * 39 + "1\n", encoding="utf-8")
+        self._alone(path, "git-unreadable")
+        ref.unlink()
+        self._free(path)
+
+    def test_alone_git_unreadable_index_of_a_stored_submodule(self):
+        path, gitdir = self._deinited()
+        index = pathlib.Path(gitdir, "index")
+        good = index.read_bytes()
+        index.write_text("junk", encoding="utf-8")
+        self._alone(path, "git-unreadable")
+        index.write_bytes(good)
+        self._free(path)
+
+    def test_alone_worktree_of_this_repository(self):
+        origin = self._dir("origin-self")
+        self._git(origin, "init", "-q", "--bare")
+        self._git(self.repo, "remote", "add", "origin", origin)
+        self._git(self.repo, "push", "-q", "origin", "HEAD")
+        path = os.path.join(self.builds, "wt")
+        self._git(self.repo, "worktree", "add", "-q", "--detach", path)
+        self._alone(path, "worktree-of-this-repository")
+        self._free(self._linked()[1])
+
+    def test_alone_worktrees_outside_it(self):
+        path = self._clone("slot")
+        outside = os.path.join(self.tmp, "outside")
+        self._git(path, "worktree", "add", "-q", "--detach", outside)
+        self._junk("outside", "a.txt")
+        self._junk("outside", "untracked")
+        self._alone(path, "worktrees-outside-it")
+        os.rename(outside, os.path.join(self.tmp, "gone"))
+        self._free(path)
+
+    def test_a_clean_pushed_linked_worktree_of_a_repository_elsewhere_goes(self):
+        main, path = self._linked()
+        self._free(path)
+        self.assertTrue(os.path.isdir(os.path.join(main, ".git")))
+
+    def test_alone_locked_worktree(self):
+        main, path = self._linked()
+        self._git(main, "worktree", "lock", path)
+        self._alone(path, "locked-worktree")
+        self._git(main, "worktree", "unlock", path)
+        self._free(path)
+
+    def test_alone_ignored_content(self):
+        path = self._clone("slot")
+        self._file("builds", "slot", ".git", "info", "exclude", text="*.log\n")
+        self._junk("builds", "slot", "x.log")
+        self._alone(path, "ignored-content")
+        os.remove(os.path.join(path, "x.log"))
+        self._free(path)
+
+    def test_alone_changes_hidden_from_status(self):
+        for flag, undo in (("--assume-unchanged", "--no-assume-unchanged"),
+                           ("--skip-worktree", "--no-skip-worktree")):
+            path = self._clone("slot" + flag)
+            self._git(path, "update-index", flag, "a.txt")
+            self._alone(path, "changes-hidden-from-status")
+            self._git(path, "update-index", undo, "a.txt")
+            self._free(path)
+
+    def test_alone_no_longer_listed(self):
+        path = self._plain()
+        real = builds.survey
+        calls = []
+
+        def survey(cwd, only=None):
+            calls.append(1)
+            if len(calls) == 2:
+                os.rename(path, os.path.join(self.tmp, "moved"))
+            return real(cwd, only)
+
+        with mock.patch.object(builds, "survey", survey):
+            result = builds.delete(self.repo, [path])[1]
+        self.assertEqual(result["refused"], [{"path": path, "blockers": ["no-longer-listed"]}])
+        self.assertEqual(result["failed"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
