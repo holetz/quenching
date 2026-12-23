@@ -156,7 +156,7 @@ after the merge — detached at the remote base and re-locked as free under `que
   (`--force`) releases whoever holds the slot. Claude Code sub-agents share their parent's session
   id, so a flow always passes `spec` or `branch`.
 - No message hands out a command that would free a live session's slot: a full pool gives
-  `release` only for a holder that is dead or unrecorded, and `cq git stale` preserves a live
+  `release` only for a holder that is dead or unrecorded, and `git_read(verb="stale")` preserves a live
   holder's slot (`holder-live`).
 - Only slots count. A worktree under any other name — cut before slots, or by the harness — is
   listed and never counted, never taken; a merged one is removed with `retire`.

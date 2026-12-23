@@ -458,7 +458,8 @@ class ReleaseOfAnotherSessionsSlot(SlotRepo):
 class TheCeiling(SlotRepo):
     def test_concurrent_takers_get_distinct_slots_and_the_extra_one_is_refused(self):
         procs = [subprocess.Popen([sys.executable, CQ, "git", "worktree", "acquire", "--branch",
-                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json"],
+                                   f"plan/{n}-x", "--base", "main", "--no-setup", "--json",
+                                   "--session", f"s{n}"],
                                   cwd=self.main, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
                  for n in range(1, 5)]
