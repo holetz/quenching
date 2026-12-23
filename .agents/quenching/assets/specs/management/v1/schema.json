@@ -40,6 +40,7 @@
       "description": "One spec on a listing. Lean rows (MCP, `list --json`), full rows (`list --json --full`) and portal rows (`/api/specs`) share the three required keys; the CLI and MCP rows also carry `path`.",
       "required": ["id", "title", "phase"],
       "properties": {
+        "waitsFor": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when the open spec waits for a human step nobody has closed (spec 2889)"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "phase": {"type": "string"},
@@ -175,6 +176,7 @@
         },
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when any human step is linked to the spec, itself or through a composite: the open ones it waits for and the closed ones with their result (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
         "claim": {"type": ["object", "null"]},

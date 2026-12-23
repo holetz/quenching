@@ -1,7 +1,7 @@
 """`cq specs claim acquire|renew|release|take|list` — a build's reservation of a spec on the
 `origin`, compared and swapped by the server (`quenching.specs.claims`).
 
-Exit 0 ok · 1 held by another machine, or the compare-and-swap lost · 2 refusal (a bad id, git
+Exit 0 ok · 1 held by another machine, waiting for a human step, or the compare-and-swap lost · 2 refusal (a bad id, git
 could not answer).
 """
 from __future__ import annotations
@@ -34,6 +34,17 @@ def _unreadable(root: str, ids: list[str]) -> dict[str, str]:
     """`{id: reason}` for each spec whose `merge` record cannot be read, so cannot end its lease."""
     return {str(i): reason for i, info in _infos(root, ids).items()
             if info and (reason := unreadable_reason(info, "merge"))}
+
+
+def _waits(root: str, spec_id: str) -> list[dict]:
+    """The human steps that hold the spec; none when the store cannot say (`_infos`)."""
+    try:
+        from quenching.specs.backends import open_backend
+        from quenching.specs.commands.steps import waits_of
+        backend, err = open_backend(root)
+        return [] if err else waits_of(backend, spec_id)
+    except Exception:  # noqa: BLE001 — as `_infos`: a store that cannot answer holds no build
+        return []
 
 
 def _line(v: dict) -> str:
@@ -110,6 +121,14 @@ def _change(args, root, store, me, spec_id, out) -> int:
         return held("absent" if sha is None else "not-holder", current)
     if action == "acquire" and current and current["live"] and not current["mine"]:
         return held("held", current)
+
+    # A build under way keeps its lease; one that has not started waits for the person.
+    if action == "acquire" and not (current and current["mine"]) and (waits := _waits(root, spec_id)):
+        from quenching.specs.steps import said
+        out.emit(args.json, {"ok": False, **base, "reason": "waits-step", "heldBy": None,
+                             "waitsFor": waits},
+                 f"{spec_id}: not reserved — waits for {'; '.join(map(said, waits))}")
+        return 1
 
     keep = current["acquired"] if current and current["mine"] else None
     lease_new = claims.new_lease(spec_id, me, args.label, claims.claim_minutes(root), at,

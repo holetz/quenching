@@ -53,6 +53,26 @@ def steps_of(backend, spec) -> list[dict]:
     return model.by_spec(items, reader(backend)).get(str(spec), []) if items else []
 
 
+def waits_of(backend, spec) -> list[dict]:
+    """The steps nobody has closed that hold one spec, as `brief` rows."""
+    return [model.brief(i) for i in model.holding(steps_of(backend, spec))]
+
+
+def waits_by_spec(backend, infos: dict[str, dict]) -> dict[str, list[dict]]:
+    """`{spec id: the open steps it waits for}` over documents the caller read; a composite outside
+    `infos` is read."""
+    items = model.holding(read_steps(backend)[0])
+    if not items:
+        return {}
+    more = reader(backend)
+
+    def read(ids: list[str]) -> dict:
+        return {**{i: infos[i] for i in ids if i in infos}, **more([i for i in ids if i not in infos])}
+
+    return {spec: [model.brief(i) for i in found]
+            for spec, found in model.by_spec(items, read).items()}
+
+
 def _line(item: dict) -> str:
     frees = " · ".join(f"{key}: {', '.join(links(item, key))}" for key in model.LINKS
                        if links(item, key))

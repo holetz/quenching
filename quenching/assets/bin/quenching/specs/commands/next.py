@@ -27,6 +27,7 @@ from quenching.specs.commands.read import scope_filters
 from quenching.specs.config import load_config
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.commands import promote
+from quenching.specs.commands.steps import waits_by_spec, waits_of
 from quenching.specs.members import read_members
 from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
@@ -38,6 +39,7 @@ from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
 from quenching.specs.schema import load_schema
+from quenching.specs.steps import said
 
 
 CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "normal": 2, "low": 3}
@@ -214,6 +216,8 @@ def _rank_reason(c: dict) -> str:
 
 def _dominant(c: dict) -> str:
     t = c["tasks"]
+    if c.get("waitsFor"):
+        return f"waits for {'; '.join(map(said, c['waitsFor']))}"
     if c["branch"]["current"]:
         return f"you are on this branch ({c['branch']['work']})"
     if c["branch"]["live"]:
@@ -355,6 +359,12 @@ def _next_front(args, root: str, out: Emitter) -> int:
     # A declared epic is never a build unit, so it is no candidate.
     cands = [c for c in cands if not is_declared_epic(c["_info"])]
     cands.sort(key=_order_key(getattr(args, "order", "rank")))
+    # What waits for a person stays in the list, named, after everything that can start.
+    if waits := waits_by_spec(backend, {str(c["id"]): c["_info"] for c in cands}):
+        for c in cands:
+            if held := waits.get(str(c["id"])):
+                c.update(waitsFor=held, state=c["state"] or f"waits for {held[0]['name']}")
+        cands.sort(key=lambda c: "waitsFor" in c)
     ranked = []
     merged_not_archived = []
     claim_snap = claims.snapshot(root)
@@ -396,7 +406,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
     needs_triage = bool(ranked) and not prioritized and not in_flight and len(ranked) > 1
 
     obj = {"ok": True, **front_fields(root), "count": len(ranked),
-           "top": ranked[0]["id"] if ranked else None,
+           "top": ranked[0]["id"] if ranked and "waitsFor" not in ranked[0] else None,
            "needsTriage": needs_triage,
            "mergedNotArchived": merged_not_archived,
            "claimsAvailable": claim_snap["available"],
@@ -514,6 +524,12 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     and all(d in done for d in t.get("after") or [])]
         if epic:
             openable = []                           # an epic's own task is never handed over
+        if openable and (waits := waits_of(backend, info["id"])):
+            obj = {"ok": True, "action": "blocked", **base, "waitsFor": waits,
+                   "message": f"waits for {'; '.join(map(said, waits))} — a person closes it: "
+                              "`cq specs step-set <id> --done \"<result>\"`"}
+            out.emit(args.json, obj, obj["message"])
+            return 0
         if openable:
             t = openable[0]
             bad = [e for e in t["files"] if _files_bad_annotation(e)]

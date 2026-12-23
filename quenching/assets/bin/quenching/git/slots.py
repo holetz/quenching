@@ -552,6 +552,22 @@ def open_dependencies(cwd: str, spec: str) -> list[dict]:
             for d in deps if (infos.get(d) or {}).get("phase") != "archive"]
 
 
+def open_steps(cwd: str, spec: str) -> list[dict]:
+    """The human steps nobody has closed that hold `spec`, as rows; `[]` when the store cannot say,
+    by the rule of `open_dependencies`."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import find_repo_root
+
+    backend, err = open_backend(find_repo_root(cwd))
+    if err:
+        return []
+    try:
+        from quenching.specs.commands.steps import waits_of
+        return waits_of(backend, spec)
+    except Exception:  # any backend failure leaves the steps unknown, never open
+        return []
+
+
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
@@ -587,6 +603,13 @@ def acquire(args) -> int:
                        "message": f"spec {args.spec} depends on {listed}, not yet in archive — "
                                   "wait for the merge, or pass `--allow-open-deps --reason <text>`"},
                       args.json)
+    steps = open_steps(cwd, args.spec) if args.spec else []
+    if steps and not allow_open:
+        from quenching.specs.steps import said
+        return refuse({"code": "git-worktree-open-steps", "steps": steps,
+                       "message": f"spec {args.spec} waits for {'; '.join(map(said, steps))} — a "
+                                  "person closes it with `cq specs step-set <id> --done`, or pass "
+                                  "`--allow-open-deps --reason <text>`"}, args.json)
     view = survey(cwd)
     for tree in view["slots"] + view["others"]:
         if tree.get("branch") == args.branch:
@@ -707,6 +730,8 @@ def acquire(args) -> int:
     if open_deps:
         payload["openDependencies"] = {"allowed": True, "reason": reason_text,
                                        "dependencies": open_deps}
+    if steps:
+        payload["openSteps"] = {"allowed": True, "reason": reason_text, "steps": steps}
     human = [f"slot {slot['n']}: {path} ({'new' if created else 'reused'})",
              f"branch: {args.branch} from {start} ({base_sha[:12]})"]
     human += [f"freed: {f['path']} (merged {f['branch']})" for f in freed]

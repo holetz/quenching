@@ -262,7 +262,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     total = len(specs)
     specs, page = _window(specs, args)
     from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
-    rows = []
+    rows, seen = [], {}
     snap = (claims.snapshot(root, max_age=claims.LIST_TTL)
             if specs and not no_fetch else None)
     # ONE batched read for the whole front: `read_spec` per spec re-lists the store each time.
@@ -309,6 +309,9 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach, history),
         })
+        if s["phase"] == "plans":
+            seen[str(s["id"])] = info
+    mark_waits(backend, rows, seen)
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
         print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
@@ -499,6 +502,30 @@ def _notes(backend, spec_id) -> dict:
     return {"notes": summary} if summary else {}
 
 
+def _steps(backend, spec_id) -> dict:
+    """`{steps: [...]}`, or `{}`: the human steps the spec waits for (`proposed`, `open`) and the
+    closed ones with what came of them. The module is imported only when the store holds a step."""
+    read = getattr(backend, "read_elements", None)     # never raises; only the git store has it
+    if not read or not read("step")[0]:
+        return {}
+    from quenching.specs.commands.steps import steps_of
+    from quenching.specs.steps import brief
+    held = [brief(item) for item in steps_of(backend, spec_id)]
+    return {"steps": held} if held else {}
+
+
+def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
+    """`waitsFor` on each row of an open spec that waits for a human step."""
+    read = getattr(backend, "read_elements", None)
+    if not infos or not read or not read("step")[0]:
+        return
+    from quenching.specs.commands.steps import waits_by_spec
+    waits = waits_by_spec(backend, infos)
+    for row in rows:
+        if str(row["id"]) in infos and str(row["id"]) in waits:
+            row["waitsFor"] = waits[str(row["id"])]
+
+
 def _objectives(backend, cfg: dict) -> dict:
     """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
     element git cannot give or read keeps the key, so `okrs` is run and says why."""
@@ -589,6 +616,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         "path": display_locator(info["path"], root),
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
+        **_steps(backend, info["id"]),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.

@@ -719,11 +719,15 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     develop = [i for i in d["items"]
                if i["status"] == "not-ready" and not is_declared_epic(i["member"])] \
         if getattr(args, "autonomous", False) else []
-    ready = sorted(d["ready"] + develop, key=lambda i: (
+    from quenching.specs.commands.steps import waits_by_spec
+    waits = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
+    ready = sorted((i for i in d["ready"] + develop if str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
     taken = {i["label"] for i in ready}
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
-                 "reason": LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"]}
+                 "reason": "waiting" if str(i["spec"]) in waits
+                 else LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"],
+                 **({"waitsFor": waits[str(i["spec"])]} if str(i["spec"]) in waits else {})}
                 for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}
     for row in left_out:
@@ -746,6 +750,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
         return 0
     for row in left_out:
         print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}"
+              + "".join(f" for {s['name']}" for s in row.get("waitsFor", ()))
               + (f" — {row['exit']}" if "exit" in row else ""))
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"

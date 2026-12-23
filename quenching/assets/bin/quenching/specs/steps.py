@@ -84,9 +84,8 @@ def brief(item: dict) -> dict:
             **({k: closed.get(k) for k in ("by", "date", "result")} if closed else {})}
 
 
-def said(item: dict) -> str:
-    """`name (id, owner, due)` in one line, for a refusal or a list."""
-    row = brief(item)
+def said(row: dict) -> str:
+    """One `brief` row in one line, for a refusal or a list."""
     return (f"{row['name']} (step {row['id']}, "
             f"{'waits for ' + str(row['owner']) if row['owner'] else 'no owner'}"
             f"{', due ' + row['due'] if row['due'] else ''}"

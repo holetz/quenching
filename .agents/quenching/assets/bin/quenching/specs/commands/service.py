@@ -14,7 +14,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.effort import agent_history
 from quenching.specs.commands.fields import parse_field_date
 from quenching.specs.commands.output import Emitter, display_locator, read_one
-from quenching.specs.commands.read import (_matches, epic_meta, plan_filters, plan_row,
+from quenching.specs.commands.read import (_matches, epic_meta, mark_waits, plan_filters, plan_row,
                                           project_scope, scope_filters)
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
@@ -168,6 +168,7 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     kept = ranked if limit is None else ranked[:limit]
     rows = [_rank_row(n, key, listed[info["id"]], info, service, policy, cfg, root, reach)
             for n, (key, info, service) in enumerate(kept, 1)]
+    mark_waits(backend, rows, {str(info["id"]): info for _, info, _ in kept})
     obj = {"ok": True, "day": day, "policy": policy, "count": len(ranked),
            **({"returned": len(rows)} if limit is not None else {}),
            **({"scope": {**flt, **{k: v for k, v in pflt.items()

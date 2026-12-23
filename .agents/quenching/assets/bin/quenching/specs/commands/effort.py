@@ -287,6 +287,12 @@ def _person(args, cfg: dict, root: str) -> tuple[str | None, str | None]:
                   + ("none matches" if cfg["people"] else "this store declares no people"))
 
 
+def _open_steps(backend) -> list[dict]:
+    from quenching.specs import steps
+    from quenching.specs.commands.steps import read_steps
+    return steps.holding(read_steps(backend)[0])
+
+
 def cmd_waiting(args, root: str, out: Emitter) -> int:
     """What waits for each person, with the attention it asks for (`quenching.specs.waiting`)."""
     from quenching.specs import notes as notes_model, waiting
@@ -314,7 +320,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
                      if str(s["id"]) in named})
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
-    found = waiting.groups(waiting.entries(infos, notes, cfg), cfg, person)
+    found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend)), cfg, person)
     obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
     lines = []
     if not cfg["people"]:
@@ -324,7 +330,8 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
         lines.append(f"{group['name']} — {group['specs']} specs, attention {minutes} "
                      f"({effort.NO_BASIS} in {group['noBasis']})")
         for item in group["items"]:
-            target = item.get("spec") or item.get("milestone") or item.get("project")
+            target = item.get("spec") or item.get("milestone") or item.get("project") \
+                or f"step {item['step']}"
             held_minutes = effort.NO_BASIS if item["minutes"] is None else f"{item['minutes']} min"
             lines.append(f"  {target}  [{item['kind']}] {item['title'][:48]} · {held_minutes}\n"
                          f"       {item['reason']}")
