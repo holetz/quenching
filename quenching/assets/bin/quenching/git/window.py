@@ -35,6 +35,7 @@ from quenching.git.base import branch_flow
 from quenching.git.inventory import InventoryRefusal, build_inventory, doubt_text
 from quenching.git.promotion import is_generated
 from quenching.specs import claims
+from quenching.specs.backends.base import BackendRefusal, require_store_writes, stamp_refusal
 from quenching.specs.selective import WINDOW_COMMANDS, load_release_window
 
 REF = "refs/quenching/release-window"
@@ -91,6 +92,7 @@ def read(repo: str) -> tuple[str | None, dict | None]:
 
 
 def _make(repo: str, window: dict) -> str:
+    require_store_writes()
     blob = _run(repo, "hash-object", "-w", "--stdin",
                 stdin=json.dumps(window, indent=2, sort_keys=True) + "\n").strip()
     tree = _run(repo, "mktree", stdin=f"100644 blob {blob}\t{FILE}\n").strip()
@@ -99,6 +101,7 @@ def _make(repo: str, window: dict) -> str:
 
 def _swap(repo: str, new: str | None, expected: str | None) -> bool:
     """Move the ref from `expected` to `new` (None: absent): False when another writer won."""
+    require_store_writes()
     code, out, err = _git_run(repo, "push", "--quiet", "--porcelain",
                               f"--force-with-lease={REF}:{expected or ''}", "--", REMOTE,
                               f"{new or ''}:{REF}")
@@ -397,6 +400,8 @@ def _check(args) -> int:
 def cmd_window(args) -> int:
     if args.action == "check":   # what git cannot answer is a held PR (exit 1), never a refusal
         return _check(args)
+    if args.action != "show" and (locked := stamp_refusal("the release window ref")):
+        return emit_err(args.json, locked)
     code, top, _err = _git_run(os.getcwd(), "rev-parse", "--show-toplevel")
     if code != 0 or not _has_remote(top.strip()):
         return _refuse(args, "git-window-no-remote",
@@ -405,5 +410,5 @@ def cmd_window(args) -> int:
         return {"open": _open, "close": _close, "show": _show}[args.action](args, top.strip())
     except (WindowError, claims.ClaimError) as exc:
         return _refuse(args, "git-window-git", str(exc))
-    except (GitFlowRefusal, InventoryRefusal) as exc:
+    except (GitFlowRefusal, InventoryRefusal, BackendRefusal) as exc:
         return emit_err(args.json, exc.err)

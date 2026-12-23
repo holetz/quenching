@@ -9,6 +9,7 @@ from quenching.common.git import _git, _git_run, origin_head_branch, path_text
 from quenching.common.config import GitFlowRefusal, infer_release_branch, load_config
 from quenching.common.modules import distribution_findings, load_manifest
 from quenching.git.ignored import declared_regenerable
+from quenching.specs.backends.base import stamp_refusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
     SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
@@ -41,6 +42,8 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     Refuses (exit 2) rather than guessing: a version not shaped X.Y.Z, a repository that is
     not this plugin's own checkout, a lockstep already disagreeing with itself, or a
     version that changes nothing."""
+    if locked := stamp_refusal("`released.version` on the released specs"):
+        return out.emit_err(args.json, locked)
     new_version = args.new_version
     if not SEMVER_RE.match(new_version):
         return out.emit_err(args.json, {"code": "sp-release-bad-version", "exit": 2,

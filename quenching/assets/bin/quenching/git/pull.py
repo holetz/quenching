@@ -47,7 +47,7 @@ from quenching.common.tools import spawn_argv
 from quenching.git.audit import _branch_ok
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.backends import open_backend
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import BackendRefusal, stamp_refusal
 from quenching.specs.commands.epic import AZURE_PR_STATE
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
@@ -319,6 +319,8 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
 def _merge(args) -> int:
     from quenching.git.azure_pull import AZURE_PR_URL, merge_azure
 
+    if getattr(args, "spec", None) and (locked := stamp_refusal("the `merge` record", "--spec")):
+        return refuse(locked, args.json)
     azure = AZURE_PR_URL.fullmatch(args.url or "")
     match = PR_URL.fullmatch(args.url or "")
     if not match and not azure:
@@ -548,6 +550,8 @@ def _real_head(number: int, url: str) -> tuple[int, str] | str:
 def _record(args) -> int:
     """`pr record`: stamps the `pr` record of a PR opened outside `pr create`, once the PR the
     provider reports under `--number`/`--url` publishes `--head`."""
+    if locked := stamp_refusal("the `pr` record"):
+        return refuse(locked, args.json)
     number, url = args.number, args.url
     if number < 1 or not url.startswith("https://") or "/_apis/" in url:
         return refuse({"code": "git-pr-record-invalid",
@@ -684,6 +688,8 @@ def _is_json(body: str) -> bool:
 
 
 def _create(args) -> int:
+    if args.spec and (locked := stamp_refusal("the `pr` record", "--spec")):
+        return refuse(locked, args.json)
     cwd = os.getcwd()
     flow_config = load_flow_config(cwd, detect_provider_info=False)
     check_flow_branches(flow_config)   # `GitFlowRefusal`, the answer every release verb gives
