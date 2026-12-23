@@ -2,6 +2,7 @@
 the verbs over a temporary git store. Every step and person here is invented."""
 
 import contextlib
+import datetime
 import io
 import os
 import pathlib
@@ -16,7 +17,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_projects as projects_test
 from quenching.git import slots
-from quenching.specs import contract, elements, steps, waiting
+from quenching.specs import claims, contract, elements, steps, waiting
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.cli import main
@@ -298,6 +299,71 @@ class Holding(VerbFixture):
         self.step("regra", "--name", "Definir a regra", "--add", one)
         self.assertEqual("blocked", self.fresh("next", "--spec", one)[1]["action"])
         self.assertEqual(["regra"], [s["id"] for s in slots.open_steps(self.path, one)])
+
+    def lapsed(self, ident: str) -> None:
+        """A reservation of this machine that expired 30 days ago."""
+        store = claims.Store(self.path, "origin")
+        holder = claims.holder_of(claims.machine_id(self.path), "s")
+        lease = claims.new_lease(ident, holder, None, 45,
+                                 claims.now() - datetime.timedelta(days=30))
+        self.assertTrue(store.swap(ident, store.make(lease), store.read(ident)[0]))
+
+    def under_an_epic(self) -> tuple[str, str]:
+        one = self.built("um")
+        epic = self.feature(one)
+        self.assertEqual(0, self.fresh("level", epic, "epic")[0])
+        self.step("regra", "--name", "Definir a regra", "--add", epic)
+        return one, epic
+
+    def refused(self, *argv) -> None:
+        code, said = self.agent(*argv)
+        self.assertEqual((1, "waits-step"), (code, said.get("reason")), (argv, said))
+
+    def test_taking_a_spec_nobody_reserved_waits_for_the_step_like_reserving_it(self):
+        one = self.built("um")
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        self.refused("claim", "take", one, "--session", "s")
+        self.assertIsNone(claims.Store(self.path, "origin").read(one)[0])
+        self.assertEqual("blocked", self.fresh("next", "--spec", one)[1]["action"])
+        self.assertTrue(slots.open_steps(self.path, one))
+
+    def test_taking_another_machines_reservation_waits_for_the_step_on_the_epic(self):
+        one, _ = self.under_an_epic()
+        other = self._repo("outra", {})
+        lease = claims.Store(other, "origin")
+        held = claims.new_lease(one, "outra:s", None, 45, claims.now())
+        self.assertTrue(lease.swap(one, lease.make(held), None))
+        self.refused("claim", "take", one, "--session", "s")
+
+    def test_a_reservation_that_lapsed_exempts_nowhere(self):
+        one, epic = self.under_an_epic()
+        self.assertEqual(0, self.fresh("milestone-set", "m1", "--name", "M")[0])
+        self.assertEqual(0, self.fresh("milestone", one, "m1")[0])
+        self.lapsed(one)
+        for action in ("acquire", "renew", "take"):
+            self.refused("claim", action, one, "--session", "s")
+        self.assertEqual("blocked", self.fresh("next", "--spec", one)[1]["action"])
+        for argv in (["--epic", epic], ["--milestone", "m1"]):
+            said = self.fresh("next", *argv)[1]
+            self.assertEqual([], said["ready"], (argv, said))
+        self.assertEqual(["regra"], [s["id"] for s in slots.open_steps(self.path, one)])
+
+    def test_a_live_reservation_of_mine_renews_and_is_taken_again(self):
+        one = self.built("um")
+        self.assertEqual(0, self.fresh("claim", "acquire", one, "--session", "s")[0])
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        for action in ("renew", "take", "acquire"):
+            self.assertEqual(0, self.fresh("claim", action, one, "--session", "s")[0], action)
+
+    def test_reservations_that_cannot_be_read_exempt_nothing(self):
+        one = self.built("um")
+        self.assertEqual(0, self.fresh("claim", "acquire", one, "--session", "s")[0])
+        self.step("regra", "--name", "Definir a regra", "--add", one)
+        unread = {"available": False, "me": "", "leases": {}, "at": claims.now()}
+        for patch in ({"return_value": unread}, {"side_effect": OSError("git")}):
+            with mock.patch.object(claims, "snapshot", **patch):
+                self.assertEqual(["regra"], [s["id"] for s in slots.open_steps(self.path, one)],
+                                 patch)
 
     def test_a_feature_does_not_offer_a_member_that_waits(self):
         one, two = self.built("um"), self.built("dois")

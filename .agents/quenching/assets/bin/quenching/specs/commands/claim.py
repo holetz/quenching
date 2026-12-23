@@ -125,9 +125,9 @@ def _change(args, root, store, me, spec_id, out) -> int:
     if action == "acquire" and current and current["live"] and not current["mine"]:
         return held("held", current)
 
-    # A build under way keeps its lease; one that has not started waits for the person.
-    waits, unread = _waits(root, spec_id, args.json) if action == "acquire" else ([], {})
-    if waits and not (current and current["mine"]):
+    # A build under way keeps its lease; one not started, or whose lease lapsed, waits for the person.
+    waits, unread = _waits(root, spec_id, args.json)
+    if waits and not (current and current["mine"] and current["live"]):
         from quenching.specs.steps import said
         out.emit(args.json, {"ok": False, **base, "reason": "waits-step", "heldBy": None,
                              "waitsFor": waits, **unread},

@@ -142,8 +142,9 @@ it is still relevant against the current code and the `shared.guidance.autopilot
   (`specs_write(verb="section_write", spec=<id>, heading="Outcome", body=<body>)`) and `specs_write(verb="promote", spec=<id>, outcome="abandoned")`; a round epic left with no open member is closed;
 - it needs the human (the forced-decisions list) → into the human composite, every such spec in one `specs_write(verb="link_add", epic=<human-composite>, members=[{"spec": <id>}, …])`;
 - its `claim` is `live` and not `mine`, or a `step` of `specs_read(verb="waiting")` names it or its
-  composite → it stays out of this round's queue, named in the report with the holder (`take` is the
-  human's) or the step's owner; an expired or terminal lease leaves it in;
+  composite and no `claim` of it is `live` and `mine` (that build goes on) → it stays out of this
+  round's queue, named in the report with the holder (`take` is the human's) or the step's owner; an
+  expired or terminal lease leaves it in;
 - otherwise it joins this round's queue.
 
 **A scoped run** (a declared epic or `milestone:<id>` in `$ARGUMENTS`) queues only the `order` of

@@ -60,12 +60,18 @@ def unread_note(backend, as_json: bool) -> dict:
 
 
 def holding_waits(root: str, waits: dict[str, list[dict]], snap: dict | None = None) -> dict:
-    """`waits` less the specs this machine holds the reservation of: a build under way goes on."""
+    """`waits` less the specs under a LIVE reservation of this machine: only a build under way goes
+    on. A reservation that lapsed, or cannot be read, exempts nothing."""
     if not waits:
         return waits
     from quenching.specs import claims
-    snap = snap or claims.snapshot(root)
-    return {k: v for k, v in waits.items() if not (claims.reading(snap, k) or {}).get("mine")}
+    try:
+        snap = snap or claims.snapshot(root)
+        building = {k for k in waits
+                    if (held := claims.reading(snap, k)) and held["mine"] and held["live"]}
+    except Exception:  # noqa: BLE001 — whatever stops the read, the step holds
+        return waits
+    return {k: v for k, v in waits.items() if k not in building}
 
 
 def unheld(backend, root: str, items: list[dict], snap: dict | None = None) -> tuple[list, dict]:

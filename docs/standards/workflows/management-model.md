@@ -554,9 +554,11 @@ and no PR to close it, and a note has no date and holds nothing.
   `--allow-open-deps --reason`, which serves the worktree and not the claim. A step linked to an
   epic or a feature holds its stories, and an agent's `link remove` there is refused
   (`sp-step-needs-person`); one linked to a milestone or a project holds no spec and shows there.
-- **A build under way goes on.** Where this machine holds the reservation, the claim, the worktree
-  and `next` pass a step that appeared or was reopened, and `next` still names it. Another machine's
-  reservation is not that.
+- **A build under way goes on.** Where this machine holds a live reservation, the claim, the
+  worktree and `next` pass a step that appeared or was reopened, and `next` still names it. Another
+  machine's reservation is not that, and a build whose reservation lapsed waits for the step: `claim
+  acquire`, `renew` and `take` answer `waits-step` alike, and reservations that cannot be read
+  exempt nothing.
 - **A file nobody can read holds nothing**, since nobody can tell whom it held and refusing would
   stop the whole store: `claim acquire`, `worktree acquire`, `next` and `status` proceed and say it
   (`stepsUnread`), naming the file and `cq specs doctor`.
