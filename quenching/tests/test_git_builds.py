@@ -37,6 +37,9 @@ class Builds(RepoCase):
                         "-c", "protocol.file.allow=always", *args],
                        check=True, capture_output=True, text=True)
 
+    def _git_config(self, path, key, value):
+        self._git(path, "config", "--local", key, value)
+
     def _dir(self, *parts):
         path = os.path.join(self.tmp, *parts)
         os.makedirs(path, exist_ok=True)
@@ -249,23 +252,113 @@ class Builds(RepoCase):
         self._assert_kept("linked", "unpushed-commits")
         self._assert_kept("main", "unpushed-commits")
 
-    def test_an_unpushed_tag_stays_and_a_pushed_one_does_not(self):
+    def _snapshot(self, root):
+        found = {}
+        for where, dirs, files in os.walk(root):
+            for name in dirs + files:
+                path = os.path.join(where, name)
+                info = os.lstat(path)
+                data = None
+                if name in files and not os.path.islink(path):
+                    data = pathlib.Path(path).read_bytes()
+                found[path] = (info.st_mtime_ns, info.st_mode, data)
+        return found
+
+    def test_a_tag_on_a_pushed_commit_does_not_block(self):
         path = self._clone("slot")
+        self._git(path, "tag", "light")
         self._git(path, "tag", "-a", "v1", "-m", "v1")
-        self._assert_kept("slot", "unpushed-tags")
-        self._git(path, "push", "-q", "origin", "v1")
         self.assertEqual(self._entries()["slot"]["blockers"], [])
 
-    def test_a_tag_check_keeps_what_it_cannot_ask_and_runs_no_command_of_the_repository(self):
-        path = self._clone("slot")
+    def test_a_commit_only_a_tag_reaches_stays(self):
+        for name, args in (("light", ()), ("annotated", ("-a", "-m", "t"))):
+            path, lib = self._super(name)
+            self._git(lib, "commit", "-qm", "work", "--allow-empty")
+            self._git(lib, "tag", *args, "only-here")
+            self._git(lib, "checkout", "-q", "--detach", "HEAD~1")
+            self._git(path, "submodule", "deinit", "-q", "-f", "lib")
+            self._assert_kept(name, "unpushed-commits")
+            clone = self._clone("plain-" + name)
+            self._git(clone, "commit", "-qm", "work", "--allow-empty")
+            self._git(clone, "tag", *args, "only-here")
+            self._git(clone, "reset", "-q", "--hard", "HEAD~1")
+            self._assert_kept("plain-" + name, "unpushed-commits")
+
+    def test_no_git_call_of_this_verb_can_reach_a_remote(self):
+        path, _lib = self._super()
         self._git(path, "tag", "v1")
-        self._git(path, "push", "-q", "origin", "v1")
         ran = os.path.join(self.tmp, "ran")
-        self._git(path, "config", "remote.origin.uploadpack", f"touch {ran}; git-upload-pack")
-        self.assertEqual(self._entries()["slot"]["blockers"], [])
+        self._git(path, "remote", "set-url", "origin", "ssh://example.invalid/x")
+        real, seen = subprocess.run, []
+
+        def run(argv, *args, **kwargs):
+            if argv[0] == "git":
+                seen.append((argv, kwargs.get("env"), kwargs.get("cwd")))
+            return real(argv, *args, **kwargs)
+
+        with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": f"touch {ran}; false"}), \
+                mock.patch.object(subprocess, "run", run):
+            self._entries()
+            self._delete("slot")
         self.assertFalse(os.path.exists(ran))
-        self._git(path, "remote", "set-url", "origin", os.path.join(self.tmp, "nowhere"))
-        self._assert_kept("slot", "tags-unverified")
+        self.assertTrue(seen)
+        for argv, env, cwd in seen:
+            rest = argv[1:]
+            while rest[0].startswith("-"):
+                rest = rest[2:] if rest[0] == "-c" else rest[1:]
+            if rest[:2] == ["remote", "get-url"]:
+                # the config loader reading this project's own remote address, never a found one
+                self.assertFalse(cwd.startswith(self.builds), argv)
+                continue
+            self.assertIn(rest[0], {"rev-parse", "config", "status", "ls-files", "rev-list",
+                                    "diff-index", "worktree"}, argv)
+            if rest[0] == "worktree":
+                self.assertEqual(rest[1], "list")
+            elif cwd.startswith(self.builds):
+                self.assertEqual((env["GIT_ALLOW_PROTOCOL"], env["GIT_NO_LAZY_FETCH"]),
+                                 ("", "1"), argv)
+
+    def test_the_listing_changes_no_byte_and_runs_nothing_the_repository_names(self):
+        path, lib = self._super()
+        ran = os.path.join(self.tmp, "ran")
+        hooks = self._dir("builds", "slot", ".git", "my-hooks")
+        for name in ("post-index-change", "fsmonitor"):
+            hook = self._file("builds", "slot", ".git", "my-hooks", name,
+                              text=f"#!/bin/sh\ntouch {ran}\n")
+            os.chmod(hook, 0o755)
+        for where in (path, lib):
+            self._file(os.path.relpath(where, self.tmp), ".gitattributes", text="* filter=evil\n")
+            self._git(where, "add", ".gitattributes")
+            self._git(where, "commit", "-qm", "attrs")
+            self._git(where, "push", "-q", "origin", "HEAD:refs/heads/attrs-" + os.path.basename(where))
+        self._git(path, "add", "lib")
+        self._git(path, "commit", "-qm", "bump")
+        self._git(path, "push", "-q", "origin", "HEAD")
+        for where in (path, lib):
+            for key, value in (("core.fsmonitor", os.path.join(hooks, "fsmonitor")),
+                               ("core.hooksPath", hooks),
+                               ("filter.evil.clean", f"touch {ran}; cat"),
+                               ("filter.evil.process", f"touch {ran}; false"),
+                               ("filter.evil.required", "true"),
+                               ("diff.external", f"touch {ran}"),
+                               ("hook.evil.event", "post-index-change"),
+                               ("hook.evil.command", f"touch {ran}"),
+                               ("trace2.normalTarget", os.path.join(self.tmp, "ran")),
+                               ("status.submoduleSummary", "true"),
+                               ("core.untrackedCache", "true"),
+                               ("core.splitIndex", "true"),
+                               ("http.cookieFile", os.path.join(where, "a.txt")),
+                               ("http.saveCookies", "true")):
+                self._git_config(where, key, value)
+            os.utime(os.path.join(where, "a.txt"), (1, 1))   # stat differs: status reads it
+        before = self._snapshot(self.builds)
+        self._entries()
+        self.assertEqual(self._snapshot(self.builds), before)
+        self.assertFalse(os.path.exists(ran))
+        self._git_config(path, "core.worktree", self._dir("elsewhere"))
+        before = self._snapshot(self.tmp)
+        self.assertIn("git-unreadable", self._entries()["slot"]["blockers"])
+        self.assertEqual(self._snapshot(self.tmp), before)
 
     def test_an_index_lock_stays(self):
         self._clone("slot")

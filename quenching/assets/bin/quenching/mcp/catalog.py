@@ -87,7 +87,7 @@ CATALOG: dict[str, Row] = {
             "history diff", "audit", "stale", "pr probe", "pr view", "pr checks"),
     # `--probe-claims` writes a ref to the remote: a read grant never reaches it.
     # `--delete` removes files outside the repository: the CLI's, behind the shell permission.
-    "git_builds": Row("git", ("builds",), "read", False, frozenset({"delete"}), open_world=True),
+    "git_builds": Row("git", ("builds",), "read", False, frozenset({"delete"})),
     "git_preflight": Row("git", ("preflight",), "read", False, frozenset({"probe_claims"})),
     # `--renew` pushes the reservation to the remote, which a write tool never reaches.
     "git_commit": Row("git", ("commit",), "write", hidden=frozenset({"renew"})),

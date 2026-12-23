@@ -3,8 +3,8 @@ outside the repository. By default a listing: each folder's immediate children, 
 keeps them and what this user does not own. `--delete` removes only the listed paths named one by
 one, each inspected again right before its removal.
 
-Nothing here follows a symlink, raises a privilege or fetches an object; a repository that has
-tags has its remotes asked which of them they hold. A child holding uncommitted or unpushed git
+Nothing here follows a symlink, raises a privilege or contacts a remote, and no git call writes in
+a repository it finds or runs a command its config names. A child holding uncommitted or unpushed git
 work stays, in any of its git directories (submodules and linked worktrees included), and so does
 one whose processes or mounts cannot be read. What another user (root) owns is only reported.
 Removal walks by directory descriptors, so a platform without them (Windows) only lists.
@@ -21,7 +21,7 @@ from quenching.common.git import _git_run, real_git_path
 from quenching.common.links import _is_link
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse
 from quenching.common.worktree_list import worktree_list
-from quenching.git.audit import SAFE, _inert_env
+from quenching.git.audit import NO_FETCH, SAFE, _inert_env
 from quenching.git.ignored import _unquoted, classify, declared_regenerable
 from quenching.git.slots import processes_in
 
@@ -111,51 +111,22 @@ def _is_gitdir(names: set[str]) -> bool:
 
 def _reader(cwd: str, *where: str):
     """`git` reads under `cwd`, inert: no hook, fsmonitor, filter or transport of that repository
-    runs, and no variable of the caller's shell points them elsewhere."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
+    runs, nothing is written, and no variable of the caller's shell points them elsewhere. None
+    where the filters cannot be listed, so cannot be blanked. A git directory read by itself
+    (`where`) reads no working tree, so no filter has anything to run over."""
+    errors: list[dict] = []
+    env = {**os.environ, **NO_FETCH} if where else _inert_env(cwd, errors)
+    if errors:
+        return None
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        env.pop(key, None)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    env = {**env, **{k: v for k, v in _inert_env(cwd).items() if k.startswith("GIT_")}}
 
-    def read(*argv, config=(), over=None):
-        code, out, _err = _git_run(cwd, *SAFE, *config, *where, *argv, env={**env, **(over or {})})
+    def read(*argv):
+        code, out, _err = _git_run(cwd, *SAFE, *where, *argv, env=env)
         return code, out
 
     return read
-
-
-def _tag_blockers(read) -> list[str]:
-    """A tag is pushed only when a remote advertises the same name on the same object; git keeps
-    no local trace of that, so the remotes are asked. The repository's own config chooses no
-    command of that conversation: only the user's credential helpers and ssh command run."""
-    code, out = read("for-each-ref", "--format=%(objectname)\t%(refname)", "refs/tags")
-    if code != 0:
-        return ["git-unreadable"]
-    local = {line for line in out.split("\n") if line}
-    if not local:
-        return []
-    config = ["-c", "credential.helper="]
-    for scope in ("--system", "--global"):
-        code, out = read("config", scope, "-z", "--get-regexp", r"^credential\..*helper$")
-        for item in out.split("\0") if code == 0 else []:
-            if item:
-                config += ["-c", item.replace("\n", "=", 1)]
-    code, ssh = read("config", "--global", "core.sshCommand")
-    over = {"GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_TERMINAL_PROMPT": "0",
-            "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_PROXY_COMMAND": "",
-            "GIT_SSH_COMMAND": os.environ.get("GIT_SSH_COMMAND")
-            or (ssh.strip() if code == 0 and ssh.strip() else "ssh -oBatchMode=yes")}
-    code, remotes = read("remote")
-    if code != 0:
-        return ["git-unreadable"]
-    held: set[str] = set()
-    for name in remotes.split():
-        code, out = read("ls-remote", "--tags", "--upload-pack=git-upload-pack", "--", name,
-                         config=config, over=over)
-        if code != 0:
-            return ["tags-unverified"]
-        held.update(out.split("\n"))
-    return ["unpushed-tags"] if local - held else []
 
 
 def _gitdir_blockers(gitdir: str) -> list[str]:
@@ -177,7 +148,7 @@ def _gitdir_blockers(gitdir: str) -> list[str]:
             code = code or int(bool(staged))
         if code:
             found.append("uncommitted-changes" if code == 1 else "git-unreadable")
-    return found + _tag_blockers(read)
+    return found
 
 
 def _raise(error: OSError) -> None:
@@ -189,6 +160,8 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
     """What the git checkout at `checkout`, inside `child`, holds that removing `child` would
     lose."""
     read = _reader(checkout)
+    if read is None:
+        return ["git-unreadable"]
 
     code, top = read("rev-parse", "--show-toplevel")
     if code != 0 or os.path.realpath(top.strip()) != os.path.realpath(checkout):
@@ -210,8 +183,6 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
             for root, dirs, files in os.walk(modules, onerror=_raise):
                 if _is_gitdir({*dirs, *files}):
                     found += _gitdir_blockers(root)
-    if own:
-        found += _tag_blockers(read)
         listed = worktree_list(checkout)
         if any(os.path.exists(w["path"]) and not _within(w["path"], child) for w in listed):
             found.append("worktrees-outside-it")

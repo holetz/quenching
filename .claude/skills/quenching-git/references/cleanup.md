@@ -44,13 +44,14 @@ to the main checkout), and no process has its cwd inside it. Anything missing or
 `process-in-slot`, `process-lookup-unavailable`, `inspection-failed`).
 Then read the build folders, which git does not know: `git_read(verb="builds")` lists, for each
 folder `shared.buildDirs` declares, its immediate children with size, last change, `blockers` and
-`notOwned` (what another user, root included, owns). It removes nothing. A repository that has
-tags has its remotes asked (`ls-remote`) which tags they hold.
+`notOwned` (what another user, root included, owns). It removes nothing. It contacts no
+remote.
 What the blockers do not see, and the human must know before confirming:
 - only a process's working directory is checked, not the files it holds open;
 - a commit reachable only through the reflog (before an amend, a rebase or a reset) is not kept:
   an ordinary clone holds such commits, so they would block nearly every folder;
-- "pushed" is what the remote-tracking refs on this machine say; branches are not fetched.
+- "pushed" is what the remote-tracking refs on this machine say; nothing is fetched;
+- a tag on a pushed commit does not block: the commits are safe, the tag's name and message may be lost.
 Where processes or mounts cannot be read (no `/proc`, as on macOS), every entry is kept.
 `manifest` empty and no build entry → say so and stop; there is nothing to prune. The `manifest` is the complete list only when `manifestComplete` is `true`, so a candidate that sits in no legacy list (a detached worktree) still keeps the run going. Do not fetch or run `git
 remote prune` here: if the caller needs newer remote facts, it must fetch explicitly and start a
