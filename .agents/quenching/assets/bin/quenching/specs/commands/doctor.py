@@ -200,8 +200,8 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    # `declaredMilestones` is `milestone-set`'s working copy, no part of the answer.
-    shown = {k: v for k, v in cfg.items() if k != "declaredMilestones"}
+    # `fileDeclared` is the writes' fallback, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k != "fileDeclared"}
     out.emit(args.json, {"ok": True, **front_fields(root), **shown}, "\n".join(lines))
     return 0
 

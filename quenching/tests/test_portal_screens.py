@@ -86,6 +86,27 @@ assert.doesNotMatch(shown, /NaN/);
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Unread(unittest.TestCase):
+    """A member whose store did not answer is counted apart and named as not read."""
+
+    def test_the_portfolio_says_how_many_were_not_read(self):
+        run("portfolio.js", """
+const row = {segments: {done: 0, build: 0, design: 0, blocked: 0, unread: 2}};
+assert.match(unreadText(row), /2 não lidas/);
+assert.deepEqual(segments(row).at(-1), ["unknown", 2]);
+assert.equal(total(row), 2);
+""")
+
+    def test_the_epic_screen_counts_an_unread_story_apart_from_design(self):
+        run("tarefas/epic.js", """
+const stories = [{label: "S1", done: false, lane: "unread"}];
+assert.match(Feature({id: "1", stories, open: false}), /1 não lida/);
+assert.deepEqual(parts(stories).filter(([, n]) => n), [["unknown", 1]]);
+assert.doesNotMatch(Member({m: stories[0]}), /Sem responsável/);
+""")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Abandoned(unittest.TestCase):
     """An abandoned spec is named as such and leaves the totals of the screens (spec 2840)."""
 

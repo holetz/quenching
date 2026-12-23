@@ -80,6 +80,17 @@ class Milestone(Runs):
     def test_an_unknown_milestone_is_refused(self):
         self.assertEqual("sp-unknown-milestone", self.next(milestone="nope")["code"])
 
+    def test_a_milestone_that_could_not_be_read_is_not_said_to_be_unknown(self):
+        for issue in ({"code": "sp-store-read-refused"},
+                      {"code": "sp-element-unreadable", "id": "lost"}):
+            with self.subTest(issue["code"]), mock.patch.object(
+                    runset_mod, "load_config",
+                    return_value={"milestones": [], "planIssues": [issue]}):
+                got = self.next(milestone="lost")
+                self.assertEqual("sp-unknown-milestone", got["code"])
+                self.assertIn("read", got["message"])
+                self.assertNotIn("is no milestone of `specs.milestones`", got["message"])
+
     def test_it_is_its_own_question(self):
         self.assertEqual("sp-milestone-conflict",
                          self.next(milestone="near", spec="1")["code"])

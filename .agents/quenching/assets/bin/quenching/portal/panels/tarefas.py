@@ -133,6 +133,17 @@ def _group(row: Mapping[str, Any]) -> list:
     return row.get("group") or []
 
 
+def _ahead(moved: list, anchor: list) -> str:
+    """What orders `moved` and `anchor` apart before `priority.level`: the first part of their `rank_group` that
+    differs (tier, due, milestone order, WSJF). Tier 2 is the scope of a milestone, 3 the specs with none."""
+    tier, due, milestone = (moved[n:n + 1] != anchor[n:n + 1] for n in range(3))
+    if tier:
+        return "a ordem dos marcos" if {moved[0], anchor[0]} == {2, 3} else "a classe de serviço"
+    if due:
+        return "o prazo"
+    return "a ordem dos marcos" if milestone else "o WSJF"
+
+
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
     """`count` rising whole levels strictly between the keys `low` and `high` (None at an end of the
     group), or None when there is no room for them."""
@@ -653,7 +664,7 @@ class Tarefas(Panel):
         waits = [w for w in self._waiting(ctx, list(rows.values())) if w["spec"] in {m["spec"] for m in members}]
         for m in members:
             row = rows.get(m["spec"]) or {}
-            m.update(lane="done" if m["done"] else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+            m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
@@ -743,7 +754,7 @@ class Tarefas(Panel):
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
                     "stage": item.get("stage"), "done": done, "tasks": None,
                     "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))),
-                    "lane": "done" if done else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+                    "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
             features.append({**story(member), "stories": inside,
@@ -879,7 +890,8 @@ class Tarefas(Panel):
         groups = [_group(rows[i]) for i in order]
         if any(a > b for a, b in zip(groups, groups[1:])):
             raise Refused(422, "sp-portal-rank-group",
-                          f"a #{spec_id} não pode ir para lá: a classe de serviço ou o WSJF ordenam antes do rank")
+                          f"a #{spec_id} não pode ir para lá: {_ahead(_group(rows[spec_id]), _group(rows[anchor]))} "
+                          "ordena antes do rank")
         dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
         mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
         keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]

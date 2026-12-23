@@ -13,7 +13,8 @@ Every function here is pure: the verbs read and write."""
 from __future__ import annotations
 
 from quenching.specs.elements import shadowed, unite
-from quenching.specs.okrs import has_email, writable
+from quenching.specs.okrs import writable
+from quenching.specs.parse.fields import has_email
 
 STATES = ("active", "paused", "done")
 LINKS = ("epics", "milestones", "specs")

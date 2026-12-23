@@ -380,6 +380,11 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
         # A declared project links specs by id, so its list moves even with no element.
         if held or (key == "projects" and isinstance(listed, list) and listed):
             report["configChange"].setdefault("specs", {})[key] = unite(listed, held)
+    # Every other key the branch declares is in effect only there, so it is to be copied too.
+    branch = source.read_config() if hasattr(source, "read_config") else {}
+    for key in CARRIED_KEYS:
+        if key in branch:
+            report["configChange"].setdefault("specs", {}).setdefault(key, branch[key])
     blocked = bool(unreadable or unresolved or oversize or overlinked or occupied)
     if not write:
         # The ids stay the store's own here; only the links to no spec of it are left out.
