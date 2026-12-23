@@ -548,14 +548,16 @@ class GitBackend(SpecBackend):
         answered there is no store: with neither and no refusal standing, it fetches here."""
         self._lift_refusal()
         ref, sha = self._held_ref()
-        if ref is None and not self.read_refusal and not self._answered_absent() \
-                and os.environ.get(NO_FETCH_ENV, "") in ("", "0"):
+        absent = self._answered_absent()
+        may_ask = os.environ.get(NO_FETCH_ENV, "") in ("", "0")
+        if ref is None and not self.read_refusal and not absent and may_ask:
             try:
                 self._fetch(resolve=False)
             except BackendRefusal as refused:
                 self.read_refusal = refused.err
             self._tip_memo = None
             ref, sha = self._held_ref()
+            absent = self._absent_at is not None
         # Read once: another thread may lift the refusal while this one decides.
         refusal = self.read_refusal
         # No pushed tip and no answer from the remote: what it declares is unknown.
@@ -569,6 +571,11 @@ class GitBackend(SpecBackend):
                                f"it allows, is unknown; restore access to remote '{self.remote}' "
                                f"and run it again. It is not taken for a repository started here: "
                                f"{sign}. Tried: {refusal['message']}")
+            # A refusal another thread lifted leaves no answer: only these say "no policy".
+            if not (self.never_reached or absent or not may_ask):
+                raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
+                               f"'{self.branch}' and no fetch from remote '{self.remote}' has "
+                               "answered that there is no store; run it again")
             return {}
         blob = self._snapshot(sha).blobs.get(CONFIG_PATH)
         return _specs_namespace(self._texts([blob])[blob] if blob else None)

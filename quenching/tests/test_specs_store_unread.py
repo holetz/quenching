@@ -285,6 +285,20 @@ class NeverRead(GitStoreFixture):
             said = self.held_write(path, "x")
         self.assert_held(said, "sp-role-policy-unread")
 
+    def test_a_refusal_lifted_under_the_decision_does_not_read_as_no_policy(self):
+        path, _ = self.held_clone()
+        self.refused_once(path)
+        self.refuse_fetches(path)
+        real = GitBackend._held_ref
+
+        def lifted_meanwhile(backend):                      # as another thread of the portal does
+            found = real(backend)
+            backend.read_refusal = None
+            return found
+        with mock.patch.object(GitBackend, "_held_ref", lifted_meanwhile):
+            said = self.held_write(path, "x")
+        self.assert_held(said, "sp-role-policy-unread")
+
     def test_a_refusal_lifted_by_another_url_does_not_read_as_no_policy_offline(self):
         path, _ = self.held_clone()
         self.refused_once(path)
