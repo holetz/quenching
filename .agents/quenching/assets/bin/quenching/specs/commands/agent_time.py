@@ -33,7 +33,11 @@ KEPT = {"no-detail": "no per-session detail (--replace rewrites it when reproduc
         "unreadable-detail": "unreadable per-session detail",
         "no-session-here": "no measurable session on this machine",
         "session-read-shorter": "a session reads shorter or empty here (--replace lowers it)",
+        "unreadable-source": "a session store could not be read",
         "unchanged": "unchanged"}
+IGNORED = {"no-record": "there is no stored record to overwrite",
+           "has-detail": "the record has per-session detail, which --replace lowers",
+           "unreadable-spec": "the spec could not be read"}
 
 
 def _opencode(path: Path, root: Path) -> list:
@@ -220,10 +224,29 @@ def combine(old: dict, sessions: list, replace: bool, overwrite: bool) -> tuple:
             else:
                 # A wait once declared stays declared until the measure is replaced.
                 merged[key] = now if replace or not was else (*now[:3], max(now[3], was[3]))
+        if not local and not held:
+            return None, "no-session-here", 0
         new = record(merged) if local else None
     if new is None or all(str(new[k]) == str(old.get(k)) for k in COMPARED):
         return None, "unchanged", held
     return new, None, held
+
+
+def changes(old: dict, new: dict) -> dict:
+    """What a new record takes from a stored one: its numbers, and the sessions lowered or removed."""
+    was = {k: old.get(k) for k in ("total", "elapsed", "sessions")}
+    before, after = stored_entries(old), stored_entries({k: str(v) for k, v in new.items()})
+    if before:
+        was["lowered"] = sum(1 for key, e in before.items() if key in after and after[key][0] < e[0])
+        was["removed"] = sum(1 for key in before if key not in after)
+    return was
+
+
+def _was(was: dict) -> str:
+    text = f"was {was['total']} min total, {was['elapsed']} min elapsed, {was['sessions']} session(s)"
+    if was.get("lowered") or was.get("removed"):
+        text += f"; lowered {was['lowered']}, removed {was['removed']} session(s)"
+    return f"  ({text})"
 
 
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
@@ -245,7 +268,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                         "message": "--overwrite names specs outside this run: "
                                                    + ", ".join(unnamed)})
     sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db))
-    measured, kept, pending = [], [], []
+    measured, kept, pending, overwritten = [], [], [], []
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
@@ -253,6 +276,13 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         new, why, held = ((None, "unreadable-source" if unavailable else None, 0)
                           if unavailable or not info
                           else combine(old, sessions.get(sid, []), args.replace, sid in overwrite))
+        if sid in overwrite:
+            if new and old and "bySession" not in old:
+                overwritten.append({"id": sid, "discarded": changes(old, new)})
+            else:
+                reason = ("unreadable-spec" if not info else "no-record" if not old and not unavailable
+                          else "has-detail" if stored_entries(old) else why or "unreadable-source")
+                overwritten.append({"id": sid, "ignored": reason})
         if old and (new is None or held):
             local = entries(sessions.get(sid, []))[0]
             kept.append({"id": sid, "why": "session-read-shorter" if held else why, "held": held,
@@ -263,7 +293,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         if new:
             row = {"id": sid, **{k: new[k] for k in (*MEASURED, "permissionWait")}}
             if old:
-                row["was"] = {k: old.get(k) for k in ("total", "sessions")}
+                row["was"] = changes(old, new)
             measured.append(row)
             pending.append((info, set_frontmatter_record(info["text"], "agentTime", new)))
         elif not old:
@@ -284,16 +314,22 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, {"code": "sp-agent-time-write-failed", "exit": 2,
                                             "message": str(exc)})
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
-               "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable}
+               "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable,
+               "overwrite": overwritten}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
-             + (f"  (was {m['was']['total']} min, {m['was']['sessions']} session(s))" if "was" in m else "")
+             + (_was(m["was"]) if "was" in m else "")
              + ("  (permission wait not discounted)" if m["permissionWait"] != "none" else "")
              for m in measured]
     lines += [f"  {k['id']:<8}kept, {KEPT[k['why']]}: stored {k['total']} min / {k['sessions']} "
               f"session(s), here {k['here']['total']} min / {k['here']['sessions']}"
               + ("  (permission wait unknown)" if k["permissionWait"] == "unknown" else "")
               for k in kept if k["why"] != "unchanged"]
+    lines += [f"  {o['id']:<8}--overwrite ignored: {IGNORED.get(o['ignored']) or KEPT[o['ignored']]}"
+              if "ignored" in o else
+              f"  {o['id']:<8}--overwrite {'discarded' if args.write else 'would discard'} "
+              f"the stored numbers{_was(o['discarded'])}"
+              for o in overwritten]
     lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
                  f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))

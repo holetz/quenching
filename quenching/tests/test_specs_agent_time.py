@@ -12,8 +12,10 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin"))
 
+from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
+from quenching.specs.parse.fields import drop_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
 
 MINUTE = 60_000
@@ -121,7 +123,8 @@ class AgentTimeTests(unittest.TestCase):
 
     def old_record(self, body):
         info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
-        self.backend.write_spec(info, info["text"].replace("outcome: done", f"outcome: done\nagentTime: {body}"))
+        text = drop_frontmatter_record(info["text"], "agentTime")
+        self.backend.write_spec(info, text.replace("outcome: done", f"outcome: done\nagentTime: {body}"))
 
     def test_a_record_without_detail_is_rewritten_when_reproduced_or_named(self):
         # Another machine's: as many sessions as this one holds, other numbers.
@@ -139,6 +142,69 @@ class AgentTimeTests(unittest.TestCase):
         _, got = self.run_verb(self.ids[0], "--write", "--replace")
         self.assertEqual(got["written"], 1, got)
         self.assertIn("bySession", self.stored(self.ids[0]))
+
+    def test_two_disjoint_copies_of_one_session_add_up_under_one_key(self):
+        copies = [("claude", "s", [span], False, [span]) for span in ((0, 600), (900, 1200))]
+        rec = agent_time.record(agent_time.entries(copies)[0])
+        self.assertEqual((rec["total"], rec["elapsed"], rec["sessions"]), (15.0, 15.0, 1))
+
+    def text(self, *argv):
+        args = cli.build_parser()[0].parse_args(["agent-time", *argv, "--opencode-db", str(self.db)])
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            agent_time.cmd_agent_time(args, str(self.repo), agent_time.Emitter())
+        return buffer.getvalue()
+
+    def test_every_reason_a_record_is_kept_has_its_text(self):
+        sid, other = self.ids
+        seen = set()
+
+        def why(*argv, expect):
+            _, got = self.run_verb(*argv)
+            self.assertEqual(got["kept"][0]["why"], expect, got)
+            if expect != "unchanged":
+                self.assertIn(agent_time.KEPT[expect], self.text(*argv))
+            seen.add(expect)
+
+        self.run_verb(sid, "--write")
+        why(sid, expect="unchanged")
+        self.store([(0, 1), (5, 15)])
+        why(sid, expect="session-read-shorter")
+        info = self.backend.read_specs([other])[other]
+        self.backend.write_spec(info, info["text"].replace(
+            "outcome: done", "outcome: done\nagentTime: {total: 1.0, sessions: 1, bySession: junk}"))
+        why(other, expect="unreadable-detail")
+        self.old_record("{total: 90.0, elapsed: 90.0, sessions: 2, runtime: opencode}")
+        why(sid, expect="no-detail")
+        why(sid, "--replace", expect="not-reproduced")
+        self.store([])
+        why(sid, expect="no-session-here")
+        self.db.write_bytes(b"not a database" * 100)
+        why(sid, expect="unreadable-source")
+        self.assertEqual(seen, set(agent_time.KEPT))
+
+    def test_replace_says_what_it_lowered_or_removed(self):
+        self.run_verb(self.ids[0], "--write")
+        self.store([(0, 3), (5, 5)])
+        self.assertIn("was 20.0 min total, 15.0 min elapsed, 2 session(s); lowered 1, removed 1",
+                      self.text(self.ids[0], "--replace"))
+        self.store([(0, 3), (5, 15)])
+        _, got = self.run_verb(self.ids[0], "--replace")
+        self.assertEqual((got["measured"][0]["was"]["lowered"], got["measured"][0]["was"]["removed"]), (1, 0))
+
+    def test_overwrite_says_what_it_did_or_why_it_was_ignored(self):
+        sid, other = self.ids
+        _, got = self.run_verb("--all", "--overwrite", other)
+        self.assertEqual(got["overwrite"], [{"id": other, "ignored": "no-record"}])
+        self.run_verb(sid, "--write")
+        self.assertIn("--overwrite ignored: " + agent_time.IGNORED["has-detail"],
+                      self.text(sid, "--overwrite", sid))
+        self.old_record("{total: 90.0, elapsed: 90.0, sessions: 9, runtime: opencode}")
+        self.assertIn("would discard the stored numbers  (was 90.0 min total", self.text(sid, "--overwrite", sid))
+
+    def test_the_mcp_tool_does_not_publish_overwrite(self):
+        props = catalog.schema(catalog.resolve(catalog.CATALOG["specs_agent_time"]))["properties"]
+        self.assertEqual(("replace" in props, "overwrite" in props), (True, False))
 
     def test_an_opencode_call_leaves_the_permission_wait_declared(self):
         self.run_verb(self.ids[0], "--write")

@@ -255,8 +255,9 @@ whose build-only scope is still never inferred from a prompt.
 spaces. The key is a digest of the harness and the session's random id: the store is public, so it
 carries no host, user, path or session id. Copies of one transcript under two project folders are one
 session, the union of what they hold. `total` and `sessions` sum the entries. `elapsed` sums each
-entry's share of the clock: exact for the sessions of one machine, and an upper bound when two
-machines worked at the same minutes.
+entry's share of the clock: exact while the machine that measures still holds every session counted,
+and otherwise it can overcount, when two machines worked at the same minutes or a deleted transcript
+overlapped another session.
 
 **A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
 or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
@@ -266,7 +267,8 @@ this machine no longer holds stays as it is.
 A record written without `bySession` does not say which sessions it counted, so it is kept.
 `--replace` rewrites it only when this machine's sessions, counted as they were then, give its exact
 `total`, `elapsed`, `sessions` and `runtime`. Any other is kept and listed with both sides;
-`--overwrite <ids>` discards the stored numbers of the specs it names. `conclude` passes neither.
+`--overwrite <ids>`, on the CLI only, discards the stored numbers of the specs it names, and says for
+each id what it discarded or why it was ignored. `conclude` passes neither.
 
 **Active time** is the union of the agent's messages and tool calls. A wait for a person (a question,
 a plan approval) and a wait for a subagent, which is counted in the child session, are cut out; a
@@ -278,7 +280,9 @@ interrupted it: the call is cut from the message around it too.
 person answered an approval request. `permissionWait` is `not-discounted` when a session may hold
 one — on Claude Code, a call a person decided or one with no recorded decision; on OpenCode, which
 records no decision, any call of work — and `none` when every call was decided with no person. A
-record with no `permissionWait` is read and shown as `unknown`, never as exact.
+record with no `permissionWait` does not say either way: read its absence as unknown, never as exact.
+`specs status` and `show` give the record as stored, without the field; `agent-time` reports
+`unknown` for such a record it keeps.
 
 **A session's spec** comes from three signals, always within one repository:
 
