@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 2b650fbb136538b85acf4b7382f88574e7da5efd9929bf8b102738632d30db2a -->
+<!-- source_sha256: 5440b7b4b6c5b83a3cccb23935c8d80ac3fa7047d8ba7699ddd5609c33c61adc -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -136,6 +136,8 @@
 *[moment]: the point on a spec's timeline a canonical section is read at, one value per section: decision (the human, weighing whether to build), build (the executor), close (/quenching-specs conclude).
 *[Normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
 *[normalized script pattern]: a stable vocabulary for routine project operations, derived from GitHub's pattern so contributors can use predictable names without learning each repository's internal layout.
+*[Note]: a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
+*[note]: a short, signed message on a spec, a milestone or a project between the agents and the people who manage the work, never edited, with a read mark per person.
 <!-- explicit glossary abbr fallback: Objective (OKR) -->
 *[OKF]: Open Knowledge Format, the fixed-shape /docs/ bundle (homes, index.md listings, typed concept docs) this plugin ships and validates.
 *[Ops front]: the plugin front that defines the canonical operations surface a target repository can converge toward, including its router, entry-point contract, and lifecycle.
