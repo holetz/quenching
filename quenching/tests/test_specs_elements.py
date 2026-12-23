@@ -17,7 +17,8 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_git_backend as store
 from quenching.config.effective import effective
-from quenching.specs import elements
+from quenching.portal.server import Portal
+from quenching.specs import elements, store_loan
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
@@ -264,6 +265,27 @@ class Reads(store.GitStoreFixture):
                 code, said = ask(*verb)
                 self.assertEqual((0, "sp-git-fetch-failed"),
                                  (code, said.get("storeRead", {}).get("refusal")), verb)
+
+    def test_the_portal_says_a_refused_background_fetch_until_one_answers(self):
+        path = self._repo("a")
+        GitBackend(path).write_artifact(None, "x", "seed")
+        git_mod._STORES.clear()
+        store, _ = store_loan.open_store(path)
+        store.fetch_on_read = False
+        portal = Portal(path, "t", store=store, lender=store_loan)
+        self.addCleanup(store_loan._ANSWERS.clear)
+
+        def said():
+            return ("storeRead" in portal.shell(),
+                    "storeRead" in store_loan.verb(path, ["rank"])[1])
+        store.refresh_remote()
+        self.assertEqual((False, False), said())
+        os.rename(self.remote, self.remote + ".gone")
+        store.refresh_remote()
+        self.assertEqual((True, True), said())
+        os.rename(self.remote + ".gone", self.remote)
+        store.refresh_remote()
+        self.assertEqual((False, False), said())
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")

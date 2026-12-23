@@ -311,8 +311,10 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
   milestone whole and records nothing. An element that is no JSON object is not read
   (`sp-element-unreadable`).
 - **A refused read is said.** The config loader answers without what it could not read, and the
-  answer says so: `storeRead` on the payload, a warning on stderr, `sp-store-read-refused` in
-  `doctor` and a warning in `cq config show --effective`, until a later fetch answers.
+  answer says so: `storeRead` on every JSON object of a `cq specs` verb, a warning on stderr,
+  `sp-store-read-refused` in `doctor` and a warning in `cq config show --effective`, until a later
+  fetch answers. The portal's background fetch records its refusal too, and `/api/shell` and the
+  panel reads carry `storeRead`.
 - **Changing store.** A move to a tracker, which holds no elements, prints them as
   `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
 

@@ -433,18 +433,29 @@ class GitBackend(SpecBackend):
     fetch_on_read = True
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
 
-    def index_signature(self) -> tuple[str | None, str | None]:
-        """`(tip, pending)` as the refs stand, read without the network: it changes exactly when
-        a read would see a different set of specs."""
+    def index_signature(self) -> tuple:
+        """`(tip, pending, refusal code)` as they stand, read without the network: it changes
+        exactly when a read would answer differently."""
         self._tip_memo = None
-        return self._heads()
+        return (*self._heads(), (self.read_refusal or {}).get("code"))
 
     def refresh_remote(self) -> None:
-        """One fetch of the store branch, for a background caller; a refusal is swallowed."""
+        """One fetch of the store branch, for a background caller; a refusal is kept for
+        `read_notice`."""
         try:
             self._fetch(resolve=False)
-        except BackendRefusal:
-            pass
+        except BackendRefusal as refused:
+            self.read_refusal = refused.err
+
+    def read_notice(self) -> dict | None:
+        """What to tell a reader while the last store read stands refused; None otherwise."""
+        err = self.read_refusal
+        if not err:
+            return None
+        return {"code": "sp-store-read-refused", "refusal": err.get("code"),
+                "message": "the store read was refused, so what the store branch holds "
+                           "(configuration, milestones) may be missing or out of date: "
+                           f"{err.get('message')}"}
 
     def _fetched_fresh(self) -> bool:
         return self._fetched_at is not None and time.monotonic() - self._fetched_at <= FETCH_TTL_S
@@ -1981,13 +1992,7 @@ def branch_config(root: str) -> dict:
 
 
 def refused_read(root: str) -> dict | None:
-    """What to tell whoever asked when the config loader swallowed a refused store read, until
-    a later fetch answers; None otherwise."""
+    """The `read_notice` of the repository's store, when this process opened one and a read of it
+    stands refused until a later fetch answers; None otherwise."""
     backend = _STORES.get((os.path.abspath(find_repo_root(root)), ""))
-    err = backend.read_refusal if backend else None
-    if not err:
-        return None
-    return {"code": "sp-store-read-refused", "refusal": err.get("code"),
-            "message": "the store read was refused, so what the store branch holds "
-                       "(configuration, milestones) may be missing or out of date: "
-                       f"{err.get('message')}"}
+    return backend.read_notice() if backend else None
