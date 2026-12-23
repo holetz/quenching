@@ -19,13 +19,13 @@ from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name
                                       repository_document)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import keep_eol, write_text
+from quenching.common.jsonkeys import duplicate_keys_message, loads_noting_duplicates
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
 from quenching.config.schema import REGISTRY, schema as key_schema, unknown_leaves, validate
-from quenching.config.seed import (missing_keys, read_repository, seed_document, set_leaf,
-                                   unset_leaf)
+from quenching.config.seed import missing_keys, seed_document, set_leaf, unset_leaf
 
 
 def _render(payload: dict) -> str:
@@ -100,8 +100,13 @@ def cmd_export(args) -> int:
             "message": f"provider {info['name']} {state}",
             "remedy": "fix or create the repository configuration before exporting it",
         }, args.json)
+    duplicates = info.get("duplicateKeys")
+    warnings = ([duplicate_keys_message(config_name(info["path"]), duplicates)]
+                if duplicates else [])
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     emit(args.json, {"ok": True, "provider": info["name"], "path": posix_path(info["path"]),
-                     "document": document},
+                     "document": document, **({"warnings": warnings} if warnings else {})},
          json.dumps(document, indent=2, ensure_ascii=False))
     return OK
 
@@ -141,7 +146,13 @@ def cmd_check(args) -> int:
             "message": f"{config_name(path)} does not exist",
             "remedy": "run `cq config init --write` to seed it",
         }, args.json)
-    document = read_repository(root)
+    document, info, _refusal = repository_document(root)
+    if info.get("duplicateKeys"):
+        return refuse({
+            "code": "cq-config-duplicate-key", "config": path, "keys": info["duplicateKeys"],
+            "message": duplicate_keys_message(config_name(path), info["duplicateKeys"]),
+            "remedy": "join the declarations of each key into one",
+        }, args.json, [])
     if document is None:
         return refuse({
             "code": "cq-config-unparseable", "config": path,
@@ -181,15 +192,18 @@ def _exclude_local(repo: str) -> str | None:
     return path
 
 
-def _layer_document(path: str) -> tuple[dict | None, str | None]:
+def _layer_document(path: str) -> tuple[dict | None, str | None, list[str]]:
+    """`(document, broken, duplicates)` of the file a writer is about to rewrite."""
     if not os.path.isfile(path):
-        return {}, None
+        return {}, None, []
     try:
         with open(path, encoding="utf-8") as fh:
-            document = json.load(fh)
+            document, duplicates = loads_noting_duplicates(fh.read())
     except (OSError, json.JSONDecodeError) as exc:
-        return None, str(exc)
-    return (document, None) if isinstance(document, dict) else (None, "not a JSON object")
+        return None, str(exc), []
+    if not isinstance(document, dict):
+        return None, "not a JSON object", []
+    return document, None, duplicates
 
 
 def _parse_value(raw: str):
@@ -227,12 +241,18 @@ def cmd_set(args) -> int:
                            "message": why}, args.json)
     repo = find_repo_root(resolve_root(args.root))
     path = local_config_path(repo) if args.layer == "local" else config_path(repo)
-    document, broken = _layer_document(path)
+    document, broken, duplicates = _layer_document(path)
     if document is None:
         return refuse({"code": "cq-config-unparseable", "config": path,
                        "message": f"{path} is not a JSON object: {broken}",
                        "remedy": "fix the file by hand; set never rewrites a file it cannot read"},
                       args.json)
+    if duplicates:
+        return refuse({"code": "cq-config-duplicate-key", "config": path, "keys": duplicates,
+                       "message": duplicate_keys_message(path, duplicates)
+                       + "; rewriting the file would delete the earlier one",
+                       "remedy": "join the declarations of each key into one, then run it again"},
+                      args.json, [])
     if unset:
         changed, previous = unset_leaf(document, args.key)
     else:

@@ -15,6 +15,7 @@ from quenching.common.remote import (alias_provider, azure_undetected, declared_
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
 from quenching.common.io import read_text, write_text
+from quenching.common.jsonkeys import loads_noting_duplicates
 from quenching.common.paths import native_path
 
 
@@ -106,7 +107,8 @@ class ConfigProvider(Protocol):
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
-    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read.
+    none or it could not be parsed, and `{name, path, present, unparseable}` describing the read,
+    plus `duplicateKeys` where the provider can tell a key was declared twice.
     A provider only changes the origin of the document; the merge with the user layer, the legacy
     refusal and the meaning of every namespace stay in `load_config` and in each front.
     """
@@ -129,7 +131,7 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj = json.loads(read_text(path) or "")
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
         except json.JSONDecodeError as exc:
             info["unparseable"] = str(exc)
             return None, info
@@ -458,7 +460,7 @@ def _load_user_layer() -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out
@@ -486,7 +488,7 @@ def _load_local_layer(repo_root: str) -> dict:
     if not out["present"]:
         return out
     try:
-        obj = json.loads(read_text(path) or "")
+        obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
     except json.JSONDecodeError as exc:
         out["unparseable"] = str(exc)
         return out

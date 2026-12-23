@@ -30,9 +30,10 @@ from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
 from quenching.common.config import (active_provider, config_name, config_path,
                                      find_repo_root, load_config, prepare_minimal_config,
-                                     write_minimal_config)
+                                     repository_document, write_minimal_config)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
 from quenching.common.io import read_text
+from quenching.common.jsonkeys import duplicate_keys_message
 from quenching.common.output import OK, emit, refuse
 
 
@@ -163,7 +164,11 @@ def config_report(root: str) -> dict | None:
         elif provider.name != "file":
             report["provider"] = provider.name
         return report
-    return {"present": True, "missing": missing_keys(document, root)}
+    report = {"present": True, "missing": missing_keys(document, root)}
+    duplicates = repository_document(root)[1].get("duplicateKeys")
+    if duplicates:
+        report["duplicateKeys"] = duplicates
+    return report
 
 
 def _config_line(config: dict | None, path: str | None = None) -> str | None:
@@ -178,6 +183,9 @@ def _config_line(config: dict | None, path: str | None = None) -> str | None:
         if path and os.path.isfile(path):
             return f"config: {name} is not a JSON object — fix the file by hand"
         return f"config: no {name} — `cq config init --write` seeds it"
+    if config.get("duplicateKeys"):
+        return (f"config: {duplicate_keys_message(config_name(path), config['duplicateKeys'])}"
+                " — join them")
     if config["missing"]:
         return (f"config: {len(config['missing'])} seeded key(s) missing "
                 f"({', '.join(config['missing'][:3])}{', …' if len(config['missing']) > 3 else ''})"
