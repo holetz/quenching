@@ -96,6 +96,13 @@
           "type": "object",
           "properties": {
             "minutes": {"type": ["integer", "null"]},
+            "p50": {"type": ["integer", "null"], "description": "the history's range, only on the `effort` read (spec 2801)"},
+            "p85": {"type": ["integer", "null"]},
+            "method": {"type": ["string", "null"], "description": "similar (the group) or median (of all measured specs)"},
+            "group": {"type": ["object", "null"], "description": "complexity and task band; both null under median"},
+            "samples": {"type": ["integer", "null"]},
+            "examples": {"type": ["array", "null"], "items": {"type": "object", "additionalProperties": true}},
+            "backtest": {"type": ["object", "null"], "description": "coverage observed predicting each spec from the earlier ones"},
             "origin": {"type": ["string", "null"]},
             "by": {"type": ["string", "null"]},
             "why": {"type": ["string", "null"]},

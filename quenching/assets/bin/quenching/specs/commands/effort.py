@@ -1,13 +1,17 @@
 """`effort` — read, fix or withdraw a spec's agent time and human attention.
 
-A value is fixed with a reason. One a person fixed is not replaced by an agent run, unless the
+A read carries the history's range (spec 2801) beside what stands. A value is fixed with a
+reason; an agent's minutes also cite, as `#<id>`, comparable specs that have a measured time.
+One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
 reason, leaving in `## Discoveries` who, when, why and the value removed."""
 from __future__ import annotations
 
+import re
+
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.mcp import server
-from quenching.specs import effort, iterations, roles
+from quenching.specs import effort, forecast, iterations, roles
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
@@ -70,6 +74,30 @@ def _with_discoveries(info: dict, lines: list[str]) -> str:
     return upsert_section(info, "Discoveries", block)[0]
 
 
+def _history(backend) -> list[dict]:
+    store = forecast.read_store(backend)
+    return effort.measured(store["archived"], store["events"])
+
+
+def _with_history(backend, info: dict) -> dict:
+    return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
+
+
+def _uncited_refusal(args, out: Emitter, backend, info: dict, why: str) -> int | None:
+    """An agent that fixes the minutes names measured specs it compared with."""
+    rows = _history(backend)
+    known = {str(r["spec"]) for r in rows} - {str(info["id"])}
+    cited = re.findall(r"#(\d+)", why)
+    if cited and all(ident in known for ident in cited):
+        return None
+    examples = effort.estimate(rows, info)["examples"]
+    like = ", ".join(f"#{e['id']} ({e['minutes']} min)" for e in examples) or effort.NO_BASIS
+    return _refuse(args, out, "sp-effort-no-comparables",
+                   f"an agent's minutes cite in --why, as #<id>, comparable specs with a measured "
+                   f"time, and nothing else as #<id>. Similar here: {like}", id=info["id"],
+                   examples=examples)
+
+
 def cmd_effort(args, root: str, out: Emitter) -> int:
     parts = {k: getattr(args, k) for k in effort.PARTS if getattr(args, k) is not None}
     clear, only = args.clear, args.only
@@ -99,7 +127,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     writes = args.agent is not None or bool(parts)
     if not writes and not args.clear:
-        held = effort.effort_of(info)
+        held = _with_history(backend, info)
         out.emit(args.json, {"ok": True, "id": info["id"], "effort": held},
                  f"{info['id']} — {effort.effort_line(held)}")
         return 0
@@ -149,6 +177,10 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
                 return _refuse(args, out, "sp-effort-bad-value",
                                f"`--agent` takes at most {effort.AGENT_MAX} minutes, a week of "
                                "work without a pause: past it this is not one spec, split it")
+            if stamp["via"] == "agent":
+                refused = _uncited_refusal(args, out, backend, info, why)
+                if refused is not None:
+                    return refused
             text = set_frontmatter_record(text, effort.AGENT_RECORD,
                                           {"minutes": minutes, **stamp})
         if parts:

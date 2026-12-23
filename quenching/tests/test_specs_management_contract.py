@@ -110,6 +110,20 @@ class Validator(unittest.TestCase):
         payload["schema"] = "management/v2"
         self.assertTrue(contract.validate(payload))
 
+    def test_the_effort_range_is_declared_with_and_without_a_basis(self):
+        from quenching.specs import effort
+        rows = [{"spec": n, "minutes": 30, "complexity": "low", "tasks": None,
+                 "start": f"2026-01-{n:02}", "end": f"2026-01-{n:02}T~"} for n in range(2, 22)]
+        info = {"id": 1, "frontmatter": {"priority": {"complexity": "low"}}}
+        for history in (rows, []):
+            view = effort.effort_of(info, {"agent": effort.estimate(history, info)})
+            self.assertEqual([], contract.validate(view, "effort"), view)
+            self.assertIn("p85", view["agent"])
+        self.assertEqual({"p50", "p85", "method", "group", "samples", "examples", "backtest"},
+                         set(effort.RANGE))
+        declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
+        self.assertLessEqual(set(effort.RANGE), set(declared))
+
     def test_an_entity_is_validated_by_name(self):
         self.assertEqual([], contract.validate(
             {"id": "ana", "name": "Ana", "handles": {"github": "ana"}, "roles": ["po"]}, "person"))

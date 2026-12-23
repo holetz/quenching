@@ -248,10 +248,47 @@ class TheVerb(unittest.TestCase):
         self.assertEqual(("human", effort.SPOKEN_BY), (self.record("humanEffort")["via"],
                                                        self.record("humanEffort")["by"]))
 
-    def test_an_agent_replaces_its_own_value(self):
+    def measure(self, count: int, minutes: int = 30) -> list[str]:
+        """`count` done specs of low complexity with a measured time."""
+        ids = []
+        for _ in range(count):
+            text = SPEC.replace("title: One\n", "title: Done\npriority: {complexity: low}\n"
+                                f"agentTime: {{total: {minutes}}}\noutcome: done\n"
+                                "reviewed: {date: 2026-11-01}\n")
+            ids.append(self.backend.create_spec("archive", text).rsplit("/", 1)[1])
+        return ids
+
+    def test_an_agent_cites_comparable_specs_or_is_refused(self):
+        [other] = self.measure(1)
         with self.as_agent():
-            self.effort(agent="40", why="first")
-            code, obj = self.effort(agent="50", why="second")
+            for why in ("a guess", "like #999", "like #1", f"like #{other} and #999"):
+                code, obj = self.effort(agent="40", why=why)
+                self.assertEqual((2, "sp-effort-no-comparables"), (code, obj["code"]), why)
+            self.assertIsNone(self.record("agentEffort"))
+            self.assertEqual(0, self.effort(agent="40", why=f"twice #{other}")[0])
+        self.assertEqual("agent", self.record("agentEffort")["via"])
+
+    def test_the_read_carries_the_range_beside_what_stands(self):
+        self.backend.write_spec(self.backend.read_specs(["1"])["1"], SPEC.replace(
+            "title: One\n", "title: One\npriority: {complexity: low}\n"))
+        self.measure(9)
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((None, None, None), (agent["minutes"], agent["p85"], agent["origin"]))
+        self.measure(1)
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((30, 30, 30, "history", 10, 3),
+                         (agent["minutes"], agent["p50"], agent["p85"], agent["origin"],
+                          agent["samples"], len(agent["examples"])))
+        self.assertIn("p50 30 · p85 30 min, 10 specs", effort.agent_text(agent))
+        self.effort(agent="90", why="longer")
+        agent = self.effort()[1]["effort"]["agent"]
+        self.assertEqual((90, 30, "human"), (agent["minutes"], agent["p50"], agent["origin"]))
+
+    def test_an_agent_replaces_its_own_value(self):
+        like = f"like #{self.measure(1)[0]}"
+        with self.as_agent():
+            self.effort(agent="40", why=like)
+            code, obj = self.effort(agent="50", why=like)
         self.assertEqual((0, 50, "agent"), (code, obj["effort"]["agent"]["minutes"],
                                             obj["effort"]["agent"]["origin"]))
 
@@ -296,8 +333,9 @@ class TheVerb(unittest.TestCase):
         self.assertEqual(2, len(self.discoveries().strip().splitlines()))
 
     def test_an_agent_value_nobody_pinned_goes_without_a_trail(self):
+        like = f"like #{self.measure(1)[0]}"
         with self.as_agent():
-            self.effort(agent="40", why="guess")
+            self.effort(agent="40", why=like)
             code, _ = self.effort(clear=True)
         self.assertEqual((0, ""), (code, self.discoveries()))
 
