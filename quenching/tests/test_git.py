@@ -1224,6 +1224,14 @@ class Audit(RepoCase):
             {"path": rel, "kind": "unknown", "added": ["(pipeline not ruled out)"]}
             for rel in ("ci/flow.yml", "ci/vars.yml")])
 
+    def test_grants_leave_out_another_tools_extends_and_keep_a_pipeline_that_loses_its_own(self):
+        self._commit_on_main("ci/p.yml", "extends:\n  template: a.yml\n")
+        _run(self.wt, "merge", "-q", "main")
+        self._commit_file(".eslintrc.yml", "extends: eslint:recommended\n", "lint")
+        self.assertEqual(self._grants(), [])
+        self._commit_file("ci/p.yml", "extends: base\n", "rewritten")
+        self.assertEqual([g["path"] for g in self._grants()], ["ci/p.yml"])
+
     def _without_blob(self, rev, rel):
         """Drop the blob of `rel` at `rev`, as a partial clone that never fetched it."""
         blob = subprocess.run(["git", "rev-parse", f"{rev}:{rel}"], cwd=self.repo, capture_output=True,
