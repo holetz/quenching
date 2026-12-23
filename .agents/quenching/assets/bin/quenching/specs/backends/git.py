@@ -1231,6 +1231,16 @@ class GitBackend(SpecBackend):
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
 
+    def store_files(self) -> dict[str, str]:
+        """`{path: text}` of everything the store holds beside the spec documents, the id
+        counter and the configuration: what a migration to a tracker has to account for. Bytes
+        that are not UTF-8 come as surrogates."""
+        snapshot = self._view()
+        paths = sorted(p for p in snapshot if _spec_id(p) is None
+                       and p not in (COUNTER_PATH, CONFIG_PATH))
+        texts = self._log_texts([snapshot.blobs[p] for p in paths])
+        return {path: texts[snapshot.blobs[path]] for path in paths}
+
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod
     def _artifact_path(spec_id: str | int | None, name: str) -> str:

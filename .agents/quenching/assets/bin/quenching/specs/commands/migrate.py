@@ -22,6 +22,7 @@ from typing import NamedTuple
 from quenching.common.config import (config_path, find_repo_root, load_config as load_envelope,
                                      namespace)
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
@@ -34,7 +35,7 @@ from quenching.specs.commands.deps import _flow
 from quenching.specs.elements import unite
 from quenching.specs.parse import FIELD_KEYS, derive_info, strip_frontmatter_keys
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.fields import set_frontmatter_key
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import spec_records
 from quenching.specs.parse.tasks import task_progress
 
@@ -274,14 +275,86 @@ def _refuse(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
 
-def migrate_to_azure(source, target, *, write: bool) -> dict:
+def migrate_to_azure(source, target, *, write: bool, accept_loss: bool = False) -> dict:
     """The move of a git store onto Azure Boards — `migrate_to_tracker` with its profile."""
-    return migrate_to_tracker(source, target, AZURE_PROFILE, write=write)
+    return migrate_to_tracker(source, target, AZURE_PROFILE, write=write,
+                              accept_loss=accept_loss)
 
 
-def migrate_to_github(source, target, *, write: bool) -> dict:
+def migrate_to_github(source, target, *, write: bool, accept_loss: bool = False) -> dict:
     """The move of a git store onto GitHub Issues — `migrate_to_tracker` with its profile."""
-    return migrate_to_tracker(source, target, GITHUB_PROFILE, write=write)
+    return migrate_to_tracker(source, target, GITHUB_PROFILE, write=write,
+                              accept_loss=accept_loss)
+
+
+# The kinds of `loss`, in the order they are said, with the words for them.
+LOSS_KINDS = {"artifacts": "spec artifacts", "handoffs": "loose handoffs",
+              "contributions": "contributions to key results", "okrRecords": "`okr` records",
+              "notes": "notes", "readMarks": "read marks", "events": "activity events",
+              "claims": "live claims", "claimsUnread": "claim refs nobody could read",
+              "unreadableElements": "unreadable elements", "other": "other files"}
+
+
+def _lines(text: str) -> int:
+    return sum(1 for line in text.split("\n") if line.strip())
+
+
+def _contributions(text: str) -> int:
+    try:
+        rows = json.loads(text)["contributions"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return 0
+    return len(rows) if isinstance(rows, list) else 0
+
+
+def left_behind(source, infos: list[dict]) -> dict[str, int]:
+    """`{kind: count}` of what `source` holds and no tracker keeps; the kinds that are zero are
+    left out. The elements and the configuration are not counted here: they are printed for the
+    configuration file. A file nothing here knows is counted as `other`, never passed over."""
+    loss = dict.fromkeys(LOSS_KINDS, 0)
+    store_files = getattr(source, "store_files", None)
+    logs = f"{elements.ELEMENTS_ROOT}/_"
+    for path, text in (store_files() if store_files else {}).items():
+        owner, _, name = path.removeprefix(f"{elements.ELEMENTS_ROOT}/").partition("/")
+        if elements.is_element_path(path):
+            continue
+        if path.startswith(f"{logs}notes/"):
+            loss["notes"] += len(notes.parse_notes([text])) + notes.skipped_lines([text])
+        elif path.startswith(f"{logs}reads/"):
+            loss["readMarks"] += _lines(text)
+        elif activity.is_event_path(path):
+            loss["events"] += _lines(text)
+        elif not path.startswith(f"{elements.ELEMENTS_ROOT}/"):
+            loss["other"] += 1
+        elif owner == "_handoffs":
+            loss["handoffs"] += 1
+        elif owner.isdigit() and name == okrs.ARTIFACT and _contributions(text):
+            loss["contributions"] += _contributions(text)
+        elif owner.isdigit():
+            loss["artifacts"] += 1
+        else:
+            loss["other"] += 1
+    loss["okrRecords"] = sum("okr" in info["frontmatter"] for info in infos)
+    for _, kind in ELEMENT_LISTS:
+        try:
+            loss["unreadableElements"] += len(source.list_elements(kind)[1])
+        except BackendRefusal as exc:
+            if exc.err.get("code") != "sp-element-unsupported":
+                raise
+    root = getattr(source, "repo_root", None)
+    if root:
+        snap = claims.snapshot(root, max_age=0)
+        if not snap["available"]:
+            loss["claimsUnread"] = 1
+        phases = {str(i["id"]): i["phase"] for i in infos}
+        loss["claims"] = sum(
+            claims.view(lease, "", snap["at"], phases[ident] == "archive")["live"]
+            for ident, lease in snap["leases"].items() if ident in phases)
+    return {kind: count for kind, count in loss.items() if count}
+
+
+def _said_loss(loss: dict[str, int]) -> str:
+    return ", ".join(f"{count} {LOSS_KINDS[kind]}" for kind, count in loss.items())
 
 
 # The link lists of a project that hold spec ids; `milestones` holds milestone ids, and neither
@@ -338,7 +411,7 @@ def links_match(expected: str, target, new_id: int) -> bool:
 
 
 def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
-                       declared=None) -> dict:
+                       declared=None, accept_loss: bool = False) -> dict:
     """Run (or preview) the move of a git store onto the tracker `profile` names; returns
     the report.
 
@@ -347,9 +420,15 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
     Creates through the destination's own `create_spec`, in dependency order, so every
     predecessor link is born with its item. Raises `BackendRefusal` (nothing written) on a
     non-empty destination, an unreadable spec, an unresolvable reference or a document over
-    the profile's ceiling; the dry run reports the same conditions instead."""
+    the profile's ceiling; the dry run reports the same conditions instead.
+
+    What the store holds and no tracker keeps is counted in `loss`; the write refuses while it
+    is not empty, unless `accept_loss` acknowledges it. The `okr` record never moves: its
+    evidence stays in the store."""
     infos, unreadable = read_front(source)
-    items = [(int(i["id"]), i["phase"], reassemble(i)) for i in infos]
+    loss = left_behind(source, infos)
+    items = [(int(i["id"]), i["phase"], drop_frontmatter_record(reassemble(i), "okr"))
+             for i in infos]
     docs = {spec_id: (phase, text) for spec_id, phase, text in items}
     order, unresolved = azure_order(items)
     oversize = [i for i, _, text in items
@@ -370,6 +449,8 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                                        "record of the old ids"}}
     if profile.link_limit is not None:
         report["overlinked"] = overlinked
+    if loss:
+        report["loss"] = loss
     # A tracker holds no elements: the milestones, the objectives and the projects move into the
     # configuration file the human edits, their text and `history` with them.
     for key, kind in ELEMENT_LISTS:
@@ -382,10 +463,11 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
             report["configChange"].setdefault("specs", {})[key] = unite(listed, held)
     # Every other key the branch declares is in effect only there, so it is to be copied too.
     branch = source.read_config() if hasattr(source, "read_config") else {}
-    for key in CARRIED_KEYS:
+    for key in (*CARRIED_KEYS, "artifactLanguage"):
         if key in branch:
             report["configChange"].setdefault("specs", {}).setdefault(key, branch[key])
-    blocked = bool(unreadable or unresolved or oversize or overlinked or occupied)
+    blocked = bool(unreadable or unresolved or oversize or overlinked or occupied
+                   or (loss and not accept_loss))
     if not write:
         # The ids stay the store's own here; only the links to no spec of it are left out.
         _link_projects(report, {i: i for i, _, _ in items},
@@ -413,6 +495,10 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
         raise _refuse("sp-migrate-dependency-limit", f"specs waiting on more than "
                       f"{profile.link_limit} issues, which {profile.label} cannot link: "
                       + ", ".join(map(str, overlinked)) + " — nothing was written")
+    if loss and not accept_loss:
+        raise _refuse("sp-migrate-data-loss", f"{profile.label} cannot hold {_said_loss(loss)}: "
+                      "nothing was written; --accept-loss moves the specs without them (the "
+                      "git store is left untouched)", loss=loss)
     idmap: dict[int, int] = {}
     created: dict[int, str] = {}
     current = None
@@ -487,7 +573,8 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
         return out.emit_err(args.json, err)
     try:
         report = migrate_to_tracker(source, target, profile, write=args.write,
-                                    declared=cfg.get("projects"))
+                                    declared=cfg.get("projects"),
+                                    accept_loss=getattr(args, "accept_loss", False))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
     report["configChange"]["file"] = _config_file(root)
@@ -497,6 +584,12 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     verb = "migrated" if args.write else "dry run — would migrate"
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from the `quenching` branch to {profile.label}"]
+    if report.get("loss"):
+        lines.append("  left behind: " + ", ".join(
+            f"{LOSS_KINDS[kind]}: {count}" for kind, count in report["loss"].items()))
+        if not args.write and not getattr(args, "accept_loss", False):
+            lines.append("  --write refuses while anything would be lost; --accept-loss "
+                         "acknowledges it")
     lines += [f"  unreadable: {u['id']} ({u['code']})" for u in report["unreadable"]]
     lines += [f"  unresolved: {u['id']} {u['kind']} {u['ref']}" for u in report["unresolved"]]
     lines += [f"  oversize: {i}" for i in report["oversize"]]
