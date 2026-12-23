@@ -207,6 +207,15 @@ class StringArguments(unittest.TestCase):
             with self.subTest(verb=verb, key=key, text=text):
                 self.assertEqual(expected, self.sent(group, {"verb": verb, key: text})[key])
 
+    def test_a_text_where_a_list_of_texts_is_asked_is_a_list_of_one(self):
+        for group, verb, key, text, expected in (
+                ("git_read", "history_log", "revs", "develop..HEAD", ["develop..HEAD"]),
+                ("git_read", "history_log", "range", "HEAD", ["HEAD"]),
+                ("git_read", "history_diff", "path", "a.txt", ["a.txt"]),
+                ("specs_read", "status", "specs", "2865", ["2865"])):
+            with self.subTest(verb=verb, key=key):
+                self.assertEqual(expected, self.sent(group, {"verb": verb, key: text})[key])
+
     def test_a_string_inside_a_list_is_read_by_the_item_schema(self):
         args = {"verb": "link_add", "epic": "1",
                 "members": '[{"spec": "2", "after": "[\\"a\\"]"}]'}
@@ -235,7 +244,10 @@ class StringArguments(unittest.TestCase):
                 ("specs_write", "record", "fields", '{"a": NaN}'),
                 ("specs_write", "record", "fields", '["a"]'),
                 ("specs_write", "section_write", "sections", '{"heading": "Problem"}'),
-                ("git_read", "history_log", "revs", "HEAD")):
+                ("git_read", "history_log", "revs", "a,b"),
+                ("git_read", "history_log", "revs", '["HEAD"'),
+                ("git_read", "history_log", "path", ""),
+                ("specs_read", "status", "specs", "1,2")):
             args = {"verb": verb, key: text}
             if verb == "record":
                 args.update(spec="1", name="refined")
@@ -247,13 +259,84 @@ class StringArguments(unittest.TestCase):
                 self.assertIn(f"`{key}`", self.refusal(group, args))
 
 
+class OneTextForAList(unittest.TestCase):
+    """Walks every published list of texts: one word is a list of one; a text with a space is one
+    item only in a list of free text; a command's words are never read from a text."""
+
+    def setUp(self):
+        self.surface = mcp_cli.surface()
+
+    def lists_of_texts(self):
+        for tool in self.surface.inner.list_tools():
+            for key, prop in tool["inputSchema"]["properties"].items():
+                if prop.get("type") == "array" and "string" in (prop["items"].get("type") or ""):
+                    yield tool["name"], key, prop
+
+    def test_every_list_of_texts_reads_one_text_only_where_it_has_one_meaning(self):
+        seen = set()
+        for name, key, prop in self.lists_of_texts():
+            seen.add((name, key))
+            words = (name, key) in grouped.COMMAND_WORDS
+            # a command-word list described otherwise would slip into the wrapping rule unseen
+            self.assertEqual(words, "command to" in prop.get("description", ""), (name, key))
+            for text in ("word", "b.py c.py", "b.py\nc.py"):
+                wrapped = not words and (text == "word" or (name, key) in grouped.TEXT_LISTS)
+                args = {"verb": grouped.split(name)[1], key: text}
+                with self.subTest(name=name, key=key, text=text), mock.patch.object(
+                        self.surface.inner, "call_tool",
+                        return_value=({"ok": True}, False)) as call:
+                    payload, failed = self.surface.call_tool(
+                        grouped.group_of(name), args, "/x", None)
+                    if wrapped:
+                        self.assertEqual([text], call.call_args.args[1][key])
+                        continue
+                    self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+                    self.assertIn(f"`{key}` is a list", payload["message"])
+                    call.assert_not_called()
+        self.assertIn(("specs_task", "files"), seen)
+        self.assertLessEqual(grouped.COMMAND_WORDS | grouped.TEXT_LISTS, seen)
+
+    def refusal(self, text):
+        with mock.patch.object(server, "dispatch") as run:
+            payload, failed = self.surface.call_tool(
+                "config_read", {"verb": "host", "plan": True, "command": text},
+                str(PLUGIN_ROOT.parent), None)
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), text)
+        run.assert_not_called()
+        return payload["message"]
+
+    def test_a_command_of_plain_words_is_refused_with_the_ready_call(self):
+        for text, words in (("make test", ["make", "test"]), ("pytest", ["pytest"]),
+                            (" make  a_1\tK=v,w@x%+:. ", ["make", "a_1", "K=v,w@x%+:."])):
+            with self.subTest(text=text):
+                self.assertIn('config_read(verb="host", plan=true, command=%s)'
+                              % json.dumps(words), self.refusal(text))
+
+    def test_any_other_command_is_refused_with_the_shape_and_no_call(self):
+        for text in ("p -m x", "p a # note", "p {a,b}", "p [ab].py", "! p a", "V='a b' p", "V=1 p",
+                     "make a && make b", "p\nq", "p\xa0q", "p *", "~/p", "-p", '["make"', "",
+                     "p 'a b'", "p é"):
+            with self.subTest(text=text):
+                message = self.refusal(text)
+                self.assertIn("one item per word", message)
+                self.assertNotIn("config_read(", message)
+
+    def test_a_json_list_keeps_a_name_with_a_space(self):
+        for group, verb, key in (("config_read", "host", "command"),
+                                 ("specs_write", "task", "files")):
+            with self.subTest(key=key), mock.patch.object(
+                    self.surface.inner, "call_tool", return_value=({"ok": True}, False)) as call:
+                self.surface.call_tool(group, {"verb": verb, key: '["a b", "c"]'}, "/x", None)
+                self.assertEqual(["a b", "c"], call.call_args.args[1][key])
+
+
 class EveryTypedArgument(unittest.TestCase):
     """Walks every argument the server publishes, so one added later is held to the same rule."""
 
     GOOD = {"boolean": ("false", False), "integer": ("3", 3), "number": ("3", 3),
             "array": ('["1"]', ["1"]), "object": ('{"a": "b"}', {"a": "b"})}
     BAD = {"boolean": ("0", "False", "yes", ""), "integer": ("1.5", "abc", "9" * 5000, ""),
-           "number": ("abc", "9" * 5000, ""), "array": ("x", '{"a": 1}', ""),
+           "number": ("abc", "9" * 5000, ""), "array": ("x,y", '{"a": 1}', ""),
            "object": ("x", "[1]", "")}
 
     def setUp(self):
@@ -296,6 +379,8 @@ class EveryTypedArgument(unittest.TestCase):
         for name, schema, key, kind in self.typed_arguments():
             group, verb = grouped.group_of(name), grouped.split(name)[1]
             for bad in self.BAD[kind]:
+                if (name, key, bad) == ("specs_status", "fields", "x,y"):
+                    bad = "x,,y"   # `status` splits `fields` on commas, as the CLI does
                 args = {"verb": verb, **self.others(name, schema, key), key: bad}
                 with self.subTest(name=name, key=key, bad=bad[:12]), \
                         mock.patch.object(server, "dispatch") as run:

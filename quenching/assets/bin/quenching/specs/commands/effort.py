@@ -85,6 +85,33 @@ def _history(backend) -> list[dict]:
                            forecast.events_by_spec(events))
 
 
+def agent_history(backend):
+    """The `history` of `service.order_front`: the store is read only if a spec asks."""
+    return effort.estimator(lambda: _history(backend))
+
+
+def store_history(store: dict):
+    """`agent_history` over a `forecast.read_store` already held, so nothing is read again."""
+    return effort.estimator(lambda: effort.measured(
+        [i for i in store["archived"] if "agentTime" in i["text"]], store["events"]))
+
+
+def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
+    """`(total, {id: spec_minutes})` of the stories of one scope, over the documents already read:
+    the history is the archived ones among them, replayed only if an open spec needs it."""
+    def history_rows():
+        try:
+            events, _ = backend.list_events(None, None)
+        except BackendRefusal:
+            events = []
+        return effort.measured([i for i in infos.values() if i.get("phase") == "archive"],
+                               forecast.events_by_spec(events))
+
+    history = effort.estimator(history_rows)
+    held = {key: effort.spec_minutes(infos[key], history) for key in stories}
+    return effort.totals(list(held.items())), held
+
+
 def _with_history(backend, info: dict) -> dict:
     return effort.effort_of(info, {"agent": effort.estimate(_history(backend), info)})
 
@@ -218,4 +245,69 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     after = effort.effort_of({"frontmatter": parse_frontmatter(text)})
     out.emit(args.json, {"ok": True, "id": info["id"], "effort": after},
              f"{info['id']} — {effort.effort_line(after)}")
+    return 0
+
+
+def _person(args, cfg: dict, root: str) -> tuple[str | None, str | None]:
+    """`(person id, refusal message)` of `--person`: an id, a handle or `@me`."""
+    value = (args.person or "").strip()
+    if not value:
+        return None, None
+    from quenching.specs.areas import resolve_person
+    from quenching.specs.directory import resolve_actor
+    actor = resolve_actor(root, cfg)["actor"] if value == "@me" and cfg["people"] else None
+    pid = resolve_person(value, cfg["people"], actor)
+    if pid in {p["id"] for p in cfg["people"]}:
+        return pid, None
+    # The value is not repeated: it may be an address.
+    return None, ("`--person` takes a person of `specs.people` (id, handle or @me); "
+                  + ("none matches" if cfg["people"] else "this store declares no people"))
+
+
+def cmd_waiting(args, root: str, out: Emitter) -> int:
+    """What waits for each person, with the attention it asks for (`quenching.specs.waiting`)."""
+    from quenching.specs import notes as notes_model, waiting
+    from quenching.specs.parse import derive_info
+    backend, err = open_backend(root)
+    if err:
+        return out.emit_err(args.json, err)
+    if backend is None:
+        return _refuse(args, out, "sp-waiting-no-store", "this repository declares no specs store")
+    cfg = load_config(root)
+    person, refusal = _person(args, cfg, root)
+    if refusal:
+        return _refuse(args, out, "sp-unknown-person", refusal)
+    try:
+        notes = notes_model.parse_notes(backend.read_log("notes"))
+    except BackendRefusal:
+        notes = []      # only the git store holds notes
+    listed = backend.list_specs("plans")
+    held = {str(s["id"]): s for s in listed}
+    # A question may sit on a spec already archived.
+    named = {str(n["target"].get("id")) for n in notes
+             if n["id"] in notes_model.open_ids(notes) and n["target"].get("kind") == "spec"}
+    if named - set(held):
+        held.update({str(s["id"]): s for s in backend.list_specs("archive")
+                     if str(s["id"]) in named})
+    batch = backend.read_specs([s["id"] for s in held.values()])
+    infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
+    found = waiting.groups(waiting.entries(infos, notes, cfg), cfg, person)
+    obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
+    lines = []
+    if not cfg["people"]:
+        obj["hint"] = "declare `specs.people` in the store's quenching.json to split by person"
+    for group in found:
+        minutes = effort.NO_BASIS if group["minutes"] is None else f"{group['minutes']} min"
+        lines.append(f"{group['name']} — {group['specs']} specs, attention {minutes} "
+                     f"({effort.NO_BASIS} in {group['noBasis']})")
+        for item in group["items"]:
+            target = item.get("spec") or item.get("milestone") or item.get("project")
+            held_minutes = effort.NO_BASIS if item["minutes"] is None else f"{item['minutes']} min"
+            lines.append(f"  {target}  [{item['kind']}] {item['title'][:48]} · {held_minutes}\n"
+                         f"       {item['reason']}")
+    if not found:
+        lines.append("nothing waits for anyone")
+    if "hint" in obj:
+        lines.append(obj["hint"])
+    out.emit(args.json, obj, "\n".join(lines))
     return 0

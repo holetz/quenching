@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.22.0",
+  "x-version": "1.23.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -73,7 +73,10 @@
         "classOfService": {"enum": ["expedite", "fixed-date", "standard", "intangible", null], "description": "spec 758"},
         "due": {"$ref": "#/$defs/date"},
         "dueVia": {"type": ["string", "null"], "description": "where the effective `due` comes from: declared or milestone (spec 758)"},
-        "service": {"$ref": "#/$defs/service"}
+        "service": {"$ref": "#/$defs/service"},
+        "attention": {"type": "object", "description": "the recorded human attention, {minutes, origin, by}; only where one is recorded (spec 2802)"},
+        "agentMinutes": {"type": ["integer", "null"], "description": "agent minutes that break a WSJF tie, beside attention (spec 2802)"},
+        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"}
       },
       "additionalProperties": true
     },
@@ -194,6 +197,7 @@
       "description": "A composite spec (story, feature or epic) and its members.",
       "required": ["id", "title"],
       "properties": {
+        "effort": {"$ref": "#/$defs/effortTotals"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "level": {"type": "string"},
@@ -279,6 +283,7 @@
       "description": "One milestone and the specs that deliver it (`cq specs milestones <id>`, spec 753).",
       "required": ["schema", "version", "kind", "ok", "milestone", "count", "specs"],
       "properties": {
+        "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
         "kind": {"const": "milestoneDetail"},
@@ -290,6 +295,16 @@
         "missing": {"type": "array", "items": {"type": "object"}, "description": "the stories not concluded, with stage, via, because and otherMilestones (spec 2758)"},
         "impediments": {"type": "array", "items": {"type": "object"}, "description": "what holds the milestone back: each story not concluded that is blocked or awaited as a dependency, with `why` and `waiting` (spec 2789)"},
         "unresolved": {"type": "array", "items": {"type": "string"}, "description": "ids the scope names that the store does not hold (spec 2758)"}
+      },
+      "additionalProperties": true
+    },
+    "effortTotals": {
+      "type": "object",
+      "description": "The effort over the stories of a scope (spec 2802): agent and human apart, never added; `noBasis` counts the specs with none and `minutes` is null when none has a base. The agent sum is of p50s; `largestRange` is the widest one, p85s are not summed.",
+      "properties": {
+        "specs": {"type": "integer"},
+        "agent": {"type": "object"},
+        "human": {"type": "object"}
       },
       "additionalProperties": true
     },
@@ -312,7 +327,10 @@
         "costOfDelay": {"type": ["integer", "null"], "description": "business + time + risk; null while one is missing"},
         "size": {"type": ["string", "null"], "description": "the relative t-shirt size declared, if any"},
         "jobSize": {"type": "integer", "description": "the WSJF divisor, relative"},
-        "jobSizeVia": {"type": "string", "description": "size, complexity or default"},
+        "jobSizeVia": {"type": "string", "description": "size, attention, complexity or default"},
+        "attention": {"type": "object", "description": "the recorded human attention, {minutes, origin, by}; only where one is recorded (spec 2802)"},
+        "agentMinutes": {"type": ["integer", "null"], "description": "agent minutes that break a WSJF tie, beside attention (spec 2802)"},
+        "agentOrigin": {"type": ["string", "null"], "description": "who fixed agentMinutes, or the history and its method (spec 2802)"},
         "wsjf": {"type": ["number", "null"], "description": "costOfDelay / jobSize, two decimals"},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "the cost-of-delay components not declared"},
         "ageDays": {"type": ["integer", "null"], "description": "days since the spec was captured"}
@@ -849,6 +867,7 @@
       "description": "One project and every spec its links reach (`cq specs projects <id>`, spec 2788).",
       "required": ["schema", "version", "kind", "ok", "project", "specs", "totals"],
       "properties": {
+        "effort": {"$ref": "#/$defs/effortTotals"},
         "schema": {"const": "management/v1"},
         "version": {"type": "string"},
         "kind": {"const": "projectDetail"},

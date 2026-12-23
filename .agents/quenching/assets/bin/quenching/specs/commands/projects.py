@@ -107,11 +107,13 @@ def cmd_projects(args, root: str, out: Emitter) -> int:
            **extra}
     if args.json:
         return _emit_json(obj, "projectDetail", args)
+    from quenching.specs.effort import totals_text
     totals = view["totals"]
     lines = [_line(item), _links_line(item),
              f"  stories: {totals['total']} · done {totals['done']} · missing "
              f"{totals['remaining']} · blocked {totals['blocked']}"
-             + "".join(f" · {via} {n}" for via, n in sorted(reasons.items()))]
+             + "".join(f" · {via} {n}" for via, n in sorted(reasons.items())),
+             totals_text(view["effort"])]
     lines += [f"  {r['id']}  {r['title'][:50]}  [{r['phase']} · {r['stage']}]  "
               f"({r['via'] + (' of ' + str(r['because']) if r['because'] else '')})"
               + (" · done" if r["done"] else "") for r in view["specs"]]
