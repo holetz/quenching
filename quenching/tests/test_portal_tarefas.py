@@ -489,6 +489,24 @@ class Reads(StoreCase):
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
+    def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        rows = [{"id": "regra", "name": "Definir a regra", "due": "2027-01-15", "specs": [self.alfa]},
+                {"id": "acesso", "name": "Liberar o acesso", "specs": [self.alfa],
+                 "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
+        self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
+        item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
+        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+                         (item["id"], item["href"], item["actions"]))
+        self.assertIn("2027-01-15", item["reason"])
+        self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])
+        cards = self.cards(self.board())
+        self.assertEqual((["Definir a regra"], []), (cards[self.alfa]["waits_for"], cards[self.beta]["waits_for"]))
+        shown = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual([("regra", "open", None), ("acesso", "done", "só leitura")],
+                         [(s["id"], s["state"], s["result"]) for s in shown["steps"]])
+        self.assertEqual([], shown["depends_on"])
+
     def test_decide_shows_every_item_the_verb_lists(self):
         note = {"at": "2026-12-01T10:00:00Z", "subject": "question", "text": "qual?", "agent": True, "author": None,
                 "replyTo": None, "refs": []}

@@ -3,7 +3,7 @@
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
 import { html, useState, useResource, ResourceView, Page, Card, Kpi, Select, plural, dayMonth, EffortTotals, NotesCard } from "/static/js/kit.js";
 import { BASE } from "/static/screens/portfolio/common.js";
-import { scale, Frame, GroupRow, SpecRow, Keys, STATE } from "/static/screens/portfolio/gantt.js";
+import { scale, Frame, GroupRow, SpecRow, StepGroup, Keys, STATE } from "/static/screens/portfolio/gantt.js";
 
 const span = (items) => {
   const dated = items.filter((i) => i.start);
@@ -41,15 +41,18 @@ function Timeline({ project, today }) {
   const [toggled, setToggled] = useState([]);
   const groups = groupsOf(project);
   const specs = groups.flatMap((g) => g.rows.map((r) => r.item));
-  const dates = [...specs.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...project.milestones.map((m) => m.due).filter(Boolean)];
+  const dates = [...specs.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...project.milestones.map((m) => m.due).filter(Boolean),
+    ...project.steps.map((s) => s.day).filter(Boolean)];
   const axis = scale(dates, today, "week");
-  if (!groups.length) return html`<${Card}><p data-test="project-empty">Este projeto não tem marco nem spec em aberto.</p><//>`;
+  if (!groups.length && !project.steps.length) return html`<${Card}><p data-test="project-empty">Este projeto não tem marco, etapa nem spec em aberto.</p><//>`;
+  const flip = (key) => setToggled(toggled.includes(key) ? toggled.filter((k) => k !== key) : [...toggled, key]);
   return html`<section class="card card-flush gantt-project" aria-label="Linha do tempo do projeto">
     <${Frame} data=${{ today, zoom: "week" }} axis=${axis} head="Marco e specs" sub=${plural(project.milestones.length, "marco", "marcos")}>
+      <${StepGroup} steps=${project.steps} axis=${axis} open=${!toggled.includes("steps")} onToggle=${() => flip("steps")} />
       ${groups.map((g) => {
         const open = Boolean(g.shut) === toggled.includes(g.key);
         return html`<${GroupRow} key=${g.key} group=${g} axis=${axis} open=${open}
-            onToggle=${() => setToggled(toggled.includes(g.key) ? toggled.filter((k) => k !== g.key) : [...toggled, g.key])} />
+            onToggle=${() => flip(g.key)} />
           ${open ? g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom="week" />`) : null}`;
       })}<//>
     <div class="legend"><${Keys} group="Marco" /></div></section>`;

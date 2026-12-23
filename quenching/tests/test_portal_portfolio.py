@@ -260,6 +260,37 @@ class Gantt(StoreCase):
         self.assertEqual(plain.exception.code, "sp-portal-not-epic")
 
 
+class HumanSteps(StoreCase):
+    """A step the store holds stands apart from the specs, on the rows and in the counts."""
+
+    def hold(self, *rows):
+        self.backend.read_refusal, self.backend.element_refusals = None, {}
+        self.backend.read_elements = lambda kind: (list(rows) if kind == "step" else [], [])
+
+    def test_a_step_has_its_own_row_and_is_never_a_bar_a_group_or_an_undated_spec(self):
+        before = self.panel.gantt(self.ctx, {})
+        self.assertEqual([], before["steps"])
+        self.hold({"id": "regra", "name": "Definir a regra", "due": "2026-01-15", "specs": [self.alfa]},
+                  {"id": "aceite", "name": "Aceitar", "milestones": ["m1"]})
+        data = self.panel.gantt(self.ctx, {})
+        rows = {s["id"]: s for s in data["steps"]}
+        self.assertEqual({"regra", "aceite"}, set(rows))
+        self.assertEqual(("open", "2026-01-15", [self.alfa]),
+                         (rows["regra"]["state"], rows["regra"]["day"], rows["regra"]["specs"]))
+        self.assertIsNone(rows["aceite"]["day"])
+        self.assertEqual({b["id"] for b in before["bars"]}, {b["id"] for b in data["bars"]})
+        self.assertEqual([u["id"] for u in before["undated"]], [u["id"] for u in data["undated"]])
+        self.assertEqual(set(before["items"]), set(data["items"]))
+        bar = next(b for b in data["bars"] if b["id"] == self.alfa)
+        self.assertEqual((["step:regra"], []), (bar["waits_for"], bar["depends_on"]))
+        self.assertEqual("step:regra" in data["critical_path"], rows["regra"]["critical"])
+
+    def test_an_epic_shows_only_the_steps_its_specs_wait_for(self):
+        self.hold({"id": "regra", "name": "Definir a regra", "specs": [self.alfa]},
+                  {"id": "outra", "name": "Outra", "specs": [self.loose]})
+        self.assertEqual(["regra"], [s["id"] for s in self.panel.gantt(self.ctx, {"epic": self.epic})["steps"]])
+
+
 class Undated(StoreCase):
     def setUp(self):
         tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")

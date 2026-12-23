@@ -69,6 +69,7 @@ def _step(row: dict, cfg: dict) -> dict:
     owner = row.get("owner")
     return {"step": row["id"], "title": row.get("name") or row["id"], "kind": "step",
             "state": row["state"], "due": row.get("due"), "minutes": None,
+            **{key: held for key in ("specs", "milestones", "projects") if (held := links(row, key))},
             "since": str(first.get("at") or "")[:10] if isinstance(first, dict) else "",
             "reason": f"{asked}{', due ' + str(row['due']) if row.get('due') else ''}; "
                       f"{', '.join(frees)} waits",

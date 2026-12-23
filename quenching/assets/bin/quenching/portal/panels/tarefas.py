@@ -63,6 +63,13 @@ def _version(rows: list[dict]) -> str:
 
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
+    if item["kind"] == "step":
+        due = f", prevista para {item['due']}" if item.get("due") else ", sem data"
+        asked = "proposta por um agente, falta uma pessoa confirmar" if item["state"] == "proposed" \
+            else "etapa humana em aberto"
+        held = {k: [str(i) for i in item[k]] for k in ("specs", "milestones", "projects") if item.get(k)}
+        return {"step": str(item["step"]), **held, "id": f"step-{item['step']}", "title": item["title"],
+                "kind": "step", "since": str(item.get("since") or ""), "reason": asked + due, "minutes": None}
     kind = "approval" if item["kind"] == "approval" else "decision"
     target = {k: str(item[k]) for k in ("spec", "milestone", "project") if item.get(k) is not None}
     if item.get("note"):
@@ -106,7 +113,12 @@ def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
 
 
 def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
-    """`(label, href)` of what a wait sits on."""
+    """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it."""
+    if wait.get("step"):
+        held = next({name: wait[key][0]} for key, name in
+                    (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key))
+        label, href = _where(held)
+        return f"{label} espera", href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
     if wait.get("milestone"):
@@ -593,6 +605,7 @@ class Tarefas(Panel):
             "assignee": person_of(spec), "tags": _tags(spec),
             "claimed": _claimed(spec.get("claim")),
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
+            "waits_for": [str(s["name"]) for s in spec.get("waitsFor") or ()],
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
         }
 
@@ -674,6 +687,7 @@ class Tarefas(Panel):
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": ranks.index(str(status["id"])) + 1 if str(status["id"]) in ranks else None, "open": len(ranks),
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
+            "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
             "type": marcos.type_label(labels, kind), "type_id": kind,

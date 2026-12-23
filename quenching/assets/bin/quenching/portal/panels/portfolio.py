@@ -605,7 +605,7 @@ class Portfolio(Panel):
             raise Refused(422, "sp-portal-bad-input", f"zoom deve ser {' ou '.join(ZOOMS)}")
         epic_id = query.get("epic", "").lstrip("#")
         schedule = self._schedule(ctx)
-        nodes_all = list(schedule.get("nodes") or ())
+        nodes_all = [n for n in schedule.get("nodes") or () if n.get("kind") != "step"]
         path = [str(c) for c in schedule.get("criticalPath") or ()]
         members = {m["spec"] for m in self._epic(ctx, epic_id)["members"] if m["spec"]} if epic_id else None
         specs = self._open_specs(ctx)
@@ -631,6 +631,12 @@ class Portfolio(Panel):
                              and not moved(str(i), str(c["epic"]), composites, everything)}
             nodes_all = [n for n in nodes_all if str(n["id"]) in kept]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
+        # A human step is no spec: it has its own rows, never a bar, a count or an undated entry.
+        waits = {str(i) for n in nodes for i in n.get("afterSteps") or ()}
+        if project:
+            waits |= {f"step:{i}" for i in projetos.step_ids(self._verb, ctx, project)}
+        step_nodes = [n for n in schedule.get("nodes") or () if n.get("kind") == "step"
+                      and (members is None and within is None or str(n["id"]) in waits)]
         shown = {str(n["id"]) for n in nodes}
         bars, undated = [], []
         for node in nodes:
@@ -648,6 +654,7 @@ class Portfolio(Panel):
                 "tasks": progress((specs.get(node_id) or {}).get("tasks")),
                 "person": person_of(specs.get(node_id) or {}),
                 "depends_on": [str(d) for d in node.get("dependsOn") or () if str(d) in shown],
+                "waits_for": [str(d) for d in node.get("afterSteps") or ()],
             })
         bar_ids = {b["id"] for b in bars}
         reason = None
@@ -680,6 +687,10 @@ class Portfolio(Panel):
                       for k in sorted({str(s["team"]) for s in specs.values() if s.get("team")})],
             "types": [{"id": k, "name": marcos.type_label(labels, k)} for k in sorted((set(labels) | used) - {"epic"})],
             "bars": bars,
+            "steps": [{**row, "critical": bool(node.get("critical")),
+                       "specs": [str(n["id"]) for n in nodes if str(node["id"]) in (n.get("afterSteps") or ())]}
+                      for node, row in zip(step_nodes, projetos.step_rows(
+                          [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
             "today": datetime.now(timezone.utc).date().isoformat(),
