@@ -23,14 +23,14 @@ At most two per pass (one flow invocation; resuming a stage is the same pass), a
 among rows with `agent: true` that are `open` or `unread`; past either, only a question that blocks
 the work.
 
-**The note**: fact, effect and suggestion, three sentences at most, citing ids; no person, customer
-or system absent from the code, no e-mail. Leave `refs` out when it cites nothing.
+**The note** targets the spec (a milestone or project goes in `refs`): fact, effect and suggestion,
+three sentences at most, citing ids; no person, customer or system absent from the code, no e-mail.
 
 ```text
 specs_write(verb="note", target="<id>", subject="<subject>", text="<fact, effect, suggestion>", refs=["<id>"])
 ```
 
-A refusal or a missing verb is one report line; it never stops a flow.
+A refusal or missing verb is one report line, never a stop.
 
 **`effort`**: `specs_write(verb="effort", spec=<id>)` with no value. Outside the range is
 `agent.minutes`, with `agent.origin` other than `history`, below `agent.p50` or above `agent.p85`;

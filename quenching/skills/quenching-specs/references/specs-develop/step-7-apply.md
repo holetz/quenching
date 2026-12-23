@@ -39,7 +39,7 @@ or non-canonical heading refuses (exit 2) and writes none of them.
 `specs_read(verb="parallel", spec=<id>)`, which exits 1 naming a `[P]` group whose `files:` overlap.
 Fix that group now: execution refuses it.
 
-**5. The PO's note, only where the pass found something they can act on:**
+**5. A PO note, only if actionable, then `specs_external(verb="push")`:**
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
 
 On the git store these writes stay in the clone until the next sync point
