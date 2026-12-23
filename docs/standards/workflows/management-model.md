@@ -276,8 +276,9 @@ repeated in another.
   composites' `after:` transitively ([spec-dependencies.md](spec-dependencies.md) §The scope of a
   milestone). Each row says why it is there: `via` `direct`, `feature`, `epic` or `dependency` in
   that precedence, and `because`, the id that asks for it (empty when direct). Only stories are
-  counted; a feature or an epic is a reason. An abandoned spec is outside the scope, an id the store
-  does not hold is reported in `unresolved`, and a cycle never stops the read.
+  counted; a feature or an epic is a reason. An abandoned spec is outside the scope; the walk still
+  goes through an abandoned feature, whose stories keep their own state. An id the store does not hold
+  is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,
   whether declared or reached through the scope; with none dated, the first declared and a null due.
