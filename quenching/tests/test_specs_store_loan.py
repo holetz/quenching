@@ -16,7 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, store_loan
+from quenching.specs import claims, roles, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
@@ -100,6 +100,15 @@ pr: {{number: {n}, url: https://github.com/o/r/pull/{n}}}
 
 Something is wrong.
 """
+
+
+class Person(StoreCase):
+    def test_a_click_stamps_a_person_even_where_the_server_runs_under_an_agent(self):
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            code, got = store_loan.verb(self.root, ["effort", self.ids[0], "--agent=5", "--why=seen"],
+                                        person=True)
+            self.assertEqual((code, got["effort"]["agent"]["origin"]), (0, "human"), got)
+            self.assertTrue(roles.is_agent_run())
 
 
 class DeferredPr(StoreCase):
@@ -201,6 +210,18 @@ class ReadCache(Signed):
         self._read()
         self._read()
         self.assertEqual(self.main.call_count, 2)
+
+
+class EffortCache(Signed):
+    def test_a_read_of_the_effort_is_kept_and_a_write_of_it_never(self):
+        read = ["effort", self.ids[0]]
+        write = [*read, "--agent=5", "--why=seen"]
+        with mock.patch.object(store_loan, "_signature", return_value=("same",)) as signed:
+            store_loan.verb(self.root, write)
+            store_loan.verb(self.root, write)
+            self.assertEqual(signed.call_count, 0)
+            store_loan.verb(self.root, read)
+            self.assertEqual(signed.call_count, 1)
 
 
 class SlowRemote(Signed):

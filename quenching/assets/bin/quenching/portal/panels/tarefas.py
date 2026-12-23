@@ -78,7 +78,7 @@ def _wait(item: Mapping[str, Any]) -> dict:
         reason = "bloqueada, espera uma decisão"
     ident = target.get("note") or target.get("spec") or target.get("milestone") or target.get("project")
     return {**target, "id": f"{kind}-{ident}", "title": item["title"], "kind": kind,
-            "since": str(item.get("since") or ""), "reason": reason}
+            "since": str(item.get("since") or ""), "reason": reason, "minutes": item.get("minutes")}
 
 
 def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
@@ -330,11 +330,11 @@ class Tarefas(Panel):
                          "records": records, "lane": lane(derived, records)})
         return rows
 
-    def _waiting(self, ctx: PortalContext) -> list[dict]:
+    def _waiting(self, ctx: PortalContext, payload: Mapping[str, Any] | None = None) -> list[dict]:
         """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
         rule is the verb's; a screen about some specs picks theirs out."""
         found: dict[tuple, dict] = {}
-        for group in self._verb(ctx, "waiting")["groups"]:
+        for group in (payload or self._verb(ctx, "waiting"))["groups"]:
             for item in group["items"]:
                 wait = _wait(item)
                 found.setdefault((item["kind"], wait["id"]), wait)
@@ -446,7 +446,7 @@ class Tarefas(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
-                "decide": self.decide}
+                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
@@ -916,11 +916,32 @@ class Tarefas(Panel):
         return {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
 
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """What waits for a person, each with the actions it allows."""
+        """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
+        the attention it asks, as the verb answers them."""
+        found = self._verb(ctx, "waiting")
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
                   "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
-                 for w in self._waiting(ctx)]
-        return {"items": items, "cli": f"{CQ} rank --json", **self._rights(ctx)}
+                 for w in self._waiting(ctx, found)]
+        groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
+                   "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
+        return {"items": items, "groups": groups, "people": found["people"], "cli": f"{CQ} waiting --json",
+                **self._rights(ctx)}
+
+    def effort(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """One spec's effort as `cq specs effort` answers it, asked after the screen is up. The history's replay
+        (`backtest`) stays in the verb."""
+        spec_id = spec_ref(query.get("id"))
+        got = self._verb(ctx, "effort", spec_id)
+        agent = {k: v for k, v in got["effort"]["agent"].items() if k != "backtest"}
+        return {"id": spec_id, "effort": {**got["effort"], "agent": agent}, "concluded": got["concluded"],
+                "bands": got["bands"], "names": marcos.people_names(self._verb(ctx, "config")),
+                "cli": f"{CQ} effort {spec_id} --json", **self._rights(ctx)}
+
+    def effort_epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """The totals of an epic's stories, the ones `status --epic <id> --effort` answers."""
+        epic_id = spec_ref(query.get("id"))
+        got = self._verb(ctx, "status", "--epic", epic_id, "--effort")
+        return {"effort": got.get("effort"), "cli": f"{CQ} status --epic {epic_id} --effort --json"}
 
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
@@ -930,7 +951,8 @@ class Tarefas(Panel):
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture"),
-                "milestone-link": Action(self.milestone_link, action="plan")}
+                "milestone-link": Action(self.milestone_link, action="plan"),
+                "effort": Action(self.fix_effort, action="assign")}
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -938,6 +960,25 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        why = " ".join(_text(body, "why", MAX_TEXT).split())
+        flags = []
+        for name in ("agent", "decide", "review", "act"):
+            value = "" if body.get(name) is None else str(body[name]).strip()
+            if value and not re.fullmatch(r"[0-9]{1,9}", value):
+                raise Refused(422, "sp-portal-bad-input", f"`{name}` são minutos inteiros")
+            if value:
+                flags.append(f"--{name}={value}")
+        if not flags:
+            raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
+        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"], None, person=True)
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:

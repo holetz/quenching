@@ -476,6 +476,60 @@ class Reads(StoreCase):
         self.assertEqual((7, 7), (len({i.id for i in inbox}), self.panel.summary(self.ctx).waiting))
 
 
+class Effort(StoreCase):
+    """The effort of spec 2803: read after the screen, only from the verbs, the two sides apart."""
+
+    def read(self, spec_id):
+        return self.panel.reads()["effort"](self.ctx, {"id": spec_id})
+
+    def fix(self, **body):
+        return self.panel.writes()["effort"].run(self.ctx, body)
+
+    def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
+        got = self.read(self.alfa)
+        for side, key in (("agent", "minutes"), ("human", "total")):
+            self.assertEqual((None, None), (got["effort"][side][key], got["effort"][side]["origin"]))
+        self.assertIsNone(got["concluded"])
+        self.assertEqual(got["bands"], [0, 5, 15, 30, 60, 120])
+        self.assertNotIn("backtest", got["effort"]["agent"])
+
+    def test_the_spec_read_of_the_screen_does_not_carry_the_effort(self):
+        self.assertNotIn("effort", self.panel.spec(self.ctx, {"id": self.alfa}))
+
+    def test_fixing_a_value_needs_a_reason_and_the_origin_becomes_the_person_at_once(self):
+        for body in ({"spec": self.alfa, "decide": "5", "review": "15", "act": "0"},
+                     {"spec": self.alfa, "why": "because"},
+                     {"spec": self.alfa, "agent": "--clear", "why": "because"}):
+            with self.assertRaises(pm.Refused) as caught:
+                self.fix(**body)
+            self.assertEqual(caught.exception.status, 422, body)
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):     # a click is a person's
+            self.fix(spec=self.alfa, agent="45", decide="5", review="15", act="0", why="seen it")
+        got = self.read(self.alfa)["effort"]
+        self.assertEqual((45, "human", "seen it"),
+                         (got["agent"]["minutes"], got["agent"]["origin"], got["agent"]["why"]))
+        self.assertEqual((20, "human"), (got["human"]["total"], got["human"]["origin"]))
+
+    def test_the_epic_totals_are_the_ones_the_verb_answers(self):
+        self.fix(spec=self.alfa, decide="5", review="15", act="0", why="seen it")
+        got = self.panel.reads()["effort-epic"](self.ctx, {"id": self.epic})
+        self.assertEqual(got["effort"], self.cli("status", "--epic", self.epic, "--effort")["effort"])
+        self.assertEqual((20, None, 3), (got["effort"]["human"]["minutes"], got["effort"]["agent"]["minutes"],
+                                         got["effort"]["agent"]["noBasis"]))
+
+    def test_the_waiting_view_carries_the_verbs_groups_and_minutes(self):
+        self.fix(spec=self.beta, decide="5", review="15", act="0", why="seen it")
+        data = self.panel.decide(self.ctx, {})
+        verb = self.cli("waiting")
+        self.assertEqual(data["people"], 0)
+        self.assertEqual([(g["person"], g["name"], g["minutes"], g["noBasis"], len(g["ids"])) for g in data["groups"]],
+                         [(g["person"], g["name"], g["minutes"], g["noBasis"], len(g["items"])) for g in verb["groups"]])
+        items = {i["id"]: i for i in data["items"]}
+        self.assertEqual(sorted(data["groups"][0]["ids"]), sorted(items))
+        self.assertEqual(items[f"approval-{self.beta}"]["minutes"], 20)
+        self.assertIsNone(items[f"decision-{self.gama}"]["minutes"])
+
+
 class Writes(StoreCase):
     def order(self):
         return [str(r["id"]) for r in sorted(self.cli("rank")["specs"], key=lambda r: r["rank"])]

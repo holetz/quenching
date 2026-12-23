@@ -313,7 +313,9 @@ class Portfolio(Panel):
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
-        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto}
+        return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
+                "effort-project": lambda ctx, query: projetos.effort_totals(self._verb, ctx, query.get("id") or "")}
 
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),

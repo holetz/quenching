@@ -14,6 +14,8 @@ only an MCP tool call marks as an agent's gets that warning where `agents: allow
 Stdlib only; the config and the actor are imported where a guarded write needs them."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 
 from quenching.specs.directory import ROLES
@@ -43,7 +45,8 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
                   "milestone-order": "prioritize",
                   "epic-link": "plan",
                   "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
-                  "objective": "prioritize", "result": "prioritize", "contribution": "assign"}
+                  "objective": "prioritize", "result": "prioritize", "contribution": "assign",
+                  "effort": "assign"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
@@ -55,7 +58,7 @@ COVERS = {"capture": ["new", "note", "type", "portal capture", "portal note", "p
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link"],
           "scope": ["team", "area", "owner", "portal epic-team"],
-          "assign": ["assignees", "effort", "okr-link", "portal contribution"]}
+          "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
@@ -152,10 +155,26 @@ def action_of(cmd: str | None, args) -> str | None:
     return None
 
 
+_CLICK: contextvars.ContextVar[bool] = contextvars.ContextVar("quenching_click", default=False)
+
+
+@contextlib.contextmanager
+def person_click():
+    """What runs inside is a person's click in the portal, whatever the server's environment says:
+    every authorship stamp names a person."""
+    held = _CLICK.set(True)
+    try:
+        yield
+    finally:
+        _CLICK.reset(held)
+
+
 def is_agent_run(env=None) -> bool:
     """The one answer to "is this call an agent's?", for every authorship stamp and for the role
     check: an MCP tool call is, whatever the server's environment says; else `env_agent`."""
     from quenching.mcp import server
+    if _CLICK.get():
+        return False
     return server.in_tool_call() or env_agent(env)
 
 
