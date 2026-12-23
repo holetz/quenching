@@ -633,20 +633,37 @@ measure, so develop classifies it and records it as an `agent` value.
 
 - **Source.** The latest 200 `done` specs with a measured `agentTime.total`, never the spec being
   read. No model is asked how long.
-- **Group.** The same complexity and the same task band (1–3, 4–7, 8 or more) with 10 specs or
-  more, else the same complexity with 10 or more, else **no basis**: no number at all.
-- **The median can win.** Each spec is predicted from the ones that left before it. The group stands
-  only if more cases fall within 2x of its p50 than of the median of all; otherwise the range comes
-  from all 200 and the answer says `method: median`.
-- **Calibration.** The p50 and the p85 are each multiplied by the error that replay observed, so
-  that about half and about 85% of the recent cases fall under them. `backtest` carries the coverage
-  reached, raw and calibrated, and `within2x`; the targets are a p85 coverage of 80% to 90% and 60%
-  within 2x of the p50, and a figure short of them is read as such.
-- **Answer.** The `effort` read adds `p50`, `p85`, `group`, `samples` and three `examples` with
-  their ids to the agent's view; `minutes` is the p50 unless a value is fixed. It is recomputed on
-  every read.
-- **Fixing another value.** An agent's `--agent` cites in `--why`, as `#<id>`, specs that have a
-  measured time, or is refused (`sp-effort-no-comparables`). A person's value needs no id.
+- **Method.** Six candidates: the quantiles of all 200 (`median`), of the same task band (`tasks`:
+  1–3, 4–7, 8 or more) or of the same complexity and band (`similar`), each calibrated as a whole or
+  per task band (`-scaled`). A group needs 10 specs; without it the method reads all 200 and the
+  answer warns. With fewer than 10 measured specs in all there is **no basis**: no number.
+- **Chosen on earlier specs, scored on later ones.** Each spec is predicted from the ones that had
+  certainly left before it. On the earlier half of those cases the method that keeps the most task
+  bands with a p85 coverage of 75% to 92% wins, then the smallest distance of the worst band from
+  85%, then the most cases within 2x. A band with fewer than 10 cases there is not judged.
+- **Calibration.** The p50 and the p85 are each multiplied by the error observed on specs that had
+  finished before the one predicted, never on the order of a list: a spec dated to the day has not
+  finished for another of the same day.
+- **Two cuts.** `backtest.departure` predicts as of the day a spec left, `backtest.capture` as of
+  the day it was written, both on the later half alone, each with `p50Coverage`, `p85Coverage`,
+  `within2x` and `bands`. The targets are 75% to 92% of p85 coverage in each band.
+- **Measured on this repository** (2026-12-23, 235 measured specs, 86 scored; method
+  `median-scaled`). Departure: p50 51%, p85 78%, 49% within 2x; by band 81% (1–3, 48 cases), 74%
+  (4–7, 19), 74% (8 or more, 19). Capture: p50 38%, p85 76%, 52% within 2x; by band 83%, 79%, 53%.
+  Two bands at departure and one at capture fall short, and the answer says so. The band of 8 or
+  more had too few earlier cases to take part in the choice.
+- **Warnings.** The answer's `warnings` say when the spec's band has a p85 coverage under 75% in
+  either cut, when its complexity has fewer than 10 measured specs, when the method had no group for
+  it, and when it has no task count.
+- **Answer.** The `effort` read adds `p50`, `p85`, `method`, `group`, `scaledFor`, `samples`, three
+  `examples` with their ids, `warnings` and `backtest` to the agent's view; `minutes` is the p50
+  unless a value is fixed. It is recomputed on every read. A stored time under 0.1 or over 10080
+  minutes is not a measure.
+- **Fixing another value.** An agent's `--agent` cites in `--why`, as `#<id>`, a spec with a
+  measured time; other `#N` beside it are ignored. With none cited it is refused
+  (`sp-effort-no-comparables`) where the history has a base: 10 measured specs, and 10 of the
+  spec's task band where it has one. Without a base the value is recorded with `basis: none`. A
+  person's value needs no id.
 
 ## Forecast and flow
 

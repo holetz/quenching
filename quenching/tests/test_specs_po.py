@@ -71,7 +71,7 @@ class Playbooks(unittest.TestCase):
     def test_effort_is_read_as_a_range_and_never_asked_or_guessed(self):
         body = section(PLAYBOOKS, "The guard rails")
         for needle in ('specs_write(verb="effort"', "`p85`", "`samples`", '"no basis"',
-                       "never asked how long"):
+                       "never asked how long", "`method`", "`warnings`"):
             self.assertIn(needle, body)
 
     def test_every_proposed_write_is_in_the_chat_tool_contract(self):
