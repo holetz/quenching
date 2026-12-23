@@ -427,7 +427,7 @@ class Abandoned(MarcosCase):
                 self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (int(delivered), 2))
                 (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
                 self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
-                self.assertEqual(self.panel.gantt(self.ctx, {})["items"][lister]["home"], False)
+                self.assertIn(self.feature, self.panel.gantt(self.ctx, {})["items"][self.story]["features"])
 
     def test_an_abandoned_dependency_is_not_shown_as_concluded(self):
         self.close(self.base, "abandoned")

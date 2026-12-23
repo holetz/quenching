@@ -18,7 +18,6 @@ from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, R
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (abandoned, lane, marked, membership, moved, partial, person_of, progress, spec_ref,
                                               wave_title)
-from quenching.specs.parse.epics import organises_work
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -621,7 +620,11 @@ class Portfolio(Panel):
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
-            nodes_all = [n for n in nodes_all if str(n["id"]) in within]
+            # An abandoned feature is in no scope, and gantt.js needs it to place the stories it lists in their epic.
+            composites = schedule.get("composites") or {}
+            kept = within | {str(c["epic"]) for i in within for c in composites.get(i) or ()
+                             if c["level"] == "feature" and str(c["epic"]) in gone}
+            nodes_all = [n for n in nodes_all if str(n["id"]) in kept]
         nodes = [n for n in nodes_all if members is None or str(n["id"]) in members]
         shown = {str(n["id"]) for n in nodes}
         bars, undated = [], []
@@ -705,10 +708,10 @@ class Portfolio(Panel):
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
                 "person_team": home.get(str(who)),
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
-                "features": [str(c["epic"]) for c in listed if c["level"] == "feature"],
+                "features": [str(c["epic"]) for c in listed
+                             if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
-                "home": organises_work(row.get("title")),
             }
         return found
 

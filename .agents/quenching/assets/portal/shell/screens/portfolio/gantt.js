@@ -65,9 +65,6 @@ function groupsOf(data, mode, filters) {
       };
     });
   }
-  // Uma story que uma composição viva lista segue essa, não a feature abandonada.
-  const home = (id) => items[id] && items[id].state !== "dropped" && items[id].home !== false;
-  const held = (i) => i.epics.some(home) || i.features.some(home);
   // Épicos e times mostram features; uma story fora de feature entra como ela mesma.
   const features = new Map();
   Object.values(items).forEach((i) => { if (i.level === "feature") features.set(i.id, []); });
@@ -98,7 +95,7 @@ function groupsOf(data, mode, filters) {
       const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
       // Uma feature abandonada sai das contas; as stories dela entram no épico como linhas próprias.
       const gone = listed.filter((i) => i.level === "feature" && i.state === "dropped").map((i) => i.id);
-      const members = [...listed, ...Object.values(items).filter((i) => !listed.includes(i) && !held(i) && i.features.some((f) => gone.includes(f)))];
+      const members = [...listed, ...Object.values(items).filter((i) => !listed.includes(i) && i.features.some((f) => gone.includes(f)))];
       const rows = rowsOf(members);
       const kept = rows.filter((r) => r.item.state !== "dropped");
       const features = kept.filter((r) => r.item.level === "feature").length;
@@ -112,7 +109,7 @@ function groupsOf(data, mode, filters) {
         bar, rows, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
     }).filter((g) => g.rows.length);
     const loose = Object.values(items).filter((i) => i.level !== "epic" && !["done", "dropped"].includes(i.state) && !i.epics.length
-      && !i.features.some((f) => items[f] && items[f].epics.length && !(items[f].state === "dropped" && held(i))));
+      && !i.features.some((f) => items[f] && items[f].epics.length));
     const rows = rowsOf(loose);
     return rows.length ? [...byEpic, { key: "none", title: "Fora de épico", sub: plural(rows.length, "linha", "linhas"), bar: groupBar(rows), rows }] : byEpic;
   }
