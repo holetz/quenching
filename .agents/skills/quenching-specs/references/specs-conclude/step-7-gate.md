@@ -17,7 +17,7 @@ itself; for `abandoned` there is no handoff to make.
 After step 5 no authored content is committed: step 6 writes only the spec store, and this step's own writes are the base merge, a `[fix-preexistente]` commit and the PR.
 
 **First the gate: re-run what the repo's `## Validation` names, at the scope set below, on the WORK BRANCH, before
-merging.** Run it from the checkout that carries the work. **One closing gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run it, so this is the only run; the reviewer and the verifier read its `GATE_EXIT` and the CI run.
+merging.** Run it from the checkout that carries the work. **One closing gate per spec:** under `autonomous` the branch takes the base (the merge below) before this run, so the gate runs once over the merged tree, and again only after a `[fix-preexistente]` commit. Execute does not run it, so this is the only run; the reviewer and the verifier read its `GATE_EXIT` and the CI run. Where §The CI as the closing gate (below) holds, the PR's check replaces this run.
 
 **A failing check stops the handoff.** Report which check failed and what it printed, leave the branch unmerged, and let the human fix it there; then this command is re-run.
 
@@ -129,3 +129,19 @@ opened or the handoff named) and after the `abandoned` archive of step 4:
 `specs_external(verb="claim_release", claim_id=<id>)`. `released: false` with `reason: absent` is fine;
 `not-holder` is reported and left to expire, never taken; exit 2 is reported. A red gate keeps
 the lease: the build is not over. The reconcile deletes whatever lease a terminal spec still holds.
+
+## The CI as the closing gate
+
+The one home of this rule; other surfaces cite it. It holds only when all of:
+
+- the target's harness (`AGENTS.md`) or the spec's `## Validation` names the PR check that runs the repository gate on the head merged into its base;
+- this step opens the PR itself (`autonomous`, or the `low` chain);
+- the spec is not a hotfix, whose full-scope gate above stays local.
+
+Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>)` leaves `pending` (`none` right after a push is re-read for a few minutes).
+
+- Named check green: report `GATE: ci <sha> success` and `GATE_EXIT: not-run`, `<sha>` being the PR head (`git_read(verb="history_log", revs=["origin/<branch.work>"], max_count=1)`), and only then release the reservation.
+- Red: report `GATE: ci <sha> failure` and treat it as a red local gate; the PR stays unmerged.
+- PR in conflict, named check absent, checks unreadable or still `pending` at 30 minutes: run the local gate.
+
+The merge still needs the verifier's PASS and green CI. The promote and release gates do not change.
