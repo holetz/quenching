@@ -86,9 +86,14 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
+        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
+
+    def test_an_address_names_one_milestone(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertIn('item: parts[2] || ""', shell)
+        self.assertIn('"#/portfolio/marcos/"', (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
 
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}

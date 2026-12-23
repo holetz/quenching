@@ -174,9 +174,9 @@ function PortfolioView({ tick }) {
       <${Loose} specs=${d.loose} epics=${d.epics} writable=${d.writable} onDone=${res.reload} />`}<//><//>`;
 }
 
-export default function PortfolioScreen({ view, tick }) {
+export default function PortfolioScreen({ view, item, tick }) {
   const name = view === "gantt" || view === "marcos" ? view : "portfolio";
   return html`<div class="page" data-test="portfolio" data-view=${name}>
-    ${name === "gantt" ? html`<${GanttView} tick=${tick} />` : name === "marcos" ? html`<${MarcosView} tick=${tick} />`
+    ${name === "gantt" ? html`<${GanttView} tick=${tick} />` : name === "marcos" ? html`<${MarcosView} tick=${tick} item=${item} />`
       : html`<${PortfolioView} tick=${tick} />`}</div>`;
 }

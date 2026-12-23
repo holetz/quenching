@@ -644,6 +644,14 @@ details.card[open] > summary { margin-bottom: 10px; }
 .tag.level-story, .tag.level-release, .tag.level-epic { background: var(--sunken); color: var(--text); }
 .chip-marco { display: inline-block; padding: 2px 6px; border-radius: 3px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 10px; font-weight: 600; }
 .marco-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.marco-slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.marco-slot[draggable="true"] { cursor: grab; }
+.marco-slot > .marco-card { flex: 1; }
+.marco-moves { display: flex; gap: 6px; justify-content: flex-end; }
+.marco-motive { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; color: var(--muted); }
+.marco-impede, .marco-history { flex: 1 1 300px; min-width: 0; }
+.marco-history li { display: flex; flex-direction: column; gap: 2px; }
+.marco-blocks li { overflow-wrap: anywhere; }
 .marco-card {
   display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); text-align: left; cursor: pointer;
