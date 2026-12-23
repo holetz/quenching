@@ -455,6 +455,102 @@ def quoted_substitutions(command: str) -> list[str]:
     return found
 
 
+def backtick_substitutions(text: str) -> list[str]:
+    """The text of each backtick substitution outside single quotes; `text` has no comment and no
+    heredoc body."""
+    found, quote, index, opened = [], None, 0, None
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if char == "`" and quote != "'":
+            if opened is None:
+                opened = index + 1
+            else:
+                found.append(text[opened:index])
+                opened = None
+        elif opened is None and char in "'\"":
+            quote = None if quote == char else quote or char
+        index += 1
+    return found
+
+
+def bare_shell(words: list[str]) -> bool:
+    """Whether the segment is a shell that runs what it reads: no script and no `-c`."""
+    words = command_words(without_redirects(words))
+    return bool(words) and program(words[0]) in SHELLS and all(
+        word == "-" or (word.startswith("-") and not re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word))
+        for word in words[1:])
+
+
+def heredoc_free(command: str) -> tuple[list[str], list[str]]:
+    """`(lines outside a heredoc body, the bodies a shell reads)`."""
+    lines, outside, fed, index = command.split("\n"), [], [], 0
+    while index < len(lines):
+        line = lines[index]
+        outside.append(line)
+        index += 1
+        opened = HEREDOC.search(line) if "<<" in line else None
+        if not opened:
+            continue
+        try:
+            tokens = lex(line)
+        except ValueError:
+            continue
+        if not any(token.startswith("<<") and token != "<<<" for token in tokens):
+            continue  # a `<<` inside quotes opens nothing
+        body = []
+        while index < len(lines) and lines[index].lstrip("\t") != opened[3]:
+            body.append(lines[index])
+            index += 1
+        index += 1
+        if any(bare_shell(words) for words in segments(tokens)):
+            fed.append("\n".join(body))
+    return outside, fed
+
+
+def fed_scripts(command: str) -> list[str]:
+    """The literal text the command hands to a shell's input: a here-string, a heredoc, or an
+    `echo`/`printf` piped into it."""
+    if "<<" not in command and "|" not in command:
+        return []
+    outside, fed = heredoc_free(command)
+    try:
+        tokens = lex(strip_noise("\n".join(outside)))
+    except ValueError:
+        return fed
+    previous, words, piped = [], [], False
+    for token in [*tokens, "\n"]:
+        if not is_separator(token):
+            words.append(token)
+            continue
+        if words:
+            if bare_shell(words):
+                if "<<<" in words[:-1]:
+                    fed.append(words[words.index("<<<") + 1])
+                elif piped:
+                    said = command_words(without_redirects(previous))
+                    if said and program(said[0]) in ("echo", "printf"):
+                        args = said[1:]
+                        while args and args[0] in ("-n", "-e", "-E", "--"):
+                            args = args[1:]
+                        glue = " " if program(said[0]) == "echo" else "\n"
+                        fed.append(glue.join(args).replace("\\n", "\n"))
+            previous, words = words, []
+        piped = token in ("|", "|&")
+    return fed
+
+
+def indirect_scripts(command: str, split: bool, ansi: bool, **mode) -> list[str]:
+    """What the command runs besides its own words: `$(...)` inside double quotes, backticks and
+    the literal text fed to a shell."""
+    found = quoted_substitutions(command)
+    if "`" in command:
+        found += backtick_substitutions(strip_noise(command, split, ansi=ansi, **mode))
+    return found + fed_scripts(command)
+
+
 def tokens_of(command: str, split: bool = False, tails: list | None = None,
               ansi: bool = False, **mode) -> list[str]:
     return lex(strip_noise(command, split, tails, ansi, **mode))
@@ -1031,6 +1127,7 @@ POWERSHELLS = ("pwsh", "powershell")
 # Run another program named later in their words; `env`, `sudo` and the rest of `PREFIXES` are
 # already skipped by `command_words`, which leaves their options at the head.
 RUNNERS = ("xargs", "nice", "stdbuf", "setsid", "ionice", "doas")
+SEARCHERS = ("grep", "egrep", "fgrep", "rg", "ag", "ack")  # `xargs grep git push` pushes nothing
 NESTING = 4  # how deep `sh -c` inside `sh -c` is read
 
 
@@ -1057,7 +1154,8 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):
         runs = ("git", "eval", "cmd", *SHELLS, *POWERSHELLS)
         words = next((words[index:] for index in range(1, len(words))
-                      if program(words[index]) in runs), [])
+                      if program(words[index]) in runs
+                      and not any(program(word) in SEARCHERS for word in words[1:index])), [])
     if not words:
         return
     name = program(words[0])
@@ -1075,7 +1173,10 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     if not call:
         return
     subcommand, args, _ = call
-    if subcommand == "push":
+    if subcommand == "update-ref":
+        if any(a in ("-d", "--delete") for a in args) and any(a.startswith("refs/heads/") for a in args):
+            found["warn"].append(Ask(DELETE_ASK))
+    elif subcommand in ("push", "send-pack"):
         if forces_push(args):
             found["deny"].append(FORCE_REASON)
         elif not publishes_nothing(args):
@@ -1679,7 +1780,7 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
             return
         check()
         merge(found, judge_extra, tail, split, directory, ansi, **mode)
-    for text in quoted_substitutions(command):
+    for text in indirect_scripts(command, split, ansi, **mode):
         if found["deny"]:
             return
         check()

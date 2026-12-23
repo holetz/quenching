@@ -709,6 +709,8 @@ The denial names the flow to load and no `cq` call: a model that reads the call 
 
 Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`, `nice`, `stdbuf` and `timeout`, where a forced push is denied. The other rules do not read inside those wrappers. A forced push and the other denials keep their answer, and `git commit -a` takes none.
 
+**What the two read besides the plain call:** backticks as `$(…)`; literal text handed to a shell (`bash <<< '…'`, `bash <<EOF`, `echo`/`printf`/`cat <<EOF` piped into `sh`); `git update-ref -d refs/heads/…` as a branch deletion and `git send-pack` as a push. `find -exec`, `ssh`, `flock`, `gh api -X DELETE`, `git subtree push`, an unquoted heredoc's expansions and a script taken from a variable or a file are **not** covered: this guard prevents mistakes, not intent.
+
 **`ask` only where a person can answer.** The hook asks when the input's `permission_mode` is `default` or `acceptEdits`, it carries no `agent_id` and `CLAUDE_CODE_ENTRYPOINT` is `cli`. Everything else is **denied**, with the same reason plus that a person can run the command in their own terminal: bypass, auto, don't-ask and plan modes, a subagent, a headless run, an SDK or IDE host, Copilot. No flag or variable lifts it, `QUENCHING_RELEASE=1` included. Measured on Claude Code 2.1.356: headless blocked an `ask` in every mode, and the interactive terminal prompted in default, acceptEdits, auto, don't-ask and bypass. The three last ones still deny, by the owner's rule, because other versions are reported to approve them in silence.
 
 **OpenCode always denies.** The permission event carries no mode, and `--auto` approves every permission that is not denied.

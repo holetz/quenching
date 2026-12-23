@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
-  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, type Mode, moved, opener, optionValue, parts,
+  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts,
   Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
@@ -388,6 +388,7 @@ const POWERSHELLS = ["pwsh", "powershell"]
 // deixando as opções deles na frente.
 const RUNNERS = ["xargs", "nice", "stdbuf", "setsid", "ionice", "doas"]
 const NESTING = 4
+const SEARCHERS = ["grep", "egrep", "fgrep", "rg", "ag", "ack"] // `xargs grep git push` não envia nada
 
 const program = (word: string): string => basename(word).toLowerCase().replace(/\.exe$/, "")
 
@@ -408,11 +409,117 @@ function innerText(name: string, args: string[]): string | null {
 }
 
 /** O que um segmento publica ou apaga, através de quem o roda. */
+/** O texto de cada substituição por crase fora de aspas simples; `text` sem comentário nem heredoc. */
+function backtickSubstitutions(text: string): string[] {
+  const found: string[] = []
+  let quote: string | null = null
+  let opened: number | null = null
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === "\\" && quote !== "'") index += 1
+    else if (char === "`" && quote !== "'") {
+      if (opened === null) opened = index + 1
+      else {
+        found.push(text.slice(opened, index))
+        opened = null
+      }
+    } else if (opened === null && (char === "'" || char === "\"")) {
+      quote = quote === char ? null : quote ?? char
+    }
+  }
+  return found
+}
+
+/** Se o segmento é um shell que roda o que lê: sem script e sem `-c`. */
+function bareShell(input: string[]): boolean {
+  const words = commandWords(withoutRedirects(input))
+  return words.length > 0 && SHELLS.includes(program(words[0])) &&
+    words.slice(1).every((word) => word === "-" || (word.startsWith("-") && !/^-[A-Za-z]*c[A-Za-z]*$/.test(word)))
+}
+
+const FED_HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/
+
+/** `[linhas fora de corpo de heredoc, corpos que um shell lê]`. */
+function heredocFree(command: string): [string[], string[]] {
+  const lines = command.split("\n")
+  const outside: string[] = []
+  const fed: string[] = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index]
+    outside.push(line)
+    index += 1
+    const opened = line.includes("<<") ? FED_HEREDOC.exec(line) : null
+    if (!opened) continue
+    let tokens: string[]
+    try {
+      tokens = lex(line)
+    } catch {
+      continue
+    }
+    if (!tokens.some((token) => token.startsWith("<<") && token !== "<<<")) continue // um `<<` entre aspas não abre nada
+    const body: string[] = []
+    while (index < lines.length && lines[index].replace(/^\t+/, "") !== opened[3]) {
+      body.push(lines[index])
+      index += 1
+    }
+    index += 1
+    if (segments(tokens).some(bareShell)) fed.push(body.join("\n"))
+  }
+  return [outside, fed]
+}
+
+/** O texto literal que o comando entrega à entrada de um shell: here-string, heredoc ou um `echo`/`printf` em pipe. */
+function fedScripts(command: string): string[] {
+  if (!command.includes("<<") && !command.includes("|")) return []
+  const [outside, fed] = heredocFree(command)
+  let tokens: string[]
+  try {
+    tokens = lex(stripNoise(outside.join("\n")))
+  } catch {
+    return fed
+  }
+  let previous: string[] = []
+  let words: string[] = []
+  let piped = false
+  for (const token of [...tokens, "\n"]) {
+    if (!isSeparator(token)) {
+      words.push(token)
+      continue
+    }
+    if (words.length) {
+      if (bareShell(words)) {
+        if (words.slice(0, -1).includes("<<<")) fed.push(words[words.indexOf("<<<") + 1])
+        else if (piped) {
+          const said = commandWords(withoutRedirects(previous))
+          if (said.length && ["echo", "printf"].includes(program(said[0]))) {
+            let args = said.slice(1)
+            while (args.length && ["-n", "-e", "-E", "--"].includes(args[0])) args = args.slice(1)
+            fed.push(args.join(program(said[0]) === "echo" ? " " : "\n").replaceAll("\\n", "\n"))
+          }
+        }
+      }
+      previous = words
+      words = []
+    }
+    piped = token === "|" || token === "|&"
+  }
+  return fed
+}
+
+/** O que o comando roda além das próprias palavras: `$(...)` entre aspas, crases e o texto dado a um shell. */
+function indirectScripts(command: string, split: boolean, ansi: boolean, mode: Mode): string[] {
+  let found = quotedSubstitutions(command)
+  if (command.includes("`")) found = found.concat(backtickSubstitutions(stripNoise(command, split, undefined, ansi, mode)))
+  return found.concat(fedScripts(command))
+}
+
 function judgeConsent(input: string[], found: Found, depth = 0): void {
   let words = commandWords(input)
   if (words.length && (words[0].startsWith("-") || RUNNERS.includes(program(words[0])))) {
     const runs = ["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS]
-    const at = words.findIndex((word, index) => index > 0 && runs.includes(program(word)))
+    let at = words.findIndex((word, index) => index > 0 && runs.includes(program(word)))
+    if (words.slice(1, Math.max(at, 1)).some((word) => SEARCHERS.includes(program(word)))) at = -1
     words = at < 0 ? [] : words.slice(at)
   }
   if (!words.length) return
@@ -432,7 +539,9 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
   const call = gitCall(["git", ...words.slice(1)], null)
   if (!call) return
   const { subcommand, args } = call
-  if (subcommand === "push") {
+  if (subcommand === "update-ref") {
+    if (args.some((a) => a === "-d" || a === "--delete") && args.some((a) => a.startsWith("refs/heads/"))) found.ask.push(DELETE_ASK)
+  } else if (subcommand === "push" || subcommand === "send-pack") {
     if (forcesPush(args)) found.deny.push(FORCE_REASON)
     else if (!publishesNothing(args)) found.ask.push(pushAsk(args))
   } else if (subcommand === "branch" && deletesBranch(args)) {
@@ -805,7 +914,7 @@ function read(env: Env, found: Found, command: string, split: boolean, ansi: boo
     check()
     merge(found, () => judgeParts.extra(env, tail, split, directory, ansi, mode))
   }
-  for (const text of quotedSubstitutions(command)) {
+  for (const text of indirectScripts(command, split, ansi, mode)) {
     if (found.deny.length) return
     check()
     merge(found, () => judgeParts.extra(env, text, split, directory, ansi, mode))
