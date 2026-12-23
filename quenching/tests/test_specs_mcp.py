@@ -233,15 +233,55 @@ class Tools(unittest.TestCase):
         payload, failed = self.call("specs_epic_progress", {"spec": 1, "epic": 2})
         self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
 
-    def test_show_refuses_a_section_argument_with_the_section_call_ready(self):
-        for key in ("section", "sections", "heading", "headings"):
-            payload, failed = self.call("specs_show", {"spec": 1, key: "Design"})
-            self.assertTrue(failed, key)
-            self.assertEqual("mcp-bad-arguments", payload["code"])
-            self.assertIn('specs_read(verb="section", spec=1, headings=["Design"])',
-                          payload["message"], key)
-        payload, _ = self.call("specs_show", {"spec": 1, "sections": ["Design", "Tasks"]})
-        self.assertIn('headings=["Design", "Tasks"]', payload["message"])
+    def canonical(self, name, args):
+        payload, failed = self.call(name, args)
+        self.assertFalse(failed, (name, args, payload))
+        return payload.pop("canonicalCall", None), payload
+
+    def test_a_single_meaning_section_read_answers_as_section_and_names_the_call(self):
+        wanted, _ = self.call("specs_section", {"spec": 1, "headings": ["Problem"]})
+        call = 'specs_read(verb="section", spec=1, headings=["Problem"])'
+        for name in ("specs_show", "specs_read", "specs_section_read", "specs_get",
+                     "specs_section"):
+            for key in ("section", "sections", "heading", "headings", "name"):
+                if name == "specs_section" and key in ("heading", "headings"):
+                    continue
+                for value in ("Problem", ["Problem"], '["Problem"]'):
+                    self.assertEqual((call, wanted),
+                                     self.canonical(name, {"spec": 1, key: value}), (name, key))
+
+    def test_a_moment_reads_as_section_under_the_read_aliases(self):
+        wanted, _ = self.call("specs_section", {"spec": 1, "moment": "build"})
+        for name in ("specs_show", "specs_read", "specs_section_read", "specs_get"):
+            call, got = self.canonical(name, {"spec": 1, "moment": "build"})
+            self.assertEqual(wanted, got, name)
+            self.assertEqual('specs_read(verb="section", spec=1, moment="build")', call)
+
+    def test_read_without_a_section_answers_as_show(self):
+        for args in ({"spec": 1}, {"spec": 1, "full": True}, {"spec": 1, "tasks": ["1.2"]}):
+            wanted, _ = self.call("specs_show", args)
+            call, got = self.canonical("specs_read", args)
+            self.assertEqual(wanted, got, args)
+            self.assertIn('specs_read(verb="show", spec=1', call)
+
+    def test_a_contradiction_or_an_ambiguous_read_is_refused_with_the_ready_call(self):
+        ready = 'specs_read(verb="section", spec=1, headings=["Problem", "Tasks"])'
+        for name, args in (("specs_show", {"sections": "Problem", "heading": "Tasks"}),
+                           ("specs_section", {"name": "Problem", "headings": ["Tasks"]}),
+                           ("specs_read", {"section": "Problem", "name": "Tasks"})):
+            payload, failed = self.call(name, {"spec": 1, **args})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), name)
+            self.assertIn(ready if "sections" not in args else "Tasks", payload["message"], args)
+            self.assertIn('specs_read(verb="section", spec=1', payload["message"], args)
+        for extra in ({"full": True}, {"tasks": ["1.2"]}):
+            payload, failed = self.call("specs_show", {"spec": 1, "section": "Problem", **extra})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), extra)
+            self.assertIn('specs_read(verb="section", spec=1, headings=["Problem"])',
+                          payload["message"])
+        for name in ("specs_section_read", "specs_get"):
+            payload, failed = self.call(name, {"spec": 1})
+            self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]), name)
+            self.assertIn('specs_read(verb="show", spec=1)', payload["message"])
 
     def test_show_returns_the_map_or_only_the_named_task(self):
         payload, _ = self.call("specs_show", {"spec": 1})
