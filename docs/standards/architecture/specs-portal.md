@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-22
+timestamp: 2026-12-23
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760; owner decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790; decisions B-O1–B-O4 of epics 1768 and 1810, D1 A of 2026-10-30 and D4 of epic 732
 maintainer: quenching
 ---
 
@@ -52,8 +52,8 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
   the member is unverified, and the Portfólio says how many PRs are still being asked.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `list`, `rank`, `schedule`,
-  `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+  `projects`, `rank`, `schedule`, `section`, `show`, `status`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
@@ -177,13 +177,14 @@ runs `cq specs <verb> --json` in this process under one lock on the process's st
 does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
-`milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
+`project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
 `pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
 detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
 age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
-stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; `version` hashes the `(id, rank)`
+stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
+from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
@@ -202,7 +203,9 @@ undeclared one being 422, then `section Problem --write`, the problem keeping it
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`). A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
-Board (lanes, inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
+Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
+groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
+inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
 Decidir; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
@@ -248,8 +251,27 @@ situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passe
 forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
 `/quenching-specs orchestrate <ids>` to copy: the portal starts no process.
 
+**The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
+first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by
+"Mover para cima", "Mover para baixo" or drag. A card shows the motive and how many impediments it has; the chosen
+milestone shows motive, text, what impedes it (`impediments` of `cq specs milestones <id>`) and its history, newest
+first, with the value before and after, who and why. `#/portfolio/marcos/<id>` addresses one milestone (the shell
+passes the third segment of the hash to the screen as `item`). Changing a date requires the reason, written as
+`milestone-set --why`.
+
+**Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
+by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone
+from `cq specs milestones <id>` and, from the one `projects <id>` read, which milestones each spec serves. The screen
+(`#/portfolio/projeto/<id>`) is a timeline built on the milestones: each is a diamond on its date with the stories
+still missing under it, a count of those outside the project, a group "Sem marco" and the project's epics and
+features. Only a spec with a date of the schedule draws a bar. A milestone carries only "Entregue" or "Atrasado", the
+situations that need no forecast. The listings (Portfólio, Board and Gantt) take `project=<id>` and keep the specs the
+project reaches.
+
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
-`milestone-new` and `milestone-date` (`milestone-set`, `prioritize`), `milestone-link` (`milestone <spec> --add`,
+`milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`), `milestone-order`
+(`milestone-order`, `prioritize`; `order` and the `version` of the screen, a moved order being
+`409 sp-portal-order-changed`, and a store refusal that names a lost race being 409 as well), `milestone-link` (`milestone <spec> --add`,
 `plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
 `epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
@@ -260,13 +282,13 @@ would open a section, a chosen spec that is no open epic), and a later failure s
 
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
-when it is no story). The board groups by step, feature, milestone or team, where a spec of two milestones appears
+when it is no story). The board groups by queue, step, feature, milestone or team, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
 and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
-acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Marcos,
-Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
+acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
+Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
