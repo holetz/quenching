@@ -185,9 +185,18 @@ class CitationForm(unittest.TestCase):
         for path in ("references/specs-execute/execution-delegation.md",
                      "references/align/tool-resolution.md",
                      "references/specs-develop/artifacts.md",
+                     "references/specs-develop/notes.md",
                      "references/specs-execute/execution.md"):
             with self.subTest(path):
                 self.assertEqual(codes((root / path).read_text(encoding="utf-8"), path), [])
+
+    def test_create_and_develop_cite_the_one_rule_for_notes(self):
+        flows = pathlib.Path(__file__).resolve().parent.parent / "skills/quenching-specs/references"
+        for path in ("specs-create/step-5-capture.md", "specs-develop/step-2-read-state.md",
+                     "specs-develop/step-7-apply.md"):
+            with self.subTest(path):
+                self.assertIn(".agents/quenching/references/specs-develop/notes.md",
+                              (flows / path).read_text(encoding="utf-8"))
 
     def test_the_flow_agents_are_enforced(self):
         for path in ("agents/spec-runner.md", ".agents/quenching/agents/spec-verifier.md"):
