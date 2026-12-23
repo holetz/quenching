@@ -392,6 +392,8 @@ def _add_section_and_fields(sub) -> None:
                                                           "themselves, the first one first"))
     sp.add_argument("ids", help="comma-separated milestone ids; the ones left out stay unordered")
     sp.add_argument("--why", help="why this order, kept in the history of each one that moves")
+    sp.add_argument("--expect-order", metavar="ID:N,...",
+                    help="write only if these are still the places (empty: none is ordered)")
 
     sp = add_json(sub.add_parser("milestone-set", help="create, edit, deliver or remove one "
                                                         "milestone of the store"))
@@ -405,6 +407,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--text", help="free text")
     sp.add_argument("--why", help="why this change, kept in its history")
     sp.add_argument("--remove", action="store_true")
+    sp.add_argument("--expect-due", metavar="DAY",
+                    help="write only if this is still the date (empty: it has none)")
 
     _add_okr_set(sub)
     _add_project_set(sub)

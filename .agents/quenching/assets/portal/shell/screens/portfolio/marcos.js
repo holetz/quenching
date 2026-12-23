@@ -118,13 +118,14 @@ export function MarcosView({ tick, item: id }) {
   const [error, setError] = useState("");
   const pick = (next) => { location.hash = milestoneHref(next); };
   const [asking, setAsking] = useState("");
+  const [was, setWas] = useState("");   // the date on screen when the dialog opened: what the write expects
   const res = useResource(`${BASE}/marcos${id ? "?id=" + encodeURIComponent(id) : ""}`, tick);
   const [held, setHeld] = useState(null);
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
   const m = data && data.selected;
   const save = (name) => async (values) => {
-    const done = await write(name, values);
+    const done = await write(name, values).catch((e) => { res.reload(); throw e; });
     if (done.milestone && name === "milestone-new") pick(done.milestone);
     res.reload();
   };
@@ -144,7 +145,7 @@ export function MarcosView({ tick, item: id }) {
     <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.milestones.length ? html`
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
       <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} onOrder=${d.writable ? reorder : null} />
-      ${m ? html`<${Selected} m=${m} writable=${d.writable} onDate=${() => setAsking("date")} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
+      ${m ? html`<${Selected} m=${m} writable=${d.writable} onDate=${() => { setWas(m.due || ""); setAsking("date"); }} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
         <${Stories} m=${m} key=${m.id} />` : null}`
       : html`<${Card} data-test="no-milestone"><h2>Nenhum marco declarado</h2>
           <p>Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.</p>
@@ -152,7 +153,7 @@ export function MarcosView({ tick, item: id }) {
     ${asking === "new" ? html`<${FormDialog} title="Novo marco" action="Criar" onClose=${() => setAsking("")} onSubmit=${save("milestone-new")}
       fields=${[{ name: "name", label: "Nome" }, { name: "due", label: "Data", type: "date" }]} />` : null}
     ${asking === "date" && m ? html`<${FormDialog} title=${`Mudar a data de ${m.name}`} action="Mudar data" onClose=${() => setAsking("")}
-      onSubmit=${(v) => save("milestone-date")({ milestone: m.id, ...v })} fields=${[{ name: "due", label: "Nova data", type: "date", value: m.due || "" },
+      onSubmit=${(v) => save("milestone-date")({ milestone: m.id, was, ...v })} fields=${[{ name: "due", label: "Nova data", type: "date", value: m.due || "" },
         { name: "why", label: "Motivo da mudança" }]}
       note="As stories compartilhadas passam a valer pelo marco mais próximo." />` : null}
     ${asking === "link" && m ? html`<${FormDialog} title=${`Ligar uma spec a ${m.name}`} action="Ligar" onClose=${() => setAsking("")}
