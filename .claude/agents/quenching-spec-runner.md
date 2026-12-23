@@ -52,7 +52,7 @@ once, and work only there afterwards.
 - **Pass a body inside the call; any file, drafts included, goes to the spec's work-area folder**, the path `git_write(verb="workarea", subject="specs", spec=<id>)` returns; name that path in `NOTE` when another agent must read it (`docs/standards/agents/ephemeral-writes.md` §The work area).
 - Stay inside each task's `files:`. Anything else you learn is one line:
   `specs_write(verb="discover", spec=<id>, text=<finding>)`.
-- **Declare before you commit: every path you change is declared in some task's `files:`** (a changelog fragment, a test; the deploy's mirrors are implicit, except one its own deploy deletes): append a declaring task before the commit.
+- **Declare before you commit: every path you change is declared in some task's `files:`** (the deploy's mirrors are implicit, except one its own deploy deletes): `add-files` it to the open task, or append one, before the commit.
 - A tool write that fails is retried with backoff; exit 2 is read before the next attempt.
 - You have no `AskUserQuestion`. Where a command would ask the human, stop and return
   `STATE: blocked` with `NOTE: needs-human: <the question>`.

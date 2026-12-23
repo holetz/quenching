@@ -338,6 +338,13 @@ class Pages(Case):
         self.assertEqual(self.get("/screens/nope.js")[0], 404)
         self.assertEqual(self.get("/screens/../index.html")[0], 404)
 
+    def test_the_favicon_the_browser_asks_for_is_answered_without_a_token(self):
+        status, headers, body = self.get("/favicon.ico", HOST)
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/svg+xml"))
+        self.assertTrue(body.startswith(b"<svg "), body)
+        self.assertNotIn(b"http://", body.replace(b'xmlns="http://www.w3.org/2000/svg"', b""))
+        self.assertEqual(self.get("/favicon.ico", {"host": "evil.example"})[0], 403)
+
     def test_no_asset_escapes_the_assets_directory(self):
         pathlib.Path(self.tmp, "secret.txt").write_text("x", "utf-8")
         for target in ("/static/../secret.txt", "/static/%2e%2e/secret.txt", "/static/missing.js"):

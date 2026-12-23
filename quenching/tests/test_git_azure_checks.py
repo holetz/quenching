@@ -67,6 +67,14 @@ class AzurePrChecks(unittest.TestCase):
         _, payload = self.read(policies=[lint])
         self.assertEqual(payload["results"], [{"name": "lint", "result": "pass"}])
 
+    def test_two_policies_with_one_name_are_told_apart_by_their_id(self):
+        first, second = _policy("approved"), _policy("rejected")
+        second["configuration"]["id"] = 2
+        _, payload = self.read(policies=[first, second])
+        self.assertEqual(payload["results"], [
+            {"name": "Repository gate", "result": "pass", "policy": 1},
+            {"name": "Repository gate", "result": "fail", "policy": 2}])
+
     def test_unreadable_policies_are_an_error_with_the_az_message(self):
         rc, payload = self.read(code=1)
         self.assertEqual(rc, 0, payload)

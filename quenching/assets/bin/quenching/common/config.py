@@ -173,6 +173,12 @@ def active_provider() -> tuple[ConfigProvider | None, dict | None]:
     }
 
 
+def personal_layers(root: str) -> list[dict]:
+    """The namespaces the user and the local layers declare, raw: one person's on one machine."""
+    return [_load_user_layer()["namespaces"],
+            _load_local_layer(find_repo_root(root))["namespaces"]]
+
+
 def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
     """The repository layer raw, through the active provider: `(document, info, refusal)`.
 

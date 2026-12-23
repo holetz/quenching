@@ -690,6 +690,22 @@ class Link(VerbFixture):
             self.assertEqual((2, expected), (code, said["code"]), said)
         self.assertEqual(tip, self.remote_tip())
 
+    def test_a_reopened_spec_returns_its_contribution_to_the_totals(self):
+        self.DOC = self.DOC + "\n## Problem\n\nAlgo.\n\n## Outcome\n\nSem efeito.\n"       # an archive asks for it
+        self.spec = self.new_spec()
+        self.link(*self.VALUE, "--why", "tira a conferência manual")
+        counted = [int(self.spec)]
+        self.assertEqual((30, counted), (self.result()["measured"], self.result()["specs"]))
+        code, said = self.cli("promote", self.spec, "--to", "archive", "--outcome", "abandoned")
+        self.assertEqual(0, code, said)
+        gone = self.result()
+        self.assertEqual((None, [], counted), (gone["measured"], gone["specs"], gone["abandoned"]))
+        code, said = self.cli("promote", self.spec, "--to", "plans")
+        self.assertEqual(0, code, said)
+        back = self.result()
+        self.assertEqual((30, counted, []),
+                         (back["measured"], back["specs"], back.get("abandoned", [])))
+
     def test_a_later_measurement_enters_an_archived_spec_and_moves_the_total(self):
         spec = self.new_spec("archive")
         code, said = self.link("--why", "w", spec=spec)

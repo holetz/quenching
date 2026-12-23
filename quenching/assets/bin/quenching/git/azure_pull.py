@@ -51,6 +51,7 @@ def _checks(number: int, org: str,
         return "checks-unreadable", [], message
     pending, failed, skipped = [], [], []
     certified = False
+    ids: list = []          # the configuration id behind each of `results`
     for policy in policies:
         if not isinstance(policy, dict) or not isinstance(policy.get("configuration"), dict):
             return "checks-unreadable", [], "malformed policy evaluation"
@@ -80,6 +81,7 @@ def _checks(number: int, org: str,
             if result == "pass" and build and context.get("isExpired") is True:
                 result = "pending"
             results.append({"name": name, "result": result})
+            ids.append(config.get("id"))
         if status == "approved" and build and context.get("isExpired") is True:
             pending.append(name)
         elif status == "approved":
@@ -93,6 +95,11 @@ def _checks(number: int, org: str,
                 skipped.append(name)
         else:
             return "checks-unreadable", [name], f"unreadable policy status: {status}"
+    if results is not None:     # one name on two policies says which is which
+        names = [r["name"] for r in results]
+        for row, ident in zip(results, ids):
+            if names.count(row["name"]) > 1:
+                row["policy"] = ident
     if failed:
         return "failed", sorted(failed), ""
     if skipped:
