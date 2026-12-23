@@ -16,7 +16,7 @@ from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import open_items, parse_items
+from quenching.specs.parse.epics import is_declared_epic, open_items, parse_items
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -558,6 +558,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                      "\n".join(f"  [{t['state']}] {t['text'][:70]}" for t in still[:8]) +
                      (f"\n  and {unproven}" if unproven else "") +
                      f"\n  pass --force to archive anyway{waives}, or --outcome abandoned")
+            return 2
+
+        if outcome == "done" and is_declared_epic(info) and not any(
+                i["spec"] for i in parse_items(info)):
+            message = (f"cannot archive declared epic '{info['id']}' as done with no member — add "
+                       f"one with `cq specs link add`")
+            out.emit(args.json, {"ok": False, "code": "sp-epic-empty", "id": info["id"],
+                                 "message": message}, f"refused: {message}")
             return 2
 
         unreadable = (unreadable_evidence(info) or unreadable_reason(info, "approved", "swept")
