@@ -630,6 +630,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/service.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/steps.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
