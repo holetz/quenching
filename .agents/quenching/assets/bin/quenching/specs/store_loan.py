@@ -80,7 +80,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
             sys.stdin = held
-        if signature is not None and code == 0:
+        # an answer built on a read that failed is asked again, never reused as good
+        if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
             if len(_ANSWERS) >= MAX_ANSWERS:
                 _ANSWERS.clear()
             _ANSWERS[key] = (signature, out.getvalue())
