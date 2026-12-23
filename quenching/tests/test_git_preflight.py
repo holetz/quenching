@@ -210,6 +210,7 @@ class AutopilotContract(unittest.TestCase):
         self.assertIn("`git_read(verb=\"preflight\")`", body)
         self.assertIn("mergesAllowed", body)
         self.assertIn("no merges", body)
+        self.assertIn("`warnings`", body)
         self.assertIn("Bash(cq:*)", body)
 
 
