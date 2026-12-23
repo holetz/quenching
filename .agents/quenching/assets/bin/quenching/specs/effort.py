@@ -11,6 +11,8 @@ AGENT_RECORD, HUMAN_RECORD = "agentEffort", "humanEffort"
 RECORDS = (AGENT_RECORD, HUMAN_RECORD)
 PARTS = ("decide", "review", "act")
 BANDS = (0, 5, 15, 30, 60, 120)
+# A week of work without a pause: past it, the item is not one spec.
+AGENT_MAX = 7 * 24 * 60
 # The one authority an agent may claim: a person said the value in the conversation.
 SPOKEN_BY = "human-in-context"
 NO_BASIS = "no basis"
