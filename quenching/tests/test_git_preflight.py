@@ -279,9 +279,17 @@ class AzurePreflight(unittest.TestCase):
         self.assertEqual(got["status"], "unknown")
 
 
-def _policy(enabled=True, blocking=True, paths=None, deleted=False, kind=None):
+REPO_ID = "11111111-2222-3333-4444-555555555555"
+
+
+def _scope(ref="refs/heads/develop", kind="Exact", repository=REPO_ID):
+    return {"repositoryId": repository, "refName": ref, "matchKind": kind}
+
+
+def _policy(enabled=True, blocking=True, paths=None, deleted=False, kind=None, scope=None):
     """One configuration in the shape Policy Configurations returns; every name is synthetic."""
-    settings = {"displayName": "PR validation", "buildDefinitionId": 1}
+    settings = {"displayName": "PR validation", "buildDefinitionId": 1,
+                "scope": [_scope()] if scope is None else scope}
     if paths:
         settings["filenamePatterns"] = paths
     return {"id": 3, "isEnabled": enabled, "isBlocking": blocking, "isDeleted": deleted,
@@ -306,7 +314,7 @@ class AzureBuildPolicy(unittest.TestCase):
                 return 0, url + "\n", ""
             if "/policy/configurations?" in argv[3]:
                 return listing or (0, json.dumps({"count": len(configs), "value": configs}), "")
-            return 0, json.dumps({"id": "11111111-2222-3333-4444-555555555555"}), ""
+            return 0, json.dumps({"id": REPO_ID, "defaultBranch": "refs/heads/main"}), ""
 
         with unittest.mock.patch.object(self.preflight, "_tool", side_effect=tool):
             return self.preflight._ci_probe("/r", "develop", "azure-boards", integration)[0]
@@ -352,6 +360,91 @@ class AzureBuildPolicy(unittest.TestCase):
     def test_a_remote_that_names_no_repository_is_unreadable(self):
         got = self.check([], url="/tmp/bare.git")
         self.assertEqual("unreadable", got["buildPolicy"]["state"])
+
+    def test_a_list_that_may_be_cut_is_never_absent_or_unenforced(self):
+        weak = _policy(enabled=False)
+        cases = {"full page": {"count": 100, "value": [weak] * 100},
+                 "count disagrees": {"count": 3, "value": [weak]},
+                 "no count": {"value": []}}
+        for name, body in cases.items():
+            with self.subTest(name=name):
+                got = self.check(listing=(0, json.dumps(body), ""))
+                self.assertEqual("unreadable", got["buildPolicy"]["state"])
+        held = {"count": 100, "value": [_policy()] * 100}
+        self.assertEqual("present", self.check(listing=(0, json.dumps(held), ""))["buildPolicy"]["state"])
+        self.assertIn("&$top=100&", self.calls[-1][3])
+
+    def test_a_scope_that_reaches_the_branch_counts(self):
+        cases = {"exact": _scope(), "every repository": _scope(repository=None),
+                 "bare guid": _scope(repository=REPO_ID.replace("-", "")),
+                 "every branch": _scope(ref="refs/heads/", kind="Prefix"),
+                 "no ref": _scope(ref=None)}
+        for name, scope in cases.items():
+            with self.subTest(name=name):
+                got = self.check([_policy(scope=[scope])])
+                self.assertEqual("present", got["buildPolicy"]["state"])
+        nested = self.check([_policy(scope=[_scope("refs/heads/feature", "Prefix")])],
+                            integration="feature/next")
+        self.assertEqual("present", nested["buildPolicy"]["state"])
+
+    def test_a_policy_of_another_branch_or_repository_is_no_protection(self):
+        other = "99999999-2222-3333-4444-555555555555"
+        cases = {"branch": _scope("refs/heads/main"), "repository": _scope(repository=other),
+                 "sibling prefix": _scope("refs/heads/dev", "Prefix"),
+                 "default branch": _scope(None, "DefaultBranch", None)}
+        for name, scope in cases.items():
+            with self.subTest(name=name):
+                got = self.check([_policy(scope=[scope])])
+                self.assertEqual("absent", got["buildPolicy"]["state"])
+        default = self.check([_policy(scope=[_scope(None, "DefaultBranch", None)])],
+                             integration="main")
+        self.assertEqual("present", default["buildPolicy"]["state"])
+
+    def test_an_unreadable_scope_is_unreadable(self):
+        for scope in ([], "develop", [_scope(kind="Regex")]):
+            with self.subTest(scope=scope):
+                got = self.check([_policy(scope=scope)])
+                self.assertEqual("unreadable", got["buildPolicy"]["state"])
+
+    def test_what_az_says_is_cleaned_and_cut_before_it_is_quoted(self):
+        token = "A1b2" * 30
+        page = ("<html><head><title>Sign in</title><script>var t='" + token + "';</script></head>"
+                "\n## Heading\n<body>" + "please sign in " * 100 + token + "</body></html>")
+        for name, listing in {"sign-in page": (0, page, ""), "error": (1, "", page)}.items():
+            with self.subTest(name=name):
+                warning = self.check(listing=listing)["warning"]
+                self.assertIn("Sign in", warning)
+                for leak in ("<", "\n", token):
+                    self.assertNotIn(leak, warning)
+                self.assertLess(len(warning), 500)
+
+    def _through_az(self, outcome):
+        """The real `_tool` with only the process faked: `git` answers, `az` does `outcome`."""
+        def run(argv, **_kwargs):
+            if argv[0] == "git":
+                return subprocess.CompletedProcess(argv, 0, self.URL + "\n", "")
+            return outcome(argv)
+
+        with unittest.mock.patch.object(self.preflight.subprocess, "run", side_effect=run):
+            return self.preflight._ci_probe("/r", "develop", "azure-boards", "develop")[0]
+
+    def test_missing_az_no_login_and_timeout_are_unreadable(self):
+        def missing(_argv):
+            raise FileNotFoundError("No such file or directory: 'az'")
+
+        def no_login(argv):
+            return subprocess.CompletedProcess(argv, 1, "",
+                                               "ERROR: Please run 'az login' to setup account.")
+
+        def hangs(argv):
+            raise subprocess.TimeoutExpired(argv, 1)
+
+        for outcome, said in ((missing, "'az'"), (no_login, "az login"), (hangs, "timed out")):
+            with self.subTest(said=said):
+                got = self._through_az(outcome)
+                self.assertEqual("unreadable", got["buildPolicy"]["state"])
+                self.assertIn(said, got["warning"])
+                self.assertNotIn("create", got["warning"])
 
     def test_without_an_integration_branch_or_on_github_no_az_runs(self):
         self.check([], integration=None)

@@ -9,17 +9,37 @@ https://learn.microsoft.com/en-us/rest/api/azure/devops/policy/configurations/li
 
 `present`: an enabled, blocking policy with no path filter · `unenforced`: policies exist and none
 holds every PR · `absent`: none applies · `unreadable`: nothing is claimed either way.
+
+The endpoint pages by a continuation token `az rest` does not print, so a page holding `$top`
+entries, or a `count` that disagrees with them, may be cut: only `present` survives it. Each
+policy's `scope` is checked again here. Every text quoted from the server or `az` is cleaned,
+because the autopilot copies the warning into its report.
 """
 from __future__ import annotations
 
 import json
+import re
 from typing import Callable
 from urllib.parse import quote
 
-from quenching.common.remote import azure_target
+from quenching.common.remote import azure_target, without_credentials
 from quenching.git.azure_pull import AZURE_DEVOPS_RESOURCE, BUILD_POLICY
 
 Tool = Callable[..., "tuple[int, str, str]"]
+
+TOP = 100
+QUOTE_MAX = 200
+_OPAQUE = re.compile(r"[A-Za-z0-9+/_=.~-]{40,}")
+
+
+def _clean(text: object) -> str:
+    """One short printable line: no credential, markup, script body or long opaque token."""
+    line = without_credentials(str(text))
+    line = re.sub(r"(?is)<(script|style)\b.*?(</\1\s*>|$)", " ", line)
+    line = re.sub(r"<[^<>]*>", " ", line)
+    line = "".join(ch if ch.isprintable() else " " for ch in line)
+    line = _OPAQUE.sub("[redacted]", " ".join(line.split()))
+    return line if len(line) <= QUOTE_MAX else line[:QUOTE_MAX - 1] + "…"
 
 
 def _get(tool: Tool, cwd: str, url: str) -> tuple[dict | None, str]:
@@ -30,7 +50,8 @@ def _get(tool: Tool, cwd: str, url: str) -> tuple[dict | None, str]:
     except json.JSONDecodeError:
         data = None
     if not isinstance(data, dict):
-        return None, (err or out).strip() or "az returned no readable answer"
+        said = _clean(err or out) or "az returned no readable answer"
+        return None, f"az answered something that is not JSON: {said}" if code == 0 else said
     return data, ""
 
 
@@ -45,14 +66,44 @@ def _weakness(config: object) -> tuple[str, str | None] | None:
     paths = settings.get("filenamePatterns") or []
     if not isinstance(paths, list):
         return None
-    name = str(settings.get("displayName") or config.get("id") or "build policy")
+    name = _clean(settings.get("displayName") or config.get("id") or "build policy")
     why = [text for applies, text in (
         (not enabled, "disabled"), (not blocking, "not blocking"),
-        (bool(paths), f"limited to paths {', '.join(str(p) for p in paths)}")) if applies]
+        (bool(paths), f"limited to paths {_clean(', '.join(str(p) for p in paths))}")) if applies]
     return name, ", ".join(why) or None
 
 
-def _judge(configs: list) -> dict:
+def _bare(guid: object) -> str:
+    return str(guid).replace("-", "").lower()
+
+
+def _covers(config: dict, repository: str, branch: str, default: str | None) -> bool | None:
+    """Whether a `scope` entry names this repository (or every one) and this branch; None when
+    the scope is unreadable."""
+    settings = config.get("settings")
+    scopes = settings.get("scope") if isinstance(settings, dict) else None
+    if not isinstance(scopes, list) or not scopes or not all(isinstance(s, dict) for s in scopes):
+        return None
+    ref, unknown = f"refs/heads/{branch}", False
+    for scope in scopes:
+        named = scope.get("repositoryId")
+        if named is not None and _bare(named) != _bare(repository):
+            continue
+        kind, target = str(scope.get("matchKind") or "").lower(), scope.get("refName")
+        if kind == "defaultbranch":
+            if default is None:
+                unknown = True
+            elif default == ref:
+                return True
+        elif kind not in ("exact", "prefix"):
+            unknown = True
+        elif target is None or target == ref or (
+                kind == "prefix" and ref.startswith(str(target).rstrip("/") + "/")):
+            return True
+    return None if unknown else False
+
+
+def _judge(configs: list, repository: str, branch: str, default: str | None) -> dict:
     weak, malformed = [], False
     for config in configs:
         if isinstance(config, dict):
@@ -62,6 +113,12 @@ def _judge(configs: list) -> dict:
             if isinstance(kind, dict) and kind.get("id") and kind["id"] != BUILD_POLICY:
                 continue
             if not isinstance(kind, dict) or not kind.get("id"):
+                malformed = True
+                continue
+            covers = _covers(config, repository, branch, default)
+            if covers is False:
+                continue
+            if covers is None:
                 malformed = True
                 continue
         found = _weakness(config)
@@ -88,10 +145,14 @@ def read(tool: Tool, cwd: str, remote_url: str, branch: str) -> dict:
         return {"state": "unreadable", "why": why or "the repository came back without an id"}
     listed, why = _get(tool, cwd, f"{base}/policy/configurations?repositoryId={repo['id']}"
                                   f"&refName={quote(f'refs/heads/{branch}')}"
-                                  f"&policyType={BUILD_POLICY}&api-version=7.1")
+                                  f"&policyType={BUILD_POLICY}&$top={TOP}&api-version=7.1")
     if listed is None or not isinstance(listed.get("value"), list):
         return {"state": "unreadable", "why": why or "the policy list has no `value`"}
-    verdict = _judge(listed["value"])
+    entries = listed["value"]
+    verdict = _judge(entries, repo["id"], branch, repo.get("defaultBranch"))
+    cut = len(entries) >= TOP or listed.get("count") != len(entries)
+    if cut and verdict["state"] != "present":
+        verdict = {"state": "unreadable", "why": "the policy list may be incomplete"}
     verdict["repositoryId"] = repo["id"]
     return verdict
 
