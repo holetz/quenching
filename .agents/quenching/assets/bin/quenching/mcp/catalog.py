@@ -515,8 +515,9 @@ def _check(action: argparse.Action, value):
             raise ToolArgs(f"`{action.dest}` cannot start with `-`")
 
 
-_INTEGER_TEXT = re.compile(r"-?[0-9]+")
-_NUMBER_TEXT = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+# Bounded, so a string of thousands of digits is refused by `_check`, never `int()`'s crash.
+_INTEGER_TEXT = re.compile(r"-?[0-9]{1,18}")
+_NUMBER_TEXT = re.compile(r"-?[0-9]{1,18}(\.[0-9]{1,18})?")
 
 
 def _coerce(action: argparse.Action, value):

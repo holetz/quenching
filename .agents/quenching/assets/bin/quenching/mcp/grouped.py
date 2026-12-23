@@ -22,7 +22,6 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
 from __future__ import annotations
 
 import json
-import re
 
 from quenching.mcp import catalog, server
 
@@ -34,9 +33,6 @@ PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "c
                       "usd", "remote", "allow_no_checks", "gate_exit"})
 
 
-# Bounded, so a string of thousands of digits stays a string and is refused, never `int()`'s crash.
-_INTEGER = re.compile(r"-?[0-9]{1,18}")
-_NUMBER = re.compile(r"-?[0-9]{1,18}(\.[0-9]{1,18})?")
 _CONTAINERS = {"array": list, "object": dict}
 
 
@@ -56,9 +52,9 @@ def _parse(text: str, kind: str):
     if kind == "boolean":
         return {"true": True, "false": False}.get(text, text)
     if kind == "integer":
-        return int(text) if _INTEGER.fullmatch(text) else text
+        return int(text) if catalog._INTEGER_TEXT.fullmatch(text) else text
     if kind == "number":
-        found = _NUMBER.fullmatch(text)
+        found = catalog._NUMBER_TEXT.fullmatch(text)
         return (float(text) if found.group(1) else int(text)) if found else text
     if kind in _CONTAINERS:
         try:

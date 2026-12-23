@@ -247,5 +247,83 @@ class StringArguments(unittest.TestCase):
                 self.assertIn(f"`{key}`", self.refusal(group, args))
 
 
+class EveryTypedArgument(unittest.TestCase):
+    """Walks every argument the server publishes, so one added later is held to the same rule."""
+
+    GOOD = {"boolean": ("false", False), "integer": ("3", 3), "number": ("3", 3),
+            "array": ('["1"]', ["1"]), "object": ('{"a": "b"}', {"a": "b"})}
+    BAD = {"boolean": ("0", "False", "yes", ""), "integer": ("1.5", "abc", "9" * 5000, ""),
+           "number": ("abc", "9" * 5000, ""), "array": ("x", '{"a": 1}', ""),
+           "object": ("x", "[1]", "")}
+
+    def setUp(self):
+        self.surface = mcp_cli.surface()
+
+    def typed_arguments(self):
+        for tool in self.surface.inner.list_tools():
+            for key, prop in tool["inputSchema"]["properties"].items():
+                if isinstance(prop.get("type"), str) and prop["type"] != "string":
+                    yield tool["name"], tool["inputSchema"], key, prop["type"]
+
+    def others(self, name, schema, key):
+        """The other arguments one call needs to reach the check of `key`."""
+        dummy = {"array": ["x"], "integer": 1, "object": {"a": "b"}}
+        out = {other: schema["properties"][other].get("enum", [None])[0]
+               or dummy.get(str(schema["properties"][other].get("type")), "1")
+               for other in schema.get("required", ()) if other != key}
+        extra = {"specs_record": {"name": "refined", "fields": {"a": "b"}},
+                 "specs_section_write": {"heading": "Problem", "body": "x"},
+                 "specs_status": {} if key == "specs" else {"spec": "1"},
+                 "specs_link_add": {"epic": "1"},
+                 "specs_artifact_write": {"from_path": __file__},
+                 "specs_handoff_write": {"from_path": __file__}}.get(name, {})
+        if name == "specs_section_write" and key == "sections":
+            extra = {}
+        out.update({other: value for other, value in extra.items() if other != key})
+        return out
+
+    def test_a_well_formed_string_reaches_the_table_typed(self):
+        for name, _, key, kind in self.typed_arguments():
+            group, verb = grouped.group_of(name), grouped.split(name)[1]
+            with self.subTest(name=name, key=key), mock.patch.object(
+                    self.surface.inner, "call_tool", return_value=({"ok": True}, False)) as call:
+                text, expected = self.GOOD[kind]
+                self.surface.call_tool(group, {"verb": verb, key: text}, "/x", None)
+                got = call.call_args.args[1][key]
+                self.assertEqual((type(expected), expected), (type(got), got))
+
+    def test_a_wrong_string_is_refused_by_name_and_runs_nothing(self):
+        for name, schema, key, kind in self.typed_arguments():
+            group, verb = grouped.group_of(name), grouped.split(name)[1]
+            for bad in self.BAD[kind]:
+                args = {"verb": verb, **self.others(name, schema, key), key: bad}
+                with self.subTest(name=name, key=key, bad=bad[:12]), \
+                        mock.patch.object(server, "dispatch") as run:
+                    payload, failed = self.surface.call_tool(
+                        group, args, str(PLUGIN_ROOT.parent), None)
+                    self.assertTrue(failed, payload)
+                    self.assertEqual("mcp-bad-arguments", payload["code"], payload)
+                    self.assertIn(f"`{key}", payload["message"])
+                    run.assert_not_called()
+
+    def test_a_text_that_looks_like_json_stays_text(self):
+        for group, verb, key in (("git_write", "commit", "subject"),
+                                 ("git_write", "commit", "task"),
+                                 ("specs_write", "discover", "text"),
+                                 ("specs_write", "title", "title")):
+            for text in ('{"a": 1}', "[1]", "false", "0"):
+                with self.subTest(verb=verb, key=key, text=text), mock.patch.object(
+                        self.surface.inner, "call_tool",
+                        return_value=({"ok": True}, False)) as call:
+                    self.surface.call_tool(group, {"verb": verb, key: text}, "/x", None)
+                    self.assertEqual(text, call.call_args.args[1][key])
+
+    def test_a_members_after_sent_as_a_json_list_is_read_as_the_list(self):
+        members = [{"spec": "2", "after": '["a", "b"]'}]
+        self.assertEqual(["a", "b"], specs_mcp._members({"members": members})[0]["after"])
+        with self.assertRaises(specs_mcp.ToolArgs):
+            specs_mcp._members({"members": [{"spec": "2", "after": '["a"'}]})
+
+
 if __name__ == "__main__":
     unittest.main()
