@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30 and D4 of epic 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -191,8 +191,8 @@ pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown
 `decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
-line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (ready specs without
-`approved`, and blocked ones, the reason naming an unread line when there is one). `spec` carries
+line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
+lists, with its groups per person; §Effort on the screens). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
@@ -210,7 +210,7 @@ Board (opens on **Fila**, one list of the open specs in rank order, each with it
 groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
 inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
-Decidir; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
+Esperando; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
@@ -359,6 +359,42 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
 `cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+
+## Effort on the screens
+
+The portal computes no effort of its own (spec 2803): each number is what a verb answers, and the agent's
+minutes and the human attention are never added, on any screen. A side with nothing based reads "sem
+base", never zero. The words say what a number is: **medido** (the agent's measured time of a concluded
+spec), **registrado** (attention someone recorded; attention is never measured), **fixado** (with who and
+why) and **estimado** (the history's range, with its method, its sample and its warnings, shown verbatim).
+
+**Asked after the screen.** No screen read carries effort. The card and the totals are separate reads,
+each with its own loading, empty and failed states, so a first load is not slower:
+
+| Where | Panel read | Verb |
+| --- | --- | --- |
+| one spec | `tarefas/effort?id=` | `cq specs effort <id>` |
+| an epic | `tarefas/effort-epic?id=` | `cq specs status --epic <id> --effort` |
+| a milestone | `portfolio/effort-milestone?id=` | `cq specs milestones <id>` |
+| a project | `portfolio/effort-project?id=` | `cq specs projects <id>` |
+
+**Estimated against measured.** A concluded spec is compared with the range as it stood before the build,
+never with one recomputed knowing the result: `effort` answers `concluded: {measured, before, times}`,
+`before` being the history of what had finished before the day the spec was written (the backtest's
+`capture` cut). Where that was not enough, `before.p50` is null and the screen says there is no
+comparison. A value someone fixed is shown beside it and left out of the comparison: its date cannot show
+it preceded the result. An abandoned spec shows fixed values only.
+
+**Fixing a value.** `tarefas/effort` (write, action `assign`) runs `cq specs effort` with the bands and a
+reason. It is a person's write unless the server itself runs inside an agent (`store_loan.agent_run`): then it
+takes the verb's agent path whole — `via`/`by` as the CLI records an agent, the basis an agent's minutes need, and a
+refusal (`sp-effort-pinned`) over a value a person fixed, shown in the dialog. The dialog says so before the write,
+and nothing in a request chooses who wrote.
+
+**Esperando.** The `decide` view carries the groups of `cq specs waiting`: per person, with the attention
+their specs ask and how many have no basis; with no `specs.people`, one list with the same minutes. No view
+holds a history per person, and none ranks people: the minutes say what waits for someone, never what
+someone produced.
 
 ## The frame and the components
 

@@ -310,6 +310,27 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
             "backtest": test}
 
 
+def concluded(rows: list[dict], info: dict, events: list) -> dict:
+    """What a done spec is compared with: `{measured, before, times}`. `before` is the range as it
+    stood before the build, from what had finished before the day the spec was written (the
+    backtest's `capture` cut), so no number knows the result; `before.p50` is None where that was
+    not enough, and `times` (measured over that p50) is None with it or with no measure."""
+    got = _measured_minutes(info.get("frontmatter") or {})
+    minutes = None if got is None else max(1, round(got))
+    written = _day(info.get("date") or (info.get("frontmatter") or {}).get("date"))
+    day, _ = departure_of(info, events)
+    cut = min(filter(None, (written, day)), default=None) if written else None
+    before = None
+    if cut:
+        ends = [r["end"] for r in rows]
+        before = {"cut": "capture", "asOf": cut,
+                  **{k: v for k, v in estimate(rows[:bisect.bisect_left(ends, cut)], info).items()
+                     if k in ("p50", "p85", "method", "group", "samples", "warnings")}}
+    p50 = before and before["p50"]
+    return {"measured": minutes, "before": before,
+            "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
+
+
 def estimator(rows):
     """`info → estimate` over one history. `rows` may be a function: it is called, once, on the
     first spec asked about."""
