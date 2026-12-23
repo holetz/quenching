@@ -4,7 +4,7 @@ title: Subagent authoring
 description: When work becomes a subagent, the definition contract for .claude/agents/, and how the surface is inventoried
 resource: quenching/skills/quenching-components/references/agent-new.md, quenching/references/components-align/align.md, quenching/assets/bin/quenching/components/**
 tags: [automation, agents, delegation]
-timestamp: 2026-11-27
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: skill-front capability research (2026-07-27) — hookify/plugin-dev/agent-sdk-dev + official docs; instrument-and-extend-skill-front plan section 6; spec 2163 (2026-11-03); spec 656
@@ -196,7 +196,7 @@ Rules:
 - Every worker and the orchestrator forbid `git stash`, `checkout`, `switch` and `reset`, and end
   in a fixed return report. A worker result is accepted only on a `spec-verifier` PASS.
 - **The fixed report carries the gate's exit in a field of its own.** A worker states
-  `GATE: pass | fail | not-run — <command>` and `GATE_EXIT: <code | not-run>` as two lines, in
+  `GATE: pass | fail | not-run — <command>` (or `ci <sha> <conclusion>`, [task-execution.md](../workflows/task-execution.md) §The closing gate may be the PR's CI) and `GATE_EXIT: <code | not-run>` as two lines, in
   every STATE; the verifier reads the code as a claim and never parses a number out of prose. A
   gate that did not run says `not-run` — an omitted line is read as inconclusive, never as a pass: `not-run` is inconclusive too, neither approves the gate nor fails the worker's acceptance, because CI certifies the gate at the merge.
 - **A task that writes no repository file is accepted without a commit.** `files: (operational)`

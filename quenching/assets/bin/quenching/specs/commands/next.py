@@ -565,7 +565,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                     f"\n  [{i['status']}] {i['label']} spec {i['spec']}" for i in remaining))
                 return 0
             if epic:
-                message = ("epic — every member is done; a person closes it" if derived["items"]
+                message = ("epic — every member is done; the autopilot closes it" if derived["items"]
                            else "epic — no member yet; add one with `cq specs link add`")
                 obj = {"ok": True, "action": "blocked", "members": [], **base,
                        "message": message}
