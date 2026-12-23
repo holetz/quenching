@@ -82,6 +82,15 @@ spec for the same defect.
 For `abandoned`, the sweep is about how the flow carried a spec nobody built; most abandonments
 teach nothing, and that is the correct result.
 
+## Tell the PO
+
+`done` and `abandoned`, once: what was left out and what is now possible, where the person can act on
+it, after their replies in `status` `notes`, when present:
+
+```text
+components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work", "§Writing a note"])
+```
+
 ## Closing the step
 
 Each declined candidate gets one `specs_write(verb="discover", text="declined: <candidate> —
