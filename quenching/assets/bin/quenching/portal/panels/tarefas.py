@@ -15,6 +15,7 @@ import re
 from datetime import date, timedelta
 from functools import partial
 from typing import Any, Mapping
+from urllib.parse import quote
 
 from quenching.common.dates import today
 from quenching.common.lent import borrow
@@ -58,6 +59,59 @@ def _version(rows: list[dict]) -> str:
     """A short hash of the open specs' `(id, rank)` pairs: what a rank write must still find."""
     pairs = sorted((str(r["id"]), r["rank"] if r.get("rank") is not None else -1) for r in rows)
     return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
+
+
+def _wait(item: Mapping[str, Any]) -> dict:
+    """One entry of `waiting` in the words of the portal."""
+    kind = "approval" if item["kind"] == "approval" else "decision"
+    target = {k: str(item[k]) for k in ("spec", "milestone", "project") if item.get(k) is not None}
+    if item.get("note"):
+        asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
+        reason = f"{asked}: {item['reason']}"
+        target["note"] = str(item["note"])
+    elif item["kind"] == "approval":
+        reason = "pronta e sem aprovação"
+    elif item.get("malformed"):
+        line = item["malformed"]
+        reason = f"linha {line['line']} não é lida como tarefa: {line['text']}"
+    else:
+        reason = "bloqueada, espera uma decisão"
+    ident = target.get("note") or target.get("spec") or target.get("milestone") or target.get("project")
+    return {**target, "id": f"{kind}-{ident}", "title": item["title"], "kind": kind,
+            "since": str(item.get("since") or ""), "reason": reason}
+
+
+def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
+    """The waits of an epic, one per spec, as `waiting` counts them, each with its `label` and its
+    `notes` (where a reply route attaches). A concluded spec keeps only an open question."""
+    held: dict[str, list[dict]] = {}
+    for wait in waits:
+        if wait.get("note") or wait["spec"] not in concluded:
+            held.setdefault(wait["spec"], []).append(wait)
+    out = []
+    for spec, mine in held.items():
+        notes = [{"note": w["note"], "reason": w["reason"]} for w in mine if w.get("note")]
+        # An approval or a block says more than a question; a question alone is not a block.
+        first = min(mine, key=lambda w: bool(w.get("note")))
+        kind = "question" if first.get("note") else first["kind"]
+        asked = f"{len(notes)} pergunta{'s' if len(notes) > 1 else ''}" if notes else ""
+        state = {"approval": "para aprovar", "decision": "bloqueada"}.get(kind, "")
+        reason = first["reason"]
+        if len(notes) > 1:
+            reason = f"{asked} sem resposta" if kind == "question" else f"{reason} · {asked} sem resposta"
+        out.append({"spec": spec, "id": f"spec-{spec}", "title": first["title"], "kind": kind,
+                    "since": mine[0]["since"], "reason": reason, "questions": len(notes),
+                    "label": " · ".join(x for x in (state, asked) if x), "notes": notes})
+    return out
+
+
+def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
+    """`(label, href)` of what a wait sits on."""
+    if wait.get("spec"):
+        return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+    if wait.get("milestone"):
+        return f"marco {wait['milestone']}", f"#/portfolio/marcos/{quote(wait['milestone'])}"
+    return f"projeto {wait['project']}", f"#/portfolio/projeto/{quote(wait['project'])}"
 
 
 def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -167,7 +221,9 @@ def _ahead(moved: list, anchor: list) -> str:
         return "a ordem dos marcos" if {moved[0], anchor[0]} == {2, 3} else "a classe de serviço"
     if due:
         return "o prazo"
-    return "a ordem dos marcos" if milestone else "o WSJF"
+    if milestone:
+        return "a ordem dos marcos"
+    return "o tempo de agente" if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else "o WSJF"
 
 
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
@@ -298,18 +354,15 @@ class Tarefas(Panel):
                          "records": records, "lane": lane(derived, records)})
         return rows
 
-    def _waiting(self, ctx: PortalContext, rows: list[dict] | None = None) -> list[dict]:
-        found = []
-        for s in self._open(ctx) if rows is None else rows:
-            if s["stage"] == "ready" and "approved" not in s["records"] and not s["is_epic"]:
-                found.append({"spec": s["id"], "title": s["title"], "kind": "approval", "since": str(s.get("date") or ""),
-                              "reason": "pronta e sem aprovação"})
-            elif s["stage"] == "blocked":
-                found.append({"spec": s["id"], "title": s["title"], "kind": "decision", "since": str(s.get("date") or ""),
-                              "reason": (f"linha {s['malformed'][0]['line']} não é lida como tarefa: "
-                                         f"{s['malformed'][0]['text']}") if s["malformed"]
-                              else "bloqueada, espera uma decisão"})
-        return found
+    def _waiting(self, ctx: PortalContext) -> list[dict]:
+        """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
+        rule is the verb's; a screen about some specs picks theirs out."""
+        found: dict[tuple, dict] = {}
+        for group in self._verb(ctx, "waiting")["groups"]:
+            for item in group["items"]:
+                wait = _wait(item)
+                found.setdefault((item["kind"], wait["id"]), wait)
+        return sorted(found.values(), key=lambda w: (w["since"], w["id"]))
 
     def _composites(self, ctx: PortalContext) -> dict[str, list[dict]] | None:
         """Member id -> the composites that list it, each with its level (`schedule --all`). `None`
@@ -330,7 +383,7 @@ class Tarefas(Panel):
     # ── summary and inbox ────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
         rows = self._open(ctx)
-        waiting = self._waiting(ctx, rows)
+        waiting = self._waiting(ctx)
         specs = [s for s in rows if not s["is_epic"]]
         return Summary("attention" if waiting else "ok", len(waiting),
                        f"{len(specs)} abertas · {len(waiting)} esperando decisão", self.source,
@@ -340,11 +393,10 @@ class Tarefas(Panel):
         """The home screen's numbers of this front."""
         lanes = {name: sum(1 for s in specs if s["lane"] == name) for name, _ in LANES}
         blocked = sum(1 for s in specs if s["stage"] == "blocked")
-        mine = [w for w in waiting if w["spec"] in {s["id"] for s in specs}]
         found = [
-            Metric("Specs", str(len(mine)), "decisão sua" if len(mine) == 1 else "decisões suas",
+            Metric("Specs", str(len(waiting)), "decisão sua" if len(waiting) == 1 else "decisões suas",
                    f"{lanes['build']} em execução · {blocked} {'bloqueada' if blocked == 1 else 'bloqueadas'}", f"{CQ} rank", "#/tarefas/board",
-                   waits=bool(mine)),
+                   waits=bool(waiting)),
             Metric("Specs abertas", str(len(specs)), "",
                    f"{lanes['triage']} em triagem · {lanes['design']} em desenho · {lanes['review']} em revisão",
                    f"{CQ} list", "#/tarefas/board",
@@ -408,8 +460,8 @@ class Tarefas(Panel):
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         return [
-            InboxItem(self.id, f"{w['kind']}-{w['spec']}", w["title"], text=f"#{w['spec']} · {w['reason']}",
-                      href=f"#/tarefas/spec:{w['spec']}", since=w["since"], kind=w["kind"],
+            InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
+                      href=_where(w)[1], since=w["since"], kind=w["kind"],
                       action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
                       if w["kind"] == "approval" else {})
             for w in self._waiting(ctx)
@@ -465,7 +517,7 @@ class Tarefas(Panel):
         labels = marcos.type_names(config)
         people, team_of = marcos.people_names(config), marcos.team_names(config)
         titles = {s["id"]: str(s.get("title") or "") for s in everything}
-        waits = {w["spec"] for w in self._waiting(ctx, everything)}
+        waits = {w.get("spec") for w in self._waiting(ctx)}
         cards = [self._card(s, waiting_on, epics, waits, composites, labels) for s in ordered]
         names = {m["id"]: m["name"] for m in milestones.list}
         for card, row in zip(cards, ordered):
@@ -573,7 +625,9 @@ class Tarefas(Panel):
         rows = self._open(ctx)
         ranks = [r["id"] for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0))]
         epics = membership(compositions(partial(self._verb, ctx), rows), rows)
-        waiting = next((w for w in self._waiting(ctx, rows) if w["spec"] == str(status["id"])), None)
+        # An approval or a block says more than a note on the same spec.
+        mine = [w for w in self._waiting(ctx) if w.get("spec") == str(status["id"])]
+        waiting = min(mine, key=lambda w: bool(w.get("note")), default=None)
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
         composites = self._composites(ctx)
@@ -703,7 +757,9 @@ class Tarefas(Panel):
             for i in comp.get("items") or ()
         ]
         rows = {r["id"]: r for r in self._open(ctx)}
-        waits = [w for w in self._waiting(ctx, list(rows.values())) if w["spec"] in {m["spec"] for m in members}]
+        own = {m["spec"] for m in members}
+        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
+                         {m["spec"] for m in members if m["done"]})
         for m in members:
             row = rows.get(m["spec"]) or {}
             m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
@@ -887,7 +943,8 @@ class Tarefas(Panel):
 
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows."""
-        items = [{**w, "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"]}
+        items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
+                  "actions": ["approve", "note"] if w["kind"] == "approval" else ["note"] if w.get("spec") else []}
                  for w in self._waiting(ctx)]
         return {"items": items, "cli": f"{CQ} rank --json", **self._rights(ctx)}
 
