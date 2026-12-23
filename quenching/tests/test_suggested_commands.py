@@ -289,6 +289,7 @@ _WHY = {
         ],
         'git/release.py': [
          'git could not read the tags of {args.remote}',
+         'git could not read {args.remote}: {_shown(err.strip())}',
         ],
         'git/release_status.py': [
          'git could not read the refs of {remote}: {err.strip()}',

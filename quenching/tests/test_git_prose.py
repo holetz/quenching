@@ -422,7 +422,7 @@ class PullRequestPayload(unittest.TestCase):
             "git log",
             "git reflog show <branch>",
             "git_external(verb=\"push\", branch=<branch>",
-            "git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha>",
+            "lease=<expected-remote-sha>",
             "refs/heads/<branch>:refs/heads/<branch>",
             "askuserquestion",
             "/quenching-git pr-create",

@@ -1557,6 +1557,8 @@ class Deploy(unittest.TestCase):
         every = "deny-claude-coauthor warn-git-add-all guard-shell"
         pull, deny, guard = "deny-claude-coauthor guard-shell", "deny-claude-coauthor", "guard-shell"
         self.assertEqual({"Bash(git *)": every, "PowerShell(git *)": every,
+                          "Bash(*git *push*)": guard, "Bash(*git *branch*)": guard,
+                          "PowerShell(*git *push*)": guard, "PowerShell(*git *branch*)": guard,
                           "Bash(gh pr *)": pull, "PowerShell(gh pr *)": pull,
                           "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
@@ -1600,8 +1602,8 @@ class Deploy(unittest.TestCase):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
         # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
-        # the 2 `az repos pr` rules of guard-shell and one editing handler
-        self.assertEqual(15, len(self.hook_commands()))
+        # the 2 `az repos pr` rules and the 4 wrapped push and branch rules of guard-shell, one editing handler
+        self.assertEqual(19, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(7, len(self.hook_commands()))

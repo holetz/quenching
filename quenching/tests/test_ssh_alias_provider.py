@@ -478,7 +478,7 @@ class MachineDefault(AliasCase):
                 self.origin(AZ_ALIAS, **config)
                 if config["backend"] == "git":
                     self.assertEqual(self.cq("specs", "new", "Uma spec")[0], 0)
-                    self.assertEqual(self.cq("git", "push", "--branch", "main")[0], 0)
+                    self.git("push", "-q", "origin", "main")
                     code, got = self.cq("specs", "title", "--spec", "5", "Outro nome")
                     self.assertEqual(code, 0, got)
                 self.git("branch", "-f", "x", "main")
