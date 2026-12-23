@@ -141,6 +141,41 @@ class TheCall(unittest.TestCase):
             self.assertEqual("mcp-unknown-verb", payload["code"])
             self.assertIn("state", payload["verbs"])
 
+    def test_a_read_alias_runs_the_canonical_read_and_is_not_published(self):
+        from quenching.specs import mcp as specs_mcp
+        answer = (0, {"ok": True}, "")
+        for verb, args, argv, call in (
+                ("read", {"spec": 1}, ["show", "1"], 'verb="show", spec=1'),
+                ("read", {"spec": 1, "heading": "Design"}, ["section", "1", "Design"],
+                 'verb="section", spec=1, headings=["Design"]'),
+                ("section_read", {"spec": 1, "name": "Design"}, ["section", "1", "Design"],
+                 'verb="section", spec=1, headings=["Design"]'),
+                ("get", {"spec": 1, "section": "Design"}, ["section", "1", "Design"],
+                 'verb="section", spec=1, headings=["Design"]')):
+            with mock.patch.object(specs_mcp, "run_core", return_value=answer) as core:
+                payload, failed = self.surface.call_tool(
+                    "specs_read", {"verb": verb, **args}, "/x", None)
+            self.assertFalse(failed, payload)
+            self.assertEqual(argv, core.call_args.args[0], verb)
+            self.assertEqual(f"specs_read({call})", payload["canonicalCall"])
+        published = next(t for t in self.surface.list_tools() if t["name"] == "specs_read")
+        verbs = published["inputSchema"]["properties"]["verb"]["enum"]
+        self.assertFalse({"read", "get", "section_read"} & set(verbs))
+
+    def test_a_write_group_reads_no_alias(self):
+        for group in ("specs_write", "specs_external", "git_read"):
+            payload, failed = self.surface.call_tool(
+                group, {"verb": "read", "spec": 1}, "/x", None)
+            self.assertEqual((True, "mcp-unknown-verb"), (failed, payload["code"]), group)
+
+    def test_a_verb_close_to_a_real_one_suggests_that_call(self):
+        payload, failed = self.surface.call_tool(
+            "specs_read", {"verb": "sectoin", "spec": 1}, "/x", None)
+        self.assertEqual((True, "mcp-unknown-verb"), (failed, payload["code"]))
+        self.assertEqual('specs_read(verb="section", spec=1)', payload["call"])
+        payload, _ = self.surface.call_tool("specs_read", {"verb": "zzzz"}, "/x", None)
+        self.assertNotIn("call", payload)
+
     def test_a_bad_argument_comes_back_with_the_verbs_schema(self):
         payload, failed = self.surface.call_tool(
             "git_read", {"verb": "state", "nope": 1}, "/x", None)

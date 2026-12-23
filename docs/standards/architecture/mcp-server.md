@@ -97,8 +97,16 @@ descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`
 `epic_progress`, before validation. The
 published schema does not carry them, so the list and the prose teach one name; both names with
 different values are refused. `add` and `remove` accept an integer id, `history_log` without `revs`
-reads `HEAD` (`catalog.DEFAULTS`), and `specs_show` asked for a section refuses with the
-`specs_read(verb="section", …)` call ready.
+reads `HEAD` (`catalog.DEFAULTS`).
+
+**A read with one meaning answers directly.** On `specs_read`, `show` asked for a section
+(`section`, `sections`, `heading`, `headings`, `name` or `moment`), and the unpublished verbs
+`section_read`, `read` and `get` with one, run `section`; `read` without one runs `show`; `section`
+reads `name`, `section` and `sections` as `headings`. The argument names are in `SYNONYMS`, the
+verbs in `READ_VERBS` beside it. The answer is the canonical read's plus `canonicalCall`. Differing
+headings, headings with `moment`, and a section with `tasks` or `full` are refused with the call
+ready, as are `section_read` and `get` without a section. Only reads have aliases. An unknown verb
+close to one of the group's gets that call suggested in `mcp-unknown-verb`.
 
 A group's annotations
 aggregate its verbs: `readOnlyHint` and `idempotentHint` only when every verb has them,
