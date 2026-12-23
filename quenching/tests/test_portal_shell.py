@@ -101,6 +101,11 @@ class Page(unittest.TestCase):
         self.assertIn('return GROUPS.some(([id]) => id === found) ? found : "fila";', board)
         self.assertIn('const GROUP_KEY = "portal-board-group";', board)
 
+    def test_a_scroll_box_contains_the_hidden_labels_of_its_cells(self):
+        """A `.sr-only` is absolute: with no positioned scroll box it widens the whole page on a narrow screen."""
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn("position: relative", re.search(r"^\.scroll-x \{([^}]*)\}", sheet, re.M).group(1))
+
     def test_a_measure_reaches_the_page_as_a_style_object_never_as_a_style_string(self):
         texts = {p.name: p.read_text("utf-8") for p in OWN_JS}
         for name, text in texts.items():
