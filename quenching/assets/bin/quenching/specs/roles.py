@@ -7,7 +7,8 @@ own routes. The actor is `resolve_actor`'s.
 
 The policy degrades to allow: with no person in the directory nothing is checked and nothing is
 added to a payload; an actor who is unknown, ambiguous or holds no role writes with a warning; an
-agent run (`is_agent_run`) out of role writes with a warning unless `agents` is `enforce`.
+agent run (`is_agent_run`) out of role writes with a warning unless `agents` is `enforce`. A run
+only an MCP tool call marks as an agent's gets that warning where `agents: allow` is declared.
 `--as-role <role> --reason <text>` overrides a refusal, and the feed keeps the role and the reason.
 
 Stdlib only; the config and the actor are imported where a guarded write needs them."""
@@ -85,6 +86,8 @@ def read_role_policy(values: dict) -> tuple[dict, list[dict]]:
             continue
         if raw[key] in allowed:
             policy[key] = raw[key]
+            if raw[key] == "allow":
+                policy["agentsDeclared"] = True
         else:
             issues.append(_issue(f"`rolePolicy.{key}` must be one of {', '.join(allowed)}; the "
                                  f"default {policy[key]} applies", field=key))
@@ -152,6 +155,13 @@ def action_of(cmd: str | None, args) -> str | None:
 
 
 def is_agent_run(env=None) -> bool:
+    """The one answer to "is this call an agent's?", for every authorship stamp and for the role
+    check: an MCP tool call is, whatever the server's environment says; else `env_agent`."""
+    from quenching.mcp import server
+    return server.in_tool_call() or env_agent(env)
+
+
+def env_agent(env=None) -> bool:
     """`QUENCHING_AGENT` true or false decides; without it, any of `AGENT_ENVS` set is an agent."""
     env = os.environ if env is None else env
     declared = str(env.get(AGENT_ENV) or "").strip().lower()
@@ -187,8 +197,14 @@ def check_override(role, reason, action: str, policy: dict) -> dict | None:
     return None
 
 
+def _lenient(policy: dict, agent: bool) -> bool:
+    """Whether an agent run is one the policy may let write out of role: the environment says so,
+    or the repository declares `agents: allow`. The default never widens to a tool call alone."""
+    return env_agent() or (agent and bool(policy.get("agentsDeclared")))
+
+
 def decide(action: str, policy: dict, people: list, found: dict, *, agent: bool,
-           override: dict | None = None) -> dict:
+           override: dict | None = None, lenient: bool | None = None) -> dict:
     """`{decision: allow|refuse, why, action, actor, actorRoles, allowed, agent}` — pure. `why`
     is None for a silent allow (in role, or no directory) and names the warning otherwise:
     `override`, `ambiguous-actor`, `unknown-actor`, `no-roles`, `agent`, `warn`."""
@@ -209,7 +225,7 @@ def decide(action: str, policy: dict, people: list, found: dict, *, agent: bool,
         return {**out, "why": "no-roles"}
     if set(roles) & set(allowed):
         return out
-    if agent and policy["agents"] == "allow":
+    if (agent if lenient is None else lenient) and policy["agents"] == "allow":
         return {**out, "why": "agent"}
     if policy["mode"] == "warn":
         return {**out, "why": "warn"}
@@ -251,8 +267,12 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if people:
         from quenching.specs.directory import resolve_actor
         found = resolve_actor(root, cfg)
-    verdict = decide(action, policy, people, found,
-                     agent=is_agent_run() if agent is None else agent, override=override)
+    lenient = None
+    if agent is None:
+        agent = is_agent_run()
+        lenient = _lenient(policy, agent)
+    verdict = decide(action, policy, people, found, agent=agent, override=override,
+                     lenient=lenient)
     if verdict["decision"] == "refuse":
         return None, refusal_of(verdict)
     return (verdict if verdict["why"] else None), None
@@ -293,7 +313,8 @@ def role_report(root: str, action: str | None = None, cfg: dict | None = None) -
         if policy["mode"] == "off":
             verdict = {"decision": "allow", "why": "off"}
         else:
-            verdict = decide(name, policy, people, found, agent=agent)
+            verdict = decide(name, policy, people, found, agent=agent,
+                             lenient=_lenient(policy, agent))
         rows.append({"action": name, "roles": list(policy["actions"].get(name, [])),
                      "verbs": list(COVERS[name]), "allowed": verdict["decision"] == "allow",
                      "why": verdict["why"]})

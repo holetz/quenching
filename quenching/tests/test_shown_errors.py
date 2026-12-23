@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import random
-import time
 import unittest
 from unittest import mock
 
@@ -16,6 +15,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from _timing import assert_linear
 from quenching.common import leak
 from quenching.common import remote as remotes
 from quenching.common.leak import normalize_paths, shown_error
@@ -181,14 +181,6 @@ class BareTokens(unittest.TestCase):
         self.assertEqual('password: "***"', shown_error('password: "two words"'))
 
     def test_the_time_of_the_mask_grows_with_the_length_not_its_square(self):
-        def took(text):
-            best = float("inf")
-            for _ in range(3):
-                start = time.perf_counter()
-                shown_error(text)
-                best = min(best, time.perf_counter() - start)
-            return best
-
         for head, unit in (("the pat", " "), ("token", " "), ("token", "\t"), ("authorization", " "),
                            ("authorization:", " "), ("password=", " "), ("", "a"), ("", "1"), ("", ":"),
                            ("", "a_"), ("", "ghp_-"), ("", "password="), ("https://", "a"),
@@ -197,9 +189,8 @@ class BareTokens(unittest.TestCase):
                            ("", "password: 'x "), ("password=\"", "\\"), ("", "password=\" "), ("", "authorization:"),
                            ("@ ", "'a:"), ("@ ", '"a:'), ("@ ", "(a:"), ("@ ", "a://:"), ("@ ", "a://a:/")):
             with self.subTest(head=head, unit=unit):
-                short, long = (took(head + unit * (size // len(unit))) for size in (4000, 32000))
-                # 8 times the text: a linear pass takes about 8 times as long, a quadratic one 64.
-                self.assertLess(long, max(24 * short, 0.05))
+                assert_linear(self, shown_error,
+                              lambda size: head + unit * (size // len(unit)), 4000)
 
     def test_the_local_origin_of_a_failed_repo_view_is_shortened(self):
         home = "/home/quenching-fixture"

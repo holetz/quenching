@@ -40,7 +40,7 @@ from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 from quenching.common.version import VERSION
-from quenching.mcp import server
+from quenching.mcp import server, shorten
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
                                   PROTOCOL_VERSIONS, ResourceError, Session, ToolArgs)
 from quenching.specs.contract import CONTRACTS
@@ -1172,6 +1172,10 @@ def call_tool(name: str, args: dict, root: str,
             payload = _paged(payload, page_key, args)
         except ToolArgs as exc:
             return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
+    if name == "specs_section":
+        payload = shorten.one_section(payload)
+    elif name == "specs_show":
+        payload = shorten.document(payload, args.get("root"))
     return _guard(payload), code > 1
 
 

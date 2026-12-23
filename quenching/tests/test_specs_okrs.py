@@ -722,6 +722,59 @@ class Link(VerbFixture):
         self.assertEqual(0, self.cli("okr-set", "o1", "--kr",
                                      json.dumps({"id": "tempo", "unit": "h/mês"}))[0])
 
+    def test_a_unit_changed_under_contributions_goes_back_to_theirs_and_nowhere_else(self):
+        self.link(*self.VALUE, "--why", "w")
+        self.link("--why", "w", spec=self.new_spec())          # pending: it has no unit
+        # What a clone of an older version could do: change the unit with no lock.
+        backend = GitBackend(self.path)
+
+        def change(current, specs):
+            results = okrs.apply_result(current["keyResults"], {"id": "tempo", "unit": "h/mês"})
+            return {**current, "keyResults": results}, None
+
+        backend.update_element("okr", "o1", change)
+        self.assertIsNone(self.result()["measured"])
+        tip = self.remote_tip()
+        for patch in ({"unit": "dias"},
+                      {"unit": "min/mês", "kind": "participation", "direction": None,
+                       "how": None, "combine": None, "baseline": None}):
+            code, said = self.cli("okr-set", "o1", "--kr", json.dumps({"id": "tempo", **patch}))
+            self.assertEqual((2, "sp-okr-locked"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        code, said = self.cli("okr-set", "o1", "--kr",
+                              json.dumps({"id": "tempo", "unit": "min/mês"}))
+        self.assertEqual(0, code, said)
+        self.assertEqual(30, self.result()["measured"])
+
+    def test_contributions_in_two_units_leave_the_unit_locked(self):
+        self.link(*self.VALUE, "--why", "w")
+        other = self.new_spec()
+        backend = GitBackend(self.path)
+
+        def move(unit):
+            def change(current, specs):
+                results = okrs.apply_result(current["keyResults"], {"id": "tempo", "unit": unit})
+                return {**current, "keyResults": results}, None
+            backend.update_element("okr", "o1", change)
+            git_mod._STORES.clear()
+            backends_mod._BACKEND_CACHE.clear()
+
+        move("h/mês")
+        self.link(*self.VALUE, "--unit", "h/mês", "--why", "w", spec=other)
+        code, said = self.cli("okr-set", "o1", "--kr",
+                              json.dumps({"id": "tempo", "unit": "min/mês"}))
+        self.assertEqual((2, "sp-okr-locked"), (code, said["code"]), said)
+
+    def test_the_reason_of_a_change_takes_a_version_and_a_package_but_no_e_mail(self):
+        code, said = self.cli("okr-set", "o1", "--name", "n", "--why",
+                              "sobe para react@18.x e @scope/pkg")
+        self.assertEqual(0, code, said)
+        tip = self.remote_tip()
+        code, said = self.cli("okr-set", "o1", "--name", "m", "--why", "pedido de ana@exemplo.test")
+        self.assertEqual((2, "sp-bad-scalar"), (code, said.get("code")), said)
+        self.assertNotIn("ana@", json.dumps(said))
+        self.assertEqual(tip, self.remote_tip())
+
     def test_the_documented_call_concludes_what_was_planned(self):
         for kr, concluded in (("adesao", "linked"), ("tempo", "pending")):
             self.link("--status", "planned", "--why", "previsto", kr=kr)
