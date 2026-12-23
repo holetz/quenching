@@ -9,7 +9,6 @@ and `milestone-order` writes which milestone comes before which."""
 from __future__ import annotations
 
 import json
-import re
 
 from quenching.specs import activity
 from quenching.specs.areas import spec_scope
@@ -28,7 +27,7 @@ from quenching.specs.milestone_scope import ScopeIndex, load_scope, read_infos
 from quenching.specs.parse.tasks import malformed_field, spec_progress
 from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
-from quenching.specs.parse.fields import (scalar_break, set_frontmatter_key,
+from quenching.specs.parse.fields import (has_email, scalar_break, set_frontmatter_key,
                                           strip_frontmatter_keys)
 
 
@@ -248,7 +247,6 @@ def cmd_milestones(args, root: str, out: Emitter) -> int:
 
 
 _SET_FLAGS = ("name", "due", "owner", "done_when", "delivered", "motive", "text")
-_EMAIL = r"[^\s@<>]+@[^\s@<>]+\."
 
 
 def cmd_milestone_set(args, root: str, out: Emitter) -> int:
@@ -300,7 +298,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
             continue
         value = given[key].strip()
         prose = key in ("motive", "text")
-        if (not prose and scalar_break(value)) or re.search(_EMAIL, value):
+        if (not prose and scalar_break(value)) or has_email(value):
             return _refuse(args, out, "sp-bad-scalar", f"`--{key}` takes "
                            + ("text" if prose else "one line") + " with no e-mail")
         if value and key in ("due", "delivered") and not _day(value):
@@ -314,7 +312,7 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
                                f"`{value}` is no person of `specs.people`", given=value)
             value = person
         changes[key] = value or None
-    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+    if why and (scalar_break(why) or has_email(why)):
         return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
     backend, err = open_backend(root)
     if err:
@@ -470,7 +468,7 @@ def cmd_milestone_order(args, root: str, out: Emitter) -> int:
     if scalar_break(args.ids) or not wanted:
         return _refuse(args, out, "sp-bad-scalar", "`milestone-order` takes milestone ids on one "
                                                    "line, the first one first")
-    if why and (scalar_break(why) or re.search(_EMAIL, why)):
+    if why and (scalar_break(why) or has_email(why)):
         return _refuse(args, out, "sp-bad-scalar", "`--why` takes one line with no e-mail")
     backend, err = open_backend(root)
     if err:

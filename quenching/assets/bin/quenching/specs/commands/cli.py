@@ -49,8 +49,10 @@ def _bounded(low: int, high: int):
 
 
 def _digits(value: str) -> int:
-    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000."""
-    if not (value.isascii() and value.isdigit()):
+    """An argparse reader for `int` that takes digits alone, so `5_000` is not read as 5000. A
+    leading `-` passes: the verb refuses a negative value with its own code."""
+    digits = value.removeprefix("-")
+    if not (digits.isascii() and digits.isdigit()):
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number written in digits")
     return int(value)
 
@@ -542,7 +544,7 @@ def _add_record_promote_task(sub) -> None:
     sp.add_argument("--block", help="mark TASK blocked (requires --reason)")
     sp.add_argument("--descope", help="close TASK as deliberately out of scope (requires --reason)")
     sp.add_argument("--reason", help="why the task is blocked, reopened or descoped — written "
-                                      "into the spec")
+                                      "into the spec, so with no e-mail")
     sp.add_argument("--replaced-by", dest="replaced_by",
                     help="with --descope: the task that delivers the work instead — writes "
                          "`(dropped → <id>)` so the verifier owes the descoped task no sha")
@@ -704,7 +706,7 @@ def _add_inspection(sub) -> None:
 
     sp = add_json(sub.add_parser("discover", help="append a line to ## Discoveries"))
     sp.add_argument("spec")
-    sp.add_argument("text")
+    sp.add_argument("text", help="one line with no e-mail")
 
     sp = add_json(sub.add_parser("validate", help="the canonical set, the gates, the sp-* codes"))
     add_spec(sp, False, "one spec ID (default: the open specs)")

@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import json
 import math
-import re
 
 from quenching.specs.elements import shadowed, unite, valid_id
 from quenching.specs.iterations import _day
+from quenching.specs.parse.fields import has_email
 
 STATES = ("active", "closed")
 KINDS = ("measure", "participation")
@@ -33,7 +33,6 @@ MEASURE_ONLY = ("unit", "direction", "baseline", "combine", "how")
 NEEDED = {"measure": ("name", "when", "unit", "direction", "combine"),
           "participation": ("name", "when")}
 MAX_UNIT = 40
-_EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.")
 ARTIFACT = "okr.json"                    # of one spec, under `specs/artifacts/<id>/`
 STATUSES = ("planned", "linked", "pending", "valued")
 BASES = ("measured", "estimated")
@@ -82,10 +81,6 @@ def _text_problem(key: str, value) -> str | None:
     if not writable(value):
         return f"`{key}` holds a lone surrogate, which is no text"
     return f"`{key}` takes no e-mail" if has_email(value) else None
-
-
-def has_email(value) -> bool:
-    return isinstance(value, str) and bool(_EMAIL.search(value))
 
 
 def apply_result(results, patch: dict) -> list[dict]:

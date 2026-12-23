@@ -160,6 +160,16 @@ class Seals(MarcosCase):
         self.assertIn(self.loose, self.panel.gantt(self.ctx, {})["items"])
 
 
+class Ids(unittest.TestCase):
+    def test_the_portal_accepts_every_milestone_id_the_cli_accepts(self):
+        for ident in ("Q3-2026", "a" * 61, "V1.0_x"):
+            with self.subTest(ident):
+                self.assertEqual(ident, marcos.milestone_id(ident))
+        for ident in ("-x", "a b", "a" * 116, ""):
+            with self.subTest(ident), self.assertRaises(pm.Refused):
+                marcos.milestone_id(ident)
+
+
 class EpicScreen(MarcosCase):
     def test_the_epic_names_its_teams_and_each_feature_its_criteria_and_dependencies(self):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
