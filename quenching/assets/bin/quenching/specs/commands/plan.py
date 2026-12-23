@@ -153,8 +153,12 @@ def _rows(root: str, ident: str, cfg: dict, out: Emitter, as_json: bool):
     totals = {"total": len(stories), "done": len(stories) - len(missing),
               "remaining": len(missing), "blocked": sum(1 for r in missing if r["blocked"])}
     keys = ("id", "title", "stage", "via", "because", "otherMilestones", "blocked")
+    held = index.impediments(ident)
     return {"count": len(rows), "specs": rows, "totals": totals,
             "missing": [{k: r[k] for k in keys} for r in missing],
+            "impediments": [{**{k: r[k] for k in keys}, "why": held[str(r["id"])][0],
+                             "waiting": held[str(r["id"])][1]}
+                            for r in missing if str(r["id"]) in held],
             "unresolved": sorted(index.unresolved.get(ident, set()))}, None
 
 
@@ -196,6 +200,10 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
                   + (f" · also {', '.join(r['otherMilestones'])}" if r["otherMilestones"] else "")
                   + (f" · {len(r['malformedTasks'])} malformed (sp-task-malformed)"
                      if r.get("malformedTasks") else ""))
+        for r in view["impediments"]:
+            print(f"  impeded by {r['id']} ({r['why']}"
+                  + (f", awaited by {', '.join(r['waiting'])}" if r["waiting"] else "") + ")"
+                  + (f" · also {', '.join(r['otherMilestones'])}" if r["otherMilestones"] else ""))
         if view["unresolved"]:
             print(f"  not in the store: {', '.join(view['unresolved'])}")
         if not view["specs"]:
@@ -219,7 +227,7 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
 
 def _line(field: str, item: dict) -> str:
     return (f"{item['id']}  team: {item.get('team') or '—'}  due: {item.get('due') or '—'}  "
-            f"[{item['state']}]")
+            f"[{item['state']}]" + (f"  order: {item['order']}" if item.get("order") else ""))
 
 
 def cmd_milestones(args, root: str, out: Emitter) -> int:

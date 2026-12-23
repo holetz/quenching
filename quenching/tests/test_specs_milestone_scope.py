@@ -171,6 +171,16 @@ class TheVerbs(Store):
                          (rows[2]["via"], rows[2]["because"], rows[2]["otherMilestones"]))
         self.assertEqual(["far"], rows[1]["otherMilestones"])
 
+    def test_what_impedes_it_is_listed_even_from_another_milestone(self):
+        self.write(6, "## Problem", "## Tasks\n\n- [!] 1.1 x\n\n## Problem")
+        view = run_verb(plan_mod.cmd_milestones, self.root, milestone="near",
+                        contract="management/v1")
+        self.assertEqual([], contract.validate(view, "milestoneDetail"))
+        rows = {r["id"]: (r["why"], r["waiting"], r["otherMilestones"])
+                for r in view["impediments"]}
+        self.assertEqual({2: ("dependency", ["1"], ["far"]), 6: ("blocked", ["1"], ["far"])},
+                         rows)
+
     def test_a_delivered_milestone_stops_charging(self):
         config = pathlib.Path(self.root) / ".agents" / "quenching.json"
         config.write_text(json.dumps({"specs": {"milestones": [
