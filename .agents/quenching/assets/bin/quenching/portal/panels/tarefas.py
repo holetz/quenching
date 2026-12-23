@@ -22,7 +22,7 @@ from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                              partial as unfinished)
+                                             abandoned, delivered, partial as unfinished)
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -72,11 +72,6 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
 
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "spec"
-
-
-def _delivered(row: Mapping[str, Any]) -> bool:
-    """Archived as `done` (or with no `outcome`) right now: an abandoned spec is no delivery."""
-    return row.get("phase") == "archive" and row.get("outcome") in (None, "done")
 
 
 def _bullets(body: str) -> list[str]:
@@ -343,7 +338,7 @@ class Tarefas(Panel):
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
-            if spec_id in rows and _delivered(rows[spec_id]):
+            if spec_id in rows and delivered(rows[spec_id]):
                 found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
         return list(found.values())
 
@@ -366,7 +361,7 @@ class Tarefas(Panel):
                 continue
             seen.add((kind, spec_id))
             title, state = _EVENTS[kind]
-            if kind == "archive" and not _delivered(row):
+            if kind == "archive" and not delivered(row):
                 title, state = "Spec abandonada", "unknown"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
@@ -710,6 +705,11 @@ class Tarefas(Panel):
             spec = member["spec"]
             row = rows.get(spec) or archived.get(spec) or {}
             kind, who, team = row.get("workItemType"), person_of(row), row.get("team")
+            dropped = abandoned(row)
+            done = member["done"] or (row.get("phase") == "archive" and not dropped)
+            # Written on the member itself too: the graph of the epic reads the same answer.
+            member.update(dropped=dropped, done=done, blocked=member["blocked"] and not dropped and not done,
+                          lane="dropped" if dropped else "done" if done else member["lane"])
             return {**member, "type": marcos.type_label(labels, kind), "type_id": kind,
                     "level": row.get("level") or "story",
                     "milestones": milestones.of(spec), "team": teams.get(team, team) if team else None,
@@ -720,7 +720,7 @@ class Tarefas(Panel):
         for member in members:
             spec = member["spec"]
             if not spec:   # a member with no spec yet still counts as the epic's own
-                loose.append({**member, "level": "story", "type": None, "type_id": None, "milestones": [], "team": None,
+                loose.append({**member, "level": "story", "dropped": False, "type": None, "type_id": None, "milestones": [], "team": None,
                               "assignee": None, "tasks": None})
                 continue
             level = (rows.get(spec) or archived.get(spec) or {}).get("level")
@@ -741,7 +741,7 @@ class Tarefas(Panel):
                     "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))),
                     "lane": "done" if done else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
-            work = [s for s in inside if s["level"] != "release"]
+            work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
             features.append({**story(member), "stories": inside,
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
@@ -801,7 +801,7 @@ class Tarefas(Panel):
             if who and days and min(days) <= last and max(days) >= first:
                 week.setdefault(who, set()).update(epics_of(spec))
         busy = {people.get(p, p): len(found) for p, found in week.items() if len(found) > WEEK_LIMIT}
-        every = [*(s for f in features for s in f["stories"]), *loose, *releases]
+        every = [s for s in (*(s for f in features for s in f["stories"]), *loose, *releases) if not s["dropped"]]
         stories = [s for s in every if s["level"] != "release"]
         shipped = [s for s in every if s["level"] == "release"]
         lead_name = names.get(str(lead), str(lead)) if lead else None

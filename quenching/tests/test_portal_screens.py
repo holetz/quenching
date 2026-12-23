@@ -85,5 +85,30 @@ assert.doesNotMatch(shown, /NaN/);
 """)
 
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Abandoned(unittest.TestCase):
+    """An abandoned spec is named as such and leaves the totals of the screens (spec 2840)."""
+
+    def test_the_gantt_counts_neither_its_done_nor_its_total(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: []});
+const items = {1: {id: "1", level: "feature", state: "design", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "dropped")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
+assert.equal(group.rows[0].item.state, "done");
+const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
+assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
+assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
+""")
+
+    def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
+        run("tarefas/epic.js", """
+const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];
+assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
+assert.match(Member({m: stories[1]}), /Abandonada/);
+""")
+
+
 if __name__ == "__main__":
     unittest.main()

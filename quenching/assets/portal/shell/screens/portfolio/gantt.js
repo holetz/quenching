@@ -12,8 +12,8 @@ const PER_DAY = { week: 46 / 7, month: 22 / 7 };
 const LEFT = 320;
 const SOON = 28;
 const MONTH = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const STATE = { done: "Concluída", build: "Execução e revisão", design: "Desenho e triagem", blocked: "Bloqueada" };
-const FILL = { done: "ok", build: "running", design: "", blocked: "critical" };
+const STATE = { done: "Concluída", build: "Execução e revisão", design: "Desenho e triagem", blocked: "Bloqueada", dropped: "Abandonada" };
+const FILL = { done: "ok", build: "running", design: "", blocked: "critical", dropped: "" };
 const MODES = [["marcos", "Marcos"], ["epicos", "Épicos"], ["times", "Times"], ["carga", "Carga"]];
 const parse = (iso) => Date.parse(iso + "T00:00:00Z");
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -71,9 +71,10 @@ function groupsOf(data, mode, filters) {
   const featureRow = (id) => {
     const f = items[id], own = features.get(id) || [];
     const range = span([...own, f]);
-    const work = own.filter((s) => s.level !== "release");
+    const kept = own.filter((s) => s.state !== "dropped");
+    const work = kept.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
-    const state = own.length ? stateOf(own) : f.state;
+    const state = f.state === "dropped" ? f.state : kept.length ? stateOf(kept) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
       tasks: work.length ? { done, total: work.length } : f.tasks }, sub: ["Feature", STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
@@ -84,7 +85,7 @@ function groupsOf(data, mode, filters) {
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
     const range = span(rows.map((r) => r.item));
-    const work = rows.filter((r) => r.item.level !== "release");
+    const work = rows.filter((r) => r.item.level !== "release" && r.item.state !== "dropped");
     const done = work.filter((r) => r.item.state === "done").length;
     return range && { ...range, share: work.length ? done / work.length : 0 };
   };
@@ -92,8 +93,9 @@ function groupsOf(data, mode, filters) {
     const byEpic = data.epics.map((e, n) => {
       const members = Object.values(items).filter((i) => i.epics.includes(e.id));
       const rows = rowsOf(members);
-      const features = rows.filter((r) => r.item.level === "feature").length;
-      const releases = rows.filter((r) => r.item.level === "release").length, stories = rows.length - features - releases;
+      const kept = rows.filter((r) => r.item.state !== "dropped");
+      const features = kept.filter((r) => r.item.level === "feature").length;
+      const releases = kept.filter((r) => r.item.level === "release").length, stories = kept.length - features - releases;
       const counts = [features ? plural(features, "feature", "features") : "", stories ? plural(stories, "story", "stories") : "", releases ? plural(releases, "release", "releases") : ""].filter(Boolean).join(" + ");
       const bar = groupBar(rows);
       const own = items[e.id], teams = [...new Set(rows.map((r) => r.item.team).filter(Boolean))].filter((x) => x !== (own && own.team));
@@ -102,13 +104,13 @@ function groupsOf(data, mode, filters) {
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
         bar, rows, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
     }).filter((g) => g.rows.length);
-    const loose = Object.values(items).filter((i) => i.level !== "epic" && i.state !== "done" && !i.epics.length
+    const loose = Object.values(items).filter((i) => i.level !== "epic" && !["done", "dropped"].includes(i.state) && !i.epics.length
       && !i.features.some((f) => items[f] && items[f].epics.length));
     const rows = rowsOf(loose);
     return rows.length ? [...byEpic, { key: "none", title: "Fora de épico", sub: plural(rows.length, "linha", "linhas"), bar: groupBar(rows), rows }] : byEpic;
   }
   const byTeam = new Map();
-  Object.values(items).filter((i) => i.level !== "epic" && i.state !== "done").forEach((i) => {
+  Object.values(items).filter((i) => i.level !== "epic" && !["done", "dropped"].includes(i.state)).forEach((i) => {
     const key = i.team || "Sem time";
     byTeam.set(key, [...(byTeam.get(key) || []), i]);
   });
@@ -127,7 +129,7 @@ function alsoText(data, id, here) {
 // ---- carga ------------------------------------------------------------------------------------------------------
 
 function loadRows(data, count, filters) {
-  const items = Object.values(data.items).filter((i) => i.start && i.state !== "done" && i.person
+  const items = Object.values(data.items).filter((i) => i.start && !["done", "dropped"].includes(i.state) && i.person
     && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
   const byTeam = new Map();
   items.forEach((i) => {
@@ -260,7 +262,7 @@ export function GanttView({ tick }) {
       const axis = scale(dates, d.today, zoom);
       const heads = active === "marcos" ? plural(groups.length, "marco", "marcos") : active === "epicos" ? plural(groups.filter((g) => g.key !== "none").length, "épico", "épicos") : plural(groups.length, "time", "times");
       const listed = active === "marcos" ? plural(new Set(groups.flatMap((g) => g.rows.map((r) => r.item.id))).size, "story aberta na lista", "stories abertas na lista")
-        : plural(groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && r.item.state !== "done").length, 0), "feature aberta", "features abertas");
+        : plural(groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !["done", "dropped"].includes(r.item.state)).length, 0), "feature aberta", "features abertas");
       return html`
       <div class="toolbar">
         <span class="field">Linhas <${Segmented} label="Linhas" options=${MODES} value=${active} onPick=${(m) => { setMode(m); setClosed(null); }} test="gantt-mode" /></span>
