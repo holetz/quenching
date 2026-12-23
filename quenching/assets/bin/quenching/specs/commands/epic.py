@@ -685,6 +685,12 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
                  "reason": LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"]}
                 for i in d["items"] if i["status"] != "done" and i["label"] not in taken]
+    dropped = {i["label"] for i in d["items"] if given_up(i)}
+    for row in left_out:
+        if gone := [label for label in row["waitingOn"] if label in dropped]:
+            row["abandoned"] = gone
+            row["exit"] = (f"{', '.join(gone)} was abandoned: remove it from the `after:` of "
+                           f"{row['label']}, or wait on the item that replaced it")
     shown, page = _window(ready, args)
     rows = [{**_row(i), "executing": i["status"] == "in-progress",
              "needsDevelop": i["status"] == "not-ready",
@@ -699,7 +705,8 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
         print(json.dumps(obj, indent=2, ensure_ascii=False))
         return 0
     for row in left_out:
-        print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}")
+        print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}"
+              + (f" — {row['exit']}" if "exit" in row else ""))
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
               if left else f"spec {info['id']}: every item is done")

@@ -206,6 +206,11 @@ class CitationForm(unittest.TestCase):
                 / "skills/quenching-specs/references/specs-create/step-5-capture.md")
         self.assertIn('specs_external(verb="push")', step.read_text(encoding="utf-8"))
 
+    def test_the_notes_text_says_to_leave_empty_refs_out(self):
+        """The template shows `refs`, and the MCP schema refuses it empty: the note would be lost."""
+        notes = pathlib.Path(__file__).resolve().parent.parent / "references/specs-develop/notes.md"
+        self.assertIn("Leave `refs` out when it cites nothing.", notes.read_text(encoding="utf-8"))
+
     def test_every_note_call_written_in_the_bodies_passes_the_mcp_schema(self):
         root = pathlib.Path(__file__).resolve().parent.parent
         written = re.compile(r'specs_(?:read|write)\(verb="(note|notes|note_read)"((?:"[^"]*"|[^()"])*)\)')

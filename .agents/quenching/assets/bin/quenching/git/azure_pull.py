@@ -64,7 +64,10 @@ def _checks(number: int, org: str,
         build = policy_type.get("id") == BUILD_POLICY
         if not build and config.get("isBlocking") is False:
             continue
-        name = str(policy_type.get("displayName") or config.get("id") or "policy")
+        # A build policy's type says only `Build`: its own name tells one pipeline from another.
+        settings = config.get("settings")
+        own = settings.get("displayName") if build and isinstance(settings, dict) else None
+        name = str(own or policy_type.get("displayName") or config.get("id") or "policy")
         status = policy.get("status")
         context = policy.get("context", {})
         if context is None:

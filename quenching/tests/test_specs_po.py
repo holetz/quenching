@@ -68,6 +68,12 @@ class Playbooks(unittest.TestCase):
         for item in ("new=N@D", "add:M=N", "due:M=D", "order=A,B", "`worse`"):
             self.assertIn(item, body)
 
+    def test_effort_is_read_as_a_range_and_never_asked_or_guessed(self):
+        body = section(PLAYBOOKS, "The guard rails")
+        for needle in ('specs_write(verb="effort"', "`p85`", "`samples`", '"no basis"',
+                       "never asked how long", "`method`", "`warnings`"):
+            self.assertIn(needle, body)
+
     def test_every_proposed_write_is_in_the_chat_tool_contract(self):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
