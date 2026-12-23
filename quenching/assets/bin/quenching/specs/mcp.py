@@ -1133,7 +1133,13 @@ def _reject_unknown(schema: dict, args: dict) -> None:
 
 
 # The specs tools' synonyms, as `catalog.SYNONYMS` for the catalog's rows.
-SYNONYMS = {"specs_task": {"sha": "commit"}, "specs_epic_progress": {"spec": "epic"}}
+SYNONYMS = {"specs_task": {"sha": "commit"}, "specs_epic_progress": {"spec": "epic"},
+            "specs_section": dict.fromkeys(("name", "section", "sections"), "headings")}
+# The arguments that ask for sections, under the canonical name or a synonym.
+SECTION_NAMES = (*SYNONYMS["specs_section"], "headings", "heading")
+# Read verbs the published list does not carry: each runs `section` when one is asked, else the
+# read named here (None: the call has no single meaning).
+READ_VERBS = {"specs_read": "specs_show", "specs_section_read": None, "specs_get": None}
 
 
 def _canonical(name: str, args: dict) -> dict:
@@ -1173,17 +1179,48 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
     return _guard(payload), code > 1 or payload.get("ok") is False
 
 
-# `show` reads no section: these names get the `section` call instead of the unknown-argument list.
-SECTION_NAMES = ("section", "sections", "heading", "headings")
+def _read_call(verb: str, args: dict) -> str:
+    """The canonical `specs_read` call, ready to send."""
+    given = "".join(f", {key}={json.dumps(args[key], ensure_ascii=False)}"
+                    for key in ("spec", "headings", "moment", "scope", "tasks", "full", "root")
+                    if args.get(key) is not None)
+    return f'specs_read(verb="{verb}"{given})'
 
 
-def _section_call(args: dict) -> str:
-    """The `specs_read` call that answers a `show` asking for sections."""
-    wanted = next(args[key] for key in SECTION_NAMES if key in args)
-    headings = wanted if isinstance(wanted, list) else [wanted]
-    spec = args.get("spec", "<id>")
-    return (f'specs_read(verb="section", spec={json.dumps(spec, ensure_ascii=False)}, '
-            f"headings={json.dumps(headings, ensure_ascii=False)})")
+def _reading(name: str, args: dict) -> tuple[str, dict, str | None]:
+    """`(tool, arguments, canonical call)` of a read: a call with one meaning is rewritten to the
+    read that answers it (the third item names it), before that read's own validation; one that
+    contradicts itself is refused with the call ready. Every other call passes as it came."""
+    if name not in ("specs_show", "specs_section", *READ_VERBS):
+        return name, args, None
+    if not isinstance(args, dict):
+        return READ_VERBS.get(name) or name, args, None
+    given = [key for key in args if key in SECTION_NAMES and args[key] is not None]
+    moment = args.get("moment")
+    if name == "specs_section":
+        if not set(given) & set(SYNONYMS[name]):
+            return name, args, None
+    elif not given and moment is None:
+        if name == "specs_show":
+            return name, args, None
+        if READ_VERBS[name] is None:
+            raise ToolArgs(f"`{name[len('specs_'):]}` names no section; for the spec's map call "
+                           f"{_read_call('show', {'spec': args.get('spec')})}")
+        return READ_VERBS[name], args, _read_call("show", args)
+    rest = {key: value for key, value in args.items()
+            if key not in (*SECTION_NAMES, "tasks", "full")}
+    asked = [(_headings({"headings": args[key]}) or "").split(",") for key in given]
+    if asked:
+        rest["headings"] = list(dict.fromkeys(h for headings in asked for h in headings))
+    ready = {key: value for key, value in rest.items() if not (asked and key == "moment")}
+    ready = _read_call("section", ready)
+    if any(headings != asked[0] for headings in asked):
+        raise ToolArgs(f"`{'`, `'.join(given)}` differ: give `headings`, as in {ready}")
+    if asked and moment is not None:
+        raise ToolArgs(f"give the headings or `moment`, not both: {ready}")
+    if args.get("tasks") or args.get("full") not in (None, False):
+        raise ToolArgs(f"`tasks` and `full` belong to `show`; for the section call {ready}")
+    return "specs_section", rest, ready
 
 
 def call_tool(name: str, args: dict, root: str,
@@ -1191,10 +1228,17 @@ def call_tool(name: str, args: dict, root: str,
     """`(payload, is_error)` for one tool call. Raises KeyError for an unknown tool."""
     if name in WRITES:
         return call_write(name, args, root, session or Session())
+    try:
+        name, args, call = _reading(name, args)
+    except ToolArgs as exc:
+        return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
+    payload, failed = _call_read(name, args, root)
+    return ({**payload, "canonicalCall": call} if call else payload), failed
+
+
+def _call_read(name: str, args: dict, root: str) -> tuple[dict, bool]:
     _, schema, build, page_key = TOOLS[name]
     try:
-        if name == "specs_show" and isinstance(args, dict) and set(args) & set(SECTION_NAMES):
-            raise ToolArgs(f"`show` reads no section; call {_section_call(args)}")
         args = _canonical(name, args)
         _reject_unknown(schema, args)
         root = server.call_root(args, root)
@@ -1238,7 +1282,7 @@ class _Surface:
 
     @staticmethod
     def has_tool(name: str) -> bool:
-        return name in TOOLS or name in WRITES
+        return name in TOOLS or name in WRITES or name in READ_VERBS
 
     @staticmethod
     def list_tools() -> list[dict]:
