@@ -260,6 +260,9 @@ def _add_read(sub) -> None:
     sp.add_argument("--milestone", help="only its scope")
     sp.add_argument("--project", help="only its scope")
     sp.add_argument("--type", help="only this type")
+    sp.add_argument("--unplaced", action="store_true",
+                    help="only the open specs with no milestone, project or due, direct or "
+                         "inherited")
     sp.add_argument("--no-fetch", action="store_true",
                     help="read the local remote-tracking ref already present and skip the claims "
                          "fetch (`claim` is null); git store only — other backends refuse")
@@ -414,6 +417,7 @@ def _add_section_and_fields(sub) -> None:
 
     _add_okr_set(sub)
     _add_project_set(sub)
+    _add_place(sub)
 
     # The class of service and the committed due date (spec 758); the cost of delay is the
     # `costOfDelay` record.
@@ -475,6 +479,14 @@ def _add_okrs(sub) -> None:
     _add_contract(sp)
 
 
+def _add_place(sub) -> None:
+    sp = add_json(sub.add_parser("place", help="link several specs to milestones and projects in "
+                                               "one commit, all or none"))
+    sp.add_argument("--batch", required=True,
+                    help='a JSON list of {"spec": id, "milestones": [ids], "project": id}; a row '
+                         "takes a milestone, a project or both, and adds to what the spec has")
+
+
 def _add_project_set(sub) -> None:
     sp = add_json(sub.add_parser("project-set", help="create or edit one project of the store"))
     sp.add_argument("project")
@@ -513,6 +525,9 @@ def _add_notes(sub) -> None:
     sp.add_argument("--subject", required=True, choices=list(NOTE_SUBJECTS))
     sp.add_argument("--refs", action="append", help="item ids the note cites, comma-separated")
     sp.add_argument("--reply", metavar="ID", help="the note this one replies to, same target")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --reply: an agent writes the person's literal answer from this "
+                         "conversation, which closes the question")
 
     sp = add_json(sub.add_parser("notes", help="the notes of the store, filtered; reading marks "
                                                "nothing"))
@@ -1037,6 +1052,7 @@ DISPATCH: dict = _LazyDispatch({
     "okr-set": "quenching.specs.commands.okrs:cmd_okr_set",
     "projects": "quenching.specs.commands.projects:cmd_projects",
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
+    "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "activity": "quenching.specs.commands.activity:cmd_activity",
     "note": "quenching.specs.commands.notes:cmd_note",

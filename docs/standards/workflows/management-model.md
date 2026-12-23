@@ -836,7 +836,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   snapshot cut (`budget.truncated`, each `count`) is drilled with the dedicated read of the chat's
   tool contract — `rank`, `forecast`, `flow`, `activity`, `milestones`, `areas`,
   `people`, `roles`, `section` — never a file and never a derivation of its own.
-- **Five playbooks.** *Intake and triage of critical demands*: the `rank` rows whose class is the
+- **Six playbooks.** *Intake and triage of critical demands*: the `rank` rows whose class is the
   default or whose cost of delay misses a component, a class and a cost of delay drafted only on
   grounds in `## Problem` or the human's words, the expedite WIP against its limit, duplicates and
   overlaps against the open front. *Deadlines*: the Monte Carlo `forecast` — `suggestedDue` (the
@@ -849,6 +849,28 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   review*: the weekly conversation, with no sprint — what changed (`activity`), what is aging over
   the SLE (`flow`), what is at risk (dues, expedite), and the proposals that follow. *Chat mode*: answer from the
   snapshot within its budget, cite spec ids, turn an intent into a proposal.
+- **The review of what is new.** `po news` runs §What is new for you alone (the daily pass);
+  `po review` runs it before the cadence review. It reads `notes` (unread, then open) and
+  `list` with `unplaced`, and shows decisions and open questions first, then the milestones at
+  risk, then the unplaced specs grouped by the milestone or project a note suggests, then the
+  ones with no suggestion with their age: at most 25 items a round, with each total said. The
+  snapshot carries only counts (`news`: `unplaced`, `unread`, `open`; null is unknown), never a
+  note's text. With nothing unplaced, unread or open the answer is that there is nothing new.
+- **Unplaced.** `list --unplaced` keeps the open specs with no milestone, project or due, where
+  inherited ones count: through an epic or a milestone's scope, through a project's links, through
+  a due the class of service derives. A project nobody could read refuses the listing
+  (`sp-unplaced-unread`), since its specs would pass as unplaced.
+- **The batch write.** `cq specs place --batch '[{"spec": 812, "milestones": ["m1"], "project":
+  "p1"}]'` (MCP `specs_write(verb="place")`) adds milestones and projects to several open specs in
+  ONE commit sent at once: all of it or nothing, run again over the newer view after a lost push.
+  A row that is invalid (unknown or closed spec, unknown milestone or project, no destination, a
+  second row for a spec) refuses the whole batch and names the spec. It only adds, never removes,
+  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal (spec 2795)
+  uses the same verb.
+- **Read marks belong to the review.** After the person answers, the review marks, with
+  `note_read`, the ids of the notes it showed and no other; what was put off stays unread. An
+  agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
+  open question closes only with the person's literal answer (§Notes).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
   verb, its exact arguments, the evidence (the payload field and value that ground it) and the
   role the write is guarded by with what `actor.may` says. The human approves, adjusts or rejects
@@ -856,7 +878,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
   `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
-  `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  `place`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
   (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:
@@ -870,7 +892,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
 - **Proof.** `quenching/tests/test_specs_po.py` pins the playbooks, the proposal's write set
   against the chat's tool contract and the guard rails on the text; the eval suite
   `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
-  written, a deadline with no history and no invented date, a reorder routed to triage).
+  written, a deadline with no history and no invented date, a reorder routed to triage, a review
+  grouped in one table, silence writing and marking nothing, a second review with nothing new).
 
 ## The activity feed
 
