@@ -55,7 +55,7 @@ the `quenching-specs` module (`assets/specs/` deploys whole). Its `$id` is `mana
 deprecated; `1.11.0` with the `tags` of `specRow` and `specStatus`; `1.12.0` with the over-age and
 cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risks.window`; `1.14.0` with the milestone scope; `1.16.0` with `okr`, `keyResult`, `okrList` and `okrDetail`; `1.15.0` with `classVia: type` and the
 `workItemType` of rank rows; `1.17.0` with the what-if comparison of `forecast`; `1.18.0` with `note`,
-`noteList` and the `notes` of `specStatus`).
+`noteList` and the `notes` of `specStatus`; `1.19.0` with the history's range in `effort.agent`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
