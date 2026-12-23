@@ -10,7 +10,7 @@ import { BASE, specHref } from "/static/screens/portfolio/common.js";
 const DAY = 86_400_000;
 const PER_DAY = { week: 46 / 7, month: 22 / 7 };
 // A coluna de nomes; numa tela estreita ela encolhe (o mesmo corte do `portal.css`).
-const LEFT = matchMedia("(max-width: 600px)").matches ? 190 : 320;
+const LEFT = globalThis.matchMedia?.("(max-width: 600px)").matches ? 190 : 320;
 const SOON = 28;
 const MONTH = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 export const STATE = { done: "Concluída", build: "Execução e revisão", design: "Desenho e triagem", blocked: "Bloqueada", dropped: "Abandonada" };
