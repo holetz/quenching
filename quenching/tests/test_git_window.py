@@ -676,6 +676,25 @@ class TheBackMerge(WindowRepo):
             code, result = merge(self.BRANCH, head)
             self.assertEqual((0, proof), (code, result.get("provenBackMerge")), result)
 
+    def test_a_merge_someone_else_completed_still_names_the_conflicted_files(self):
+        head = self.resolve()
+        view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": "develop",
+                "headRefName": self.BRANCH, "isCrossRepository": False}
+
+        def gh(*argv, **_kwargs):
+            if argv[:2] == ("pr", "merge"):
+                return 1, "", "already merged"
+            if argv[:2] == ("pr", "checks"):
+                return 0, json.dumps([{"name": "gate", "bucket": "pass"}]), ""
+            return 0, json.dumps(view), ""
+
+        with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "_is_merged", side_effect=[False, True]), \
+                mock.patch.object(pull, "sync_store", return_value={"ok": True}):
+            code, result = self.cq("pr", "merge", "--url", self.URL)
+        self.assertEqual((0, True, {"conflicted": [self.HELD]}),
+                         (code, result.get("alreadyMerged"), result.get("provenBackMerge")), result)
+
     def test_the_text_answer_names_the_conflicted_files(self):
         head = self.resolve()
         before = os.getcwd()

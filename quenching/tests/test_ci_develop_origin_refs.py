@@ -66,6 +66,34 @@ class TheLightGate(unittest.TestCase):
             self.assertIn("refs/remotes/pull/1/merge", git("for-each-ref", "refs/remotes"))
             self.assertEqual(f"QUENCHING_TEST_BASE={sha}\n", env_file.read_text(encoding="utf-8"))
 
+    def test_the_step_fails_when_a_ref_survives_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, shims = pathlib.Path(tmp, "repo"), pathlib.Path(tmp, "bin")
+            repo.mkdir()
+            shims.mkdir()
+            real = shutil.which("git")
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+            for argv in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "base"],
+                         ["update-ref", "refs/remotes/origin/develop", "HEAD"]):
+                subprocess.run([real, *argv], cwd=repo, env=env, check=True, capture_output=True)
+            shim = shims / "git"
+            shim.write_text(f'#!/bin/sh\n[ "$1" = update-ref ] && exit 0\nexec "{real}" "$@"\n')
+            shim.chmod(0o755)
+            env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
+            done = subprocess.run([shutil.which("bash"), "-e", "-c", _script(DROP)], cwd=repo,
+                                  env=env, capture_output=True)
+            self.assertNotEqual(0, done.returncode)
+
+
+class TheIssueForms(unittest.TestCase):
+    def test_they_name_the_command_that_exists(self):
+        for name in ("bug_report.yml", "feature_request.yml"):
+            text = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / name).read_text(encoding="utf-8")
+            self.assertIn("`/quenching-specs create`", text)
+            self.assertNotIn(":specs:", text)
+
 
 if __name__ == "__main__":
     unittest.main()

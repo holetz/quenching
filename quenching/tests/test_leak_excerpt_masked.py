@@ -48,5 +48,16 @@ class ExcerptMasked(unittest.TestCase):
         self.assertTrue(all("plain text" in f.excerpt for f in found))
 
 
+class LooseApostrophe(unittest.TestCase):
+    def test_a_loose_apostrophe_before_a_quoted_password_hides_nothing_from_the_mask(self) -> None:
+        from quenching.common import leak
+        for head in ("the ' mark ", "rock 'n roll ", "' "):
+            for quote in "'\"":
+                said = leak.shown_error(f"{head.replace(chr(39), quote)}password={quote}um segredo longo{quote} rest")
+                self.assertNotIn("segredo", said, said)
+                self.assertNotIn("longo", said, said)
+        self.assertEqual("error: 'password=' did not match", leak.shown_error("error: 'password=' did not match"))
+
+
 if __name__ == "__main__":
     unittest.main()

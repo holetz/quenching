@@ -232,7 +232,8 @@ SHARED = {
     ("security", "status"): "the `leak` options are read only to refuse them",
 }
 ARGS_READ = re.compile(r"""\bargs\.(\w+)|getattr\(args, ["'](\w+)["']""")
-QUOTED = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
+# An apostrophe after a letter, or inside `<…>`, is text (`the task's id`) and opens no string.
+QUOTED = re.compile(r""""[^"\n]*"|(?<![\w>])'[^'\n]*'""")
 TOOL_CALL = re.compile(r"\b([a-z]+_[a-z_]+)\(([^)\n]*)\)")
 OPTION = re.compile(r"(?<![\w-])--([a-z][a-z0-9-]*)")
 

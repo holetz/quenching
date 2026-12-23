@@ -59,6 +59,12 @@ class Coverage(unittest.TestCase):
             ("c.md", '`specs_write(verb="discover", spec=3, text="decision: a=b")`')]),
             [("a.md", "specs_promote", "bogus"), ("b.md", "git_commit", "renew")])
 
+    def test_a_loose_apostrophe_hides_no_parameter(self):
+        self.assertEqual(coverage.uncited_options([
+            ("a.md", "`specs_write(verb=\"discover\", spec=<the task's id>, bogus=true, text=<the spec's>)`"),
+            ("b.md", "`specs_write(verb=\"discover\", spec=3, text='x bogus=1')`")]),
+            [("a.md", "specs_discover", "bogus")])
+
     def test_a_refused_option_is_reported_though_omitted(self):
         self.assertEqual(coverage.uncited_options([
             ("a.md", "`cq specs list --no-fetch`; `cq specs status 3 --no-fetch`")]),

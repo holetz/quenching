@@ -61,6 +61,8 @@ jobs:
         run: |
           git for-each-ref --format='%(refname)' refs/remotes/origin \
             | while read -r ref; do git update-ref --no-deref -d "$ref"; done
+          left="$(git for-each-ref refs/remotes/origin)"
+          test -z "$left"
       - name: Repository gate, affected scope
         env:
           QUENCHING_TEST_SCOPE: affected
