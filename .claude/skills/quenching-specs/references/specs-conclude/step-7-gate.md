@@ -80,7 +80,7 @@ does not resolve → `git merge --abort` and `needs-human` naming the paths. A g
 
 **A spec whose `branch.base` is the primary takes the full gate.** Under `flow: integration`
 (`git_read(verb="base")`) with `branch.base` equal to `releaseBranch`, a hotfix, run the gate on its
-full scope, never the affected one, whatever scope `## Validation` names: the merge into the primary
+full scope, never the affected one, whatever scope is declared: the merge into the primary
 follows `shared.ci.enforce` and accepts only a `full` gate record. With the gate green and before
 the PR, read the target's preflight:
 
