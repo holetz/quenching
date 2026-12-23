@@ -22,7 +22,8 @@ cards is the repository's to declare, so the push lands, no card is touched and 
 reported under `boards`.
 
 Without `--lease` the code branch is never forced. The primary and the base branch take work only by PR,
-as the `push` flow reads them, unless the repository declares `shared.git.protectBranches: false`.
+as the `push` flow reads them, unless the repository declares `shared.git.protectBranches: false` or
+the remote has no such branch yet.
 
 Exit 0 pushed · 1 git refused the push (non-fast-forward, auth) · 2 refusal."""
 from __future__ import annotations
@@ -108,6 +109,10 @@ def protected_refusal(cwd: str, branch: str, remote: str) -> dict | None:
         return None
     if branch not in long_lived(cwd, cfg, remote):
         return None
+    if remote_ok(cwd, remote):
+        code, out, _err = _git_run(cwd, "ls-remote", "--", remote, f"refs/heads/{branch}")
+        if code == 0 and not out.strip():
+            return None  # its first publication: there is no PR to open into a branch not there
     return {"code": "git-push-protected",
             "message": f"{branch} takes work only by PR: publish a work branch and open the PR with "
                        "`/quenching-git pr-create` (a release goes by `/quenching-git release`)"}
