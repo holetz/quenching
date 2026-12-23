@@ -24,7 +24,6 @@ but a code does not, because callers filter on it.
 """
 
 import argparse
-import contextvars
 import json
 import os
 import re
@@ -57,13 +56,11 @@ def flag_value(flag: str, value: object) -> list[str]:
     return [f"{flag}={value}"] if str(value).startswith("-") else [flag, str(value)]
 
 
-# The `root` an MCP call was given, as written: a call the answer suggests repeats it.
-CALLER_ROOT: contextvars.ContextVar[str | None] = contextvars.ContextVar("quenching_caller_root", default=None)
-
-
 def caller_root() -> dict:
-    """`{"root": …}` of the MCP call being answered, or `{}`."""
-    root = CALLER_ROOT.get()
+    """`{"root": …}` of the MCP call being answered, or `{}`. Read off the server only when one
+    is loaded, so a CLI run imports nothing for it."""
+    server = sys.modules.get("quenching.mcp.server")
+    root = server.CALLER_ROOT.get() if server else None
     return {"root": root} if root else {}
 
 

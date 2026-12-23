@@ -20,7 +20,7 @@ from quenching.specs.directory import resolve_actor
 from quenching.specs.iterations import spec_plan
 from quenching.specs.milestone_scope import load_scope
 from quenching.specs.service import spec_service
-from quenching.specs.commands.epic import cmd_epic_status, composition_view, pr_states
+from quenching.specs.commands.epic import cmd_epic_status, composition_view, open_rows, pr_states
 from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
@@ -535,9 +535,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
     # to carry the same condition the real verb does. `openTasks` is the same shape `promote`'s
     # refusal payload emits, so a caller reads one vocabulary for both.
     if gates and dest == "archive":
-        from quenching.specs.commands.promote import open_tasks   # deferred: it imports this module
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
-                              for t in open_tasks(info, backend, root, derived)[0]]
+                              for t in open_rows(info, derived)[0]]
         gates["malformedTasks"] = malformed_tasks(info["text"])
         gates["unswept"] = sweep_owed(info["frontmatter"])
         # `promote --outcome done` refuses a record it cannot read (`sp-record-unreadable`).

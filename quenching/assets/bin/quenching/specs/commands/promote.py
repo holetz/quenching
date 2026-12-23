@@ -15,9 +15,9 @@ from quenching.specs.completeness import derive
 from quenching.specs.parse import PHASES
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
-from quenching.specs.commands.epic import pr_states
+from quenching.specs.commands.epic import open_rows, pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import is_declared_epic, parse_items, still_open
+from quenching.specs.parse.epics import is_declared_epic, parse_items
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -79,24 +79,14 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
             f"confirmed the merge closes it with {force}")
 
 
-def open_tasks(info: dict, backend, root: str,
-               derived: dict | None = None) -> tuple[list[dict], int]:
-    """`(open, total)`: what `done` still waits for. A composite's spec items are never ticked:
-    what is open is what the members have not finished, beside its own ordinary tasks."""
-    still = [t for t in info["tasks"] if not t["checked"]]
+def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
+    """`open_rows` of one spec, its members read and derived here."""
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
+    derived = None
     if ids:
-        if derived is None:
-            members, unreadable = read_members(backend, ids, root)
-            derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
-        # A row from below the items says which spec it is: its label is a path nobody wrote.
-        below = [i["label"] for i in derived.get("under", ())]
-        still += [{"id": i["label"], "state": i["status"], "spec": i["spec"],
-                   "text": f"{i['label']} {i['title']}"
-                           + (f" (spec {i['spec']})" if i["label"] in below else "")}
-                  for i in still_open(derived)]
-        ids += [u["spec"] for u in derived.get("under", ())]
-    return still, len(info["tasks"]) + len(ids)
+        members, unreadable = read_members(backend, ids, root)
+        derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+    return open_rows(info, derived)
 
 
 def tasks_exit(info: dict, backend, root: str) -> str:

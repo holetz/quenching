@@ -587,6 +587,23 @@ def _row(i: dict) -> dict:
             "stage": m["stage"] if m else None}
 
 
+def open_rows(info: dict, derived: dict | None) -> tuple[list[dict], int]:
+    """`(open, total)`: what `done` still waits for, off a composite's `derived` (None without
+    members). Its spec items are never ticked: what is open is what the members have not finished,
+    beside its own ordinary tasks."""
+    still = [t for t in info["tasks"] if not t["checked"]]
+    total = len(info["tasks"]) + sum(1 for i in parse_items(info) if i["spec"])
+    if derived:
+        # A row from below the items says which spec it is: its label is a path nobody wrote.
+        below = [i["label"] for i in derived.get("under", ())]
+        still += [{"id": i["label"], "state": i["status"], "spec": i["spec"],
+                   "text": f"{i['label']} {i['title']}"
+                           + (f" (spec {i['spec']})" if i["label"] in below else "")}
+                  for i in still_open(derived)]
+        total += len(below)
+    return still, total
+
+
 def composition_view(info: dict, derived: dict) -> dict:
     """The derived block a composite's status carries: level, progress, waves, members, the
     held items with their reasons, and the critical path. Pure projection of `derived`. A
