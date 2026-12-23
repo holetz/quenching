@@ -46,6 +46,13 @@ def unknown_project(ident: str, items: list[dict], unread: bool) -> dict:
                     given=ident, known=known)
 
 
+def composite_ids(backend, ids: list[str]) -> set[str]:
+    """Those of `ids` a project links as epics: the declared epics and the features."""
+    batch = backend.read_specs([int(i) if i.isdigit() else i for i in ids])
+    return {i for i in ids
+            if batch.get(i) and presentation_level(batch[i]) in ("epic", "feature")}
+
+
 def find_project(backend, cfg: dict, ident: str) -> tuple[dict | None, dict | None]:
     """`(project, None)`, or `(None, refusal)` for one that is unknown or could not be read."""
     items, unreadable, short = read_projects(backend, cfg)
@@ -123,6 +130,83 @@ def _is_entry(entry, ident: str) -> bool:
     return isinstance(entry, dict) and str(entry.get("id", "")).strip() == ident
 
 
+def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, asked: dict,
+                   composites: set, why: str | None, at: str, create: bool = True):
+    """The `change(current, specs)` a store write applies to one project: `given` fields and the
+    `asked` link lists over the view being written. `said` gets what happened. It runs again over
+    a newer view after a lost push; `create=False` refuses a project that view no longer holds."""
+    def linked(before: dict) -> dict:
+        """The link lists the `--add`/`--remove` flags change, over the view being written."""
+        now = {key: links(before, key) for key in LINKS}
+        gone = set(asked.get("remove", []))
+        epics, specs = ([i for i in now[k] if i not in gone] for k in ("epics", "specs"))
+        for ident_ in asked.get("add", []):
+            if ident_ not in epics and ident_ not in specs:
+                (epics if ident_ in composites else specs).append(ident_)
+        gone = set(asked.get("remove_milestones", []))
+        milestones = [m for m in now["milestones"] if m not in gone]
+        milestones += [m for m in asked.get("add_milestones", []) if m not in milestones]
+        return {key: value or None
+                for key, value in (("epics", epics), ("milestones", milestones),
+                                   ("specs", specs)) if value != now[key]}
+
+    def write(current: dict | None, specs: dict):
+        # Runs again over a newer view after a lost push: everything is read from it.
+        # The repository file stands in only for a key the store does not declare: a value that
+        # is no list is left as it is, never written over.
+        listed = specs.get("projects")
+        listed = cfg["fileDeclared"].get("projects") if listed is None else listed
+        said.pop("declared", None)         # this runs again after a lost push
+        problem = declared_problem("projects", listed)
+        if problem:
+            said["declared"] = problem
+        listed = listed if isinstance(listed, list) else []
+        dropped = [e for e in listed if _is_entry(e, ident)]
+        without = {**specs, "projects": [e for e in listed if not _is_entry(e, ident)]}
+        listed_as = [{**{k: v for k, v in e.items() if v not in (None, "", [])}, "id": ident}
+                     for e in dropped]
+        moved = current is None and bool(dropped)
+        if current is None and not dropped and not create:
+            raise BackendRefusal(unknown_project(ident, [], False))
+        before = current or (dict(listed_as[0]) if moved else {"id": ident})
+        held = {*links(before, "epics"), *links(before, "specs")}
+        stray = [i for i in asked.get("remove", []) if i not in held]
+        stray += [m for m in asked.get("remove_milestones", [])
+                  if m not in links(before, "milestones")]
+        if stray:
+            raise BackendRefusal(_refusal(
+                "sp-not-linked", f"project `{ident}` does not link "
+                f"`{printable(', '.join(stray))}`: nothing was written", given=stray))
+        changes = {k: given[k] or None for k in _SET_FLAGS if k in given}
+        changes.update(linked(before))
+        if current is None and not before.get("state"):
+            changes.setdefault("state", "active")
+        missing, wrong = problems({**before, **changes})
+        if missing or wrong:
+            said_ = [f"missing {', '.join(f'`{m}`' for m in missing)}"] if missing else []
+            raise BackendRefusal(_refusal(
+                "sp-project-invalid", f"project `{ident}` was not written: "
+                f"{'; '.join(said_ + wrong)}", missing=missing))
+        item, replaced = revise(before, changes, at=at, actor=backend.author(),
+                                agent=is_agent_run(), why=why)
+        said.pop("discarded", None)        # this runs again after a lost push
+        if moved and item == listed_as[0]:
+            said.update(created=False, replaced=replaced, item=item)
+            return None, None              # nothing changes: the entries stay where they are
+        item, discarded = absorb(item, listed_as[1:] if current is None else listed_as,
+                                 at=at, actor=backend.author(), agent=is_agent_run())
+        if discarded:
+            said["discarded"] = discarded
+            replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
+        if not writable(render(item)):     # a value kept from the list, not one given now
+            raise BackendRefusal(_refusal("sp-project-invalid", f"project `{ident}` was not "
+                                          "written: a stored value holds a lone surrogate"))
+        said.update(created=current is None and not dropped, replaced=replaced, item=item)
+        return item, without if dropped else None
+
+    return write
+
+
 def cmd_project_set(args, root: str, out: Emitter) -> int:
     """Create or edit one project; no flag reads it. A blank `--goal`, `--owner` or `--text`
     clears that field. `--add`/`--remove` take spec ids: an epic or a feature is linked as an
@@ -183,79 +267,10 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, _refusal("sp-not-found",
                                 f"no spec `{printable(', '.join(missing))}` in this store",
                                 given=missing))
-        batch = backend.read_specs([int(i) if i.isdigit() else i for i in asked["add"]])
-        composites = {i for i in asked["add"]
-                      if batch.get(i) and presentation_level(batch[i]) in ("epic", "feature")}
-    at = activity.stamp(activity.now_utc())
+        composites = composite_ids(backend, asked["add"])
     said: dict = {}
-
-    def linked(before: dict) -> dict:
-        """The link lists the `--add`/`--remove` flags change, over the view being written."""
-        now = {key: links(before, key) for key in LINKS}
-        gone = set(asked.get("remove", []))
-        epics, specs = ([i for i in now[k] if i not in gone] for k in ("epics", "specs"))
-        for ident_ in asked.get("add", []):
-            if ident_ not in epics and ident_ not in specs:
-                (epics if ident_ in composites else specs).append(ident_)
-        gone = set(asked.get("remove_milestones", []))
-        milestones = [m for m in now["milestones"] if m not in gone]
-        milestones += [m for m in asked.get("add_milestones", []) if m not in milestones]
-        return {key: value or None
-                for key, value in (("epics", epics), ("milestones", milestones),
-                                   ("specs", specs)) if value != now[key]}
-
-    def write(current: dict | None, specs: dict):
-        # Runs again over a newer view after a lost push: everything is read from it.
-        # The repository file stands in only for a key the store does not declare: a value that
-        # is no list is left as it is, never written over.
-        listed = specs.get("projects")
-        listed = cfg["fileDeclared"].get("projects") if listed is None else listed
-        said.pop("declared", None)         # this runs again after a lost push
-        problem = declared_problem("projects", listed)
-        if problem:
-            said["declared"] = problem
-        listed = listed if isinstance(listed, list) else []
-        dropped = [e for e in listed if _is_entry(e, ident)]
-        without = {**specs, "projects": [e for e in listed if not _is_entry(e, ident)]}
-        listed_as = [{**{k: v for k, v in e.items() if v not in (None, "", [])}, "id": ident}
-                     for e in dropped]
-        moved = current is None and bool(dropped)
-        before = current or (dict(listed_as[0]) if moved else {"id": ident})
-        held = {*links(before, "epics"), *links(before, "specs")}
-        stray = [i for i in asked.get("remove", []) if i not in held]
-        stray += [m for m in asked.get("remove_milestones", [])
-                  if m not in links(before, "milestones")]
-        if stray:
-            raise BackendRefusal(_refusal(
-                "sp-not-linked", f"project `{ident}` does not link "
-                f"`{printable(', '.join(stray))}`: nothing was written", given=stray))
-        changes = {k: given[k] or None for k in _SET_FLAGS if k in given}
-        changes.update(linked(before))
-        if current is None and not before.get("state"):
-            changes.setdefault("state", "active")
-        missing, wrong = problems({**before, **changes})
-        if missing or wrong:
-            said_ = [f"missing {', '.join(f'`{m}`' for m in missing)}"] if missing else []
-            raise BackendRefusal(_refusal(
-                "sp-project-invalid", f"project `{ident}` was not written: "
-                f"{'; '.join(said_ + wrong)}", missing=missing))
-        item, replaced = revise(before, changes, at=at, actor=backend.author(),
-                                agent=is_agent_run(), why=why)
-        said.pop("discarded", None)        # this runs again after a lost push
-        if moved and item == listed_as[0]:
-            said.update(created=False, replaced=replaced, item=item)
-            return None, None              # nothing changes: the entries stay where they are
-        item, discarded = absorb(item, listed_as[1:] if current is None else listed_as,
-                                 at=at, actor=backend.author(), agent=is_agent_run())
-        if discarded:
-            said["discarded"] = discarded
-            replaced = {**{k: v[0] for k, v in discarded.items()}, **replaced}
-        if not writable(render(item)):     # a value kept from the list, not one given now
-            raise BackendRefusal(_refusal("sp-project-invalid", f"project `{ident}` was not "
-                                          "written: a stored value holds a lone surrogate"))
-        said.update(created=current is None and not dropped, replaced=replaced, item=item)
-        return item, without if dropped else None
-
+    write = project_change(backend, cfg, ident, said, given=given, asked=asked,
+                           composites=composites, why=why, at=activity.stamp(activity.now_utc()))
     backend.update_element("project", ident, write)
     item = with_elements([], [said.pop("item")])[0]
     obj = {"ok": True, "project": item, **said}

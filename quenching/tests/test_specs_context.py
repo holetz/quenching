@@ -18,6 +18,9 @@ from quenching.specs import context as ctx_mod
 from quenching.specs import contract
 from quenching.specs import forecast as fc
 from quenching.specs import iterations as iterations_mod
+# Imported here, not on first use inside a patch of `backends.open_backend`: a module first
+# imported under that patch keeps the mock for every later test in the process.
+from quenching.specs.commands import notes as _notes, read as _read  # noqa: F401
 
 TODAY = "2026-11-29"
 ANA = {"id": "ana", "name": "Ana", "handles": {"github": "ana-gh"}, "roles": ["po"]}
@@ -187,6 +190,25 @@ class TheVerb(Fixture):
         self.assertEqual((3, {"ana": 2, "bob": 1}),
                          (obj["activity"]["count"], obj["activity"]["byActor"]))
         self.assertEqual("propose-then-confirm", obj["tools"]["confirm"])
+
+    def test_the_snapshot_counts_what_is_new(self):
+        """Spec 2794: counts only; a store that holds no notes says so instead of zero."""
+        code, obj = self.call(contract="management/v1")
+        self.assertEqual((0, []), (code, contract.validate(obj)))
+        self.assertEqual({"unplaced": 3, "unread": None, "open": None}, obj["news"])
+        notes = [json.dumps({"id": f"n{n}", "at": "2026-11-28T00:00:00Z", "author": "bob",
+                             "agent": True, "subject": s, "refs": [], "text": "secret text",
+                             "replyTo": None, "target": {"kind": "spec", "id": 1}})
+                 for n, s in enumerate(("question", "risk"))]
+        reads = [json.dumps({"id": "r", "note": "n1", "reader": "ana"})]
+        type(self.backend).read_log = lambda _, kind: ["\n".join(notes if kind == "notes"
+                                                                  else reads)]
+        self.addCleanup(delattr, type(self.backend), "read_log")
+        own = {**json.loads(notes[1]), "id": "n2", "author": "ana", "agent": False}
+        notes.append(json.dumps(own))            # the reader's own word is no news
+        obj = self.call()[1]
+        self.assertEqual({"unplaced": 3, "unread": 1, "open": 1}, obj["news"])
+        self.assertNotIn("secret text", json.dumps(obj))
 
     def test_the_open_release_window_is_a_risk_with_its_age(self):
         """Spec 2698: the release, its members, who opened it and for how many days; the remote is

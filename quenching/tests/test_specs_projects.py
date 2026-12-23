@@ -20,6 +20,7 @@ import test_specs_okrs as okrs
 from quenching.specs import backends as backends_mod
 from quenching.specs import contract, elements, projects, roles
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import build_parser
@@ -81,6 +82,65 @@ class Store(store.GitStoreFixture):
         report = migrate(MemoryBackend(), target, {"projects": [{"id": "p1"}, {"id": "p2"}]},
                          write=False)
         self.assertEqual([{"id": "p2"}], report["branchConfig"]["projects"])
+
+
+def _named(name):
+    def change(current, specs):
+        element, _ = elements.revise(current or {"id": "p1"}, {"name": name}, at="t",
+                                     actor="ana", agent=False)
+        return element, None
+    return change
+
+
+class Batch(store.GitStoreFixture):
+    """`write_batch`: spec documents and projects in one commit, all or nothing (spec 2794)."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend = GitBackend(self.clone("a"))
+        self.backend.create_spec("plans", canonical._case_doc("One"))
+        self.backend.push()
+
+    def mark(self, text: str) -> str:
+        return text.replace("# One", "# One\n\nbatched")
+
+    def test_one_commit_holds_the_specs_and_the_projects(self):
+        with mock.patch.object(GitBackend, "_push", autospec=True,
+                               side_effect=GitBackend._push) as push:
+            self.backend.write_batch({1: self.mark}, {"p1": _named("Portal")}, "place")
+        self.assertEqual(1, push.call_count)
+        self.assertIn("batched", self.remote_file("specs/1.md"))
+        self.assertEqual(["p1"], [p["id"] for p in
+                                  GitBackend(self.clone("b")).list_elements("project")[0]])
+
+    def test_a_lost_race_is_run_again_over_the_newer_view(self):
+        other = GitBackend(self.clone("b"))
+        real, won = GitBackend._push, []
+
+        def race(this, lease, commit):
+            if this is self.backend and not won:
+                won.append(True)
+                info, _ = other.read_spec(1)
+                other.write_spec(info, info["text"] + "\nfrom the winner\n")
+                other.push()
+            return real(this, lease, commit)
+
+        with mock.patch.object(GitBackend, "_push", race):
+            self.backend.write_batch({1: self.mark}, {"p1": _named("Portal")}, "place")
+        text = self.remote_file("specs/1.md")
+        self.assertIn("batched", text)
+        self.assertIn("from the winner", text)
+
+    def test_one_bad_row_writes_nothing(self):
+        def refuse(current, specs):
+            raise BackendRefusal({"code": "sp-unknown-project"})
+
+        tip = self.remote_tip()
+        for documents, projects_ in (({1: self.mark, 99: self.mark}, {}),
+                                     ({1: self.mark}, {"p1": refuse})):
+            with self.assertRaises(BackendRefusal):
+                self.backend.write_batch(documents, projects_, "place")
+        self.assertEqual((tip, None), (self.remote_tip(), self.backend._pending()))
 
 
 class Renumbering(MemoryBackend):
@@ -468,6 +528,124 @@ class Verbs(VerbFixture):
         code, said = self.fresh("project-set", "p1", "--name", "outro")
         self.assertEqual((2, "sp-role-policy-unread", tip),
                          (code, said["code"], self.remote_tip()), said)
+
+
+class Place(VerbFixture):
+    """`place --batch`: several specs to milestones and projects in one commit (spec 2794)."""
+
+    def setUp(self):
+        super().setUp()
+        backends_mod._BACKEND_CACHE.clear()
+        self.one, self.two = self.spec("um"), self.spec("dois")
+        for argv in (["milestone-set", "m1", "--name", "Um"],
+                     ["milestone-set", "m2", "--name", "Dois"],
+                     ["milestone", self.one, "m1"],
+                     ["project-set", "p1", "--name", "Portal"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        GitBackend(self.path).push()
+
+    def place(self, *rows, **kw):
+        return self.cli("place", "--batch", json.dumps(list(rows)), **kw)
+
+    def milestones(self, ident):
+        return self.fresh("milestone", ident)[1]["milestones"]
+
+    def test_the_batch_links_all_of_it_in_one_commit(self):
+        with mock.patch.object(GitBackend, "_push", autospec=True,
+                               side_effect=GitBackend._push) as push:
+            code, said = self.place({"spec": self.one, "milestones": ["m2"], "project": "p1"},
+                                    {"spec": int(self.two), "milestones": "m1"})
+        self.assertEqual((0, 2, 1), (code, said["count"], push.call_count), said)
+        self.assertEqual(["m1", "m2"], self.milestones(self.one))
+        self.assertEqual(["m1"], self.milestones(self.two))
+        self.assertEqual([self.one], self.shown()["project"]["specs"])
+
+    def test_one_bad_row_refuses_the_whole_batch_and_names_the_spec(self):
+        tip = self.remote_tip()
+        good = {"spec": self.two, "milestones": ["m1"], "project": "p1"}
+        for row, code in (({"spec": "999", "milestones": ["m1"]}, "sp-not-found"),
+                          ({"spec": self.one, "milestones": ["nope"]}, "sp-unknown-milestone"),
+                          ({"spec": self.one, "project": "nope"}, "sp-unknown-project"),
+                          ({"spec": self.one}, "sp-place-invalid"),
+                          ({"spec": self.two, "milestones": ["m2"]}, "sp-place-invalid"),
+                          ({"spec": self.one, "due": "2027-01-01"}, "sp-place-invalid")):
+            status, said = self.place(good, row)
+            self.assertEqual((2, code), (status, said["code"]), said)
+            self.assertIn(str(row["spec"]), said["message"], said)
+        for batch in ("[]", "{}", "not json"):
+            status, said = self.cli("place", "--batch", batch)
+            self.assertEqual((2, "sp-place-invalid"), (status, said["code"]), batch)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual([], self.milestones(self.two))
+
+    def test_an_archived_spec_refuses_the_batch(self):
+        backend = GitBackend(self.path)
+        backend.move_spec(backend.read_spec(int(self.two))[0], "archive")
+        backend.push()
+        status, said = self.place({"spec": self.one, "milestones": ["m2"]},
+                                  {"spec": self.two, "milestones": ["m2"]})
+        self.assertEqual((2, "sp-place-closed"), (status, said["code"]), said)
+        self.assertEqual(["m1"], self.milestones(self.one))
+
+    def test_a_milestone_removed_while_the_batch_is_sent_refuses_all_of_it(self):
+        other = self.clone("winner")
+        os.makedirs(os.path.join(other, ".agents"), exist_ok=True)
+        with open(os.path.join(other, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git"}, handle)
+        real, won = GitBackend._push, []
+
+        def race(this, lease, commit):
+            if not won:
+                won.append(True)
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                self.assertEqual(0, self.cli("milestone-set", "m2", "--remove", root=other)[0])
+            return real(this, lease, commit)
+
+        with mock.patch.object(GitBackend, "_push", race):
+            status, said = self.place({"spec": self.one, "milestones": ["m1"], "project": "p1"},
+                                      {"spec": self.two, "milestones": ["m2"]})
+        self.assertEqual((2, "sp-unknown-milestone"), (status, said["code"]), said)
+        self.assertIn(f"spec {self.two}", said["message"])
+        self.assertEqual([], self.milestones(self.two))
+        self.assertEqual([], self.shown()["project"].get("specs") or [])
+
+    def test_doctor_names_a_spec_linked_to_a_milestone_that_does_not_exist(self):
+        backend = GitBackend(self.path)
+        info, _ = backend.read_spec(int(self.two))
+        backend.write_spec(info, info["text"].replace("---\n", "---\nmilestones: [gone]\n", 1))
+        code, said = self.fresh("doctor")
+        found = [f for f in said["findings"] if f["code"] == "sp-milestone-unknown"]
+        self.assertEqual([("gone", self.two)], [(f["milestone"], str(f["spec"])) for f in found],
+                         said)
+
+    def test_a_milestone_another_clone_just_created_is_known_to_the_batch(self):
+        other = self.clone("author")
+        os.makedirs(os.path.join(other, ".agents"), exist_ok=True)
+        with open(os.path.join(other, ".agents", "quenching.json"), "w") as handle:
+            json.dump({"backend": "git"}, handle)
+        self.shown()                       # this clone's view is now fresh enough to be reused
+        with mock.patch.object(git_mod, "FETCH_TTL_S", 10 ** 9):
+            git_mod._STORES.clear()
+            self.assertEqual(0, self.fresh("milestone-set", "m9", "--name", "Nine", root=other)[0])
+            status, said = self.place({"spec": self.one, "milestones": ["m9"]})
+        self.assertEqual(0, status, said)
+
+    def test_a_refused_push_leaves_neither_half(self):
+        with mock.patch.object(GitBackend, "_push", return_value=(1, "fatal: unreachable")):
+            status, said = self.place({"spec": self.two, "milestones": ["m1"], "project": "p1"})
+        self.assertEqual(2, status, said)
+        self.assertEqual([], self.milestones(self.two))
+        self.assertEqual([], self.shown()["project"].get("specs") or [])
+
+    def test_the_mcp_takes_the_batch_and_a_store_without_it_refuses(self):
+        failed, said = self.mcp("specs_write", "place",
+                                batch=json.dumps([{"spec": self.two, "project": "p1"}]))
+        self.assertFalse(failed, said)
+        with mock.patch("quenching.specs.commands.plan.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            status, said = self.place({"spec": self.two, "project": "p1"})
+        self.assertEqual((2, "sp-place-unsupported"), (status, said["code"]), said)
 
 
 class Roles(unittest.TestCase):

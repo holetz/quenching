@@ -40,7 +40,7 @@ from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 from quenching.common.version import VERSION
-from quenching.mcp import server
+from quenching.mcp import server, shorten
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
                                   PROTOCOL_VERSIONS, ResourceError, Session, ToolArgs)
 from quenching.specs.contract import CONTRACTS
@@ -153,7 +153,8 @@ def _list(args: dict) -> list[str]:
     argv = ["list", "--lean"]
     phase = _choice(args, "phase", (*PHASES, "all"))
     plan = [arg for key in PLAN for arg in (f"--{key}", _text(args, key)) if _text(args, key)]
-    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan
+    unplaced = ["--unplaced"] if _flag(args, "unplaced") else []
+    return (argv + (["--phase", phase] if phase else []) + _scope(args) + plan + unplaced
             + _contract(args))
 
 
@@ -259,7 +260,8 @@ def _next(args: dict) -> list[str]:
 
 
 def _epic(args: dict) -> list[str]:
-    return ["status", "--epic", _id(args, "epic", True), "--effort"] + _contract(args)
+    effort = ["--effort"] if args.get("effort") else []
+    return ["status", "--epic", _id(args, "epic", True), *effort] + _contract(args)
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -309,9 +311,10 @@ TOOLS: dict[str, tuple] = {
     "specs_list": (
         "List the specs (id, title, phase, state, path), paged. Lean: no stage or task counts. "
         "`team`, `area`, `owner`, `assignee` narrow it to a scope, `milestone` to a "
-        "plan, and add both to each row; `type` to one `workItemType`.",
+        "plan, and add both to each row; `type` to one `workItemType`; `unplaced` to the open "
+        "specs with no milestone, project or due.",
         _schema({"phase": {"type": "string", "enum": [*PHASES, "all"]}, **PAGE, **SCOPE, **PLAN,
-                 **CONTRACT}),
+                 "unplaced": {"type": "boolean"}, **CONTRACT}),
         _list,
         "specs"),
     "specs_status": (
@@ -356,7 +359,10 @@ TOOLS: dict[str, tuple] = {
         _next, None),
     "specs_epic_progress": (
         "One spec's composition: progress per wave, its blocked members and critical path.",
-        _schema({"epic": SPEC, **CONTRACT}, ["epic"]), _epic, None),
+        _schema({"epic": SPEC, **CONTRACT,
+                 "effort": {"type": "boolean", "description":
+                            "also the effort totals (reads the whole store)"}}, ["epic"]),
+        _epic, None),
 }
 
 
@@ -1170,6 +1176,10 @@ def call_tool(name: str, args: dict, root: str,
             payload = _paged(payload, page_key, args)
         except ToolArgs as exc:
             return {"ok": False, "code": "mcp-bad-arguments", "message": str(exc)}, True
+    if name == "specs_section":
+        payload = shorten.one_section(payload)
+    elif name == "specs_show":
+        payload = shorten.document(payload, args.get("root"))
     return _guard(payload), code > 1
 
 

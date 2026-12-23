@@ -1456,6 +1456,52 @@ class GitBackend(SpecBackend):
 
         self._send_at_once(apply, label, "an element write")
 
+    def write_batch(self, documents: dict, projects: dict, label: str, check=None) -> None:
+        """Write spec documents and project elements in ONE commit sent at once: all of them or
+        none.
+
+        `documents` is `{open spec id: edit(text) -> text}`; `projects` is `{id: change(element,
+        specs)}`, read as `update_element` reads it. Both run again on a lost push, over the
+        newer view, so nothing read before the call is written back over it. `check(specs,
+        milestones)` gets that view's `specs` namespace and the ids of its readable milestone
+        elements, and refuses what the documents may no longer point at."""
+        def apply(snapshot):
+            if check:
+                held = {ident: snapshot[path][1] for path in snapshot
+                        if (ident := elements.ident_of("milestone", path))}
+                check(dict(self._config_document(snapshot).get("specs") or {}),
+                      {i for i, text in held.items() if elements.parse(text, i) is not None})
+            index = self._index(snapshot)
+            changes: dict[str, str | None] = {}
+            for spec_id, edit in documents.items():
+                if spec_id not in index:
+                    raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                                   f"'{self.branch}'", id=spec_id)
+                phase, path = index[spec_id]
+                if phase != "plans":
+                    raise _refusal("sp-place-closed", f"spec {spec_id} is closed; nothing was "
+                                   "written", id=spec_id)
+                text = snapshot[path][1]
+                new = guard_store_write(edit(text), self.repo_root, text, BackendRefusal)
+                if new != text:
+                    changes[path] = new
+            document = self._config_document(snapshot)
+            specs = dict(document.get("specs") or {})
+            for ident, change in projects.items():
+                path = elements.element_path("project", ident)
+                previous = snapshot[path][1] if path in snapshot else None
+                current = elements.parse(previous, ident)
+                if previous is not None and current is None:
+                    raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' "
+                                   "is no JSON object; nothing was written")
+                element, replaced = change(current, dict(specs))
+                self._element_change(changes, path, ident, previous, current, element)
+                specs = specs if replaced is None else replaced
+            self._config_change(changes, document, specs)
+            return changes, None
+
+        self._send_at_once(apply, label, "a batch write")
+
     @staticmethod
     def _config_document(snapshot) -> dict:
         held = snapshot[CONFIG_PATH][1] if CONFIG_PATH in snapshot else ""

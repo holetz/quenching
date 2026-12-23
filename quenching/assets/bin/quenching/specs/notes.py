@@ -1,12 +1,15 @@
 """Notes between the agents and the people who manage the work — the pure half.
 
-A note is `{id, at, author, agent, subject, target, refs, text, replyTo}`; `target` is
+A note is `{id, at, author, agent, subject, target, refs, text, replyTo, by?}`; `target` is
 `{kind: spec|milestone|project, id}`. A read mark is `{id, at, note, reader, agent}`: a note is unread
-for a reader who has no mark of it, so a note that arrives late is still new. Both are lines of
+for a reader who has no mark of it, so a note that arrives late is still new; their own note, or
+their answer given in the chat, is never unread for them (`is_unread`). Both are lines of
 the store's append-only logs (`GitBackend.append_log`); a note is never edited or deleted.
 
-A `question` or a `decision` stays open until a person replies to it: a mark does not close it,
-and neither does an agent's reply.
+A `question` or a `decision` stays open until a person replies to it, and that reply is not itself
+open: a mark does not close it,
+and neither does an agent's reply, unless it declares `by: human-in-context`, the answer the
+person gave in the chat.
 
 Stdlib only and imported where a note is read or written: `status` pays for it only when the
 store holds one."""
@@ -19,6 +22,8 @@ ASKS = ("question", "decision")
 TARGETS = ("spec", "milestone", "project")
 MAX_TEXT = 600
 MAX_REF = 80
+# The declaration that lets an agent's reply close: the person answered in the chat.
+SPOKEN_BY = "human-in-context"
 # A longer line is no note: a text and its refs stay far below.
 MAX_LINE = 100_000
 # The one reader of a store with no person in `specs.people`.
@@ -37,6 +42,8 @@ def _note(row: dict) -> dict | None:
         return None
     note = {k: row[k] for k in ("id", "at", "author", "agent", "subject", "refs", "text",
                                 "replyTo")}
+    if row.get("by") == SPOKEN_BY:
+        note["by"] = SPOKEN_BY
     return {**note, "target": {"kind": target["kind"], "id": target["id"]}}
 
 
@@ -87,14 +94,30 @@ def read_marks(texts: list[str], reader: str | None) -> set[str]:
     return {m["note"] for m in _objects(texts, _mark)[0] if reader and m["reader"] == reader}
 
 
+def _answers(note: dict) -> bool:
+    """A reply in a person's own note, or one an agent declares as the person's answer."""
+    return bool(note.get("replyTo")) and (not note.get("agent") or note.get("by") == SPOKEN_BY)
+
+
 def answered(notes: list[dict]) -> set[str]:
     """The ids a person replied to."""
-    return {n["replyTo"] for n in notes if n.get("replyTo") and not n.get("agent")}
+    return {n["replyTo"] for n in notes if _answers(n)}
 
 
 def open_ids(notes: list[dict]) -> set[str]:
+    """The questions and decisions still waiting. An answer (`_answers`) asks nothing; an
+    agent's undeclared reply may ask something back, so it waits like any other question."""
     held = answered(notes)
-    return {n["id"] for n in notes if n["subject"] in ASKS and n["id"] not in held}
+    return {n["id"] for n in notes
+            if n["subject"] in ASKS and n["id"] not in held and not _answers(n)}
+
+
+def is_unread(note: dict, marks: set[str], reader: str | None) -> bool:
+    """News to `reader`: no mark of theirs, and not their own word. Their agent's notes are news
+    unless they carry the person's answer."""
+    own = reader is not None and note.get("author") == reader \
+        and (not note.get("agent") or note.get("by") == SPOKEN_BY)
+    return note["id"] not in marks and not own
 
 
 def is_target(note: dict, kind: str, ident: str) -> bool:
@@ -119,6 +142,7 @@ def spec_summary(texts: list[str], spec_id) -> dict:
 def line_of(note: dict) -> str:
     who = note.get("author") or ("agent" if note.get("agent") else "—")
     reply = f" ↳ {note['replyTo']}" if note.get("replyTo") else ""
+    reply += " (answered in the chat)" if note.get("by") else ""
     return (f"{note['id']}  {note['subject']}  by {who}"
             f"{' (agent)' if note.get('agent') and note.get('author') else ''}{reply}: "
             + " ".join(note["text"].split()))
