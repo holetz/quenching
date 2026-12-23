@@ -16,7 +16,9 @@ from quenching.specs import store_loan
 from quenching.specs.backends.git import GitBackend
 
 
-class Sending(Portal):
+class SendCase(Portal):
+    """A portal over a git store whose pushes the test waits for."""
+
     def setUp(self):
         super().setUp()
         store_loan._SENDERS.clear()
@@ -49,6 +51,7 @@ class Sending(Portal):
         os.chmod(hook, 0o755)
         return hook
 
+class Sending(SendCase):
     def test_a_write_reaches_the_remote_without_a_push(self):
         self.say("sent alone")
         self.settle()
@@ -85,7 +88,7 @@ class Sending(Portal):
         self.say("kept here")
         self.settle()
         unsent = self.shell()["unsent"]
-        self.assertEqual((False, "sp-git-push-failed"), (unsent["sending"], unsent["code"]))
+        self.assertEqual((False, "sp-portal-refused"), (unsent["sending"], unsent["code"]))
         self.assertNotIn("\n", unsent["message"])
         self.assertEqual(["kept here"], self.texts(self.a))
         self.assertEqual([], self.remote_texts())

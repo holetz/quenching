@@ -74,6 +74,8 @@ export const REFUSALS = {
   "sp-git-fetch-failed": "O remoto não respondeu.",
   "sp-git-push-failed": "O remoto recusou o envio ou não respondeu.",
   "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
+  "sp-portal-auth": "O remoto pede uma credencial, e o envio em segundo plano não pergunta: guarde-a num credential helper ou no agente ssh, ou envie com `cq specs push`.",
+  "sp-portal-refused": "Um hook do remoto recusou o envio.",
 };
 export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
 

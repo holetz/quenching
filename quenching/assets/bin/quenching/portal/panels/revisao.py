@@ -62,6 +62,8 @@ class Revisao(Panel):
         try:
             self._unread(ctx)
         except Refused as error:
+            if error.code in NO_NOTES:
+                return "este store não guarda notas: a Revisão precisa do store git"
             return error.message
         return None
 

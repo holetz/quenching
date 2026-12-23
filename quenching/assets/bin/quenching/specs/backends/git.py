@@ -33,6 +33,7 @@ import zlib
 from datetime import datetime
 
 from quenching.common import identity
+from quenching.common.git import unattended_env
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
@@ -77,6 +78,8 @@ PENDING_PREFIX = "refs/quenching/pending/"
 _TRANSPORT_MARKERS = ("http.postBuffer", "RPC failed", "hung up unexpectedly", "curl 55", "curl 56",
                       "curl 65", "unable to rewind rpc post data")
 _TRANSPORT_CONFIG = ("-c", "http.postBuffer=1048576000", "-c", "http.version=HTTP/1.1")
+_WRITES_LINE = "quenching-writes: "
+_WRITES = re.compile(rf"\n\n{_WRITES_LINE}(\d+)$")
 _RETRIED_LINE = "quenching: retried once with http.postBuffer=1048576000, http.version=HTTP/1.1"
 
 _REJECTED_MARKERS = ("[rejected]", "non-fast-forward", "fetch first", "stale info",
@@ -317,7 +320,8 @@ class GitBackend(SpecBackend):
              timeout: int | None = None) -> tuple[int, bytes, str]:
         try:
             run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
-                                 timeout=timeout or GIT_TIMEOUT_S, env=env)
+                                 timeout=timeout or GIT_TIMEOUT_S,
+                                 env=unattended_env(self._base(), argv, env))
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -632,7 +636,16 @@ class GitBackend(SpecBackend):
             return []
         body = self._show("reading the pending message", "%B", commit).decode("utf-8", "replace").strip()
         body = body[len(COMMIT_PREFIX):] if body.startswith(COMMIT_PREFIX) else body
+        body = _WRITES.sub("", body)
         return [op.strip() for op in body.split(";") if op.strip()]
+
+    def pending_writes(self, commit: str | None) -> int:
+        """How many local writes a pending commit accumulated; 1 for one that does not say."""
+        if commit is None:
+            return 0
+        body = self._show("reading the pending message", "%B", commit).decode("utf-8", "replace").strip()
+        found = _WRITES.search(body)
+        return int(found[1]) if found else 1
 
     def _cache_stamp(self) -> float | None:
         """When a process of this clone last fetched or pushed with success, or None."""
@@ -1984,8 +1997,8 @@ class GitBackend(SpecBackend):
             # The author date stays the first unsent write's, so `status` can say since when.
             since = self._show("reading the pending date", "%aI", live).decode().strip() \
                 if live else None
-            commit, blobs = self._commit(base, changes, f"{COMMIT_PREFIX} {'; '.join(ops)}",
-                                         [parent] if parent else [], author_date=since)
+            said = f"{COMMIT_PREFIX} {'; '.join(ops)}\n\n{_WRITES_LINE}{self.pending_writes(live) + 1}"
+            commit, blobs = self._commit(base, changes, said, [parent] if parent else [], author_date=since)
             landed = pending
             if pending is None and self._empty(commit):
                 code = 0                    # a write that changes nothing leaves no pending ref

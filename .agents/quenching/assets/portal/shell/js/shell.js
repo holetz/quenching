@@ -279,11 +279,11 @@ function useRouteFocus(route, title, main) {
 }
 
 // As escritas que só este clone tem. Enquanto o servidor envia, o shell é lido de novo a cada segundo; o primeiro envio
-// não aparece, só o que falhou ou ficou para trás.
+// só aparece se demorar; depois, o que falhou ou ficou para trás.
 function Unsent({ state, stamp, main }) {
   const [error, setError] = useState("");
   const sending = Boolean(state && state.sending);
-  const shown = Boolean(state && (!state.sending || state.code));
+  const shown = Boolean(state && (!state.sending || state.code || state.slow));
   useEffect(() => {
     if (!sending) return undefined;
     const timer = setTimeout(changed, 1000);
@@ -303,9 +303,11 @@ function Unsent({ state, stamp, main }) {
     setError("");
     try { await api("/api/send", { method: "POST", body: {} }); } catch (e) { setError(e.message); }
   };
+  // o motivo vem do `code`: o texto do remoto não vai para a tela
+  const why = state.sending && state.slow ? "Enviando ao remoto…"
+    : state.code ? refusalText(state.code, "") || "O envio falhou." : "O envio não foi feito.";
   return html`<div class="notice notice-unsent" role="status" data-test="unsent">
-    <p><strong>Escritas só neste clone:</strong> ainda não chegaram ao remoto. <span data-test="unsent-why">${error
-      || (state.code ? refusalText(state.code, state.message) : "O envio não foi feito.")}</span></p>
+    <p><strong>Escritas só neste clone:</strong> ${plural(state.writes, "escrita ainda não chegou", "escritas ainda não chegaram")} ao remoto. <span data-test="unsent-why">${error || why}</span></p>
     <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"
       onClick=${retry}>${sending ? "Enviando…" : "Tentar enviar"}</button></div>`;
 }

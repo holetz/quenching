@@ -224,6 +224,11 @@ class WithoutNotes(tarefas_tests.StoreCase):
             data = json.loads(raw)
             self.assertEqual((200, []), (status, data.get("notes")), data)
 
+    def test_the_reason_the_screen_shows_is_in_portuguese(self):
+        portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
+        _, _, raw = portal.handle("GET", "/api/shell", HEADERS)
+        self.assertIn("não guarda notas", json.loads(raw)["panels"][0]["summary"]["reason"])
+
 
 class Placing(Portal):
     def tip(self):
