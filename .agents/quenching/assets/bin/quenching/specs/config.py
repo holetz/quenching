@@ -471,9 +471,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         from quenching.specs.backends.git import refused_read
         refused = refused_read(root)
         if refused:
-            out["planIssues"].append({**refused, "key": "milestones",
-                                      "remedy": "restore access to the store's remote and run "
-                                                "the command again"})
+            out["planIssues"].append({
+                "remedy": "restore access to the store's remote and run the command again",
+                **refused, "key": "milestones"})
     out["classesOfService"], out["serviceIssues"] = read_policy(values)
     out["flow"], out["flowIssues"] = read_flow(values)
     out["rolePolicy"], out["roleIssues"] = read_role_policy(values)
