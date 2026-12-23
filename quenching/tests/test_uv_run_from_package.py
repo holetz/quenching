@@ -18,6 +18,10 @@ class UvRunFromPackageTest(unittest.TestCase):
         self.assertEqual(load(PLUGIN.parent)["dependency-groups"]["dev"],
                          load(PLUGIN)["dependency-groups"]["dev"])
 
+    def test_the_local_lock_stays_out_of_the_wheel(self):
+        # The root .gitignore path does not reach hatchling, whose patterns start at this folder.
+        self.assertIn("/uv.lock", load(PLUGIN)["tool"]["hatch"]["build"]["targets"]["wheel"]["exclude"])
+
 
 if __name__ == "__main__":
     unittest.main()

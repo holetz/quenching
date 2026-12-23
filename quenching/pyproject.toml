@@ -35,7 +35,7 @@ pattern = "(?P<version>.+)"
 
 [tool.hatch.build.targets.wheel]
 include = ["/**"]
-exclude = ["/dist", "**/__pycache__", "**/*.pyc"]
+exclude = ["/dist", "/uv.lock", "**/__pycache__", "**/*.pyc"]
 
 [tool.hatch.build.targets.wheel.sources]
 "" = "quenching_plugin"
