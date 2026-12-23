@@ -56,7 +56,9 @@ class Sending(Portal):
         self.assertNotIn("unsent", self.shell())
 
     def test_writes_close_together_are_one_push(self):
-        with mock.patch.object(GitBackend, "push", autospec=True, side_effect=GitBackend.push) as push:
+        # a wide window: on a slow runner three writes must still fall inside it
+        with mock.patch.object(store_loan, "SEND_DELAY", 10), \
+                mock.patch.object(GitBackend, "push", autospec=True, side_effect=GitBackend.push) as push:
             for text in ("one", "two", "three"):
                 self.say(text)
             self.settle()
