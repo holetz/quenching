@@ -304,11 +304,13 @@ function leaves(rel: string): boolean {
   return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)
 }
 
-const PUSH_ASK = "`git push` publishes and needs a person's confirmation: `/quenching-git push` (`/quenching-git pr-create` to open a PR) publishes with `cq git push --branch <branch>`."
-const DELETE_ASK = "deleting a branch needs a person's confirmation: `/quenching-git cleanup` deletes with `cq git prune --branch <branch>` (`--remote-branch <branch>` for the remote one); never `-D`."
+const PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+const LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
+const RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
+const DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."
+const FORCE_REASON = "`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote unchecked: load `/quenching-git push` (it uses `--force-with-lease`)."
 /** O que o cliente sem quem responda acrescenta à negação. */
 export const NOBODY = "No one can be asked in this session, so it is denied: use that flow, or a person runs the command in their own terminal."
-const FORCE_REASON = "`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch without checking what is there: use `git push --force-with-lease` alone."
 const PUSH_VALUE_OPTIONS = ["--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules"]
 
 /** Um `git push` que é ensaio ou só pede ajuda. O que não se lê com certeza (uma expansão, uma letra curta desconhecida) conta como push que publica. */
@@ -369,6 +371,17 @@ export function deletesRemote(args: string[]): boolean {
   })
 }
 
+const VERSION_REF = /^(?:refs\/tags\/)?v?\d+\.\d+\.\d+(?:-[\w.]+)?$/
+
+/** O motivo que nomeia o verbo deste push: apagar, lease, release ou um comum. */
+function pushAsk(args: string[]): string {
+  if (deletesRemote(args)) return DELETE_ASK
+  const names = args.map((arg) => arg.split("=")[0])
+  if (names.some((name) => name.length >= 9 && "--force-with-lease".startsWith(name))) return LEASE_ASK
+  if (args.some((arg) => arg === "--tags" || arg === "--follow-tags" || VERSION_REF.test(arg.slice(arg.lastIndexOf(":") + 1)))) return RELEASE_ASK
+  return PUSH_ASK
+}
+
 const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash"]
 const POWERSHELLS = ["pwsh", "powershell"]
 // Rodam outro programa nomeado adiante; `env`, `sudo` e o resto de `PREFIXES` o `commandWords` já pula,
@@ -421,7 +434,7 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
   const { subcommand, args } = call
   if (subcommand === "push") {
     if (forcesPush(args)) found.deny.push(FORCE_REASON)
-    else if (!publishesNothing(args)) found.ask.push(deletesRemote(args) ? DELETE_ASK : PUSH_ASK)
+    else if (!publishesNothing(args)) found.ask.push(pushAsk(args))
   } else if (subcommand === "branch" && deletesBranch(args)) {
     found.ask.push(DELETE_ASK)
   }

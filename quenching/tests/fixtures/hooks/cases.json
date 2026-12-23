@@ -97,7 +97,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -397,7 +397,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -5678,7 +5678,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -5944,7 +5944,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git release"
    }
   },
   {
@@ -5969,7 +5969,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -7985,7 +7985,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8010,7 +8010,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8035,7 +8035,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8060,7 +8060,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8085,7 +8085,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8110,7 +8110,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8135,7 +8135,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8160,7 +8160,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8185,7 +8185,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8210,7 +8210,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8235,7 +8235,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8260,7 +8260,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8285,7 +8285,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8310,7 +8310,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8335,7 +8335,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8360,7 +8360,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8385,7 +8385,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8410,7 +8410,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8435,7 +8435,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8460,7 +8460,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8485,7 +8485,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8510,7 +8510,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8535,7 +8535,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8560,7 +8560,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8585,7 +8585,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8610,7 +8610,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git push"
    }
   },
   {
@@ -8635,7 +8635,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git release"
    }
   },
   {
@@ -8660,7 +8660,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git push"
+    "contains": "/quenching-git release"
    }
   },
   {
@@ -8685,7 +8685,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8710,7 +8710,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8735,7 +8735,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8760,7 +8760,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8785,7 +8785,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8810,7 +8810,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8835,7 +8835,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8860,7 +8860,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8885,7 +8885,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8910,7 +8910,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8935,7 +8935,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8960,7 +8960,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -8985,7 +8985,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -9010,7 +9010,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -9035,7 +9035,7 @@
    },
    "expect": {
     "decision": "ask",
-    "contains": "cq git prune"
+    "contains": "/quenching-git cleanup"
    }
   },
   {
@@ -9859,6 +9859,156 @@
    },
    "expect": {
     "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: the verb of: 'git push --force-with-lease=refs/heads/plan/7-x:abc origin plan/7-x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force-with-lease=refs/heads/plan/7-x:abc origin plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "/quenching-git push"
+   }
+  },
+  {
+   "name": "shell: the verb of: \"sh -c 'git push --force-with-lease origin x'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git push --force-with-lease origin x'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "/quenching-git push"
+   }
+  },
+  {
+   "name": "shell: the verb of: 'git push origin main 1.2.3'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin main 1.2.3"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "/quenching-git release"
+   }
+  },
+  {
+   "name": "shell: the verb of: 'git push --follow-tags origin main'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --follow-tags origin main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "/quenching-git release"
+   }
+  },
+  {
+   "name": "shell: the verb of: 'git push origin refs/tags/v1.2.3'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push origin refs/tags/v1.2.3"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "ask",
+    "contains": "/quenching-git release"
+   }
+  },
+  {
+   "name": "shell: the verb of: 'git push --force origin x'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git push --force origin x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git push"
    }
   }
  ]

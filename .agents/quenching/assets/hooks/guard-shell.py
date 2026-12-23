@@ -935,15 +935,14 @@ class Ask(str):
     """A reason that needs a person's confirmation: it travels with the warnings, apart from them."""
 
 
-PUSH_ASK = ("`git push` publishes and needs a person's confirmation: `/quenching-git push` "
-            "(`/quenching-git pr-create` to open a PR) publishes with `cq git push --branch <branch>`.")
-DELETE_ASK = ("deleting a branch needs a person's confirmation: `/quenching-git cleanup` deletes with "
-              "`cq git prune --branch <branch>` (`--remote-branch <branch>` for the remote one); "
-              "never `-D`.")
+PUSH_ASK = "`git push` needs a person's confirmation: load `/quenching-git push`, or `/quenching-git pr-create` to open a PR."
+LEASE_ASK = "a push over the remote branch needs a person's confirmation: load `/quenching-git push`."
+RELEASE_ASK = "a release push needs a person's confirmation: load `/quenching-git release`."
+DELETE_ASK = "deleting a branch needs a person's confirmation: load `/quenching-git cleanup`; never `-D`."
 NOBODY = ("No one can be asked in this session, so it is denied: use that flow, or a person runs the "
           "command in their own terminal.")
-FORCE_REASON = ("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the remote branch "
-                "without checking what is there: use `git push --force-with-lease` alone.")
+FORCE_REASON = ("`git push --force`, `-f`, `--mirror` or a `+` refspec overwrites the r"
+                "emote unchecked: load `/quenching-git push` (it uses `--force-with-lease`).")
 
 
 PUSH_VALUE_OPTIONS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
@@ -1012,6 +1011,21 @@ def deletes_remote(args: list[str]) -> bool:
     return False
 
 
+VERSION_REF = re.compile(r"(?:refs/tags/)?v?\d+\.\d+\.\d+(?:-[\w.]+)?")
+
+
+def push_ask(args: list[str]) -> str:
+    """The reason that names the verb for this push: a deletion, a lease, a release or a plain one."""
+    if deletes_remote(args):
+        return DELETE_ASK
+    names = [arg.partition("=")[0] for arg in args]
+    if any(len(name) >= 9 and "--force-with-lease".startswith(name) for name in names):
+        return LEASE_ASK
+    if any(arg in ("--tags", "--follow-tags") or VERSION_REF.fullmatch(arg.rpartition(":")[2]) for arg in args):
+        return RELEASE_ASK
+    return PUSH_ASK
+
+
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "ash")
 POWERSHELLS = ("pwsh", "powershell")
 # Run another program named later in their words; `env`, `sudo` and the rest of `PREFIXES` are
@@ -1065,7 +1079,7 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
         if forces_push(args):
             found["deny"].append(FORCE_REASON)
         elif not publishes_nothing(args):
-            found["warn"].append(Ask(DELETE_ASK if deletes_remote(args) else PUSH_ASK))
+            found["warn"].append(Ask(push_ask(args)))
     elif subcommand == "branch" and deletes_branch(args):
         found["warn"].append(Ask(DELETE_ASK))
 

@@ -195,7 +195,7 @@ It judges only where `shared.git.protectBranches` is `true`
   `refs/heads/<release>` or `refs/heads/<store>` (the spec store branch `quenching`, which no
   release exemption opens); tags and every other ref pass;
 - `QUENCHING_RELEASE=1` lets the release branch through, and no other. `cq specs release` exports it
-  to its commit and tag, and the `release` skill declares it on the push of the primary;
+  to its commit and tag, and `cq git release push` to its one push of the primary;
 - `cq`'s own store writes use `commit-tree` and `push --no-verify`, so they reach no hook and need
   no exemption.
 
@@ -700,8 +700,12 @@ this standard is the repo-side projection of it. An unparseable `settings*.json`
 
 | Call | Answer names |
 | --- | --- |
-| `git push` that publishes, a `--force-with-lease` one included; a dry run (`-n`, `--dry-run`) and a help call pass | `/quenching-git push` and `cq git push --branch <branch>` |
-| `git push --delete`, `-d` or `origin :branch`; `git branch -d`, `-D`, `--delete` (grouped or abbreviated) | `/quenching-git cleanup` and `cq git prune` |
+| `git push` that publishes; a dry run (`-n`, `--dry-run`) and a help call pass | `/quenching-git push` (`/quenching-git pr-create` to open a PR) |
+| with `--force-with-lease` | `/quenching-git push` |
+| with a version tag refspec, `--tags` or `--follow-tags` | `/quenching-git release` |
+| `git push --delete`, `-d` or `origin :branch`; `git branch -d`, `-D`, `--delete` (grouped or abbreviated) | `/quenching-git cleanup` |
+
+The denial names the flow to load and no `cq` call: a model that reads the call runs it and skips the rules the flow carries (measured in spec 2872). So a rule a flow states is also in its verb.
 
 Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`, `nice`, `stdbuf` and `timeout`, where a forced push is denied. The other rules do not read inside those wrappers. A forced push and the other denials keep their answer, and `git commit -a` takes none.
 
@@ -711,7 +715,7 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 
 `dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy wires `guard-shell` on `*git *push*` and `*git *branch*` besides `git *`, so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
 
-The typed steps with no `cq` verb yet, asked in the interactive terminal and denied elsewhere: the lease push of `/quenching-git push` and the release push with its tag.
+No shipped flow types either command (`quenching/tests/test_surface_typed_git.py` walks the texts). `cq git push` refuses the base and the primary, as `/quenching-git push` does, unless the repository declares `shared.git.protectBranches: false`; the flows publish only work, promotion, back-merge and revert branches with it, and the primary leaves by `cq git release push`. `cq git push --lease` takes only the checked-out branch, never the primary, the integration or the store branch, over the full sha the remote still holds. `cq git release push` takes only the clean primary with the entry, an annotated tag on HEAD, the versions in lockstep and a fast-forward, and pushes both `--atomic`. Neither asks on its own: the confirmation is the flow's decision sheet and the harness's own permission for the call.
 
 ## OpenCode: the `quenching-guard` plugin
 
