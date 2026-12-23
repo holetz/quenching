@@ -331,7 +331,9 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **Unread is not undeclared.** A guarded write tells three cases apart: no store yet (the remote
   answered without the branch) and a store declaring no policy go on; a store that could not be
   read refuses with `sp-role-policy-unread`, which includes a clone with no local ref of the store
-  whose fetch was refused. With a local ref, offline work is judged by it. A repository started here
+  whose fetch was refused. With a local ref, offline work is judged by it. "No policy" is concluded
+  only from a local ref that was read or from a fetch of the deciding process that answered there is
+  no store: a refusal another fetch lifted proves nothing, so the config read fetches. A repository started here
   that holds nothing from any remote (none created yet, or unreachable) goes on, and `storeRead`
   says the policy was not read and the remote never reached; anything in doubt refuses, and the
   refusal names the sign that made it doubt. An empty `FETCH_HEAD`, what a failed fetch leaves, is

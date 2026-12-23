@@ -9,6 +9,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -205,6 +206,111 @@ class NeverRead(GitStoreFixture):
 
     def refuse_fetches(self, path):
         _sh(path, "config", "remote.origin.uploadpack", "false")
+
+    def held_clone(self):
+        """A store that leaves `capture` to the po, a clone `b` of it with no local ref of the
+        store, and the write of a long-lived process whose fetch was refused."""
+        seed = self.checkout("seed")
+        store = GitBackend(seed)
+        store.create_spec("plans", DOC)
+        store.write_config({"people": PEOPLE,
+                            "rolePolicy": {"mode": "enforce", "actions": {"capture": ["po"]}}})
+        store.push()
+        _sh(seed, "commit", "--quiet", "--allow-empty", "-m", "seed")
+        _sh(seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+        path = os.path.join(self.tmp, "b")
+
+        def clone():
+            shutil.rmtree(path, True)
+            _sh(self.tmp, "clone", "--quiet", "--single-branch", "--branch", "main", self.remote,
+                path)
+            os.makedirs(os.path.join(path, ".agents"))
+            shutil.copy(os.path.join(seed, ".agents", "quenching.json"),
+                        os.path.join(path, ".agents"))
+        clone()
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return path, clone
+
+    def held_write(self, path, name):
+        """`cq specs new` in this process, keeping the store it already opened."""
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO()), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", path, "new", name, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def refused_once(self, path):
+        self.refuse_fetches(path)
+        code, payload = self.held_write(path, "refused")
+        self.assertEqual((2, "sp-role-policy-unread"), (code, payload.get("code")), payload)
+        _sh(path, "config", "--unset", "remote.origin.uploadpack")
+
+    def other_cq(self, path):
+        code, output = self.run_cq(path, "specs", "list", "--json")
+        self.assertEqual(0, code, output)
+
+    def assert_held(self, said, code):
+        self.assertEqual((2, code), (said[0], said[1].get("code")), said[1])
+
+    def test_a_lifted_refusal_and_a_new_clone_do_not_read_as_no_policy(self):
+        path, clone = self.held_clone()
+        self.refused_once(path)
+        self.other_cq(path)
+        clone()
+        self.assert_held(self.held_write(path, "x"), "sp-role-forbidden")
+
+    def test_a_fetch_of_another_process_during_the_policy_read_does_not_open_it(self):
+        path, _ = self.held_clone()
+        self.refused_once(path)
+        self.refuse_fetches(path)
+        real_git, real_held, inside = GitBackend._git, GitBackend.held_config, []
+
+        def held_config(backend):
+            inside.append(True)
+            try:
+                return real_held(backend)
+            finally:
+                inside.clear()
+
+        def git(backend, *argv, **kw):
+            answer = real_git(backend, *argv, **kw)
+            if inside and argv[0] == "rev-parse" and argv[-1].startswith(backend.pending_ref):
+                inside.clear()
+                _sh(path, "config", "--unset", "remote.origin.uploadpack")
+                self.other_cq(path)
+            return answer
+        with mock.patch.object(GitBackend, "held_config", held_config), \
+                mock.patch.object(GitBackend, "_git", git):
+            said = self.held_write(path, "x")
+        self.assert_held(said, "sp-role-policy-unread")
+
+    def test_a_refusal_lifted_by_another_url_does_not_read_as_no_policy_offline(self):
+        path, _ = self.held_clone()
+        self.refused_once(path)
+        empty = os.path.join(self.tmp, "empty.git")
+        _sh(self.tmp, "init", "--quiet", "--bare", empty)
+        _sh(path, "config", "remote.origin.url", empty)
+        self.other_cq(path)
+        self.unreachable(path)
+        self.assert_held(self.held_write(path, "x"), "sp-role-policy-unread")
+
+    def test_a_running_portal_does_not_take_a_new_clone_for_a_store_with_no_policy(self):
+        path, clone = self.held_clone()
+        backend, _ = store_loan.open_store(path)
+        fetched, real = threading.Event(), GitBackend.refresh_remote
+
+        def refresh(held):
+            real(held)
+            fetched.set()
+        with mock.patch.object(GitBackend, "refresh_remote", refresh):
+            stop = store_loan.keep_fresh(path, backend, every=3600)
+            self.addCleanup(stop.set)
+            self.assertTrue(fetched.wait(30))
+            time.sleep(0.5)                                 # both first fetches are done
+        clone()
+        code, payload = store_loan.verb(path, ["new", "x"])
+        self.assert_held((code, payload), "sp-role-forbidden")
 
     def test_a_refused_fetch_with_no_local_ref_refuses_the_write_and_says_what_was_tried(self):
         seed = self.checkout("seed")

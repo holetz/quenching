@@ -209,6 +209,7 @@ class GitBackend(SpecBackend):
         self._fetched_at: float | None = None
         self._refused_at: float | None = None   # wall clock of the last fetch that failed
         self._saw_branch = False                # this process's last fetch or push left a ref
+        self._absent_at: float | None = None    # its last fetch answered "no store", and when
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
         self._parents: dict[str, str | None] = {}
@@ -390,6 +391,7 @@ class GitBackend(SpecBackend):
                 code, _, err = self._git(*argv)
         self._fetched_at = time.monotonic()
         self._saw_branch = code == 0
+        self._absent_at = self._fetched_at if absent else None
         if code != 0:
             if absent:
                 self._git("update-ref", "-d", self.tracking_ref)
@@ -519,34 +521,56 @@ class GitBackend(SpecBackend):
             return "the HEAD history does not begin with `commit (initial)`"
         return None
 
+    def _answered_absent(self) -> bool:
+        """Whether a fetch of this process still stands for "there is no store": within the TTL,
+        or, where reads never fetch (the portal), until its background fetch says otherwise."""
+        return self._absent_at is not None and (
+            not self.fetch_on_read or time.monotonic() - self._absent_at <= FETCH_TTL_S)
+
+    def _held_ref(self) -> tuple[str | None, str]:
+        """`(ref, sha)` of the tracking ref, else the pending one; `(None, "")` with neither."""
+        for ref in (self.tracking_ref, self.pending_ref):
+            code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+            if code == 0:
+                return ref, out.decode().strip()
+            if code != 1:
+                raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
+                               f"{err.strip() or code}")
+        return None, ""
+
     def held_config(self) -> dict:
         """The `specs` namespace of the pushed tip (of the pending commit where nothing was ever
         pushed), from the local refs. Refuses when git does not answer, or when there is no local
         ref, the remote was not read either and something may have come from it. A repository
-        started here goes on and `read_notice` says the policy was not read."""
-        for ref in (self.tracking_ref, self.pending_ref):
-            code, out, err = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-            if code == 0:
-                break
-            if code != 1:
-                raise _refusal("sp-git-failed", f"git did not answer for '{ref}': "
-                               f"{err.strip() or code}")
-        else:
-            ref = None
-        # No pushed tip and no answer from the remote: what it declares is unknown.
+        started here goes on and `read_notice` says the policy was not read.
+
+        "No policy" comes from a local ref that was read or from a fetch of this process that
+        answered there is no store: with neither and no refusal standing, it fetches here."""
         self._lift_refusal()
-        unread = bool(self.read_refusal) and ref != self.tracking_ref
+        ref, sha = self._held_ref()
+        if ref is None and not self.read_refusal and not self._answered_absent() \
+                and os.environ.get(NO_FETCH_ENV, "") in ("", "0"):
+            try:
+                self._fetch(resolve=False)
+            except BackendRefusal as refused:
+                self.read_refusal = refused.err
+            self._tip_memo = None
+            ref, sha = self._held_ref()
+        # Read once: another thread may lift the refusal while this one decides.
+        refusal = self.read_refusal
+        # No pushed tip and no answer from the remote: what it declares is unknown.
+        unread = bool(refusal) and ref != self.tracking_ref
         sign = self._remote_sign() if unread else None
         self.never_reached = unread and sign is None
         if ref is None:
-            if self.read_refusal and not self.never_reached:
+            if refusal and not self.never_reached:
                 raise _refusal("sp-git-failed", f"this clone holds no copy of branch "
                                f"'{self.branch}', so whether the repository has a store, and what "
                                f"it allows, is unknown; restore access to remote '{self.remote}' "
                                f"and run it again. It is not taken for a repository started here: "
-                               f"{sign}. Tried: {self.read_refusal['message']}")
+                               f"{sign}. Tried: {refusal['message']}")
             return {}
-        blob = self._snapshot(out.decode().strip()).blobs.get(CONFIG_PATH)
+        blob = self._snapshot(sha).blobs.get(CONFIG_PATH)
         return _specs_namespace(self._texts([blob])[blob] if blob else None)
 
     def _parent(self, commit: str) -> str | None:
@@ -1779,6 +1803,7 @@ class GitBackend(SpecBackend):
                 history = "appended"
             if code == 0:
                 self._lift_refusal(pushed=True)
+                self._absent_at = None
                 self._close(pending, commit, tip)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
