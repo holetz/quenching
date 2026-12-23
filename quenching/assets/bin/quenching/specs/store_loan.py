@@ -11,11 +11,15 @@ import json
 import os
 import sys
 import threading
+import time
 
+from quenching.common.config import find_repo_root, repository_document
 from quenching.common.dates import today
+from quenching.common.git import unattended
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
+from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
 from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
@@ -71,6 +75,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
     Output that is not one JSON object is the refusal `sp-portal-verb`."""
     from quenching.specs.commands.cli import main
+    from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
     with _STDIO:
         reset_listing_cache()   # what another process wrote since the last verb is seen
@@ -89,7 +94,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         sys.stdin = io.StringIO(stdin or "")
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                    members.recording() as foreign:
+                    muted(), members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
@@ -137,7 +142,8 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     the store fetches once first, or the first page would be empty."""
     if hasattr(backend, "fetch_on_read"):
         if not (backend.has_local_ref() or members.fetching_off()):
-            backend.refresh_remote()
+            with unattended():
+                backend.refresh_remote()
         backend.fetch_on_read = False
     claims.keep(root)
     stop = threading.Event()
@@ -145,9 +151,10 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
     def renew() -> None:
         while not stop.is_set():
             try:
-                if hasattr(backend, "refresh_remote") and not members.fetching_off():
-                    backend.refresh_remote()
-                claims.refresh(root)
+                with unattended():
+                    if hasattr(backend, "refresh_remote") and not members.fetching_off():
+                        backend.refresh_remote()
+                    claims.refresh(root)
             except Exception as exc:  # noqa: BLE001 — a network failure keeps what is held
                 print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}",
                       file=sys.__stderr__)
@@ -155,6 +162,119 @@ def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.
 
     threading.Thread(target=renew, daemon=True, name="quenching-store-refresh").start()
     return stop
+
+
+# -- sending what the portal wrote ------------------------------------------- #
+#: How long the first write waits for the ones right behind it, so they leave in one push.
+SEND_DELAY = 1.5
+#: A push still running after this long is said on the screen.
+SLOW_AFTER = 5.0
+#: What git itself prints when a remote wanted a credential it was not given.
+_AUTH_SAID = ("terminal prompts disabled", "Authentication failed", "could not read Username",
+              "could not read Password", "Permission denied (publickey", "Permission denied (password",
+              "Permission denied (keyboard-interactive")
+_SENDERS: dict = {}     # root -> _Sender
+_SENDERS_LOCK = threading.Lock()
+
+
+def _outbox(root: str) -> GitBackend | None:
+    """A git store of its own for `root`, so sending shares no instance with the verbs and no read
+    waits on the network; None when there is nothing to send to (a tracker backend, no remote)."""
+    document, _, refusal = repository_document(root)
+    if refusal or (document or {}).get("backend") != "git":
+        return None
+    repo = find_repo_root(root)
+    url = origin_url(repo)
+    return GitBackend(repo, remote_url=url) if url else None
+
+
+def _send(root: str) -> tuple[str, str] | None:
+    """Push the store branch once if anything is pending: None when it went (or there was nothing),
+    else `(code, one line)`. A push that fails leaves the pending writes where they are."""
+    try:
+        backend = _outbox(root)
+        if backend is None or writes_blocked() or backend.pending_state() is None:
+            return None
+        with unattended():
+            backend.push(collapse=False)
+    except BackendRefusal as exc:
+        code, message = str(exc.err.get("code") or "sp-portal-send"), str(exc.err.get("message") or "")
+    except Exception as exc:  # noqa: BLE001 — a background thread: the screen says it, nothing is lost
+        code, message = "sp-portal-send", f"{type(exc).__name__}: {exc}"
+    else:
+        return None
+    return _cause(code, message), " ".join(message.split())[:300]
+
+
+def _cause(code: str, message: str) -> str:
+    """`code`, or the narrower one of a cause git itself names; what the remote says is not read."""
+    said = "\n".join(line for line in message.splitlines() if not line.lstrip().startswith("remote:"))
+    if any(marker in said for marker in _AUTH_SAID):
+        return "sp-portal-auth"
+    if "[remote rejected]" in said and "hook declined)" in said:
+        return "sp-portal-refused"
+    return code
+
+
+class _Sender:
+    """The sends of one store: one waiting timer at a time, one push at a time."""
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+        self.failure: tuple[str, str] | None = None
+        self.busy = 0                               # sends scheduled or running
+        self.started: float | None = None           # when the push now running began
+        self._waiting: threading.Timer | None = None
+        self._guard, self._one = threading.Lock(), threading.Lock()
+
+    def soon(self, delay: float) -> None:
+        with self._guard:
+            if self._waiting is not None and delay > 0:
+                return                              # the send already waiting takes this write too
+            self.busy += 1
+            self._waiting = threading.Timer(delay, self._run)
+            self._waiting.daemon = True
+            self._waiting.start()
+
+    def _run(self) -> None:
+        with self._guard:
+            if self._waiting is threading.current_thread():
+                self._waiting = None
+        try:
+            with self._one:
+                self.started = time.monotonic()
+                try:
+                    self.failure = _send(self.root)
+                finally:
+                    self.started = None
+        finally:
+            with self._guard:
+                self.busy -= 1
+
+
+def send_soon(root: str, delay: float | None = None) -> None:
+    """Send the store's pending writes in the background, after `delay` (`SEND_DELAY` when None)."""
+    with _SENDERS_LOCK:
+        sender = _SENDERS.setdefault(root, _Sender(root))
+    sender.soon(SEND_DELAY if delay is None else delay)
+
+
+def send_state(root: str) -> dict | None:
+    """`{sending, slow, writes, since, code, message}` while the clone holds writes the remote lacks, else None.
+    What is pending is read from the store, so it survives a restart; only the last failure's
+    reason lives in this process."""
+    try:
+        backend = _outbox(root)
+        pending = None if backend is None else backend.pending_state()
+    except BackendRefusal:
+        return None
+    if pending is None:
+        return None
+    sender = _SENDERS.get(root)
+    code, message = (sender and sender.failure) or ("", "")
+    started = sender and sender.started
+    return {"sending": bool(sender and sender.busy), "slow": bool(started and time.monotonic() - started >= SLOW_AFTER),
+            "writes": backend.pending_writes(pending["commit"]), "since": pending["since"], "code": code, "message": message}
 
 
 def pending_lookups() -> int:

@@ -98,12 +98,16 @@ def _logins(text: str, hidden: bytearray) -> None:
             hidden[index] = 1
 
 
+_QUERY_TOKEN = re.compile(r"""([?&](?:access_token|private_token|auth_token|token)=)[^&#\s'"]+""")
+
+
 def without_credentials(text: str) -> str:
     """`text`, a remote URL or a message that quotes one, with no embedded credential and no token a
     tool or a server echoed. Host, port and path stay. An SSH user with no password stays too: it is the login the command needs.
 
     For what is shown or written to a file only: a command, a comparison or the choice of a provider
     reads the real URL."""
+    text = _QUERY_TOKEN.sub(r"\1***", text)
     # A login is read on the text as it came, where the mask has not taken its `@` yet, and on the
     # filled one. What either reading or the mask hides stays hidden.
     filled, masked = text, bytearray(len(text))
