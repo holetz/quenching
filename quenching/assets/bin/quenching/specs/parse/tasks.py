@@ -425,7 +425,7 @@ def parse_tasks(text: str) -> list[dict]:
             after = [a.strip() for a in am.group(1).split(",") if a.strip()]
         files: list[str] = []
         pattern = cwd = verify = subject = commit = None
-        subject_off = commit_off = last_meta_off = None
+        subject_off = commit_off = last_meta_off = files_off = None
         meta_indent = None
         bare_keys: set[str] = set()
         block_end = i + 1
@@ -449,7 +449,7 @@ def parse_tasks(text: str) -> list[dict]:
                 meta_indent = cont[:len(cont) - len(cont.lstrip())]
             last_meta_off = off
             if key == "files":
-                files = _split_files(val)
+                files, files_off = _split_files(val), off
             elif key == "pattern":
                 pattern = val
             elif key == "cwd":
@@ -520,6 +520,7 @@ def parse_tasks(text: str) -> list[dict]:
             # written: `subject:` by `--check --subject`, `commit:` by `--check --commit` once
             # the real sha exists. A spec written before either form applied to it carries
             # only whichever one it has, and `--uncheck` must still be able to drop it.
+            "filesLineno": (base + files_off) if files_off is not None else None,
             "subjectLineno": (base + subject_off) if subject_off is not None else None,
             "commitLineno": (base + commit_off) if commit_off is not None else None,
             # After the last metadata line when there is one; otherwise after the WHOLE

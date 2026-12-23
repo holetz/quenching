@@ -22,7 +22,7 @@ them and publishes only `<pillar>_<class>` (`git_read`, `specs_write`, `git_exte
 from __future__ import annotations
 
 import json
-import shlex
+import re
 
 from quenching.mcp import catalog, server
 
@@ -35,11 +35,14 @@ PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "c
 
 
 _CONTAINERS = {"array": list, "object": dict}
-# Lists whose items are the words of ONE command: a text is never a list of one of these (it would
-# name a program after the whole line), so it is refused with the call spelled out.
+# What a text sent where a list is asked may mean. It is never the words of a command (it would name
+# a program after the whole line); with whitespace it is one item only in a list of free text, since
+# a list of paths, ids or revisions would take `a b` as one name. `decode` wraps the rest.
 COMMAND_WORDS = frozenset({("config_host", "command")})
-_SHELL = frozenset(";&|<>$`()*?~\n")
-
+TEXT_LISTS = frozenset({("components_read", "sections"), ("design_genre_new", "field"),
+                        ("opensource_apply", "var"), ("specs_milestone_set", "done_when")})
+# A word a shell reads as written: only a line of these is offered back split.
+_PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:=@%+,-]+")
 
 def _unique(pairs: list) -> dict:
     out = dict(pairs)
@@ -117,34 +120,51 @@ def _typed(name: str, args: dict) -> dict:
 
     def read(key, value):
         own = synonyms.get(key, key)
-        if (name, own) in COMMAND_WORDS:   # only a JSON list converts
-            return _parse(value, "array") if isinstance(value, str) else value
-        return decode(value, props.get(own, {}))
+        schema = props.get(own, {})
+        if (name, own) in COMMAND_WORDS or _spaced(name, own, value, schema):
+            return _parse(value, "array") if isinstance(value, str) else value   # JSON only
+        return decode(value, schema)
 
     return {key: read(key, value) for key, value in args.items()}
 
 
-def _words_refusal(name: str, args: dict) -> dict | None:
-    """The refusal of a command sent as one text where its words are asked, or None."""
-    key = next((k for k, v in args.items() if (name, k) in COMMAND_WORDS and isinstance(v, str)),
-               None)
-    if key is None:
-        return None
-    text = args[key]
-    message = f"`{key}` is a list of the words of one command, one item per word"
-    words = []
-    if not text.lstrip().startswith("["):
-        try:   # a shell operator needs a shell: splitting would pass it on as a word
-            words = ["bash", "-c", text] if _SHELL & set(text) else shlex.split(text)
-        except ValueError:
-            pass
-    if words:
-        pillar, verb = split(name)
-        given = "".join(f", {k}={json.dumps(v, ensure_ascii=False)}"
-                        for k, v in {**args, key: words}.items())
-        message += f'; call {pillar}_{logical_class(name)}(verb="{verb}"{given})'
-    return {"ok": False, "code": "mcp-bad-arguments", "message": message}
+def _spaced(name: str, key: str, value, schema: dict) -> bool:
+    """Whether `value` is a text with whitespace where a list of paths, ids or revisions is asked."""
+    return (isinstance(value, str) and any(c.isspace() for c in value)
+            and schema.get("type") == "array" and "string" in schema.get("items", {}).get("type", "")
+            and (name, key) not in TEXT_LISTS)
 
+
+def _ready_call(name: str, args: dict, key: str) -> str:
+    """The call with a command's text split into words, or "" unless the line is plain words."""
+    words = re.split(r"[ \t]+", args[key].strip(" \t"))
+    if not all(_PLAIN_WORD.fullmatch(w) and not w.startswith("-") for w in words) or "=" in words[0]:
+        return ""
+    pillar, verb = split(name)
+    given = "".join(f", {k}={json.dumps(v, ensure_ascii=False)}"
+                    for k, v in {**args, key: words}.items())
+    return f'; call {pillar}_{logical_class(name)}(verb="{verb}"{given})'
+
+
+def _list_refusal(name: str, args: dict) -> dict | None:
+    """The refusal of a text left where a list is asked and only a list says what was meant."""
+    props = _accepts(name).get("properties", {})
+    synonyms = catalog.SYNONYMS.get(name, {})
+    for key, value in args.items():
+        if not isinstance(value, str):
+            continue
+        own = synonyms.get(key, key)
+        if (name, own) in COMMAND_WORDS:
+            message = (f"`{key}` is a list of the words of one command, one item per word"
+                       + _ready_call(name, args, key))
+        elif (_spaced(name, own, value, props.get(own, {}))
+              and not ((name, own) == ("specs_status", "fields") and "," in value)):   # split there
+            message = (f"`{key}` is a list, one item per entry: send a JSON list; a name with a "
+                       "space is one item of it")
+        else:
+            continue
+        return {"ok": False, "code": "mcp-bad-arguments", "message": message}
+    return None
 
 def logical_class(name: str) -> str | None:
     """The class of one logical tool: its catalog row's, or the specs adapter's table's."""
@@ -330,7 +350,7 @@ class GroupedSurface:
             if target is None:
                 return self._unknown(name, verb, args)
         rest = _typed(target, {key: value for key, value in args.items() if key != "verb"})
-        refused = _words_refusal(target, rest)
+        refused = _list_refusal(target, rest)
         payload, failed = ((refused, True) if refused is not None
                            else self.inner.call_tool(target, rest, root, session))
         if failed and isinstance(payload, dict) and payload.get("code") == "mcp-bad-arguments":

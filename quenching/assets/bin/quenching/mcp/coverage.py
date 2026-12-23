@@ -184,7 +184,9 @@ OPTION_PARAM = {
     ("specs", "show", "task"): "tasks",
     ("specs", "record", "set"): "fields",
     ("specs", "link", "add", "batch"): "members",
-    **{("specs", "task", action): "action" for action in ("check", "uncheck", "block", "descope")},
+    **{("specs", "task", action): "action"
+       for action in ("check", "uncheck", "block", "descope", "add-files")},
+    ("specs", "task", "file"): "files",
 }
 _NO_FETCH = ("sets an environment variable of the whole process, which would outlive the call in "
              "the long-lived server")
