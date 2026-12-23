@@ -88,6 +88,10 @@ class ExecuteViaRunnerTests(unittest.TestCase):
     def test_the_brief_example_fits_its_own_limit(self):
         self.assertLess(len(BRIEF), 1500)
 
+    def test_the_runner_follows_the_notes_rule(self):
+        runner = (ROOT / "quenching/agents/spec-runner.md").read_text(encoding="utf-8")
+        self.assertIn("specs-develop/notes.md", runner)
+
     def test_step_7_skips_the_mold_for_the_spec_runner(self):
         assert_contract(self, STEP_7, f"`{RETURN_POINTER}`", reader="execute step 7")
 
