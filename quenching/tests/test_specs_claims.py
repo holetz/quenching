@@ -8,6 +8,7 @@ import datetime
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -365,41 +366,6 @@ TOKEN = "ghp_" + "a1B2" * 9
 ADDRESS = "someone" + "@" + "private.example.org"
 
 
-# Invented values, each assembled so no line of this file is a finding of the leak gate.
-VALUE = "zq9" + "Lm4xT7"
-ECHOED = [form.replace("@@", VALUE) for form in (
-    "API_KEY=@@", "CLIENT_SECRET=@@", "GH_TOKEN=@@", "pass" "word = @@", "PRIVATE-TOKEN: @@",
-    "X-Api-Key: @@", "Cookie: id=@@", "Authorization: Bear" "er @@", "bear" "er @@",
-    "GET /x?access_" "token=@@&page=1", "tool --tok" "en @@", "curl -u ana:@@ host.invalid",
-    '{"api_' 'key": "@@"}', "https://ana:@@@host.invalid/r", "using sk_" "live_@@",
-    "using AI" "za@@", "using np" "m_@@", "using gh" "p_@@", "\x1b[31mgh" "p_@@\x1b[0m",
-    "TOKEN:\n@@", "gh\np_@@", "g\x00h" "p_@@", "\x1b[1mpass\x1b[0mwd=@@",
-    "digest Ab3@@Ab3@@Ab3@@", "got Q7@@@@", "long " + "y " * 2000 + "@@")]
-
-
-class WhatARefusalShows(unittest.TestCase):
-    def test_no_value_a_hook_echoes_is_shown(self):
-        for text in ECHOED:
-            with self.subTest(text=text[:60]):
-                shown = " | ".join(claims._tail(f"before\n{text}\n"))
-                self.assertNotIn(VALUE, shown)
-                self.assertIn("left out", shown)
-
-    def test_ordinary_lines_and_commit_shas_are_shown(self):
-        for text in ("SyntaxError: invalid syntax", 'File "common/leak.py", line 3',
-                     "commit " + "0123456789abcdef" * 2 + "01234567 refused",
-                     "error: failed to push some refs to '/srv/r.git'", "3 tests failed in test_x",
-                     "error: failed to push some refs to '/tmp/quenching-gate-4242-aB3xY9/r.git'",
-                     "To https://host.invalid/Owner-Name/Repo2-Service_v10.git"):
-            with self.subTest(text=text):
-                self.assertEqual([text], claims._tail(text))
-
-    def test_only_the_last_lines_and_one_count_are_shown(self):
-        lines = claims._tail("".join(f"noise {i}.\n" for i in range(500)) + "GH_TOKEN=abc\n" * 3)
-        self.assertLessEqual(len(lines), claims.TAIL_LINES + 1)
-        self.assertEqual("4 lines left out: they may hold a secret", lines[-1])
-
-
 @unittest.skipIf(os.name == "nt", "the fixture hooks are sh scripts")
 class RefusedByAHook(ClaimFixture):
     def setUp(self):
@@ -415,50 +381,64 @@ class RefusedByAHook(ClaimFixture):
     def pre_push(self, body: str) -> None:
         self.hook(os.path.join(self.a, ".git", "hooks"), "pre-push", body)
 
-    def refused(self) -> str:
+    def server_refuses(self) -> None:
+        self.hook(os.path.join(self.remote, "hooks"), "pre-receive", "exit 1")
+
+    def refused(self) -> dict:
         code, got = self.claim(self.a, "acquire", "7", "--session", "s1")
         self.assertEqual((2, "sp-claim-git"), (code, got["code"]))
-        return got["message"]
+        return got
 
-    def test_the_message_says_pre_push_refused_and_carries_the_end_of_its_output(self):
-        self.pre_push("echo 'SyntaxError: invalid syntax' >&2\nexit 3")
-        message = self.refused()
-        self.assertIn("SyntaxError: invalid syntax", message)
-        self.assertIn("the pre-push hook refused the push (exit 3)", message)
+    def test_a_refusal_of_pre_push_gives_its_exit_and_none_of_its_text(self):
+        self.pre_push(f"echo 'SyntaxError {TOKEN} {ADDRESS}'\necho 'password is hunter2' >&2\nexit 3")
+        got = self.refused()
+        self.assertIn("the pre-push hook refused the push (exit 3)", got["message"])
+        self.assertEqual({"name": "pre-push", "exit": 3, "codes": []}, got["hook"])
+        for text in ("SyntaxError", TOKEN, ADDRESS, "hunter2", "rules:", "--no-verify", "\n"):
+            self.assertNotIn(text, got["message"])
 
-    def test_only_the_end_of_a_long_output_is_carried(self):
-        self.pre_push("i=0; while [ $i -lt 200 ]; do echo \"noise $i.\"; i=$((i+1)); done\nexit 1")
-        message = self.refused()
-        self.assertIn("noise 199.", message)
-        self.assertNotIn("noise 0.", message)
+    def test_only_the_rules_the_gates_define_are_named(self):
+        lines = (f"commit 0a1b:1: [email-not-allowed] {ADDRESS}", f"x.py:2: [github-token] {TOKEN}",
+                 "x.py:3: [home-path] y", "x.py:4: [denylist:3] y", "x.py:5: [made-up-rule] y")
+        self.pre_push("".join(f"echo '{line}' >&2\n" for line in lines) + "exit 1")
+        got = self.refused()
+        rules = ["denylist:3", "email-not-allowed", "github-token", "home-path"]
+        self.assertEqual(rules, got["hook"]["codes"])
+        self.assertIn("rules: " + ", ".join(rules), got["message"])
+        for text in ("made-up-rule", "x.py", ADDRESS, TOKEN):
+            self.assertNotIn(text, got["message"])
 
-    def test_secrets_and_addresses_of_either_stream_are_left_out(self):
-        self.pre_push(f"echo 'out {TOKEN} {ADDRESS}'\necho 'by {ADDRESS}' >&2\nexit 1")
-        message = self.refused()
-        self.assertNotIn(TOKEN, message)
-        self.assertNotIn(ADDRESS, message)
-        self.assertIn("left out", message)
+    def test_the_command_it_names_runs_the_hook_again_and_publishes_nothing(self):
+        self.pre_push("echo WHOLE-OUTPUT >&2\nexit 1")
+        command = shlex.split(self.refused()["message"].split("(it publishes nothing): ")[1])
+        self.assertEqual(["git", "push", "--dry-run"], command[:3])
+        run = subprocess.run(command, cwd=self.a, capture_output=True, text=True)
+        self.assertIn("WHOLE-OUTPUT", run.stderr)
+        self.assertEqual("", _sh(self.remote, "for-each-ref", "refs/quenching/"))
 
-    def test_the_message_says_what_to_do_next_and_never_to_skip_the_hook(self):
-        self.pre_push("echo refused >&2\nexit 7")
-        message = self.refused()
-        self.assertIn("(exit 7)", message)
-        self.assertIn("fix what the hook asks for and claim again", message)
-        self.assertIn("run the hook by hand", message)
-        self.assertNotIn("--no-verify", message)
-        self.assertNotIn("\n", message)
+    def test_a_refusal_of_the_server_blames_no_hook_and_shows_no_text_of_a_passing_one(self):
+        self.server_refuses()
+        self.pre_push(f"echo 'error: {TOKEN}' >&2\necho 'fatal: hunter2'\nexit 0")
+        got = self.refused()
+        self.assertIn("[remote rejected]", got["message"])
+        self.assertNotIn("hook refused", got["message"])
+        self.assertNotIn("hook", got)
+        self.assertNotIn(TOKEN, got["message"])
+        self.assertNotIn("hunter2", got["message"])
 
-    def test_the_exit_code_is_there_when_the_server_refused(self):
-        self.hook(os.path.join(self.remote, "hooks"), "pre-receive", "exit 1")
-        self.assertIn("git push exited 1", self.refused())
+    def test_with_no_pre_push_the_message_is_what_git_said(self):
+        self.server_refuses()
+        got = self.refused()
+        self.assertIn("[remote rejected]", got["message"])
+        self.assertIn("failed to push some refs", got["message"])
+        self.assertNotIn("hook", got)
 
-    def test_a_refusal_of_the_server_is_not_laid_on_pre_push(self):
-        self.hook(os.path.join(self.remote, "hooks"), "pre-receive",
-                  "echo 'the server says no' >&2\nexit 1")
-        self.pre_push("exit 0")
-        message = self.refused()
-        self.assertIn("the server says no", message)
-        self.assertNotIn("the pre-push hook refused", message)
+    def test_success_says_nothing_of_the_hook(self):
+        self.pre_push("echo NOISE\necho NOISE >&2\nexit 0")
+        code, got = self.claim(self.a, "acquire", "7", "--session", "s1")
+        self.assertEqual(0, code)
+        self.assertNotIn("hook", got)
+        self.assertNotIn("NOISE", json.dumps(got))
 
     def test_a_lost_race_keeps_its_own_answer_when_the_hook_fails_too(self):
         b = self.clone("b")

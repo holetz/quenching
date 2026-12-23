@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import tempfile
 import time
 
@@ -34,25 +35,6 @@ SKEW = datetime.timedelta(minutes=2)
 SNAPSHOT_TTL = 5.0
 # What a listing that only marks reservations accepts: the portal polls `list --full` every 30 s.
 LIST_TTL = 120.0
-# What a refused push shows: the last lines of each stream, of the last ones looked at, each cut.
-TAIL_LINES, LOOKED_AT, LINE_MAX = 8, 40, 300
-# A line longer than this is left out unread: cutting it could part a value from its name.
-LONG_LINE = 2000
-# What a terminal obeys rather than shows; a line is judged with it removed and read as a space.
-_CONTROL_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
-                         r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-# A line is left out on the look of a credential, not on proof: losing a harmless one is cheaper
-# than one value in a transcript.
-_SECRET_WORD = r"key|token|secret|pass|pwd|auth|cookie|credential|bearer|signature|sig\b|session"
-_WORD_RE = re.compile(rf"(?i){_SECRET_WORD}")
-_VALUE_RE = re.compile(r"[=:]\s*\S")            # anywhere after the word
-_CREDENTIAL_RE = re.compile(
-    rf"(?i:--[\w-]*(?:{_SECRET_WORD})[\w-]*\s+\S)|(?i:bearer\s+\S)"
-    r"|(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S|://[^/\s]*@"
-    r"|gh[pousr]_|github_pat_|glpat-|[sr]k[-_](?:live|test|ant|proj)|AKIA|ASIA|AIza|npm_|xox[a-z]-"
-    r"|ya29\.|eyJ|PRIVATE KEY|\*\*\*")
-_RUN_RE = re.compile(r"[A-Za-z0-9+=]{16,}")     # a path or a name is broken by `/ . - _`
-_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The lease travels to the remote: its commit never carries the user's identity. The allowlist
 # exempts this one address on the claims namespace (`common/identity.py`).
 IDENTITY = {"GIT_AUTHOR_NAME": "quenching", "GIT_AUTHOR_EMAIL": LEASE_EMAIL,
@@ -61,7 +43,12 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class ClaimError(Exception):
-    """git could not answer: a refusal (exit 2), never a lost lease."""
+    """git could not answer: a refusal (exit 2), never a lost lease. `hook` is set when the
+    `pre-push` hook refused the push: its name, exit code and the gate rules it named."""
+
+    def __init__(self, message: str, hook: dict | None = None):
+        super().__init__(message)
+        self.hook = hook
 
 
 def valid_id(spec_id: str) -> bool:
@@ -92,71 +79,37 @@ def claim_minutes(root: str) -> int:
     return coerce_autonomy(block)[0]["claimMinutes"]
 
 
-def _secret_like(line: str) -> bool:
-    word = _WORD_RE.search(line)
-    if (word and _VALUE_RE.search(line, word.end())) or _CREDENTIAL_RE.search(line):
-        return True
-    return any(any(map(str.isalpha, run)) and any(map(str.isdigit, run)) and not _SHA_RE.fullmatch(run)
-               for run in _RUN_RE.findall(line))
-
-
-def _shown_lines(text: str) -> tuple[list[str], int]:
-    """The last lines of one stream that may be shown, and how many were left out. A line that
-    looks like a credential takes its neighbours with it, and two that only look like one joined
-    go too: a value can be parted from its name, or in two, by a line break."""
-    # deferred: only a refused push needs the masks, and most commands never push a claim
-    from quenching.common.leak import shown_error
-    from quenching.specs.parse.fields import redact_email
-
-    every = [line for line in re.split(r"[\r\n]+", text) if line.strip() not in ("", "Done")]
-    lines = every[-LOOKED_AT:]
-    long = [len(line) > LONG_LINE for line in lines]
-    joined = ["" if big else _CONTROL_RE.sub("", line).strip() for line, big in zip(lines, long)]
-    spaced = ["" if big else _CONTROL_RE.sub(" ", line).strip() for line, big in zip(lines, long)]
-    found = {i for i in range(len(lines))
-             if long[i] or _secret_like(joined[i]) or _secret_like(spaced[i])}
-    parted = {k for i in range(len(lines) - 1)
-              if not {i, i + 1} & found and _secret_like(joined[i] + joined[i + 1])
-              for k in (i, i + 1)}
-    out = {k for i in found | parted for k in (i - 1, i, i + 1) if 0 <= k < len(lines)}
-    # The first line looked at may be the value of a name that was not looked at.
-    first = 1 if len(every) > len(lines) else 0
-    kept = [redact_email(shown_error(spaced[i]))[:LINE_MAX]
-            for i in range(first, len(lines)) if i not in out]
-    return kept[-TAIL_LINES:], len(out)
-
-
-def _tail(*streams: str) -> list[str]:
-    """What a message carries of a refused push: each stream's last lines, then one count of the
-    lines left out."""
-    shown, dropped = [], 0
-    for kept, out in map(_shown_lines, streams):
-        shown += kept
-        dropped += out
-    if dropped:
-        shown.append(f"{dropped} line{'s' if dropped > 1 else ''} left out: "
-                     f"{'they' if dropped > 1 else 'it'} may hold a secret")
-    return shown
-
-
 def _pre_push_exit(trace: str) -> int | None:
-    """The exit code of a `pre-push` that failed, as git's own trace2 events of one push record it,
-    or `None`: not run, passed, or not recorded. Only the first process of the trace is read, so a
-    hook of a local remote, or of a push the hook itself runs, is never taken for this one."""
+    """The exit code of the `pre-push` of one push, as git's own trace2 events record it: `None`
+    when none ran, 0 when it passed or nothing was recorded. Only the first process of the trace is
+    read, so a hook of a local remote, or of a push the hook itself runs, is never taken for it."""
     try:
         with open(trace, encoding="utf-8", errors="replace") as fh:
             events = [json.loads(line) for line in fh if line.strip()]
     except (OSError, ValueError):
-        return None
-    hooks, sid = set(), events[0].get("sid") if events else None
+        return 0
+    if not events:
+        return 0
+    hooks = set()
     for event in events:
-        if event.get("sid") != sid:
+        if event.get("sid") != events[0].get("sid"):
             continue
         if event.get("event") == "child_start" and event.get("hook_name") == "pre-push":
             hooks.add(event.get("child_id"))
         elif event.get("event") == "child_exit" and event.get("child_id") in hooks:
-            return event.get("code") or None
+            return event.get("code") or 0
     return None
+
+
+def _gate_rules(output: str) -> list[str]:
+    """The rules of quenching's own `pre-push` gates that `output` names as `[rule]`. Only a name
+    the gates define leaves this function: no other text of the hook reaches a message."""
+    # deferred: only a refused push needs the gates, and most commands never push a claim
+    from quenching.common import identity, leak
+
+    defined = {*leak.GENERIC_PATTERNS, *leak.path_patterns(), identity.LABEL}
+    return sorted({rule for rule in re.findall(r"\[([a-z-]+|denylist:\d+)\]", output)
+                   if rule in defined or rule.startswith("denylist:")})
 
 
 def machine_id(root: str) -> str:
@@ -273,7 +226,7 @@ class Store:
 
     def _swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
         ref = CLAIMS + str(spec_id)
-        refused_by = None
+        pre_push = None
         if self.scope == "local":
             if new is None:
                 argv = ("update-ref", "-d", ref, *((expected,) if expected else ()))
@@ -282,27 +235,34 @@ class Store:
             code, out, err = _git_run(self.root, *argv)
         else:
             lease = f"--force-with-lease={ref}:{expected or ''}"
+            target = ("--", self.remote, f"{new or ''}:{ref}")
             with tempfile.TemporaryDirectory(prefix="quenching-push-") as tmp:
                 trace = os.path.join(tmp, "trace2.json")
                 code, out, err = _git_run(self.root, "push", "--quiet", "--porcelain", lease,
-                                          "--", self.remote, f"{new or ''}:{ref}",
+                                          *target,
                                           env={**os.environ, "GIT_TRACE2_EVENT": trace})
-                refused_by = _pre_push_exit(trace) if code != 0 else None
+                pre_push = _pre_push_exit(trace)
         if code == 0:
             return True
         # Refused: the swap lost when the ref no longer holds what was expected (another writer
         # moved it); a ref still at the expected value means git refused for another reason.
         if self.heads(spec_id).get(str(spec_id)) != expected:
             return False
-        if refused_by:
-            why = f"the pre-push hook refused the push (exit {refused_by})"
-            todo = ("fix what the hook asks for and claim again; run the hook by hand to see "
-                    "its full output")
-        else:
-            verb = "update-ref" if self.scope == "local" else "push"
-            why, todo = f"git {verb} exited {code}", "fix what git reports and claim again"
-        raise ClaimError(f"git could not move {ref}: {why}: {' | '.join(_tail(out, err))}"
-                         f" — next: {todo}")
+        if pre_push:
+            rules = _gate_rules(f"{out}\n{err}")
+            named = f"; rules: {', '.join(rules)}" if rules else ""
+            # A dry run runs the hook and publishes nothing, and the push guard lets it through.
+            again = shlex.join(["git", "push", "--dry-run", lease, *target])
+            raise ClaimError(f"git could not move {ref}: the pre-push hook refused the push "
+                             f"(exit {pre_push}){named} — to see its whole output, run in this "
+                             f"worktree (it publishes nothing): {again}",
+                             {"name": "pre-push", "exit": pre_push, "codes": rules})
+        lines = [line for line in f"{out}\n{err}".splitlines()
+                 if line.startswith("!") or "error" in line or "fatal" in line]
+        said = " ".join(lines).strip() or err.strip()
+        if pre_push == 0:   # a hook ran and passed: only git's own status line is not its text
+            said = " ".join(line for line in lines if line.startswith("!\t") and ref in line)
+        raise ClaimError(f"git could not move {ref}: {said or f'git push exited {code}'}")
 
 
 def view(lease: dict, me: str, at: datetime.datetime, terminal: bool = False) -> dict:
