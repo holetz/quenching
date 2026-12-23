@@ -705,6 +705,11 @@ class TheBackMerge(WindowRepo):
             os.chdir(before)
         self.assertIn(f"proven back-merge, read the conflicted files: {self.HELD}", out.getvalue())
 
+    def test_a_name_with_a_line_break_stays_on_the_note_line(self):
+        note = window.proven_note({"provenBackMerge": {"conflicted": ["a\nb", "é.sql"]}})
+        self.assertEqual(['passed the release window as a proven back-merge, read the conflicted '
+                          'files: "a\\nb", é.sql'], note.strip("\n").split("\n"))
+
     def test_a_conflicted_file_of_another_type_or_mode_is_held(self):
         path = pathlib.Path(self.repo, self.HELD)
 
@@ -750,6 +755,7 @@ class TheBackMerge(WindowRepo):
                                                                       encoding="utf-8")
         self.repo = shallow
         self.assert_held(head)
+        self.assertIn("git fetch --unshallow", self.check(head)[1]["message"])
 
     def test_it_still_passes_after_the_integration_moves_on(self):
         head = self.resolve()
