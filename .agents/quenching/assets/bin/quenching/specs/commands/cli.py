@@ -24,7 +24,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
 from quenching.specs.commands.handoff import add_parser as add_handoff_parser
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, store_read
 from quenching.specs import roles
 from quenching.specs.config import find_repo_root
 from quenching.specs.contract import CONTRACTS
@@ -838,6 +838,7 @@ def main(argv: list[str]) -> int:
     # the verb, and dropped when the call returns, so a process that dispatches more than once
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
+    out.root = root
     overridden = False
     try:
         # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
@@ -863,6 +864,9 @@ def main(argv: list[str]) -> int:
         return out.emit_err(args.json, {"ok": False, "code": "sp-record-not-read-back", "exit": 2,
                                         "key": e.key, "message": str(e)})
     finally:
+        refused = store_read(root).get("storeRead")
+        if refused:
+            print(f"warning: {refused['message']}", file=sys.stderr)
         if overridden:
             from quenching.specs import activity
             activity.set_override(None)

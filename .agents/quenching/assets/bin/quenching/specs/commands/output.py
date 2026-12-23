@@ -30,6 +30,15 @@ def front_fields(root: str) -> dict:
     return {"backend": cfg.get("backend") or cfg.get("provider"), "root": None}
 
 
+def store_read(root: str | None) -> dict:
+    """`{"storeRead": …}` for a payload whose config load had a store read refused, else {}."""
+    if not root:
+        return {}
+    from quenching.specs.backends.git import refused_read
+    refused = refused_read(root)
+    return {"storeRead": refused} if refused else {}
+
+
 def display_locator(locator: str, root: str) -> str:
     """A backend's locator as a report should print it.
 
@@ -45,6 +54,7 @@ class Emitter:
     payload carries it as `roles`, the text output as one line on stderr."""
 
     roles: dict | None = None
+    root: str | None = None          # the invocation's repository, for `storeRead`
 
     def announced(self, obj: dict) -> dict:
         return obj
@@ -59,6 +69,8 @@ class Emitter:
             else:
                 from quenching.specs.roles import role_line
                 print(role_line(self.roles), file=sys.stderr)
+        if as_json:
+            obj = {**obj, **store_read(self.root)}
         _emit(as_json, obj, human)
 
     def emit_err(self, as_json: bool, err: dict) -> int:

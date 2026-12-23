@@ -19,7 +19,7 @@ import test_specs_git_backend as store
 from quenching.config.effective import effective
 from quenching.specs import elements
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands.migrate import migrate, migrate_to_github
@@ -206,6 +206,28 @@ class Reads(store.GitStoreFixture):
         self.assertEqual("2027-05-05", held["due"])
         self.assertIn(("due", "2027-09-09", "2027-05-05"),
                       [(r["field"], r["from"], r["to"]) for r in held["history"]])
+
+    def test_a_refused_store_read_is_said_to_whoever_asked(self):
+        path = self._repo("a")
+        _set(GitBackend(self.clone("b")), due="2027-05-05")
+        os.rename(self.remote, self.remote + ".gone")
+        # `a` was cloned before the store branch existed: it has no tracking ref to read
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.tmp, "cold")}):
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["--root", path, "milestones", "--json"])
+            said = json.loads(out.getvalue())
+            self.assertEqual((0, []), (code, said["milestones"]))
+            self.assertEqual("sp-git-fetch-failed", said["storeRead"]["refusal"])
+            self.assertIn("warning: the store read was refused", err.getvalue())
+            self.assertIn("sp-store-read-refused",
+                          [i["code"] for i in load_config(path)["planIssues"]])
+            self.assertTrue(any("refused" in w for w in effective(path)["warnings"]))
+            os.rename(self.remote + ".gone", self.remote)
+            # the next fetch that answers clears the refusal
+            backend = open_git_backend(path)[0]
+            backend._fetch()
+            self.assertIsNone(refused_read(path))
 
     def test_an_unreadable_element_is_reported_and_not_read(self):
         path = self._repo("a")
