@@ -101,6 +101,16 @@ class BareTokens(unittest.TestCase):
                      "Authorization: token expired", "set GH_TOKEN or run `gh auth login`"):
             self.assertEqual(text, shown_error(text))
 
+    def test_the_local_origin_of_a_failed_repo_view_is_shortened(self):
+        home = "/home/quenching-fixture"
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
+                mock.patch.object(github, "_gh_result", return_value=(1, "", "no repository", 1)), \
+                mock.patch.object(github, "_gh_run"), \
+                mock.patch.object(github, "_git", return_value=home + "/work/origin.git\n"):
+            got = github.resolve_github_repo(".")[2]
+        self.assertEqual(("sp-gh-repo-unresolved", "~/work/origin.git"), (got["code"], got["remote"]))
+        self.assertNotIn(home, got["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

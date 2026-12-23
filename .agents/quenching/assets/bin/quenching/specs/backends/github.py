@@ -507,7 +507,7 @@ def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
     if "github" in declared:
         return declared["github"]["repository"], None, {}
     remote = _git(cwd, "remote", "get-url", "origin").strip()
-    shown = without_credentials(remote)
+    shown = shown_error(remote)     # a local origin under the home is shortened too
     normalized_remote = normalize_github_remote(remote)
     unproven = bool(remote) and not is_github(remote)
     cached = {} if unproven else github_cache_read(normalized_remote)
