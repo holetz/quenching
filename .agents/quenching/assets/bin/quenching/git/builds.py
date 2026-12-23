@@ -133,8 +133,9 @@ def _repo_blockers(checkout: str, child: str, common_here: str | None,
             found.append("worktrees-outside-it")
     elif os.path.exists(os.path.join(gitdir, "locked")):
         found.append("locked-worktree")
+    # `dirty`: git never runs inside a submodule here; the walk checks each one by itself.
     code, status = read("status", "--porcelain", "--untracked-files=normal",
-                        "--ignore-submodules=none", "--ignored=matching")
+                        "--ignore-submodules=dirty", "--ignored=matching")
     if code != 0:
         return found + ["git-unreadable"]
     lines = [line for line in status.split("\n") if line]
@@ -228,8 +229,9 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
     return entry
 
 
-def survey(cwd: str) -> dict:
-    """Every declared folder, refused or listed. Reads only."""
+def survey(cwd: str, only: set[str] | None = None) -> dict:
+    """Every declared folder, refused or listed. Reads only. `only` limits the inspection to
+    those children, so a removal does not walk every other tree again."""
     config = load_config(cwd)
     values = namespace(config, "shared").get("buildDirs")
     values = [v for v in values if isinstance(v, str) and v.strip()] \
@@ -252,6 +254,8 @@ def survey(cwd: str) -> dict:
                 folder["refused"] = "unreadable"
                 continue
             for name in names:
+                if only is not None and os.path.join(real, name) not in only:
+                    continue
                 try:
                     entry = _inspect(os.path.join(real, name), common, rules)
                 except OSError:
@@ -315,7 +319,7 @@ def delete(cwd: str, paths: list[str]) -> tuple[dict | None, dict]:
         return {"code": "git-builds-delete-unsupported",
                 "message": "this platform cannot remove without following symlinks; "
                            "remove by hand"}, {}
-    listed = {e["path"] for f in survey(cwd)["folders"] for e in f["entries"]}
+    listed = {e["path"] for f in survey(cwd, set(paths))["folders"] for e in f["entries"]}
     unknown = [p for p in paths if p not in listed]
     if unknown:
         return {"code": "git-builds-not-listed", "paths": unknown,
@@ -323,8 +327,7 @@ def delete(cwd: str, paths: list[str]) -> tuple[dict | None, dict]:
     result = {"removed": [], "refused": [], "kept": [], "failed": [], "freedBytes": 0}
     for path in dict.fromkeys(paths):
         # Read again, now: the declaration, the folder and the child as they are at this moment.
-        entry = next((e for f in survey(cwd)["folders"] for e in f["entries"]
-                      if e["path"] == path), None)
+        entry = next((e for f in survey(cwd, {path})["folders"] for e in f["entries"]), None)
         if entry is None or entry["blockers"]:
             result["refused"].append({"path": path, "blockers": entry["blockers"] if entry
                                       else ["no-longer-listed"]})

@@ -151,11 +151,11 @@ class Builds(RepoCase):
         first = builds.survey
         calls = []
 
-        def survey(cwd):
+        def survey(cwd, only=None):
             calls.append(1)
             if len(calls) == 2:
                 self._file("builds", "slot", "late.txt")
-            return first(cwd)
+            return first(cwd, only)
 
         with mock.patch.object(builds, "survey", survey):
             result = self._delete("slot")[1]
