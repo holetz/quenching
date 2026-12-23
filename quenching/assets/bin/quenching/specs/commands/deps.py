@@ -5,6 +5,7 @@ import json
 
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.okrs import printable
 from quenching.specs.parse.deps import dep_findings, deps_of, find_cycle_through, schedule
 from quenching.specs.parse.epics import reverse_index
 from quenching.specs.parse.fields import set_frontmatter_key
@@ -32,7 +33,7 @@ def cmd_depends(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     current = deps_of(info["frontmatter"])
-    desired = current
+    desired, absent = current, []
     if args.add is not None or args.remove is not None:
         infos = _infos(backend)
         spec = str(info["id"])
@@ -46,6 +47,12 @@ def cmd_depends(args, root: str, out: Emitter) -> int:
                         and row["code"] in ("sp-dep-self", "sp-dep-missing")), None)
         if refusal:
             return out.emit_err(args.json, {**refusal, "exit": 2})
+        absent = [dep for dep in removed if dep not in current + added]
+        if absent and len(absent) == len(removed):
+            return out.emit_err(args.json, {
+                "code": "sp-not-linked", "exit": 2, "given": absent,
+                "message": f"spec {spec} does not depend on `{printable(', '.join(absent))}`: "
+                           "nothing was written"})
         desired = [dep for dep in dict.fromkeys(current + added) if dep not in removed]
         edges = {key: [d for d in deps_of(value["frontmatter"]) if d != key]
                  for key, value in infos.items()}
@@ -58,8 +65,10 @@ def cmd_depends(args, root: str, out: Emitter) -> int:
             })
         if desired != current:
             backend.write_spec(info, set_frontmatter_key(info["text"], "dependsOn", _flow(desired)))
-    out.emit(args.json, {"ok": True, "id": info["id"], "dependsOn": desired},
-             f"{info['id']} — dependsOn: {_flow(desired)}")
+    out.emit(args.json, {"ok": True, "id": info["id"], "dependsOn": desired,
+                         **({"notListed": absent} if absent else {})},
+             f"{info['id']} — dependsOn: {_flow(desired)}"
+             + (f"  (not listed: {printable(', '.join(absent))})" if absent else ""))
     return 0
 
 

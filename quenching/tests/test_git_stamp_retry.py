@@ -7,6 +7,7 @@ from unittest import mock
 import _paths  # noqa: F401
 from quenching.git import pull
 from quenching.specs.backends.base import BackendRefusal
+from _tools import fake_sleep
 
 STALE = BackendRefusal({"code": "sp-gh-stale-write", "message": "the issue changed after it was read"})
 OTHER = BackendRefusal({"code": "sp-gh-api", "message": "boom"})
@@ -26,7 +27,7 @@ def _run(effects, *, stamp=pull._stamp):
         return 0 if effect.get("ok") else 2
 
     with mock.patch.object(pull, "cmd_record", side_effect=record), \
-            mock.patch.object(pull.time, "sleep") as sleep:
+            fake_sleep(pull) as sleep:
         result = stamp("1", 7, "https://github.com/o/r/pull/7")
     return result, len(calls), sleep.call_count
 
