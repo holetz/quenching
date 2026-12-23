@@ -38,7 +38,9 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
-                                     config_name_for, declared_backend)
+                                     check_release_branch, config_name_for, declared_backend,
+                                     declared_promotion)
+from quenching.common.config import load_config as load_flow_config
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
@@ -683,6 +685,9 @@ def _is_json(body: str) -> bool:
 
 def _create(args) -> int:
     cwd = os.getcwd()
+    flow_config = load_flow_config(cwd, detect_provider_info=False)
+    check_release_branch(flow_config)   # `GitFlowRefusal`, the answer every release verb gives
+    declared_promotion(flow_config)
     for label, value in (("base", args.base), ("head", args.head)):
         if value.startswith("-") or not _branch_ok(cwd, value):
             return refuse({"code": "git-pr-ref-invalid",
