@@ -12,13 +12,14 @@ failure path. Each gate also registers itself, so a second gate knows how many p
 takes `cores / max(2, live)` — half the machine for one gate, because the peer that starts a second
 later must find its half free. Every pytest request, `-n auto` or `-n N`, is cut to that share. A
 budget declared through `QUENCHING_TEST_SLOTS` is the operator's own and a lone gate may take it
-whole (a dedicated runner has no peer to leave room for). A gate that finds no slot waits, printing the holders' pids, up to
-`QUENCHING_TEST_SLOT_TIMEOUT` seconds, (`acquire` then returns no slot).
+whole (a dedicated runner has no peer to leave room for). A gate that finds no slot waits, printing
+the holders' pids, up to `QUENCHING_TEST_SLOT_TIMEOUT` seconds (`acquire` then returns no slot). The
+pytest plugin never turns that into a serial run of the whole suite: it waits `EXTRA_CYCLES` more
+cycles, then fails with a clear message.
 
 Waiting gates are served in arrival order. Each takes a numbered ticket file, locked like a slot,
 and only the oldest live ticket may take slots; `queue.lock` makes reading the queue and taking them
-one step. A dead waiter's ticket is unlocked by the kernel and the next scan removes it. The pytest plugin never turns that into a serial run of the whole
-suite: it waits `EXTRA_CYCLES` more cycles, then fails with a clear message.
+one step. A dead waiter's ticket is unlocked by the kernel and the next scan removes it.
 
 Load it with `-p scripts.toolchain.slots`; `scripts/toolchain/test.py` and the gate do. The
 `unittest` fallback path does not, and simply runs without a budget.
@@ -506,7 +507,8 @@ def main(argv: list[str] | None = None) -> int:
     root = slot_root()
     total = total_slots()
     live = live_gates(root)
-    print(f"slots: {total} total, root {root}, live gates {live}, share {share(total, live, declared_total())}")
+    print(f"slots: {total} total, root {root}, live gates {live}, share "
+          f"{share(total, live, declared_total())}")
     return 0
 
 
