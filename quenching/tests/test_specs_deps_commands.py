@@ -53,9 +53,9 @@ class DependencyCommands(unittest.TestCase):
         self.call("depends", "1", "--add", " #2, 2,3, #3")
         before = copy.deepcopy(self.backend.docs)
         self.writer.reset_mock()
-        for flags in (("--add", "3,2"), ("--remove", "4"),
-                      ("--add", "4", "--remove", "4")):
+        for flags in (("--add", "3,2"), ("--add", "4", "--remove", "4")):
             self.assertEqual(0, self.call("depends", "1", *flags)[0])
+        self.assertEqual(2, self.call("depends", "1", "--remove", "4")[0])
         self.assertEqual(before, self.backend.docs)
         self.writer.assert_not_called()
 
