@@ -659,7 +659,7 @@ def call(name: str, args: dict, root: str) -> tuple[dict, bool]:
                and payload.get("reason") not in row.waits)
     if name in ("git_history_diff", "git_history_show"):
         payload = shorten.diff(name.removeprefix("git_"),
-                               canonical(SYNONYMS.get(name, {}), args), payload)
+                               canonical(SYNONYMS.get(name, {}), args), payload, root)
     return server.guard(payload, hint), code > 1 or refused
 
 

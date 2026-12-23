@@ -1,9 +1,11 @@
 """The MCP surface's shorter answers (spec 2766): what is cut is said, every call given fits one
 answer, and running the calls yields what was left out, exactly once."""
 import ast
+import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -82,7 +84,7 @@ class Sections(unittest.TestCase):
         self.assertEqual(payload, shorten.document(payload, None))
 
 
-class History(unittest.TestCase):
+class Repo(unittest.TestCase):
     """A real repository: a range with a merge, an empty commit, a message that quotes a diff
     line, a rename, a binary file, a quoted name and a file replaced by a folder."""
 
@@ -108,6 +110,10 @@ class History(unittest.TestCase):
         cls.commit("second subject\n\ndiff --git a/fake b/fake\nsecond body",
                    {"a/b.txt": "3\n" * 9000, "blob.bin": "\0\1" * 9000, "z*.txt": "4\n" * 9000,
                     "zz.txt": "5\n" * 9000})
+        os.mkdir(os.path.join(cls.root, "sub"))
+        for sha, message in ((cls.base, "adds a submodule"), ("1" * 40, "moves it")):
+            cls.git("update-index", "--add", "--cacheinfo", f"160000,{sha},sub")
+            cls.git("commit", "-q", "-m", message)
         cls.range = f"{cls.base}..HEAD"
 
     @classmethod
@@ -149,6 +155,8 @@ class History(unittest.TestCase):
         self.assertEqual(sorted(patches(whole)), sorted(got))
         return whole, out
 
+
+class History(Repo):
     def test_a_range_keeps_every_commit_header_and_names_its_omitted_files(self):
         whole, out = self.assert_nothing_lost("history_show", [self.range])
         headers = re.findall(r"(?m)^commit [0-9a-f]{40}$", whole)
@@ -160,7 +168,8 @@ class History(unittest.TestCase):
         self.assertRegex(second, r"\(omitted from this commit: .*blob|\(omitted .*zz\.txt")
 
     def test_a_single_commit_and_a_diff_lose_nothing(self):
-        self.assert_nothing_lost("history_show", ["HEAD"])
+        second = self.git("log", "--format=%H", "--grep=second subject").strip()
+        self.assert_nothing_lost("history_show", [second])
         self.assert_nothing_lost("history_diff", [self.base, "HEAD"])
 
     def test_a_path_that_alone_passes_the_ceiling_is_named_with_the_cli(self):
@@ -181,6 +190,86 @@ class History(unittest.TestCase):
         self.assertIn("cq git history show x..y", out["unreadable"][0]["cli"])
 
 
+# Every user setting that changes what `git show` / `git diff` print.
+SETTINGS = (
+    ("log.abbrevCommit", "true"), ("diff.submodule", "diff"), ("color.ui", "always"),
+    ("diff.external", "false"), ("diff.up.textconv", "tr a-z A-Z <"), ("log.decorate", "full"),
+    ("log.showSignature", "true"), ("log.date", "iso"), ("log.follow", "true"),
+    ("diff.renames", "false"), ("diff.renames", "copies"), ("diff.context", "0"),
+    ("diff.wordRegex", "."), ("diff.srcPrefix", "x/"), ("diff.dstPrefix", "y/"),
+    ("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("core.quotePath", "false"),
+    ("log.diffMerges", "separate"), ("log.showRoot", "false"), ("log.mailmap", "true"),
+    ("format.pretty", "oneline"), ("diff.relative", "true"),
+)
+
+
+class UserSettings(Repo):
+    def test_no_git_setting_of_the_user_loses_a_header_or_a_patch(self):
+        attributes = os.path.join(self.root, ".git", "info", "attributes")
+        with open(attributes, "w") as handle:
+            handle.write("*.txt diff=up\n")
+        self.addCleanup(os.remove, attributes)
+        commits = int(self.git("rev-list", "--count", self.range))
+        for key, value in SETTINGS:
+            with self.subTest(setting=f"{key}={value}"):
+                self.git("config", key, value)
+                try:
+                    for verb, revs in (("history_show", [self.range]),
+                                       ("history_diff", [self.base, "HEAD"])):
+                        out = self.ask(verb, revs)
+                        self.assertTrue(out.get("truncated"), verb)
+                        got = patches(out["output"])
+                        for call in out["rest"]:
+                            got += patches(run_call(call)["output"])
+                        whole = self.full(verb, revs)
+                        self.assertEqual(sorted(patches(whole)), sorted(got), verb)
+                        if verb == "history_show":
+                            headers = re.findall(r"(?m)^commit [0-9a-f]{40}\b", out["output"])
+                            self.assertEqual(commits, len(set(headers)))
+                            self.assertEqual(len(headers), len(set(headers)))
+                finally:
+                    self.git("config", "--unset", key)
+
+    def full(self, verb, revs):
+        """The verb's own whole answer: what the MCP answer and its calls must add up to."""
+        _, out, _ = server.dispatch(catalog.router().main,
+                                    ["git", "history", verb.split("_")[1], *revs, "--json",
+                                     "--root", self.root], cwd=self.root)
+        return json.loads(out)["output"]
+
+    def test_a_subdirectory_root_still_gets_the_rest(self):
+        folder = os.path.join(self.root, "a")
+        self.git("config", "diff.relative", "true")
+        self.addCleanup(self.git, "config", "--unset", "diff.relative")
+        out = catalog.call("git_history_diff", {"revs": [self.base, "HEAD"], "root": folder},
+                           folder)[0]
+        got = patches(out["output"])
+        for call in out["rest"]:
+            got += patches(run_call(call)["output"])
+        self.assertEqual(sorted(patches(self.full("history_diff", [self.base, "HEAD"]))),
+                         sorted(got))
+
+    def test_the_cli_command_reads_a_name_with_glob_characters_and_only_it(self):
+        big = self.commit("odd names", {"br[1].txt": "9\n" * 40000, "br1.txt": "8\n",
+                                        ":colon.txt": "7\n" * 40000})
+        try:
+            out = self.ask("history_show", [big])
+            for item in out["unreadable"]:
+                argv = shlex.split(item["cli"])[1:]
+                _, text, _ = server.dispatch(catalog.router().main, [*argv, "--json"])
+                got = patches(json.loads(text)["output"])
+                self.assertEqual(1, len(got), item["cli"])
+                self.assertIn(item["paths"][0], got[0].split("\n")[0])
+        finally:
+            self.git("reset", "-q", "--hard", "HEAD^")
+
+    def test_output_that_is_not_recognised_is_answered_whole(self):
+        text = "".join(f"commit {n:07x}\n\n    m\n\ndiff --git a/f b/f\n" + "+x\n" * 9000
+                       for n in range(3))
+        payload = {"ok": True, "output": text}
+        self.assertEqual(payload, shorten.diff("history_show", {"revs": ["x..y"]}, payload))
+
+
 class PastedNotice(unittest.TestCase):
     def test_a_write_holding_the_notice_is_refused_and_names_the_whole_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -199,4 +288,5 @@ class PastedNotice(unittest.TestCase):
             out = write("kept\n\n(omitted: 1234 chars, see `rest`)\n")
             self.assertEqual("sp-write-omitted-notice", out["code"], out)
             self.assertIn('specs_read(verb="section"', out["message"])
+            self.assertIn("indent", out["message"])
             self.assertTrue(write("a cut leaves `(omitted: 1234 chars, see `rest`)` behind\n")["ok"])

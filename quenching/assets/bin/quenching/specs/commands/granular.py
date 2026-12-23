@@ -411,7 +411,8 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     if found := OMITTED_LINE.search(content):
         msg = (f"the body carries `{found.group(0).strip()}`, the notice of a shortened read and "
                "not the section's text, so nothing was written; read it whole with "
-               f'`specs_read(verb="section", spec={info["id"]}, headings=["<Heading>"])`')
+               f'`specs_read(verb="section", spec={info["id"]}, headings=["<Heading>"])`; to quote that '
+               "line, indent it")
         out.emit(args.json, {"ok": False, "code": "sp-write-omitted-notice", "message": msg},
                  f"error: {msg}")
         return 2

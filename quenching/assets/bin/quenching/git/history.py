@@ -14,7 +14,8 @@ from quenching.git.audit import SAFE, _inert_env
 
 _PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv")
 # The shape the MCP surface splits (`mcp/shorten.py`), whatever the user's config says.
-_SHAPED = ("--src-prefix=a/", "--dst-prefix=b/")
+_SHAPED = ("--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--no-relative")
+_SHOWN = ("--pretty=medium", "--no-abbrev-commit")
 
 
 def cmd_history(args) -> int:
@@ -42,7 +43,7 @@ def cmd_history(args) -> int:
     elif args.kind == "show":
         # `^{commit}` peels an annotated tag, whose own header would be read as a path.
         shape = ["--format=", "--name-only", "-z"] if name_only else ["--stat", "--patch"]
-        argv = ["show", *_PLAIN, *_SHAPED, "--pretty=medium", *shape, *([f"{revs[0]}^{{commit}}"] if name_only else revs)]
+        argv = ["show", *_PLAIN, *_SHAPED, *_SHOWN, *shape, *([f"{revs[0]}^{{commit}}"] if name_only else revs)]
     else:
         argv = ["diff", *_PLAIN, *_SHAPED, *(["--name-only", "-z"] if name_only else []), *revs]
     argv += ["--", *args.path]

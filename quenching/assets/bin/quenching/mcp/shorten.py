@@ -11,6 +11,7 @@ Running the calls costs more than one whole read, so a reader that needs a part 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 
@@ -34,6 +35,8 @@ _COMMIT = re.compile(r"(?m)^(?=commit [0-9a-f]{40,64}(?: \(.*\))?$)")
 _SHA = re.compile(r"(?m)^commit ([0-9a-f]{40,64})")
 _DIFF = re.compile(r"(?m)^(?=diff --(?:git|cc|combined) )")
 _STAT = re.compile(r"(?m)^ (?! ).*\n")
+# Lines only an unsplit header or submodule log puts at column 0 of a patch.
+_STRAY = re.compile(r"(?m)^(?:commit [0-9a-f]|Submodule )")
 
 
 def _call(tool: str, verb: str, **args) -> str:
@@ -176,7 +179,15 @@ def _units(chunks: list[str]) -> list[tuple[set, str]] | None:
     return units
 
 
-def _pathspecs(paths: set, every: set) -> list[str]:
+def _literal(path: str, below: bool) -> str:
+    """`path`, as git names it from the top, as a pathspec that matches it and nothing else; `below`
+    says git runs in a subfolder, where a bare path would be read from there."""
+    if below:
+        return f":(top,literal){path}"
+    return f":(literal){path}" if set(path) & set("*?[\\") or path.startswith(":") else path
+
+
+def _pathspecs(paths: set, every: set, below: bool) -> list[str]:
     """`paths` as pathspecs: a folder stands for its files when all the changed ones are asked."""
     left, specs = set(paths), []
     folders: dict[str, set] = {}
@@ -189,8 +200,7 @@ def _pathspecs(paths: set, every: set) -> list[str]:
             specs.append(folder)
             left -= under
     specs += left
-    return sorted(f":(literal){p}" if set(p) & set("*?[\\") or p.startswith(":") else p
-                  for p in specs)
+    return sorted(_literal(p, below) for p in specs)
 
 
 def _by_folder(units: list, weigh, room: int, depth: int = 0) -> list[list]:
@@ -211,15 +221,17 @@ def _by_folder(units: list, weigh, room: int, depth: int = 0) -> list[list]:
     return out
 
 
-def diff(verb: str, args: dict, payload: dict) -> dict:
+def diff(verb: str, args: dict, payload: dict, where: str | None = None) -> dict:
     """A `history_diff` or `history_show` above `DIFF_LIMIT`, cut between files. Every commit
     header stays, with the names of its omitted files under it. A call that names `path` or
-    `name_only` is left to the ceiling alone."""
+    `name_only` is left to the ceiling alone, and so is output this does not recognise. `where`
+    is the directory the verb ran in."""
     text = payload.get("output")
     if args.get("path") or args.get("name_only") or not isinstance(text, str) \
             or len(text) <= DIFF_LIMIT:
         return payload
     root, revs = args.get("root"), args.get("revs") or []
+    below = bool(where) and not os.path.exists(os.path.join(where, ".git"))
     blocks = [b for b in (_COMMIT.split(text) if verb == "history_show" else [text]) if b]
     if len(blocks) > 1 and not _SHA.match(blocks[0]):    # an annotated tag's own header
         blocks[:2] = [blocks[0] + blocks[1]]
@@ -227,12 +239,13 @@ def diff(verb: str, args: dict, payload: dict) -> dict:
     for block in blocks:
         head, *chunks = _DIFF.split(block)
         units = _units(chunks)
-        if units is None:
-            return payload if _fits(payload) else _too_big(verb, revs, root, payload, [text])
         sha = _SHA.search(head) if verb == "history_show" else None
+        # Not the shape split here: answered as it came, never by a guess.
+        if units is None or (verb == "history_show" and not sha) or any(map(_STRAY.search, chunks)):
+            return payload
         commits.append((sha.group(1) if sha else None, head, units))
     for stat, limit in ((True, DIFF_LIMIT), (False, DIFF_LIMIT), (False, 0)):
-        out = _shorten(verb, revs, root, payload, commits, stat, limit)
+        out = _shorten(verb, revs, root, payload, commits, stat, limit, below)
         if out is None:
             break
         if _fits(out):
@@ -243,7 +256,7 @@ def diff(verb: str, args: dict, payload: dict) -> dict:
     return _too_big(verb, revs, root, payload, heads)
 
 
-def _shorten(verb, revs, root, payload, commits, stat, limit) -> dict | None:
+def _shorten(verb, revs, root, payload, commits, stat, limit, below) -> dict | None:
     """The answer keeping file patches up to `limit`, or None when nothing would leave."""
     text = payload["output"]
     heads = [head if stat else _STAT.sub("", head) for _, head, _ in commits]
@@ -274,14 +287,14 @@ def _shorten(verb, revs, root, payload, commits, stat, limit) -> dict | None:
                 continue
             words = ["git", "history", "show" if sha else "diff", *at]
             for path in sorted(paths):
-                words += ["--path", path]
+                words += ["--path", _literal(path, below)]
             item = {"paths": sorted(paths), "chars": len(patch), "cli": _cli(root, *words)}
             unreadable.append({"commit": sha, **item} if sha else item)
         every = {path for paths, _ in units for path in paths}
         groups = _by_folder(sorted(fits, key=lambda u: min(u[0]).split("/")), weigh, ROOM - base)
         for batch in _batches(groups, lambda group: sum(map(weigh, group)), ROOM - base):
             asked = set().union(*(paths for group in batch for paths, _ in group))
-            calls.append(_call("git_read", verb, revs=at, path=_pathspecs(asked, every),
+            calls.append(_call("git_read", verb, revs=at, path=_pathspecs(asked, every, below),
                                root=root))
     if not calls and not unreadable:
         return None
