@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import subprocess
 
-from quenching.common.output import shell_line
+from quenching.common.output import root_arg, shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -79,14 +79,16 @@ def merge_exit(info: dict, remote: str = "origin", tasks: str = "", reason: str 
             f"confirmed the merge closes it with {force}")
 
 
-def open_tasks(info: dict, backend, root: str) -> tuple[list[dict], int]:
+def open_tasks(info: dict, backend, root: str,
+               derived: dict | None = None) -> tuple[list[dict], int]:
     """`(open, total)`: what `done` still waits for. A composite's spec items are never ticked:
     what is open is what the members have not finished, beside its own ordinary tasks."""
     still = [t for t in info["tasks"] if not t["checked"]]
     ids = [i["spec"] for i in parse_items(info) if i["spec"]]
     if ids:
-        members, unreadable = read_members(backend, ids, root)
-        derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+        if derived is None:
+            members, unreadable = read_members(backend, ids, root)
+            derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
         # A row from below the items says which spec it is: its label is a path nobody wrote.
         below = [i["label"] for i in derived.get("under", ())]
         still += [{"id": i["label"], "state": i["status"], "spec": i["spec"],
@@ -587,7 +589,7 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             message = (f"cannot archive '{info['id']}' as done — an autonomous conclude records "
                        "its step 6 sweep in `swept` (captured ids or none, declined count); "
                        "run the sweep and stamp it with specs_write(verb=\"record\", "
-                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}), "
+                       f"spec={info['id']}, name=\"swept\", fields={{captured, declined, date}}{root_arg()}), "
                        "`captured=none` when it found nothing")
             out.emit(args.json, {"ok": False, "code": "sp-unswept", "id": info["id"],
                                  "message": message},

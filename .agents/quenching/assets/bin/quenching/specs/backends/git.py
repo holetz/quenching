@@ -34,7 +34,7 @@ from datetime import datetime
 
 from quenching.common import identity
 from quenching.common.git import unattended_env
-from quenching.common.output import flag_value, mcp_call, printable, shell_line
+from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
@@ -2246,7 +2246,7 @@ class GitBackend(SpecBackend):
             return _refusal("sp-milestone-gone", f"{named}, which no longer exists, so nothing "
                            "was sent and every pending write is kept — take it off "
                            f"(`{remedy}`){again}, then `cq specs push`. "
-                           f'By MCP: {tools}, then `specs_external(verb="push")`',
+                           f'By MCP: {tools}, then `specs_external(verb="push"{root_arg()})`',
                            ids=sorted({spec_id for spec_id, _ in gone}), remedy=remedy)
 
     def _report_element_conflicts(self, conflicts: list[dict]) -> None:

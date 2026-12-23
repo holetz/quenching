@@ -514,15 +514,16 @@ def _objectives(backend, cfg: dict) -> dict:
 
 def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
-    comp = None
+    comp = derived = None
     if has_links(info) or is_declared_epic(info):
         # `status` answers the composition question when the document asks it, without
         # replacing the task/records half: a composite is also a spec that is developed,
         # approved and executed, and its consumers read those fields here.
         ids = [i["spec"] for i in parse_items(info) if i["spec"]]
         members_state, unreadable = read_members(backend, ids, root)
-        comp = composition_view(info, derive(backend, info, members_state, unreadable, root,
-                                            pr_states(members_state, root)))
+        derived = derive(backend, info, members_state, unreadable, root,
+                         pr_states(members_state, root))
+        comp = composition_view(info, derived)
     checked, blocked, total = spec_progress(info)
     dest = _next_phase(info["phase"])
     gates = gate_report(info, dest) if dest else None
@@ -534,8 +535,9 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
     # to carry the same condition the real verb does. `openTasks` is the same shape `promote`'s
     # refusal payload emits, so a caller reads one vocabulary for both.
     if gates and dest == "archive":
+        from quenching.specs.commands.promote import open_tasks   # deferred: it imports this module
         gates["openTasks"] = [{"id": t["id"], "text": t["text"], "state": t["state"]}
-                              for t in info["tasks"] if not t["checked"]]
+                              for t in open_tasks(info, backend, root, derived)[0]]
         gates["malformedTasks"] = malformed_tasks(info["text"])
         gates["unswept"] = sweep_owed(info["frontmatter"])
         # `promote --outcome done` refuses a record it cannot read (`sp-record-unreadable`).
@@ -740,7 +742,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
             if gates["malformed"]:
                 print(f"  promote → {dest}/: empty (malformed) {', '.join(gates['malformed'])}")
             if gates.get("openTasks"):
-                print(f"  promote → {dest}/: {len(gates['openTasks'])} of {total} tasks still "
+                print(f"  promote → {dest}/: {len(gates['openTasks'])} task(s) or member(s) still "
                       f"open — `--outcome done` refuses, `--outcome abandoned` does not")
             if gates.get("malformedTasks"):
                 print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
