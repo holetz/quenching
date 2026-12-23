@@ -25,6 +25,7 @@ from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
 from quenching.specs.config import load_config
 from quenching.specs.parse import edit
+from quenching.specs.parse.sections import OMITTED_LINE
 
 # stdin, stdout and stderr belong to the process: one verb at a time redirects them.
 _STDIO = threading.RLock()
@@ -294,6 +295,13 @@ def nested_heading(text: str) -> str | None:
     """The line of `text` that would open a section of its own inside a section body, else None: a panel asks before
     it creates the spec that would carry it."""
     return edit.nested_heading(text)
+
+
+def omitted_line(text: str) -> str | None:
+    """The notice of a shortened read that `text` carries, else None: asked, like `nested_heading`, before the
+    spec is created."""
+    found = OMITTED_LINE.search(text)
+    return found.group(0).strip() if found else None
 
 
 def writes_blocked() -> str:

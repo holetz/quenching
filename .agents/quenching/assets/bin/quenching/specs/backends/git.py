@@ -34,7 +34,7 @@ from datetime import datetime
 
 from quenching.common import identity
 from quenching.common.git import unattended_env
-from quenching.common.output import flag_value, mcp_call, shell_line
+from quenching.common.output import flag_value, mcp_call, printable, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
@@ -112,17 +112,38 @@ def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> Back
         remedy="re-read the spec and reapply the change")
 
 
+def _discards(spec_id: int, before: dict, local: dict, remote: dict) -> list[dict]:
+    """What `--drop` of the spec deletes: each unsent change the remote does not hold, with the
+    command that prints its text (the blob outlives the drop until git prunes it)."""
+    return [{"path": p, "blob": local.get(p),
+             "read": shell_line(["git", "cat-file", "-p", local[p]]) if p in local else None}
+            for p in sorted(_owned_paths(spec_id, before, local))
+            if before.get(p) != local.get(p) != remote.get(p)]
+
+
+def discard_lines(entries) -> str:
+    """One line per `(spec, entry)` of `_discards`."""
+    return "".join(f"\n  spec {spec}: {printable(e['path'])} — "
+                   + (f"`{e['read']}`" if e["read"] else "a removal, no text to save")
+                   for spec, e in entries)
+
+
+def _listed(conflicts: list[dict]) -> str:
+    return discard_lines((c["id"], e) for c in conflicts for e in c["discards"])
+
+
 def conflict_refusal(conflicts: list[dict]) -> BackendRefusal:
     """The same spec changed locally and on the remote since the pending writes were based."""
     named = "; ".join(f"spec {c['id']}: local blob {(c['localBlob'] or 'none')[:12]}, remote blob "
                       f"{(c['remoteBlob'] or 'none')[:12]}" for c in conflicts)
     return _refusal(
         "sp-git-stale-write",
-        f"unsent local writes conflict with branch '{STORE_BRANCH}' — {named}; recover the local "
-        "text with `git cat-file -p <local blob>`, then discard it with `cq specs push --drop <id>` "
-        "and reapply the change on the remote document",
+        f"unsent local writes conflict with branch '{STORE_BRANCH}' — {named}; "
+        "`cq specs push --drop <id>` deletes every unsent write of that spec (notes and read marks "
+        "stay). Save each text first, then drop and reapply on the remote document:"
+        f"{_listed(conflicts)}",
         conflicts=conflicts, ids=[c["id"] for c in conflicts],
-        remedy="recover the local text, then `cq specs push --drop <id>`")
+        remedy="save the listed texts, then `cq specs push --drop <id>`")
 
 
 def blocked_write_refusal(ids: list[int], conflicts: list[dict]) -> BackendRefusal:
@@ -134,8 +155,8 @@ def blocked_write_refusal(ids: list[int], conflicts: list[dict]) -> BackendRefus
         f"spec(s) {', '.join(map(str, ids))} changed on branch '{STORE_BRANCH}' since the unsent "
         "local writes were based, and those writes cannot move onto the new tip while spec(s) "
         f"{', '.join(map(str, blocking))} conflict — nothing was written; resolve that conflict "
-        "first (`git cat-file -p <local blob>`, then `cq specs push --drop <id>`), then reapply "
-        "this change",
+        "first: save each text below, run `cq specs push --drop <id>` (it deletes them all), then "
+        f"reapply this change:{_listed(conflicts)}",
         ids=ids, blockedBy=blocking, conflicts=conflicts,
         remedy="resolve the conflicting specs with `cq specs push --drop <id>`, then reapply")
 
@@ -847,7 +868,8 @@ class GitBackend(SpecBackend):
                                   "localBlob": next((local[p] for p in sorted(paths)
                                                      if p in local), None),
                                   "remoteBlob": next((remote[p] for p in sorted(paths)
-                                                      if p in remote), None)})
+                                                      if p in remote), None),
+                                  "discards": _discards(spec_id, before, local, remote)})
             for path in sorted(paths):
                 if local.get(path) != remote.get(path):
                     changes[path] = _Blob(local[path]) if path in local else None
@@ -2048,6 +2070,12 @@ class GitBackend(SpecBackend):
             tip, fetched = self._fetch(), True
         return tip, pending, replay
 
+    def _dropped_writes(self, pending: str | None, tip: str | None, drop: tuple) -> list[dict]:
+        if not (pending and drop):
+            return []
+        trees = [self._snapshot(c).blobs for c in (self._parent(pending), pending, tip)]
+        return [{"spec": spec, **entry} for spec in drop for entry in _discards(spec, *trees)]
+
     def _sync_tip(self) -> tuple[str | None, bool]:
         """The tip a sync starts from, and whether reading it fetched."""
         if not self._memo_own:
@@ -2064,8 +2092,8 @@ class GitBackend(SpecBackend):
         _, _, replay = self._sync_replay(*self._sync_tip())
         if replay["conflicts"]:
             refusal = conflict_refusal(replay["conflicts"])
-            refusal.err["message"] += " — checked before the card was created, so no card and " \
-                                      "no spec were created"
+            refusal.err["message"] += "\nChecked before the card was created, so no card and " \
+                                      "no spec were created."
             raise refusal
 
     def _store_sync(self, apply, message, drop: tuple = (),
@@ -2094,6 +2122,7 @@ class GitBackend(SpecBackend):
                 time.sleep(random.uniform(0, 0.1 * 2 ** attempt))
                 tip, fetched = self._fetch(), True
             tip, pending, replay = self._sync_replay(tip, fetched, drop)
+            self._discarded = self._dropped_writes(pending, tip, drop)
             if replay["conflicts"]:
                 raise conflict_refusal(replay["conflicts"])
             changes = apply(_Tree(self, replay["view"]))[0] if apply else {}
@@ -2413,10 +2442,13 @@ class GitBackend(SpecBackend):
 
     def push(self, drop: tuple = (), collapse: bool = True) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes
-        first. `collapse` also rewrites a branch that holds more than one commit when nothing
-        is pending (`cq specs push`); the code-side sync points pass False."""
+        first and answers them as `discarded`. `collapse` also rewrites a branch that holds more
+        than one commit when nothing is pending (`cq specs push`); the code-side sync points
+        pass False."""
+        self._discarded: list[dict] = []
         self._store(None, "", drop=tuple(int(d) for d in drop), collapse=collapse)
-        return self.last_sync or {"commit": None, "history": "unchanged"}
+        result = self.last_sync or {"commit": None, "history": "unchanged"}
+        return {**result, "discarded": self._discarded} if drop else result
 
     def pending_state(self) -> dict | None:
         """The unsent local writes, without reading the remote: `{specs, artifacts, since,

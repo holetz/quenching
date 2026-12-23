@@ -802,6 +802,13 @@ class Writes(StoreCase):
         with self.assertRaises(pm.Refused):
             self.panel.capture(self.ctx, {"title": "x", "problem": " "})
 
+    def test_capture_refuses_the_notice_of_a_shortened_read_and_creates_nothing(self):
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P.\n(omitted: 300 chars, see `rest`)"})
+        self.assertEqual((422, "sp-write-omitted-notice"), (caught.exception.status, caught.exception.code))
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
+
     def declare_subjects(self):
         os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
