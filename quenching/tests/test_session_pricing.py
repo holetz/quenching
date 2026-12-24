@@ -28,12 +28,19 @@ class TheTable(unittest.TestCase):
     def test_exact_version_match_prefixes_and_tiers(self):
         self.assertEqual("opus-5-5", pricing.model_key("us.anthropic.claude-opus-5-5-20260401"))
         self.assertIsNone(pricing.model_key("claude-3-7-sonnet-20250219"))
-        self.assertIsNone(pricing.rates("claude-opus-5-6"))      # not Opus 5's price
+        self.assertIsNone(pricing.rates("claude-opus-9"))        # not a neighbour's price
         self.assertEqual(4, pricing.rates("claude-opus-5-5")["input"])
         self.assertEqual(8, pricing.rates("claude-opus-5-5-fast")["input"])
         self.assertEqual(0.5, pricing.rates("claude-haiku-5-5", 150_000)["input"])
         self.assertEqual(8, pricing.rates("claude-opus-5-5")["write1h"])
         self.assertEqual(5, pricing.rates("claude-opus-5-5")["write5m"])
+
+    def test_the_5_6_models_carry_their_list_price(self):
+        for model, want in (("claude-opus-5-6", (4, 0.2, 5, 8, 20)),
+                            ("claude-sonnet-5-6", (2, 0.1, 2.5, 4, 10))):
+            r = pricing.rates(model)
+            self.assertEqual(want, tuple(r[k] for k in ("input", "cacheRead", "write5m",
+                                                        "write1h", "output")), model)
 
     def test_usd_worked_by_hand(self):
         # 228K read at $0.20/M + 1K written for 1h at $8/M + 100 output at $20/M
@@ -127,6 +134,13 @@ class CostUsd(unittest.TestCase):
         price_rows(out)
         self.assertEqual([5.2, 5.2], [r["usd"] for r in out["groups"] + out["byModel"]])
         self.assertIn("5-minute", out["pricing"]["basis"])
+
+    def test_the_5_6_rows_come_out_priced_and_an_invented_one_does_not(self):
+        from quenching.session.commands.cost import price_rows
+        rows = [{"model": m, "input": 0, "cacheRead": 1_000_000, "cacheWrite": 1_000_000, "output": 0}
+                for m in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-9")]
+        price_rows({"groups": [], "byModel": rows})
+        self.assertEqual([5.2, 2.6, None], [r["usd"] for r in rows])
 
 
 if __name__ == "__main__":
