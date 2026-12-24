@@ -230,11 +230,17 @@ class SecurityQuestions(unittest.TestCase):
                  "Bash(python3 *)", "Bash(node *)", "Bash(bash *)", "Bash(python3.12:*)",
                  "Bash(bash -c:*)", "Bash(python3 -c *)", "Bash(/usr/bin/python3:*)",
                  "Bash(.venv/bin/python:*)", "Bash(python.exe:*)", "Bash(python3 -:*)",
-                 "Bash(python -I:*)", r"PowerShell(C:\Python\python.exe *)"]
+                 "Bash(python -I:*)", r"PowerShell(C:\Python\python.exe *)",
+                 "Bash(python3 -I -c:*)", "Bash(python3 -I -B -c *)", "Bash(env python3:*)",
+                 "Bash(/usr/bin/env python3 -c:*)", "Bash(env -i PYTHONPATH=x node:*)",
+                 "Bash(env -u HOME --ignore-environment bash -e -c:*)", "Bash(env -- sh:*)"]
         bounded = ["Bash(python3 .agents/quenching/bin/cq:*)", "Bash(node scripts/build.js:*)",
                    "Bash(bash scripts/verify_repo.sh)", "Bash(python3 -m unittest:*)",
                    "Bash(shellcheck:*)", "Bash(pytest:*)", "Bash(python3 scripts/build.py:*)",
-                   "Bash(/usr/bin/python3 -m unittest:*)", "Bash(tools/bash/run.sh:*)"]
+                   "Bash(/usr/bin/python3 -m unittest:*)", "Bash(tools/bash/run.sh:*)",
+                   "Bash(python3 -I -m unittest:*)", "Bash(python3 -I scripts/build.py:*)",
+                   "Bash(env python3 scripts/build.py:*)", "Bash(env CI=1 pytest:*)",
+                   "Bash(env node=1 make:*)", "Bash(env -u python3 make:*)", "Bash(printenv:*)"]
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()
