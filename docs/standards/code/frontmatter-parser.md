@@ -86,6 +86,12 @@ note. A map that never closes is cut at its first ` #` and reported as `comment-
 A `[` that never closes is reported as `unterminated-list`: the value stays the text of its line, and
 a `[` alone reads as empty.
 
+**Text the reader leaves out is always named on its key.** What follows the `]` of a list on a later
+line, a line under a value that opens no key (`- Read` and then an unindented `Bash`) and a map part
+with no colon are `unread-text`; `cq components migrate --router` refuses a grant that carries it.
+Two forms are not: a plain scalar wrapped onto indented lines without a trailing comma, read only to
+its first line and not named, and the earlier copies of a repeated key, named `duplicate-key`.
+
 **A writer replaces what the reader reads.** `value_end` answers where a value ends, from the same
 code that reads it, and every writer of `specs/parse/fields.py` asks it. The extent is the lines the
 value was read from plus the indented ones beneath it that no form reads.
@@ -172,6 +178,7 @@ call site changes.
 | `comment-stripped` | a trailing comment was removed from a value or from a list item — and a stripped comment is byte-identical to lost prose |
 | `unterminated-quote` | a value or a list item opens a quote that never closes, so its extent is unknowable |
 | `unterminated-list` | a value opens a `[` list that never closes |
+| `unread-text` | text stands in the value and is in no form this parser reads, so the value lacks it |
 | `indented-continuation` | a key's value is empty and the indented lines beneath it, comments aside, are in no form this parser reads |
 | `duplicate-key` | a top-level key appears more than once and the last one silently won — nothing guarantees Claude Code's own parser resolves it the same way |
 

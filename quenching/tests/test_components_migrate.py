@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands import migrate
 from quenching.components.commands.cli import main as components_main
 
@@ -360,6 +362,36 @@ class Migrate(unittest.TestCase):
                 self.add_grants(head, "allowed-tools:\n  # none yet\n", "allowed-tools: Read\n")
                 (router,) = self.run_cli()[1]["routers"]
                 self.assertEqual((["Read", "Bash"], []), (router["grant"], router["conflicts"]))
+
+    def test_a_grant_with_text_left_unread_is_a_conflict(self):
+        for head in ("[\n  Read\n], Bash", "[\n  Read\n],", "[\n  Read\n] x", "[\n  Read\n]]",
+                     "[\n  Read\n];", "\n- Read\nBash", "\n- Read\nBash(git log:*)",
+                     "[Read]\n  Bash", "\n  - Read\n  Bash", "\nBash", "|\n  Read\nBash", "{Bash}"):
+            for nl in ("\n", "\r\n"):
+                with self.subTest(head=head, nl=nl):
+                    self.add_grants(f"allowed-tools: {head}\n".replace("\n", nl),
+                                    "allowed-tools: Read\n", "allowed-tools: Grep\n")
+                    (router,) = self.run_cli()[1]["routers"]
+                    self.assertTrue(router["conflicts"])
+
+    def test_no_tool_is_lost_in_silence_whatever_the_value(self):
+        tokens = ("Read", "Bash", "Grep", "[", "]", "],", "]]", "{", "}", ",", "\n", "\n  ", "\n- ",
+                  "\n  - ", "\n]", '"', "'", " ", ";", " # Edit\n", "|", "\n\n")
+        draw = random.Random(3002)
+        for _ in range(20000):
+            value = "".join(draw.choice(tokens) for _ in range(draw.randint(1, 8)))
+            first, *rest = re.sub(r"(^|\s)#.*", r"\1", value, flags=re.M).split("\n")
+            plain = first.strip() not in ("", "|") and first.strip()[0] not in "\"'[{"
+            if plain and all(ln[:1] in ("", " ") for ln in rest):
+                continue    # a plain scalar wrapped onto indented lines: read to its first line only
+            for nl in ("\n", "\r\n"):
+                text = f"---\nallowed-tools: {value}\nname: x\n---\n".replace("\n", nl)
+                grant = parse_frontmatter(text)["allowed-tools"]
+                if migrate._unreadable_grant(text, grant):
+                    continue
+                found = " ".join(migrate._split_tools(grant))
+                for tool in ("Read", "Bash", "Grep"):
+                    self.assertEqual(found.count(tool), "\n".join([first, *rest]).count(tool), text)
 
     def test_members_without_a_grant_add_nothing(self):
         self.add_grants("allowed-tools: null\n", "allowed-tools: []\n", "allowed-tools:\n")

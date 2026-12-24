@@ -39,7 +39,9 @@ import re
 # value for a `#` to trail.
 BLOCK_SCALAR_RE = re.compile(r"^([|>])(?:[+-]?)(?:\d*)\s*$")
 FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(.*)$")
-NEXT_KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*:(?:\s|$)")
+# A line that is a key and not the text of the value above it: `name:`, or any plain or quoted text
+# before a colon that YAML takes for one. `Bash(git log:*)` is neither.
+KEY_LINE_RE = re.compile(r"""\w[\w.-]*\s*:|(?:"[^"]*"|'[^']*'|[^\s#"'()\[\]{},-][^()\[\]{},:]*):(?:\s|$)""")
 KNOWN_FRONTMATTER_KEYS = {
     "name", "description", "argument-hint", "allowed-tools", "disallowed-tools",
     "user-invocable", "disable-model-invocation", "effort", "context", "agent",
@@ -252,43 +254,61 @@ def _read_block_list(body: list[str], start: int,
     """The `- item` run beginning at `start`, indented or not, and the index after it; `None` when
     no item is there. An item goes on over the lines deeper than its dash, takes the comment and
     quote rule of a scalar, and is skipped when empty."""
-    raw: list[str] = []
-    indent = 0
+    items: list[list[str]] = []
+    indent, quote = 0, ""
     j = end = start
     while j < len(body):
         line, cur = body[j], body[j].strip()
-        if is_list_item(line):
-            indent = len(line) - len(line.lstrip())
-            raw.append("")
+        j += 1
+        opens, column = is_list_item(line), len(line) - len(line.lstrip())
+        if opens:
+            _name_open_item(items, quote, notes)
+            indent = column
             cur = cur[1:].strip()
-        elif raw and cur and not cur.startswith("#") and len(line) - len(line.lstrip()) > indent:
-            cur = f"{raw[-1]} {cur}"
+            items.append([])
         elif not cur or cur.startswith("#"):
-            j += 1
             continue
+        if opens or (items and not any(items[-1]) and column > indent):
+            text, comment = _split_comment(cur)
+            quote = cur[0] if _quote_end(cur) is None else ""
+            items[-1] = [text]
+        elif items and column > indent:
+            # Judged line by line, so an item of many lines is read in one pass.
+            closed = _quote_end(quote + cur) if quote else 1
+            comment = ""
+            if closed is not None:
+                at = closed - 1
+                text, comment = _split_comment(f"_{cur[at:]}")
+                cur, quote = cur[:at] + text[1:], ""
+            items[-1].append(cur)
         else:
             break
-        raw[-1], comment = _split_comment(cur.strip())
         if comment:
             notes.append(("comment-stripped", comment))
-        j += 1
         end = j
-    if not raw:
+    if not items:
         return None, start
-    notes += [("unterminated-quote", item) for item in raw if _quote_end(item) is None]
-    return [_unquote(item) for item in raw if item], end
+    _name_open_item(items, quote, notes)
+    return [_unquote(item) for item in (" ".join(lines).strip() for lines in items) if item], end
+
+
+def _name_open_item(items: list[list[str]], quote: str, notes: list[tuple[str, str]]) -> None:
+    if quote:
+        notes.append(("unterminated-quote", items[-1][0]))
 
 
 def _read_flow_list(body: list[str], start: int, first: str,
                     notes: list[tuple[str, str]]) -> tuple[str, int] | None:
     """The text of the list `first` opens, up to the `]` that balances it, and the index after it.
-    `""` when something other than a comment follows that `]`; `None` when no line closes it. A line
-    that opens the next top-level key ends the search, so an open list never takes one."""
+    `""` when more text follows that `]` on the key's own line; `None` when no line closes it. The
+    next top-level key ends the search, so an open list never takes one; so does any line that opens
+    a list of its own, which keeps the read of a block of open lists linear."""
     out: list[str] = []
     comments: list[str] = []
     depth, quote, fresh = 0, "", True
     for j in range(start, len(body)):
-        if j > start and NEXT_KEY_RE.match(body[j]):
+        if j > start and (KEY_LINE_RE.match(body[j]) or (
+                _opens_key(body[j]) and body[j].partition(":")[2].lstrip()[:1] == "[")):
             return None
         cur = first if j == start else body[j].strip()
         i = 0
@@ -306,7 +326,9 @@ def _read_flow_list(body: list[str], start: int, first: str,
             elif ch == "]" and depth == 1:
                 rest, comment = _split_comment(cur[i + 1:])
                 if rest.strip():
-                    return "", start + 1
+                    if j == start:
+                        return "", start + 1
+                    notes.append(("unread-text", rest.strip()))
                 if comment and j > start:
                     comments.append(comment)
                 notes += [("comment-stripped", c) for c in comments]
@@ -397,8 +419,18 @@ def _read_value(body: list[str], j: int, notes: list[tuple[str, str]]) -> tuple[
             if ":" in part:
                 k2, _, v2 = part.partition(":")
                 rec[k2.strip()] = _unquote(v2)
+            elif part.strip():
+                notes.append(("unread-text", part.strip()))
         return rec, j
     return ("" if val == "[" else _unquote(val)), j
+
+
+def _unread_line(body: list[str], j: int) -> str | None:
+    """The first line from `j` on that is neither blank nor a comment, when it opens no key: text of
+    the value above that no form read."""
+    while j < len(body) and (not body[j].strip() or body[j].lstrip().startswith("#")):
+        j += 1
+    return body[j].strip() if j < len(body) and not KEY_LINE_RE.match(body[j]) else None
 
 
 def value_end(body: list[str], j: int) -> int:
@@ -469,7 +501,6 @@ def frontmatter_anomalies(text: str) -> list[dict]:
     body = _frontmatter_body(text)
     if body is None:
         return []
-    fm = parse_frontmatter(text)
     out: list[dict] = []
     seen: set[str] = set()
     j = 0
@@ -499,18 +530,28 @@ def frontmatter_anomalies(text: str) -> list[dict]:
                     f"`{swallowed_key}` is indented under folded `{key}` and was absorbed into "
                     "its value; align it with the top-level frontmatter keys",
                     line=j + 3 + offset, parent=key))
+            if stray := _unread_line(body, k):
+                out.append(_anomaly(key, "unread-text", LOSS_DETAILS["unread-text"].format(
+                    key=key, text=stray)))
             j = k
             continue
 
         value, comment = _split_comment(val)
         notes = [("comment-stripped", comment)] if comment else \
             [("unterminated-quote", val)] if _quote_end(val) is None else []
-        end = _read_value(body, j, [] if key in ANOMALY_EXEMPT_KEYS else notes)[1]
+        got, end = _read_value(body, j, [] if key in ANOMALY_EXEMPT_KEYS else notes)
+        if key not in ANOMALY_EXEMPT_KEYS and not any(kind.startswith("unterminated") for kind, _ in notes):
+            # A plain scalar wrapped onto indented lines is read only up to its first line, unnamed
+            # here; under an empty key those lines are `indented-continuation`.
+            wrapped = (isinstance(got, str) and not got.endswith(",")
+                       and val[:1] not in tuple("\"'[{") and not BLOCK_SCALAR_RE.match(value))
+            if stray := _unread_line(body, max(k, end) if wrapped else end):
+                notes.append(("unread-text", stray))
         out += [_anomaly(key, kind, LOSS_DETAILS[kind].format(key=key, text=lost))
                 for kind, lost in notes]
         # The parse result is the test, not a re-derivation of it: every indented form this
         # parser reads comes back as a value, so what is left is what it read as nothing.
-        if (value == "" and key not in ANOMALY_EXEMPT_KEYS and fm.get(key) == ""
+        if (value == got == "" and key not in ANOMALY_EXEMPT_KEYS
                 and any(ln.strip() and not ln.lstrip().startswith("#") for ln in run)):
             out.append(_anomaly(key, "indented-continuation",
                                 f"`{key}` has no inline value and the lines beneath it are in "
@@ -526,6 +567,8 @@ LOSS_DETAILS = {
     "unterminated-quote": "`{key}` opens a quote that never closes, so the scalar's "
                           "extent is unknowable; nothing was stripped",
     "unterminated-list": "`{key}` opens a `[` list that never closes, so its items are unknowable",
+    "unread-text": "`{text}` stands in the value of `{key}` and is in no form this parser reads — "
+                   "it was left out",
 }
 
 

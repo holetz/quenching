@@ -70,6 +70,7 @@ class TheExtent(unittest.TestCase):
         "indented": "tags:\n  - a\n\n  - b # c\n",
         "brackets at the margin": "tags: [\na,\nBash(git log:*)\n]\n",
         "brackets with comments": "tags: [ # why\n  a, # ]\n\n  b\n] # end\n",
+        "text after the bracket": "tags: [\na\n], x\n",
         "never closed": "tags: [\n  a,\n  b\n",
     }
 

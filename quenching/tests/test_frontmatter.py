@@ -10,6 +10,7 @@ selftest subcommand's. The three in-script copies go with the parsers they were 
 
 import pathlib
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -155,6 +156,22 @@ LIST_FORMS = [
     ("nested first item", "k: [[a],\n  b]", ["[a]", "b"], ()),
     ("never closed, alone", "k: [\n  a,\n  b", "", ("unterminated-list",)),
     ("never closed, on the line", "k: [a, b", "[a, b", ("unterminated-list",)),
+    ("comma after the bracket", "k: [\n  a\n],", ["a"], ("unread-text",)),
+    ("text after the bracket", "k: [a,\nb\n] x # y", ["a", "b"], ("comment-stripped", "unread-text")),
+    ("bracket after the bracket", "k: [\n  a\n]]", ["a"], ("unread-text",)),
+    ("stray line under a list", "k:\n- a\nb", ["a"], ("unread-text",)),
+    ("stray grant under a list", "k:\n- a\n# c\n\nBash(git log:*)", ["a"], ("unread-text",)),
+    ("stray indented line under a flow list", "k: [a]\n  b", ["a"], ("unread-text",)),
+    ("stray line level with the dash", "k:\n  - a\n  b", ["a"], ("unread-text",)),
+    ("stray line under a block scalar", "k: |\n  a\nb", "a", ("unread-text",)),
+    ("block scalar header with a comment", "k: | # c\n  a", "|", ("comment-stripped", "unread-text")),
+    ("stray line under an empty key", "k:\nb", "", ("unread-text",)),
+    ("stray line under a scalar", "k: a\nb", "a", ("unread-text",)),
+    ("stray dash with a colon", "k: a\n- : b", "a", ("unread-text",)),
+    ("part of a map with no key", "k: {a, b: c}", {"b": "c"}, ("unread-text",)),
+    ("quote closed on the next line", 'k:\n  - "a # b\n    c" # d\n  - e', ["a # b c", "e"],
+     ("comment-stripped",)),
+    ("quote opened below the dash", "k:\n  -\n    'a # b'", ["a # b"], ()),
     ("a bracket that is no list", "k: [WIP] a title", "[WIP] a title", ()),
 ]
 
@@ -165,8 +182,18 @@ class ListForms(unittest.TestCase):
             for nl in ("\n", "\r\n"):
                 with self.subTest(form=label, nl=nl):
                     text = doc(f"{body}\nafter: [kept]").replace("\n", nl)
-                    self.assertEqual(parse_frontmatter(text), {"k": want, "after": ["kept"]})
+                    got = parse_frontmatter(text)
+                    self.assertEqual((got["k"], got["after"]), (want, ["kept"]))
                     self.assertEqual(kinds(text), anomalies)
+
+    def test_a_long_block_of_open_values_is_read_in_one_pass(self):
+        for first, line in (("k: x", "key {}: [a"), ("k: x", "(k {}: [a"), ("k:\n- a", "  b {}"),
+                            ("k:\n- \"a", "  b {} # c")):
+            text = doc("\n".join([first, *(line.format(i) for i in range(4000))]))
+            start = time.perf_counter()
+            parse_frontmatter(text)
+            frontmatter_anomalies(text)
+            self.assertLess(time.perf_counter() - start, 1.5, line)
 
     def test_a_block_of_comments_under_a_key_lost_nothing(self):
         self.assertEqual(kinds(doc("k:\n  # nothing yet")), ())

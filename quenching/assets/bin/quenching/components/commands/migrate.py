@@ -281,7 +281,7 @@ def _unreadable_grant(text: str, value: object) -> bool:
     lines the parser names as unread, or an entry that is the inside of a list it did not read."""
     return (isinstance(value, dict)
             or any(a["key"] == "allowed-tools"
-                   and a["kind"] in ("unterminated-list", "indented-continuation")
+                   and a["kind"] not in ("comment-stripped", "duplicate-key")
                    for a in frontmatter_anomalies(text))
             or any(tool.startswith(("[", "{")) for tool in _split_tools(value)))
 
