@@ -475,6 +475,34 @@ class InflowTests(Fixture):
         self.assertEqual((sections["kind"], sections["tokens"], sections["reread"]), ("cq-read-sections", 100, 200))
         self.assertEqual(data["inflow"][0]["origin"], "references/execute.md", "ranked by what was re-read")
 
+    def test_since_counts_claude_records_from_that_instant(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def pair(mid, asked, answered, command, size):
+            return [{"type": "assistant", "timestamp": asked, "message": {"id": mid, "model": "opus", "usage": {},
+                     "content": [{"type": "tool_use", "id": "t" + mid, "name": "Bash", "input": {"command": command}}]}},
+                    {"type": "user", "timestamp": answered, "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "t" + mid, "content": "z" * size}]}}]
+        old, new = "2026-10-01T10:00:00Z", "2026-10-02T10:00:00Z"
+        (project / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in
+            pair("m1", old, old, "git log", 4000) + pair("m2", old, new, "rg x", 800)
+            + pair("m3", new, new, "ls", 400) + pair("m4", None, None, "make", 4000)
+            + pair("m5", new, new, "pwd", 40)) + "\n")
+
+        def rows(*extra):
+            code, out = run("--harness", "claude", "--all", "--inflow", "--json", *extra)
+            data = json.loads(out)
+            return code, {r["origin"]: (r["tokens"], r["reread"]) for r in data["inflow"]}, data["anomalies"]
+        code, windowed, anomalies = rows("--since", "2026-10-02T00:00:00Z")
+        self.assertEqual(set(windowed), {"shell:rg", "shell:ls", "shell:pwd"})
+        self.assertEqual(windowed["shell:ls"], (100, 100), "one later request, as without --since")
+        self.assertEqual(windowed["shell:rg"], (200, 400), "asked before the instant, answered after it")
+        self.assertEqual((code, [a["line"] for a in anomalies]), (1, [7, 8]))
+        code, whole, anomalies = rows()
+        self.assertEqual((code, anomalies, len(whole)), (0, [], 5))
+        self.assertEqual(whole["shell:ls"], (100, 200))
+
     def test_content_never_reaches_the_output(self):
         self.claude()
         self.assertNotIn("xxxx", run("--harness", "claude", "--all", "--inflow")[1])
