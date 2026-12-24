@@ -106,6 +106,11 @@ The guard uses the denylist when it exists and the generic patterns always; unli
 git store the `user.email` that signs the store commit is judged too. The guard runs before the
 commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
 
+**A `cq specs` write in which the guard replaced local paths says so.** Its JSON carries `masked`, the
+number of excerpts replaced in the document as it was stored, which may include text already there
+and its copies in the history, and stderr one `warning:` line; neither repeats what was replaced. A
+write with nothing replaced prints neither.
+
 `cq specs scrub` applies the same patterns to the documents already stored. It writes nothing by
 default; `--apply` writes only the path normalization and never removes a denylist or generic hit,
 which has no relative form and is a human's edit.
