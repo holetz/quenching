@@ -275,12 +275,16 @@ def access_ownership(root: Path) -> QuestionResult:
 _AGENT_FILES = (".claude/settings.json", ".mcp.json")
 _RUNNERS = {"npx", "bunx", "uvx", "pipx"}
 _UNBOUNDED_SHELL = re.compile(r"^(Bash|PowerShell)(\((\*|:\*)?\))?$")
-# An allow rule that hands a whole interpreter over, named bare or by path: `x:*`, `x *`, `x*`, or a
-# wildcard after option letters (`x -c *`, `x -I:*`). A script or subcommand after it bounds it.
+# An allow rule that hands a whole interpreter over, named bare or by path, alone or behind `env`
+# (with its options and `VAR=value`): `x:*`, `x *`, `x*`, or a wildcard after option letters
+# (`x -c *`, `x -I -c:*`). A script or subcommand after it bounds it.
 _INTERPRETER_SHELL = re.compile(
-    r"^(Bash|PowerShell)\(\s*([^\s()]*[\\/])?"
+    r"^(Bash|PowerShell)\(\s*"
+    r"(([^\s()]*[\\/])?env(\.exe)?"
+    r"(\s+(-[uC]\s+[^\s()=]+|--?[A-Za-z0-9-]*(=[^\s()]*)?|[A-Za-z_]\w*=[^\s()]*))*\s+)?"
+    r"([^\s()]*[\\/])?"
     r"(python(\d+(\.\d+)?)?|py|node|deno|bun|ruby|perl|bash|sh|zsh|pwsh|powershell)(\.exe)?"
-    r"(\s+-[A-Za-z]*)?(:\*|\s*\*)\)$")
+    r"(\s+-[A-Za-z]*)*(:\*|\s*\*)\)$")
 _NETWORK_HOOK = re.compile(r"\b(curl|wget|Invoke-WebRequest|iwr)\b", re.I)
 _AGENT_QUESTION = "Are the agent harness grants committed to the repository bounded?"
 
