@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -1700,6 +1701,129 @@ class DeployRegression(unittest.TestCase):
     def test_the_manifest_records_the_source_commit_outside_the_source_repository(self):
         self.assertIsNone(deploy_tree.source_commit(self.root))
         self.assertEqual(self.other, deploy_tree.source_commit(self.src))
+
+    def test_the_source_commit_is_found_at_the_source_repository_root(self):
+        source = self.src / "quenching"
+        (source / "assets").mkdir(parents=True)
+        self.assertIsNone(deploy_tree.source_commit(source))
+        (source / "assets" / "modules.json").write_text("{}")
+        self.assertEqual(self.other, deploy_tree.source_commit(source))
+
+
+class DeployInterrupted(unittest.TestCase):
+    """A write killed half way is finished by the next deploy, newer source included."""
+
+    setUp = Deploy.setUp
+    git = Deploy.git
+    run_deploy = Deploy.run_deploy
+
+    def deploy(self, release=None, *argv):
+        """Deploy a source whose markdown files carry `release`, as a newer checkout would."""
+        build = deploy_tree.build_tree
+
+        def built(*args, **kwargs):
+            out = build(*args, **kwargs)
+            for rel, (data, mode) in list(out["tree"].items()):
+                if release and rel.endswith(".md"):
+                    out["tree"][rel] = (data + f"\n{release}\n".encode(), mode)
+                    out["manifest"]["files"][rel] = hashlib.sha256(out["tree"][rel][0]).hexdigest()
+            return out
+
+        with mock.patch.object(deploy_tree, "build_tree", built):
+            return self.run_deploy("--modules", "core", "--write", *argv)
+
+    def killed(self, release=None, after=40):
+        """A deploy that dies once `after` markdown files have landed."""
+        replace, landed = deploy_cli._replace, []
+
+        def dying(path, data, mode=None):
+            if len(landed) == after:
+                raise KeyboardInterrupt
+            replace(path, data, mode)
+            if path.suffix == ".md":
+                landed.append(path)
+
+        with mock.patch.object(deploy_cli, "_replace", dying), \
+                self.assertRaises(KeyboardInterrupt):
+            self.deploy(release)
+        return landed
+
+    def test_a_first_deploy_killed_half_way_is_finished_by_a_newer_source(self):
+        landed = self.killed("one")
+        code, payload = self.deploy("two")
+        self.assertEqual(0, code, payload)
+        self.assertTrue(landed[0].read_text().endswith("two\n"))
+        self.assertFalse((self.target / deploy_cli.PENDING).exists())
+
+    def test_two_killed_upgrades_are_finished_by_a_third_source(self):
+        self.assertEqual(0, self.deploy("one")[0])
+        self.killed("two", after=40)
+        self.killed("three", after=10)
+        code, payload = self.deploy("four")
+        self.assertEqual(0, code, payload)
+
+    def test_a_file_the_person_edited_after_the_kill_is_still_refused(self):
+        self.assertEqual(0, self.deploy("one")[0])
+        edited = self.killed("two")[0]
+        edited.write_text("mine\n")
+        code, payload = self.deploy("three")
+        self.assertEqual(2, code, payload)
+        self.assertEqual([edited.relative_to(self.target).as_posix()], payload["paths"])
+        self.assertEqual("mine\n", edited.read_text())
+
+    def test_the_temporary_a_killed_write_left_is_removed(self):
+        self.assertEqual(0, self.deploy()[0])
+        skill = next((self.target / ".agents/skills").iterdir())
+        leftover = skill / f".SKILL.md.0a1b2c3d{deploy_cli.TEMPORARY}"
+        leftover.write_text("cut")
+        code, payload = self.deploy()
+        self.assertEqual(0, code, payload)
+        self.assertFalse(leftover.exists())
+
+    def test_a_file_of_the_person_that_only_looks_like_a_temporary_is_kept(self):
+        self.assertEqual(0, self.deploy()[0])
+        skill = next((self.target / ".agents/skills").iterdir())
+        for name in (f".mine{deploy_cli.TEMPORARY}",
+                     f".SKILL.md.notahex1{deploy_cli.TEMPORARY}",
+                     f".other.md.0a1b2c3d{deploy_cli.TEMPORARY}"):
+            with self.subTest(name=name):
+                mine = skill / name
+                mine.write_text("mine\n")
+                code, payload = self.deploy()
+                self.assertEqual(2, code, payload)
+                self.assertEqual([mine.relative_to(self.target).as_posix()], payload["paths"])
+                self.assertEqual("mine\n", mine.read_text())
+                mine.unlink()
+
+    def test_a_kill_before_the_swap_leaves_the_settings_of_the_person_whole(self):
+        settings = self.target / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"env": {"MINE": "1"}}\n')
+        swap = os.replace
+
+        def dying(source, destination):
+            if str(destination).endswith("settings.json"):
+                raise KeyboardInterrupt
+            swap(source, destination)
+
+        with mock.patch.object(os, "replace", dying), self.assertRaises(KeyboardInterrupt):
+            self.deploy()
+        self.assertEqual('{"env": {"MINE": "1"}}\n', settings.read_text())
+        self.assertEqual([], list(settings.parent.glob(f"*{deploy_cli.TEMPORARY}")))
+
+    @unittest.skipIf(os.name == "nt", "creating a symlink needs a privilege on Windows")
+    def test_a_linked_settings_file_stays_a_link_and_keeps_its_mode(self):
+        real = self.target / "dotfiles-settings.json"
+        real.write_text("{}\n")
+        real.chmod(0o600)
+        settings = self.target / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.symlink_to(real)
+        self.assertEqual(0, self.deploy()[0])
+        self.assertTrue(settings.is_symlink())
+        self.assertIn("hooks", json.loads(real.read_text()))
+        self.assertEqual(0o600, real.stat().st_mode & 0o777)
+
 
 class SourceDialect(unittest.TestCase):
     """The source is written in the target dialect; the deploy refuses what is not."""

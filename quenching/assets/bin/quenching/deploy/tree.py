@@ -113,8 +113,14 @@ def self_hosted(target: Path) -> bool:
 
 
 def source_commit(source: Path) -> str | None:
-    """The commit the source checkout stands on, or `None` for a wheel or a tree git does not own."""
-    if not (source / ".git").exists():
+    """The commit the source checkout stands on, or `None` for a wheel or a tree git does not own.
+
+    `source` is the folder that carries `skills/`; in a checkout the `.git` is one level up, at the
+    root of the source repository. A parent repository that only contains a copy does not count.
+    """
+    in_repository = source.name == "quenching" and self_hosted(source.parent) \
+        and (source.parent / ".git").exists()
+    if not ((source / ".git").exists() or in_repository):
         return None
     try:
         done = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"],
