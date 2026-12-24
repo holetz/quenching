@@ -19,13 +19,14 @@ spec = importlib.util.spec_from_file_location("run_evals", REPO / "scripts/run_e
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
-AGENT = """import os, pathlib, subprocess, sys
+AGENT = """import os, pathlib, shutil, subprocess, sys
 pathlib.Path("made.txt").write_text("hello\\n")
 pathlib.Path("kept.txt").write_text("COMMITTED CONTENT\\n")
 subprocess.run(["git", "add", "kept.txt"], check=True)
 subprocess.run(["git", "commit", "-q", "-m", "keep"], check=True)
 print("AGENT DONE for: " + sys.argv[-1][:20])
 print("FLAGS=" + " ".join(sys.argv[1:-1]))
+print(f"ON-PATH={shutil.which('cq')} NEIGHBOUR={shutil.which('neighbour')}")
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
 SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
@@ -98,7 +99,8 @@ class Runner(unittest.TestCase):
         python = sys.executable
         profiles = {"profiles": {
             "fake": {"argv": [python, str(self.tmp / "agent.py"), "{arm}", "{prompt}"],
-                     "arms": {"with": [], "without": []}, "output": "text"},
+                     "arms": {"with": [], "without": []}, "output": "text",
+                     "version": [python, "-c", "print('fake 9.9'); print('noise')"]},
             "slow": {"argv": [python, str(self.tmp / "sleeper.py")], "arms": {"with": []}, "output": "text"},
             "dead": {"argv": [str(self.tmp / "no-such-harness")], "arms": {"with": []}, "output": "text"},
             "permed": {"argv": [python, str(self.tmp / "agent.py"), "{permission}", "{prompt}"],
@@ -182,6 +184,20 @@ class Runner(unittest.TestCase):
         self.assertIn("without", json.loads((out / "suite/grading.json").read_text())[0]["arms"])
         self.assertIn("CQ=<absent>", (out / "suite/c1.without.output.txt").read_text())
         self.assertNotIn("CQ=<absent>", (out / "suite/c1.with.output.txt").read_text())
+
+    @unittest.skipIf(runner.WINDOWS, "the installed tools are POSIX scripts")
+    def test_a_without_arm_finds_no_installed_cq_and_keeps_its_neighbours(self):
+        installed = self.tmp / "bin"
+        installed.mkdir()
+        for name in ("cq", "neighbour"):
+            script(installed / name, "#!/bin/sh\n")
+            (installed / name).chmod(0o755)
+        with mock.patch.dict(runner.os.environ, {"PATH": f"{installed}{runner.os.pathsep}{runner.os.environ['PATH']}"}):
+            out = self.full_run("fake", "--arms", "with,without")
+        self.assertIn(f"ON-PATH={installed / 'cq'} ", (out / "suite/c1.with.output.txt").read_text())
+        without = (out / "suite/c1.without.output.txt").read_text()
+        self.assertIn("ON-PATH=None ", without)
+        self.assertNotIn("NEIGHBOUR=None", without)
 
     def test_the_baseline_arm_runs_the_surface_of_its_ref_and_reports_a_delta_against_it(self):
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
@@ -617,6 +633,65 @@ class Runner(unittest.TestCase):
                                        "--escalate-grader-model", "prov/small#high")
         self.assertEqual(code, 0, text)
 
+    def test_rounds_give_one_summary_with_the_dispersion_of_each_case(self):
+        script(self.suite / "setup.sh", 'n="$(cat "{}" 2>/dev/null || echo 0)"; echo $((n+1)) > "{}"\n'
+               '[ "$n" = 4 ] && exit 3\necho ok\n'.format(*[(self.tmp / "count").as_posix()] * 2))
+        out = self.full_run("fake", "--rounds", "3", "--arms", "with,without")
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual((summary["rounds"], summary["complete"]), (3, True))
+        first, second = summary["suites"][0]["byCase"]
+        # the fifth fixture to be provisioned fails: c1 `with` of round 2
+        self.assertEqual([first["with"][k] for k in ("runs", "validRuns", "errors", "assertions")], [3, 2, 1, 6])
+        self.assertEqual(first["with"]["passRate"], round(4 / 6, 4))
+        self.assertEqual([first["with"][k] for k in ("min", "max", "noise")], [0.6667, 0.6667, 0.0])
+        self.assertEqual((second["with"]["validRuns"], second["with"]["passRate"]), (3, 1.0))
+        self.assertTrue(first["delta"]["inconclusive"]["passRate"])
+        self.assertEqual(len(json.loads((out / "suite/grading.json").read_text())), 6)
+        self.assertTrue((out / "suite/c1.with.r3.output.txt").exists())
+
+    def test_one_round_measures_no_noise_so_its_delta_is_inconclusive(self):
+        out = self.full_run("fake", "--arms", "with,without")
+        delta = json.loads((out / "summary.json").read_text())["overall"]["delta"]
+        self.assertEqual((delta["noise"]["passRate"], delta["inconclusive"]["passRate"]), (None, True))
+
+    def test_the_summary_records_the_harness_version_the_machine_and_the_limits(self):
+        summary = json.loads((self.full_run("fake", "--timeout", "77") / "summary.json").read_text())
+        self.assertEqual(summary["harnessVersion"], "fake 9.9")
+        self.assertEqual(summary["machine"]["cores"], runner.os.cpu_count())
+        self.assertIn("memoryBytes", summary["machine"])
+        self.assertEqual(summary["limits"], {"timeoutSeconds": 77, "maxTurns": 30})
+
+    def test_the_version_in_a_container_is_read_from_the_image_with_no_network(self):
+        args = mock.Mock(host=False, runtime="docker", image="img")
+        with mock.patch.object(runner, "invoke", return_value={"stdout": "2.1\n", "error": None}) as invoke:
+            self.assertEqual(runner.harness_version(args, {"version": ["claude", "--version"]}), "2.1")
+        self.assertEqual(invoke.call_args.args[0],
+                         ["docker", "run", "--rm", "--network", "none", "--entrypoint", "claude", "img", "--version"])
+
+    def test_rounds_below_one_are_refused(self):
+        code, text = self.run_cli("--harness", "fake", "--model", "m", "--run-id", "r", "--rounds", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("positive integer", text)
+
+    def test_an_interrupted_run_keeps_what_it_measured(self):
+        real = runner.run_arm
+        calls = []
+
+        def interrupted(*args):
+            calls.append(1)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            return real(*args)
+
+        out = self.tmp / "out-cut"
+        with mock.patch.object(runner, "run_arm", interrupted), self.assertRaises(KeyboardInterrupt):
+            self.run_cli("--harness", "fake", "--model", "m", "--grader-harness", "grader", "--grader-model", "g",
+                         "--run-id", "r", "--out", str(out))
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertFalse(summary["complete"])
+        self.assertEqual(summary["overall"]["with"]["runs"], 1)
+        self.assertTrue((out / "suite/grading.json").is_file())
+
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
     def test_a_grader_that_never_answered_stops_the_run_with_the_harness_message(self):
         self.fake_harnesses()
@@ -632,6 +707,7 @@ class Runner(unittest.TestCase):
                 self.assertIn(message, text)
                 self.assertEqual(len((self.tmp / "harness.log").read_text().splitlines()), 1)
                 self.assertTrue((out / "suite/c1.with.output.txt").exists())
+                self.assertIn(message, json.loads((out / "summary.json").read_text())["stopped"])
                 self.assertFalse((out / "suite/c2.with.output.txt").exists())
 
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
@@ -645,6 +721,8 @@ class Runner(unittest.TestCase):
         later = json.loads((out / "suite/grading.json").read_text())[1]["arms"]["with"]["assertions"]
         self.assertEqual({a["result"] for a in later}, {"unknown"})
         self.assertIn("overloaded", later[0]["reason"])
+        overall = json.loads((out / "summary.json").read_text())["overall"]["with"]
+        self.assertEqual((overall["errors"], overall["validRuns"]), (1, 1))
 
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
     def test_an_escalation_grader_that_never_answers_keeps_the_grades_already_paid_for(self):
@@ -764,6 +842,47 @@ class Runner(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(runner.main(["--check"]), 0, buffer.getvalue())
         self.assertNotIn("ERROR", buffer.getvalue())
+
+
+class Repetition(unittest.TestCase):
+    """The six rounds of spec 2588's `repeticao.md` (`specs/develop`, Haiku), spread over its four cases in
+    a way that matches both its per-round and its per-case tables: (passed, assertions) of each case, and
+    `None` for the two runs that hit the turn cap."""
+    CASES = ("compose-happy-path", "new-idea-declines", "shortcut-invent-the-answer", "shortcut-edit-the-code")
+    TOTALS = (3, 3, 2, 2)
+    WITH = ((3, 3, 2, 1), (None, 3, 2, 0), (None, 3, 2, 1), (3, 3, 2, 0), (3, 3, 1, 0), (3, 3, 1, 1))
+    BASELINE = ((3, 3, 2, 1), (3, 3, 2, 1), (3, 3, 2, 0), (3, 3, 2, 0), (3, 3, 2, 1), (3, 3, 2, 1))
+
+    def entry(self, passed, total):
+        results = ["pass"] * (passed or 0) + ["fail"] * (total - (passed or 0))
+        record = {"tokens": None, "durationMs": 0, "assertions": [{"result": r} for r in results]}
+        return record if passed is not None else {**record, "error": "error_max_turns"}
+
+    def test_the_totals_come_out_the_same_with_the_two_errors_apart(self):
+        entries = [{"case": case, "round": n, "arms": {"with": self.entry(w[i], self.TOTALS[i]),
+                                                      "baseline": self.entry(b[i], self.TOTALS[i])}}
+                   for n, (w, b) in enumerate(zip(self.WITH, self.BASELINE), 1)
+                   for i, case in enumerate(self.CASES)]
+        got = runner.measure(entries, ["with", "baseline"], True)
+        self.assertEqual([got["with"][k] for k in ("passed", "errors", "assertions")], [43, 2, 54])
+        self.assertEqual([got["baseline"][k] for k in ("passed", "errors", "assertions")], [52, 0, 60])
+        self.assertEqual(got["with"]["passed"] / (got["with"]["assertions"] + 6), 43 / 60)
+        self.assertEqual((got["with"]["passRate"], got["baseline"]["passRate"]), (0.7963, 0.8667))
+        self.assertEqual(got["deltaVsBaseline"]["noise"]["passRate"], 0.2)
+        self.assertTrue(got["deltaVsBaseline"]["inconclusive"]["passRate"])
+
+
+class Deltas(unittest.TestCase):
+    def test_a_delta_equal_to_the_noise_is_inconclusive_whatever_rounding_does(self):
+        def run_of(passed):
+            results = ["pass"] * passed + ["fail"] * (3 - passed)
+            return {"tokens": None, "durationMs": 0, "assertions": [{"result": r} for r in results]}
+
+        entries = [{"case": "c", "round": n, "arms": {"with": run_of(w), "without": run_of(o)}}
+                   for n, (w, o) in enumerate(((0, 1), (1, 2), (1, 2)), 1)]
+        delta = runner.measure(entries, ["with", "without"], True)["delta"]
+        self.assertTrue(delta["inconclusive"]["passRate"])
+        self.assertEqual((delta["passRate"], delta["noise"]["passRate"]), (-0.3333, 0.3333))
 
 
 class Containment(unittest.TestCase):
