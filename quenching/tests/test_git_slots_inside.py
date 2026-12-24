@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import unittest
@@ -15,7 +16,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common import access
 from quenching.git import slots, stale
 from quenching.session import worktrees as session_worktrees
-from test_git_worktree_slots import CQ, SlotRepo, _git
+from test_git_worktree_slots import CQ, SlotRepo, _git, _relock
 
 LIMITS = {"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": 1}
 # Without a readable /proc every slot is kept, so what expects a removal runs only with one.
@@ -238,6 +239,100 @@ class NothingThatCanBeLost(InsideRepo):
         self.inside()
         _code, payload = self.run_verb("migrate", write=True)
         self.assertEqual([1], [r["slot"] for r in payload["retired"]], payload)
+
+
+class OrphanHeadIsNeverSwitched(InsideRepo):
+    def orphan(self, path):
+        _git(path, "switch", "-q", "--detach")
+        _git(path, "commit", "-q", "--allow-empty", "-m", "only here")
+        return _git(path, "rev-parse", "HEAD").strip()
+
+    def lost_sequence(self, place):
+        """acquire, commit detached, release, acquire: the commit stays where it is."""
+        self.sibling(max=1)
+        path = self.take("work/a")["path"]
+        sha = self.orphan(path)
+        if place == "inside":
+            self.inside(max=1)
+        code, out = self.run_verb("release", path=path, force=True)
+        self.assertEqual((0, True), (code, out["released"]), out)
+        self.assertIn(sha[:12], out.get("retireKept" if place == "inside" else "headKept", ""))
+        self.assertEqual(sha, _git(path, "rev-parse", "HEAD").strip())
+        code, out = self.run_verb("acquire", branch="work/b")
+        self.assertEqual((2, "git-worktree-slots-full"), (code, out.get("code")), out)
+        self.assertEqual([1], [o["slot"] for o in out["orphans"]])
+        keep = f"git -C {path} branch kept/{sha[:12]} {sha}"
+        self.assertIn(keep, out["message"])
+        _git(self.main, "gc", "-q", "--prune=now")
+        self.assertEqual(sha, _git(path, "rev-parse", "HEAD").strip())
+        _git(self.main, *shlex.split(keep)[1:])
+        self.take("work/b")
+        self.assertEqual(sha, _git(self.main, "rev-parse", f"kept/{sha[:12]}").strip())
+
+    def test_the_commit_survives_under_sibling(self):
+        self.lost_sequence("sibling")
+
+    def test_the_commit_survives_under_inside(self):
+        self.lost_sequence("inside")
+
+    def test_a_pool_of_only_orphan_slots_names_each_one(self):
+        self.sibling(max=2)
+        paths = [self.take(f"work/{n}")["path"] for n in (1, 2)]
+        shas = [self.orphan(path) for path in paths]
+        for path in paths:
+            self.run_verb("release", path=path, force=True)
+        code, out = self.run_verb("acquire", branch="work/c")
+        self.assertEqual((2, []), (code, out["holders"]), out)
+        for sha in shas:
+            self.assertIn(sha[:12], out["message"])
+        self.assertEqual(shas, [_git(p, "rev-parse", "HEAD").strip() for p in paths])
+
+    def test_an_orphan_slot_is_passed_over_for_the_next_free_one(self):
+        self.sibling(max=2)
+        first, second = (self.take(f"work/{n}")["path"] for n in (1, 2))
+        sha = self.orphan(first)
+        for path in (first, second):
+            self.run_verb("release", path=path, force=True)
+        self.assertEqual(second, self.take("work/c")["path"])
+        self.assertEqual(sha, _git(first, "rev-parse", "HEAD").strip())
+
+    def test_a_merged_holder_seen_before_its_head_left_the_branch_is_not_taken(self):
+        self.sibling(max=1)
+        path = self.take("work/a")["path"]
+        _git(path, "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "push", "-q", "origin", "work/a:main")
+        _relock(self.main, path, "s1")
+        stale = slots.survey(self.main)
+        base_sha = _git(path, "rev-parse", "HEAD").strip()
+        sha = self.orphan(path)
+        freed: list = []
+        slot, _created, _failure = slots._take(
+            self.main, stale, 1, slots.lock_reason("work/b", "s2"), base_sha, freed)
+        self.assertEqual((None, []), (slot, freed))
+        self.assertEqual(sha, _git(path, "rev-parse", "HEAD").strip())
+
+
+class AcquireRacingMigrate(InsideRepo):
+    @needs_proc
+    def test_a_slot_retired_between_the_count_and_the_claim_is_counted_again(self):
+        self.sibling(max=1)
+        self.take("work/a")
+        self.run_verb("release", path=self.beside(1), branch="work/a")
+        self.inside(max=1)
+        claim, migrated = slots._claim, []
+
+        def migrate_first(*args, **kwargs):
+            if not migrated:
+                done = subprocess.run([sys.executable, CQ, "git", "worktree", "migrate",
+                                       "--write", "--json"], cwd=self.main, capture_output=True,
+                                      text=True, check=True)
+                migrated.extend(json.loads(done.stdout)["retired"])
+            return claim(*args, **kwargs)
+
+        with mock.patch.object(slots, "_claim", migrate_first):
+            path = self.take("work/b")["path"]
+        self.assertEqual([1], [r["slot"] for r in migrated])
+        self.assertEqual(self.nested(1), path)
 
 
 class Command(InsideRepo):

@@ -328,6 +328,12 @@ def _claim(cwd: str, path: str, locked: str | None, reason: str, keep=None) -> b
         return False
 
 
+def _orphan_slots(view: dict) -> list[dict]:
+    """The free slots no taker may switch: `{slot, path, reason}` each."""
+    return [{"slot": s["n"], "path": s["path"], "reason": reason} for s in view["slots"]
+            if s["state"] == "free" and (reason := _unreferenced_head(s["path"]))]
+
+
 def free_slot(cwd: str, path: str) -> dict | None:
     """The free slot at `path`, or None when the path is not a slot or not free."""
     want = os.path.realpath(path)
@@ -412,8 +418,9 @@ def _unreferenced_head(path: str) -> str | None:
     if code != 0:
         return f"whether a ref reaches HEAD {head[:12]} could not be checked"
     if not out.strip():
-        return (f"HEAD {head[:12]} is on no branch, remote-tracking branch or tag; name it with "
-                "`git branch` before the slot can go")
+        keep = shell_line(["git", "-C", path, "branch", f"kept/{head[:12]}", head])
+        return (f"HEAD {head[:12]} is on no branch, remote-tracking branch or tag; keep it with "
+                f"`{keep}` before the slot is reused or removed")
     return None
 
 
@@ -472,7 +479,21 @@ def _unlink_shared(path: str, primary: str) -> None:
 
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
-    """Lock one slot for the caller: a free clean one, else a new one under the cap, else a held
+    """`_take_once`, run again over a fresh `survey` while it takes nothing from a pool now under
+    the cap: a `migrate` retired the slot between the count and the claim."""
+    while True:
+        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed)
+        if slot or failure:
+            return slot, created, failure
+        view = survey(cwd)
+        if len(view["slots"]) >= cap:
+            return slot, created, failure
+
+
+def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
+               freed: list) -> tuple[dict | None, bool, dict | None]:
+    """Lock one slot for the caller, never one whose HEAD no ref reaches (`_unreferenced_head`,
+    asked under the pool mutex): a free clean one, else a new one under the cap, else a held
     one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
     merged, whose tree is clean, which holds no ignored content `release` would refuse on, and
     where no process runs (released first; without `/proc` the process check is skipped). A reused slot's `.quenching/handoff/` is moved to the primary checkout
@@ -487,7 +508,8 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
 
     def reuse(candidates: list) -> dict | None:
         for slot in candidates:
-            if _claim(cwd, slot["path"], slot["locked"], reason):
+            if _claim(cwd, slot["path"], slot["locked"], reason,
+                      keep=lambda: _unreferenced_head(slot["path"])):
                 if _dirty(slot["path"]) is False:
                     slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
                     slot["bootstrap"] = _clear_bootstrap(slot["path"])
@@ -547,7 +569,8 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             # a second session racing here loses at `_claim`, never both win. A live session still
             # finishing its spec keeps the slot: its next commit would land on the new branch.
             if _claim(cwd, slot["path"], slot["locked"], reason,
-                      keep=lambda: holder_state(slot["holder"]) == liveness.LIVE):
+                      keep=lambda: holder_state(slot["holder"]) == liveness.LIVE
+                      or _unreferenced_head(slot["path"])):
                 freed.append({"path": slot["path"], "branch": slot["branch"],
                               "spec": slot["holder"].get("spec")})
                 # The previous spec's handoff goes to the primary checkout, never left for the
@@ -810,13 +833,19 @@ def acquire(args) -> int:
         hint = (f"; a merged spec holds slot {', '.join(map(str, merged))}: `cq specs reconcile "
                 "--write` archives it and gives the slot back, and says why for one it keeps"
                 if merged else "")
+        orphans = _orphan_slots(view)
+        stuck = "".join(f"; free slot {o['slot']} ({o['path']}) is not taken: {o['reason']}"
+                        for o in orphans)
+        full = (f"no slot can be taken out of {cap['max']}" if orphans
+                else f"all {cap['max']} slots are held")
         return refuse({"code": code, "max": cap["max"], "holders": holders,
+                       **({"orphans": orphans} if orphans else {}),
                        "needsHuman": wait,
-                       "message": f"all {cap['max']} slots are held"
+                       "message": full
                                   + ("; the wait timed out" if wait else "")
                                   + " — tell the human the limit was reached; a holder that "
                                     "carries `release` is dead or unrecorded and that command "
-                                    "frees it, one without it is a live session's" + hint},
+                                    "frees it, one without it is a live session's" + hint + stuck},
                       args.json, details=_holder_lines(holders))
     path = slot["path"]
     if _commit(cwd, f"refs/heads/{args.branch}") is not None:
@@ -1319,11 +1348,11 @@ def release(args) -> int:
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))
-            # Under `inside` a sibling slot is retired instead of going back to the pool. Its HEAD
+            # Under `inside` a sibling slot is retired instead of going back to the pool. The HEAD
             # is read before the switch: a commit no ref reaches stays checked out there.
             retiring = location(view["primary"]) == "inside" \
                 and not is_inside(view["primary"], path)
-            orphan = _unreferenced_head(path) if retiring else None
+            orphan = _unreferenced_head(path)
             code, _out, err = (0, "", "") if orphan else \
                 _git_run(path, *SAFE, "switch", "--detach", base_sha)
             if code != 0:
@@ -1332,6 +1361,8 @@ def release(args) -> int:
                 return FINDINGS
             _unlock(cwd, path)
             payload["freeLock"] = _lock(cwd, path, FREE_REASON)
+            if orphan and not retiring:
+                payload["headKept"] = orphan
             if retiring:
                 kept_back = orphan or _retire_slot(cwd, path, view["primary"])
                 payload["retired"] = kept_back is None
@@ -1360,6 +1391,8 @@ def release(args) -> int:
         fate += "; the sibling slot was removed (shared.worktreeSlots.location is inside)"
     elif payload.get("retireKept"):
         fate += f"; the sibling slot stays for `worktree migrate`: {payload['retireKept']}"
+    elif payload.get("headKept"):
+        fate += f"; {payload['headKept']}"
     where_left = "left on its HEAD" if orphan else f"detached at {start}"
     emit(args.json, payload, f"released slot {slot['n']}: {path} {where_left}" + fate
          + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
