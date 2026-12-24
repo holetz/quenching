@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import random
 import sqlite3
 import tempfile
 import unittest
@@ -496,12 +497,89 @@ class InflowTests(Fixture):
             return code, {r["origin"]: (r["tokens"], r["reread"]) for r in data["inflow"]}, data["anomalies"]
         code, windowed, anomalies = rows("--since", "2026-10-02T00:00:00Z")
         self.assertEqual(set(windowed), {"shell:rg", "shell:ls", "shell:pwd"})
-        self.assertEqual(windowed["shell:ls"], (100, 100), "one later request, as without --since")
-        self.assertEqual(windowed["shell:rg"], (200, 400), "asked before the instant, answered after it")
+        self.assertEqual(windowed["shell:ls"], (100, 200), "as without --since")
+        self.assertEqual(windowed["shell:rg"], (200, 600), "asked before the instant, answered after it")
         self.assertEqual((code, [a["line"] for a in anomalies]), (1, [7, 8]))
         code, whole, anomalies = rows()
         self.assertEqual((code, anomalies, len(whole)), (0, [], 5))
         self.assertEqual(whole["shell:ls"], (100, 200))
+
+    def test_since_does_not_split_a_streaming_request(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def use(at, mid, tool_id=None, command=None):
+            content = [{"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}] \
+                if tool_id else [{"type": "text", "text": "ok"}]
+            return {"type": "assistant", "timestamp": f"2026-10-01T{at}Z",
+                    "message": {"id": mid, "model": "opus", "usage": {}, "content": content}}
+
+        def result(at, tool_id):
+            return {"type": "user", "timestamp": f"2026-10-01T{at}Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tool_id, "content": "z" * 400}]}}
+        (project / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in [
+            use("10:00:00", "m1", "a", "ls"), result("10:02:00", "a"), use("10:03:00", "m1", "b", "rg x"),
+            result("10:04:00", "b"), use("10:05:00", "m2")]) + "\n")
+        for extra in ((), ("--since", "2026-10-01T10:01:00Z")):
+            data = json.loads(run("--harness", "claude", "--all", "--inflow", "--json", *extra)[1])
+            self.assertEqual({r["origin"]: r["reread"] for r in data["inflow"]},
+                             {"shell:ls": 100, "shell:rg": 100}, extra)
+
+    def test_since_never_changes_the_reread_of_a_result_in_the_window(self):
+        from quenching.session.commands.inflow import claude_file
+        path = self.root / "s.jsonl"
+
+        def at(second):
+            return None if second is None else datetime.fromtimestamp(START / 1000 + second, timezone.utc)
+
+        for seed in range(150):
+            rng = random.Random(seed)
+            records, waiting, clock = [], [], 0
+            for n in range(rng.randint(1, 6)):
+                for block in range(rng.randint(1, 3)):     # one record per block, as a streamed message is
+                    tool_id = f"c{n}_{block}"
+                    records.append(("request", f"m{n}", tool_id))
+                    waiting.append(tool_id)
+                    while waiting and rng.random() < 0.4:
+                        records.append(("result", waiting.pop(rng.randrange(len(waiting))), None))
+            rng.shuffle(waiting)
+            records += [("result", tool_id, None) for tool_id in waiting]
+            times, lines = [], []
+            for kind, key, tool_id in records:
+                clock += rng.randint(0, 2)
+                second = rng.choice([clock] * 8 + [None, max(0, clock - 3)])
+                times.append(second)
+                stamp = {} if second is None else {"timestamp": at(second).isoformat()}
+                if kind == "request":
+                    lines.append({"type": "assistant", **stamp, "message": {"id": key, "content": [
+                        {"type": "tool_use", "id": tool_id, "name": tool_id, "input": {}}]}})
+                else:
+                    lines.append({"type": "user", **stamp, "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": key, "content": "z" * 40}]}})
+            path.write_text("\n".join(json.dumps(r) for r in lines) + "\n")
+
+            first: dict = {}    # request id -> index of its first record
+            for i, (kind, key, _) in enumerate(records):
+                if kind == "request":
+                    first.setdefault(key, i)
+            direct = {key: sum(1 for j in first.values() if j > i)
+                      for i, (kind, key, _) in enumerate(records) if kind == "result"}
+            answered = {key: times[i] for i, (kind, key, _) in enumerate(records) if kind == "result"}
+
+            for since in [None, *range(clock + 2)]:
+                anomalies: list = []
+                calls, steps = claude_file(path, anomalies, at(since))
+
+                def inside(second):
+                    return since is None or (second is not None and second >= since)
+                self.assertEqual({origin[1]: steps - position for origin, _, position in calls},
+                                 {key: count for key, count in direct.items() if inside(answered[key])},
+                                 (seed, since))
+                self.assertEqual(steps, sum(inside(times[i]) for i in first.values()), (seed, since))
+                undated = [] if since is None else sorted(
+                    i + 1 for i, (kind, key, _) in enumerate(records)
+                    if times[i] is None and (kind == "result" or first[key] == i))
+                self.assertEqual([a["line"] for a in anomalies], undated, (seed, since))
 
     def test_content_never_reaches_the_output(self):
         self.claude()
