@@ -133,10 +133,16 @@ class ResumeOfARegisteredSpec(SlotRepo):
         kw.setdefault("base", "main")
         return self.run_verb("acquire", branch="plan/7-a", spec="7", **kw)
 
-    def test_an_open_dependency_refuses_the_resume(self):
+    def test_an_open_dependency_refuses_a_branch_no_slot_holds(self):
         self.store(dependency_phase="plans")
         code, out = self.resume()
         self.assertEqual((2, "git-worktree-open-dependencies"), (code, out.get("code")), out)
+
+    def test_an_open_dependency_does_not_refuse_the_slot_the_branch_holds(self):
+        self.store(dependency_phase="plans")
+        first = self.resume(allow_open_deps=True, reason="stacked on purpose")[1]
+        code, out = self.resume()
+        self.assertEqual((0, first["path"], True), (code, out.get("path"), out.get("reused")), out)
 
     def test_the_slot_lock_names_the_id_and_the_record_is_not_written(self):
         with mock.patch.object(worktree, "_stamp_branch") as stamp:
