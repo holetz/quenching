@@ -49,7 +49,9 @@ with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. T
 **A `done` step in `status.steps`** carries a `result`: it binds the build as an answered decision.
 
 **Then check isolation before offering.** `isolation.own` → the spec **is** isolated: carry on
-here. Otherwise leave this checkout and its dirty paths as they stand. The work ref is the `branch`
+here. Otherwise leave this checkout and its dirty paths as they stand. `why: record-unseen` →
+[git/isolation.md](.agents/quenching/references/git/isolation.md) §Isolation happens on the way into a build
+first. The work ref is the `branch`
 record's `work`, else the `<prefix>/<id>-…` ref already listed; checked out in another worktree, it
 is being built there — name where, and stop.
 
@@ -60,9 +62,8 @@ else the `base` that `git_read(verb="base")` returned above — the declared
 payload's `remedy`. A work ref named `hotfix/<id>-…` under `flow: integration` resolves to
 `releaseBranch` instead: the prefix marks the hotfix, cut from the primary and merged into it.
 
-**Own, with no `branch` record or one whose `work` branch is gone → stamp this branch.** Show the
-inference first (`base: main — inferred; this branch was not cut by this command`); over a gone
-branch add `supersede="branch renamed"`:
+**Own with no `branch` record → stamp this branch.** Show the inference first
+(`base: main — inferred; this branch was not cut by this command`):
 
 ```text
 specs_write(verb="record", spec=<id>, name="branch", fields={"base": "<resolved base>", "work": "<current branch>"})

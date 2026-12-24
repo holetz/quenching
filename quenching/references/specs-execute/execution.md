@@ -82,9 +82,8 @@ Two things the loop needs, whatever brought it there:
 - **The loop commits on the work ref.** A failed worktree cut stops the run before the first
   task, and the report says the run did not start.
 
-**Check before cutting.** A spec that is **already isolated** (its `<prefix>/<id>-…` ref
-alive, or the `branch` record already stamped) has nothing left to take. Checking is `git branch --list "*/<id>-*"` plus the `branch`
-record already inside the `status --json` the loop reads anyway.
+**Check before cutting.** `isolation.own` is the whole answer: an alive ref or a stamped record
+says nothing about this checkout.
 
 ## The verification policy
 

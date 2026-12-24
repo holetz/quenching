@@ -43,7 +43,7 @@ def cmd_state(args) -> int:
     }
     payload["isolation"] = isolation(cwd, env, top.strip(), branch,
                                      getattr(args, "spec", None), errors)
-    payload.update(errors=errors, complete=not errors)
+    payload.update(errors=errors, complete=all(e.get("info") for e in errors))
     human = [f"branch: {payload['branch'] or '(detached)'}",
              f"isolation: {'own' if payload['isolation']['own'] else 'not own'} "
              f"({payload['isolation']['why']})",

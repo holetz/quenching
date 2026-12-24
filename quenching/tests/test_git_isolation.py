@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -15,6 +16,7 @@ from quenching.git.state import cmd_state
 from quenching.specs.backends.memory import MemoryBackend
 
 OWN, OTHER = "1", "2"
+CQ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "bin", "cq")
 
 
 def _git(cwd, *argv):
@@ -49,10 +51,23 @@ TABLE = (
     ("own custom record", "primary", "my-work", {OWN: "my-work"}, None, OWN, True, "record"),
     ("marked", "primary", "my-work", {}, OWN, OWN, True, "marking"),
     ("marked by another", "primary", "my-work", {}, OTHER, OWN, False, "other-spec"),
-    ("renamed branch", "primary", "fix/1-new", {OWN: "fix/1-gone"}, None, OWN, True, "name"),
+    ("renamed or unfetched", "primary", "fix/1-new", {OWN: "fix/1-gone"}, None, OWN, False,
+     "record-unseen"),
+    ("unseen record, marked", "primary", "my-work", {OWN: "fix/1-gone"}, OWN, OWN, False,
+     "record-unseen"),
+    ("unseen record, harness worktree", "linked", "feature/x", {OWN: "fix/1-gone"}, None, OWN,
+     False, "record-unseen"),
+    ("unseen record, on the base", "primary", "main", {OWN: "fix/1-gone"}, None, OWN, False,
+     "record-unseen"),
     ("record alive elsewhere", "primary", "fix/1-new", {OWN: "kept"}, None, OWN, False,
      "record-elsewhere"),
     ("archived spec's branch", "primary", "plan/9-old", {}, None, OWN, False, "other-spec"),
+    ("archived spec's branch, no id", "primary", "plan/9-old", {}, None, None, False,
+     "other-spec"),
+    ("own year", "primary", "release/2024-12", {}, None, None, True, "work-branch"),
+    ("own bug number", "primary", "fix/404-page", {}, None, None, True, "work-branch"),
+    ("own issue number", "linked", "issue/77", {}, None, None, True, "work-branch"),
+    ("bug number, id asked", "primary", "fix/404-page", {}, None, OWN, False, "other-spec"),
     ("unknown spec asked", "primary", "feature/x", {}, None, "77", False, "spec-unknown"),
 )
 
@@ -114,7 +129,10 @@ class Isolation(unittest.TestCase):
                         with open(os.path.join(path, "dirt"), "w", encoding="utf-8") as fh:
                             fh.write("x")
                     payload = self._state(path, records, spec)
-                    self.assertEqual(payload["isolation"], {"own": own, "why": why})
+                    expected = {"own": own, "why": why}
+                    if why.startswith("record-"):
+                        expected["work"] = records[OWN]
+                    self.assertEqual(payload["isolation"], expected)
                     self.assertEqual(payload["complete"], why != "spec-unknown")
 
     def test_release_branch_is_never_own(self):
@@ -131,16 +149,28 @@ class Isolation(unittest.TestCase):
         self.assertFalse(payload["complete"])
         self.assertTrue(payload["errors"])
 
-    def test_a_store_that_does_not_read_adopts_nothing(self):
+    def test_a_store_that_fails_with_a_spec_adopts_nothing(self):
         repo = self._repo()
         path = self._checkout(repo, "linked", "feature/x")
+        for backend in (self._raises, lambda root: (None, {"message": "no store"})):
+            self._failed(self._state(path, {}, OWN, backend), "store-unreadable")
 
-        def broken(root):
-            raise OSError("unreadable")
+    @staticmethod
+    def _raises(root):
+        raise OSError("unreadable")
 
-        for backend in (broken, lambda root: (None, {"message": "no store"})):
-            for spec in (OWN, None):
-                self._failed(self._state(path, {}, spec, backend), "store-unreadable")
+    def test_without_a_spec_a_store_that_fails_leaves_the_branch_to_decide(self):
+        repo = self._repo()
+        path = self._checkout(repo, "primary", "plan/2-b")
+        for backend, complete in (
+                (lambda root: (None, {"code": "sp-provider-unknown", "message": "no store"}), True),
+                (lambda root: (None, {"code": "sp-git-no-remote", "message": "no store"}), True),
+                (lambda root: (None, {"code": "sp-config-unknown-backend", "message": "x"}), False),
+                (self._raises, False)):
+            payload = self._state(path, {}, None, backend)
+            self.assertEqual(payload["isolation"], {"own": True, "why": "work-branch"})
+            self.assertEqual(payload["complete"], complete)
+            self.assertEqual([e["read"] for e in payload["errors"]], ["specs read"])
 
     def test_a_marking_or_git_read_that_fails_adopts_nothing(self):
         from quenching.git import isolation
@@ -154,6 +184,83 @@ class Isolation(unittest.TestCase):
 
             with mock.patch.object(isolation, "_run", run):
                 self._failed(self._state(path, {}, OWN), why)
+
+
+class RealStore(unittest.TestCase):
+    """A git store over a local bare origin, and a second clone of it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.origin = os.path.join(tmp.name, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.origin], check=True)
+        self.first = self._clone("first")
+        os.makedirs(os.path.join(self.first, ".agents"))
+        with open(os.path.join(self.first, ".agents", "quenching.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        _git(self.first, "add", ".")
+        _git(self.first, "commit", "-q", "-m", "c")
+        _git(self.first, "push", "-q", "origin", "HEAD:main")
+
+    def _clone(self, name):
+        path = os.path.join(self.tmp, name)
+        subprocess.run(["git", "clone", "-q", self.origin, path], check=True, capture_output=True)
+        _git(path, "config", "user.email", "t@e")
+        _git(path, "config", "user.name", "T")
+        return path
+
+    def _state(self, cwd, *argv):
+        done = subprocess.run([sys.executable, CQ, "git", "state", "--json", *argv], cwd=cwd,
+                              check=True, capture_output=True, text=True, encoding="utf-8")
+        return json.loads(done.stdout)
+
+    def _store(self, record):
+        """Push one live spec, numbered 1, to the store branch."""
+        work = self._clone("store")
+        _git(work, "checkout", "-q", "--orphan", "quenching")
+        _git(work, "rm", "-q", "-rf", ".")
+        os.makedirs(os.path.join(work, "specs"))
+        with open(os.path.join(work, "specs", "1.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"---\ntitle: t\n{record}---\n# t\n")
+        _git(work, "add", "specs")
+        _git(work, "commit", "-q", "-m", "s")
+        _git(work, "push", "-q", "origin", "quenching")
+
+    def test_a_record_only_on_origin_is_unseen_until_fetched(self):
+        self._store("branch: {base: main, work: fix/1-a}\n")
+        second = self._clone("second")
+        hand = os.path.join(self.tmp, "hand")
+        _git(second, "worktree", "add", "-q", "-b", "feature/x", hand)
+        _git(self.first, "checkout", "-q", "-b", "fix/1-a")
+        _git(self.first, "push", "-q", "origin", "fix/1-a")
+        unseen = {"own": False, "why": "record-unseen", "work": "fix/1-a"}
+        self.assertEqual(self._state(hand, "--spec", "1")["isolation"], unseen)
+        _git(second, "fetch", "-q", "origin")
+        self.assertEqual(self._state(hand, "--spec", "1")["isolation"],
+                         {**unseen, "why": "record-elsewhere"})
+
+    def test_a_repository_with_no_store_branch_is_complete(self):
+        _git(self.first, "checkout", "-q", "-b", "fix/404-page")
+        payload = self._state(self.first)
+        self.assertEqual(payload["isolation"], {"own": True, "why": "work-branch"})
+        self.assertEqual((payload["complete"], payload["errors"]), (True, []))
+
+    def test_a_broken_store_ref_is_said(self):
+        self._store("")
+        _git(self.first, "checkout", "-q", "-b", "plan/1-a")
+        self.assertEqual(self._state(self.first)["isolation"]["why"], "other-spec")
+        # An origin that does not answer, so no fetch repairs the ref.
+        _git(self.first, "remote", "set-url", "origin", os.path.join(self.tmp, "gone"))
+        ref = os.path.join(self.first, ".git", "refs", "remotes", "origin", "quenching")
+        for content in ("garbage\n", "1" * 40 + "\n"):
+            os.makedirs(os.path.dirname(ref), exist_ok=True)
+            with open(ref, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            payload = self._state(self.first)
+            self.assertFalse(payload["complete"], content)
+            self.assertEqual([e["read"] for e in payload["errors"]], ["specs read"], content)
 
 
 if __name__ == "__main__":

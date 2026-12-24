@@ -27,6 +27,10 @@ included.
 | `true` | carries on here, stamping `branch:` with this branch when the record is missing |
 | `false` | leaves this checkout as it stands and cuts a **worktree** from `origin/<base>`, unasked, over the work ref when it is alive |
 
+**A recorded branch is never taken for gone.** `why: record-unseen` → `git fetch origin` once and ask
+again. Still unseen → stop with `needs-human`, naming `isolation.work` and the command a person runs
+to move the record: `.agents/quenching/bin/cq specs record <id> branch --supersede "<reason>" --set work=<branch>` <!-- cli: the person types it -->
+
 A work ref checked out in another worktree is a **stop**: two checkouts building one spec fork it.
 
 **A `hotfix/<id>-…` branch has the primary as its base** under the integration flow: it is cut from
