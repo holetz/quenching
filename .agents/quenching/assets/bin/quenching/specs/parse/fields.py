@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.frontmatter import parse_frontmatter, value_end
 # The pre-date-in-frontmatter basename, read ONLY by the migration fold below — which
 # exists precisely to recognise a layout this tool no longer writes. It moved here from
 # `parse/spec.py` with the rest of the basename grammar's retirement: this is the one use
@@ -145,15 +145,8 @@ def _top_level_key(line: str) -> str | None:
 
 
 def _continuation_end(lines: list[str], i: int, close: int) -> int:
-    """The index after the value that starts at `i`. A blank or comment line belongs to it only when
-    an indented line follows, as the reader takes it."""
-    end = i + 1
-    for j in range(i + 1, close):
-        if lines[j][:1] in (" ", "\t") and lines[j].strip():
-            end = j + 1
-        elif lines[j].strip() and not lines[j].startswith("#"):
-            break
-    return end
+    """The index after the value that starts at `i`, as the reader takes it."""
+    return value_end(lines[:close], i)
 
 
 def set_frontmatter_key(text: str, key: str, value: str,
@@ -165,7 +158,7 @@ def set_frontmatter_key(text: str, key: str, value: str,
     is allowed to write.
 
     Only a top-level line is the key — an indented `date:` belongs to a record — and its
-    indented continuation (a `>-` scalar, a block list) is replaced with it, never orphaned.
+    continuation (a `>-` scalar, a list on the lines below) is replaced with it, never orphaned.
     A value carrying a line break raises: it would forge a key of its own.
 
     `after` places a key that does not exist yet directly below a named one, instead of at
@@ -258,7 +251,7 @@ def set_heading_title(text: str, previous: str, title: str) -> str:
 
 
 def strip_frontmatter_keys(text: str, keys: tuple[str, ...]) -> str:
-    """`text` with each of `keys`' own frontmatter line removed — the WRITE half of
+    """`text` with each of `keys`' own frontmatter value removed, every line of it — the WRITE half of
     `## Design` §Stored is not projected for `tags`/`assignee`/`start`/`target`: the
     native field is the storage, so the document stored alongside it never carries a second,
     unread copy that would go stale the instant a human edited the tracker instead.
@@ -274,9 +267,14 @@ def strip_frontmatter_keys(text: str, keys: tuple[str, ...]) -> str:
     close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
     if close is None:
         raise UnclosedFence(", ".join(keys))
-    kept = [ln for i, ln in enumerate(lines)
-           if not (1 <= i < close and ln.split(":", 1)[0].strip() in keys)]
-    return "".join(kept)
+    kept, i = lines[:1], 1
+    while i < close:
+        if _top_level_key(lines[i]) in keys:
+            i = _continuation_end(lines, i, close)
+        else:
+            kept.append(lines[i])
+            i += 1
+    return "".join(kept + lines[close:])
 
 
 def carry_forward_fields(old_fm: dict, new_fm: dict, keys: tuple[str, ...]) -> dict:
