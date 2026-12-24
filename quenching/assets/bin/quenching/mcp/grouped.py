@@ -92,6 +92,16 @@ WHEN = {
     "specs_claim_acquire": "takes the lease that reserves a spec",
     "specs_test_cost": "the test-cost gate before a release",
     "specs_push": "publishes pending spec-store writes, not a git branch",
+    "knowledge_project": "writes the bundle's deterministic projection",
+    "knowledge_listing": "the generated listing rows of standards/index.md",
+    "config_check": "the seeded keys the file lacks, not a validation",
+    "config_host": "the work host and its dispatch plan",
+    "proof_doctor": "static checks, without running the suite",
+    "proof_ratchet": "coverage floors, from an existing artifact",
+    "design_build": "emits every deterministic projection",
+    "design_import": "folds DESIGN.md into tokens.json",
+    "security_leak": "scans for secrets and private data: staged files or the whole tree",
+    "opensource_readiness": "tree and history, before going public",
 }
 # Arguments a signature leaves to `verb="help"`, unless the verb requires one.
 PLUMBING = frozenset({"root", "contract", "as_role", "reason", "opencode_db", "copilot_home",

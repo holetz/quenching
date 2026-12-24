@@ -104,7 +104,7 @@ class ThePublishedList(unittest.TestCase):
     def test_the_list_is_far_smaller_than_one_tool_per_verb(self):
         per_verb = len(json.dumps(self.surface.inner.list_tools()))
         self.assertLess(len(json.dumps(self.tools)), per_verb // 3)
-        # what the model loads; about 17% above the 25,715 measured on 2026-12-24
+        # what the model loads; about 14% above the 26,323 measured on 2026-12-24
         self.assertLessEqual(len(json.dumps(self.tools)), 30_000)
 
     def test_the_core_mount_stays_under_its_ceiling(self):

@@ -96,7 +96,7 @@ every verb, so the description carries one line, whole, only for a verb whose na
 not say when to pick it: a sibling answers to a near name, the name points elsewhere, or the effect
 is not in it. The lines are written by hand in `grouped.WHEN`; a verb left out keeps its full text in
 `verb="help"`. On 2026-12-24 this took the `core` mount's `tools/list` from 21,662 to 15,612
-characters, and the whole server's to 25,715. The `core` mount stays at or below 17,200.
+characters, and the whole server's to 26,323. The `core` mount stays at or below 17,200.
 
 **A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
 an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
