@@ -44,7 +44,8 @@ CATEGORIES = (
     ("portal", "Project portal", "Portal do projeto"),
 )
 
-SLOTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30, "setupIdempotent": False}
+SLOTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30, "setupIdempotent": False,
+         "location": "sibling"}
 
 _ENTRIES: list[dict] = []
 
@@ -77,6 +78,12 @@ _k("shared.worktreeSlots.pollSeconds", "integer", SLOTS["pollSeconds"], "worktre
    ("Poll interval (seconds)", "How often a waiting acquire looks for a free slot."),
    ("Intervalo de consulta (segundos)", "De quanto em quanto tempo o acquire procura um slot."),
    minimum=1)
+_k("shared.worktreeSlots.location", "enum", SLOTS["location"], "worktrees", "machine",
+   "cq git worktree acquire / release / migrate",
+   ("Where new slots go", "Beside the repository (sibling) or in its .worktrees/ folder (inside)."),
+   ("Onde os slots novos nascem", "Ao lado do repositório (sibling) ou na pasta .worktrees/ "
+                                  "dele (inside)."),
+   choices=["sibling", "inside"])
 _k("shared.worktreeSlots.setupIdempotent", "boolean", SLOTS["setupIdempotent"], "worktrees",
    "project", "cq specs doctor",
    ("Setup is idempotent", "The worktree setup is safe to run again over a reused slot."),

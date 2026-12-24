@@ -584,6 +584,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                                or unreadable_reason(info, "approved", "swept"))
         gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["malformedTasks"]
                        and not gates["unswept"] and not gates["unreadable"])
+        if (why := open_block(info)) is not None:     # `promote` refuses `sp-open-block`
+            gates.update(openBlock=why, ok=False)
     from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
@@ -797,6 +799,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                 print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
                       f"carry a task box not written as `- [ ] ` — `--outcome done` "
                       f"refuses; `cq specs validate --spec {obj['id']}` names them")
+            if gates.get("openBlock"):
+                print(f"  promote → {dest}/: open block — `--outcome done` refuses, "
+                      f"`--outcome abandoned` does not")
             if gates.get("unreadable"):
                 print(f"  promote → {dest}/: {gates['unreadable']}")
             if gates.get("unswept"):

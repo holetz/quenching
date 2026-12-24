@@ -243,7 +243,7 @@ export function effortSides(data, dropped) {
   };
 }
 
-function PinDialog({ spec, bands, onClose, onDone, agentRun }) {
+function PinDialog({ spec, version, bands, onClose, onDone, onStale, agentRun }) {
   const options = bands.map((b) => [String(b), `${b} min`]);
   const fields = [
     { name: "agent", label: "Agente, em minutos", type: "number", optional: true },
@@ -254,20 +254,24 @@ function PinDialog({ spec, bands, onClose, onDone, agentRun }) {
   ];
   return html`<${FormDialog} title=${`Fixar o esforço da #${spec}`} action="Fixar" fields=${fields} onClose=${onClose}
     note=${"Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail." + (agentRun ? " Este portal roda dentro de um agente: o valor é gravado como do agente e não substitui o que uma pessoa fixou." : "")}
-    onSubmit=${async (values) => { await write("effort", { spec, ...values }); onDone(); }} />`;
+    onSubmit=${async (values) => {
+      try { await write("effort", { spec, version, ...values }); } catch (e) { if (e.status === 409) onStale(); throw e; }
+      onDone();
+    }} />`;
 }
 
 function EffortCard({ spec, tick }) {
-  const [pinning, setPinning] = useState(false);
+  const [pinning, setPinning] = useState(null);   // a versão que o cartão mostrava ao abrir o diálogo
   const res = useResource(read("effort", { id: spec.id }), tick);
   const done = () => res.reload();
   return html`<${Card} class="card" data-test="spec-effort">
     <header class="card-head"><h2>Esforço</h2>
-      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(true)}>Fixar valor</button>` : null}</header>
+      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>Fixar valor</button>` : null}</header>
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">Os dois não se somam.</p>
-      ${pinning ? html`<${PinDialog} spec=${spec.id} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(false)} onDone=${done} />` : null}`}<//><//>`;
+      ${pinning ? html`<${PinDialog} spec=${spec.id} version=${pinning} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(null)}
+        onDone=${done} onStale=${done} />` : null}`}<//><//>`;
 }
 
 function Overview({ spec, onDone, open, onLink, tick }) {
@@ -341,6 +345,7 @@ function Trail({ steps }) {
 export function SpecView({ id, tick }) {
   const [notice, setNotice] = useState(null);
   const [asking, setAsking] = useState("");
+  const [shown, setShown] = useState(null);   // a versão do que a pessoa tinha na tela ao clicar em "Aprovar"
   const [tab, setTab] = useState("overview");
   const spec = useResource(read("spec", { id }), tick);
   const done = (n) => { setNotice(n); setAsking(""); spec.reload(); };
@@ -350,7 +355,7 @@ export function SpecView({ id, tick }) {
     ...((s && s.feature_titles) || []).slice(0, 1).map((f) => ({ text: f.title, href: viewHref("spec:" + f.id) })),
     { text: `${(s && LEVEL_WORD[s.level]) || "Spec"} ${id}` }];
   const approve = async () => {
-    try { await write("approve", { spec: id }); done({ kind: "ok", text: `#${id} aprovada.` }); } catch (e) { done(toNotice(e)); }
+    try { await write("approve", { spec: id, version: shown }); done({ kind: "ok", text: `#${id} aprovada.` }); } catch (e) { done(toNotice(e)); }
   };
   return html`<div class="page" data-test="spec-view"><${Page} crumbs=${crumbs}>
     <${ResourceView} resource=${spec}>${() => {
@@ -378,7 +383,7 @@ export function SpecView({ id, tick }) {
           ${!s.ready && s.missing.length ? html`<span>Faltam ${s.missing.map((m) => HEADING[m] || m).join(", ")}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
-      <${Decision} spec=${s} onApprove=${() => setAsking("approve")} onNote=${() => setAsking("note")} />
+      <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => setAsking("note")} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
@@ -408,10 +413,15 @@ export function DecideView({ tick }) {
   const [notice, setNotice] = useState(null);
   const [asking, setAsking] = useState(null);
   const [noting, setNoting] = useState("");
+  // Recusadas por terem mudado: a fila não mostra o texto, então a linha passa a levar à spec em vez de aprovar.
+  const [changed, setChanged] = useState([]);
   const decide = useResource(read("decide"), tick);
   const done = (n) => { setNotice(n); setNoting(""); decide.reload(); };
   const approve = async () => {
-    try { await write("approve", { spec: asking.spec }); done({ kind: "ok", text: `#${asking.spec} aprovada.` }); } catch (e) { done(toNotice(e)); }
+    try { await write("approve", { spec: asking.spec, version: asking.version }); done({ kind: "ok", text: `#${asking.spec} aprovada.` }); } catch (e) {
+      if (e.status === 409) setChanged((was) => [...was, asking.spec]);
+      done({ ...toNotice(e), ...(e.status === 409 ? { href: asking.href } : {}) });
+    }
   };
   // Um item que espera duas pessoas aparece nas duas: a nota aberta é a daquele grupo.
   const row = (d, item, group) => {
@@ -423,7 +433,9 @@ export function DecideView({ tick }) {
       <span class="note">${ago(daysSince(item.since))}</span>
       ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
         <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>${item.note ? "Nota" : "Descoberta"}</button>
-        ${d.can_approve && item.actions.includes("approve") ? html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
+        ${d.can_approve && item.actions.includes("approve") ? changed.includes(item.spec)
+          ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>Ler a spec</a>`
+          : html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
           onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
       ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} /></div>` : null}
     </li>`;

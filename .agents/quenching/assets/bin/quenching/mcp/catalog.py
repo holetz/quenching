@@ -96,7 +96,7 @@ CATALOG: dict[str, Row] = {
     # `spec` stamps the `merge` record once the PR merged, as the CLI's `--spec` does: the
     # record is not a gated decision (the approval already covers the close-out).
     "git_pr_merge": Row("git", ("pr", "merge"), "external", True,
-                        waits=frozenset({"pending"})),
+                        waits=frozenset({"pending", "queued", "unknown"})),
     "git_worktree_retire": Row("git", ("worktree", "retire"), "write", True),
     "git_prune": Row("git", ("prune",), "external", True),
     # The release notes (spec 2630): `draft --write` and `tag` write the checkout, `publish` the provider.

@@ -94,7 +94,8 @@ record.
 neither the repository's base nor its release branch — whatever it is named — that branch is **adopted** as `work` outright: no
 rename, no refusal, and no requirement that it match `plan/<id>-<handle>`.
 
-A worktree goes beside the repo, never inside it, and it is a **slot**:
+A worktree goes beside the repo, or in its `.worktrees/` folder when the machine asks for that, and it is a
+**slot**:
 
 ```text
 git_write(verb="worktree_acquire", branch="plan/<id>-<handle>", base=<base>, spec=<id>)
@@ -104,11 +105,34 @@ git_write(verb="worktree_acquire", branch="plan/<id>-<handle>", base=<base>, spe
 
 <!-- rules -->
 
-A slot is a registered worktree at `../<repo>-slot-<n>` that outlives its spec. `acquire` locks one
+A slot is a registered worktree named `<repo>-slot-<n>` that outlives its spec. `acquire` locks one
 and switches it to the spec's branch; `specs_write(verb="reconcile", write=true)` releases it
 after the merge — detached at the remote base and re-locked as free under `quenching: available`,
 `.venv` and every regenerable cache kept. `git_read(verb="worktree_slots")` lists who holds each.
 
+- **Two places, one rule.** A slot is `../<repo>-slot-<n>` or `<primary>/.worktrees/<repo>-slot-<n>`;
+  cq and every guard recognise both without reading any configuration, and numbering and `max` count
+  both. `shared.worktreeSlots.location` only says where a NEW slot goes: `sibling` (default) or
+  `inside`. Under `inside`, `acquire` adds `/.worktrees/` to the common git dir's `info/exclude`
+  before the first cut and cuts nothing when it cannot; the target's `.gitignore` is never touched.
+- **Under `inside`, a repository that packages from its root excludes `/.worktrees/` in its own
+  packager configuration and `.dockerignore`.** `info/exclude` is read by git and `rg`, not by a
+  packer: a source distribution or a Docker build context would carry every slot. In hatch's sdist
+  the `exclude` entry is `"/.worktrees/**"` (a bare `"/.worktrees"` still packs a slot's
+  `.env.example`), and a `.gitignore` rule a target adds is anchored, `/.worktrees/`: unanchored, a
+  build run inside a slot matches the slot's own path, hatch drops every `.gitignore` rule and packs
+  the slot's `.env`.
+- **`git clean` with `-f` twice at the root deletes `.worktrees/`**, held and locked slots included;
+  the shell guard denies it there while slots sit inside. A single `-f` skips them.
+- **Leaving the sibling place.** Under `inside`, `cq git worktree migrate` lists the free sibling
+  slots it would remove and `cq git worktree migrate --write` removes them, the `min` floor aside:
+  clean, HEAD reachable from a branch, remote-tracking branch or tag, no undeclared ignored file
+  (empty directories do not count) and no process inside; each one kept is named with the reason.
+  Where live processes cannot be checked (no readable `/proc`, as on macOS and Windows), every slot
+  is kept. A held sibling stays and is removed when released. A removal git refuses leaves the slot
+  clean and back in the pool under `quenching: available`, and `migrate --write` exits 1 naming
+  git's reason (`failed` on its `kept` entry); a slot a rule keeps exits 0. Nothing is ever
+  moved (`git worktree move` breaks a live session and a `.venv`'s absolute paths).
 - **A free slot keeps its pool lock.** `git worktree remove`, which a client's own worktree cleanup
   runs without `-f -f`, refuses a locked tree, so the warm `.venv` survives a cleanup; `acquire`
   turns the pool lock into the holder's and a lost race falls through to the next slot. A
@@ -136,8 +160,9 @@ after the merge — detached at the remote base and re-locked as free under `que
 - A reused slot, free or taken from a merged holder, gets its per-user bootstrap anew: the files
   `cq deploy` generated in `.quenching/bootstrap/` are removed (`bootstrapCleared` in the payload),
   since a previous branch's copy reads as drift to `cq deploy --check`, and after the switch they
-  are written again from the running `cq`'s template (`bootstrapRegenerated`), and nothing else;
-  nothing the branch declares is executed. Only when that generation fails does the payload carry `bootstrapWarning` (and the human
+  are written again from the running `cq`'s template (`bootstrapRegenerated`), and nothing else.
+  A file git tracks in the slot is the branch's content: it is neither removed nor written, here or
+  in a retirement, and all of them count as tracked when git cannot say. Nothing the branch declares is executed. Only when that generation fails does the payload carry `bootstrapWarning` (and the human
   output a `warning:` line): run `cq deploy --write` in the slot. No file cleared, nothing written.
 - Nothing is written through a link. A bootstrap file, or a folder above it, that is a symlink is
   neither removed nor written (`bootstrapRegenerated` lists only what was written; `cq deploy` reports

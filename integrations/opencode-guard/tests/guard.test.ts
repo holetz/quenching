@@ -164,12 +164,14 @@ describe("a shell", () => {
   })
 })
 
-function recorder(): { host: Host; permissions: any[]; entries: Map<string, string> } {
+/** `directory` é o diretório da sessão que o host responde; `sessions` troca a resposta por sessão. */
+function recorder(directory?: string, sessions?: Host["session"]): { host: Host; permissions: any[]; entries: Map<string, string> } {
   const permissions: any[] = []
   const entries = new Map<string, string>()
   return {
     permissions, entries,
     host: {
+      session: sessions ?? (async () => ({ directory })),
       permissions: async (sessionID, rules) => void permissions.push({ sessionID, rules }),
       instruction: async (_sessionID, key, value) => void (value === null ? entries.delete(key) : entries.set(key, value)),
     },
@@ -262,6 +264,20 @@ describe("a sessão", () => {
     })
   })
 
+  it("nega o git clean com -f duas vezes só quando há vaga dentro do principal", async () => {
+    const primary = repo("clean-inside")
+    const run = async (command: string): Promise<string> => {
+      const event = evaluation("bash", { resources: [command] })
+      await guard(environment(), primary).evaluate(event)
+      return event.effect
+    }
+    expect(await run("git clean -ffdx")).toBe("allow")
+    mkdirSync(join(primary, ".worktrees", "clean-inside-slot-1"), { recursive: true })
+    expect(await run("git clean -ffdx")).toBe("deny")
+    expect(await run("git clean -fdx")).toBe("allow")
+    expect(await run("git clean -ffdxn")).toBe("allow")
+  })
+
   describe("a sessão dona de uma vaga", () => {
     const lock = (primary: string, session: string, host: string = hostname(), name = "slot-1") => {
       const dir = join(primary, ".git", "worktrees", name)
@@ -284,6 +300,29 @@ describe("a sessão", () => {
       const area = evaluation("edit", { resources: [join(primary, ".quenching", "h.md")] })
       await wired.evaluate(area)
       expect(area.effect).toBe("allow")
+    })
+
+    it("a vaga dentro do principal é gravável pela sessão dela, e a vizinha e o principal não", async () => {
+      const primary = repo("holder-inside")
+      const [own, other] = [1, 2].map((n) => {
+        const slot = join(primary, ".worktrees", `holder-inside-slot-${n}`)
+        const gitdir = join(primary, ".git", "worktrees", `inside-${n}`)
+        mkdirSync(gitdir, { recursive: true })
+        writeFileSync(join(gitdir, "quenching-primary"), primary)
+        mkdirSync(slot, { recursive: true })
+        writeFileSync(join(slot, ".git"), `gitdir: ${gitdir}\n`)
+        return slot
+      })
+      const wired = guard(environment(), own)
+      for (const [path, effect] of [
+        [join(own, "src/a.ts"), "allow"],
+        [join(other, "src/a.ts"), "deny"],
+        [join(primary, "src/a.ts"), "deny"],
+      ]) {
+        const event = evaluation("edit", { resources: [path] })
+        await wired.evaluate(event)
+        expect(event.effect, path).toBe(effect)
+      }
     })
 
     it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {
@@ -328,7 +367,7 @@ describe("a sessão", () => {
 
   it("grava o ponteiro da spec pela branch de trabalho e o regrava na compactação", async () => {
     const root = repo("pointer")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     const wired = guard(environment(), root, undefined, host)
     await wired.evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 7")
@@ -340,7 +379,7 @@ describe("a sessão", () => {
   it("lê a spec de uma branch tipada", async () => {
     const root = repo("typed-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feat/12-x\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 12 (branch feat/12-…)")
   })
@@ -348,9 +387,94 @@ describe("a sessão", () => {
   it("não grava ponteiro fora de uma branch de spec", async () => {
     const root = repo("no-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.has(POINTER_KEY)).toBe(false)
+  })
+
+  it("tira o ponteiro do diretório da sessão e não o grava numa sessão filha nem numa desconhecida", async () => {
+    // O primário está na branch de outra spec; a worktree ligada é a do próprio worker.
+    const primary = repo("two-primary")
+    writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/perf/2919-other\n")
+    const linked = join(scratch, "two-linked")
+    const gitdir = join(primary, ".git", "worktrees", "two-linked")
+    mkdirSync(gitdir, { recursive: true })
+    mkdirSync(linked)
+    writeFileSync(join(gitdir, "HEAD"), "ref: refs/heads/fix/2915-own\n")
+    writeFileSync(join(linked, ".git"), `gitdir: ${gitdir}\n`)
+    const sessions: Record<string, { parentID?: string; directory?: string }> = {
+      ses_main: { directory: primary },
+      ses_linked: { directory: linked },
+      ses_child: { directory: primary, parentID: "ses_main" },
+      ses_child_linked: { directory: linked, parentID: "ses_main" },
+      ses_nowhere: {},
+    }
+    const written = new Map<string, string>()
+    const { host } = recorder(undefined, async (id) => {
+      if (id === "ses_broken") throw new Error("session.get")
+      return sessions[id] ?? null
+    })
+    const wired = guard(environment(), primary, undefined, {
+      ...host, instruction: async (id, key, value) => void (key === POINTER_KEY && value && written.set(id, value)),
+    })
+    for (const sessionID of [...Object.keys(sessions), "ses_unknown", "ses_broken"]) {
+      const event = evaluation("bash", { sessionID, metadata: { command: "git status", cwd: primary } })
+      await wired.evaluate(event)
+      expect(event.effect, sessionID).toBe("allow")
+      await wired.pointer(sessionID)
+    }
+    expect([...written.keys()]).toEqual(["ses_main", "ses_linked"])
+    expect(written.get("ses_main")).toContain("spec 2919")
+    expect(written.get("ses_linked")).toContain("spec 2915")
+  })
+
+  describe("o ponteiro não segura uma decisão", () => {
+    const status = (root: string) => evaluation("bash", { metadata: { command: "git status", cwd: root } })
+
+    it("desiste em até um segundo de uma sessão que não responde, sem gravar quando ela chega tarde", async () => {
+      vi.useFakeTimers()
+      try {
+        const root = repo("slow-session")
+        let answer: (facts: { directory: string }) => void = () => {}
+        const { host, entries } = recorder(undefined, () => new Promise((done) => (answer = done)))
+        const wired = guard(environment(), root, undefined, host)
+        const settled: string[] = []
+        void Promise.resolve(wired.evaluate(status(root))).then(() => settled.push("evaluate"))
+        void wired.pointer("ses_2").then(() => settled.push("compaction"))
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(settled.sort()).toEqual(["compaction", "evaluate"])
+        answer({ directory: root })
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(entries.has(POINTER_KEY)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("trata um diretório que não é texto como desconhecido", async () => {
+      const root = repo("odd-directory")
+      const { host, entries } = recorder(undefined, async () => ({ directory: 7 as unknown as string }))
+      const wired = guard(environment(), root, undefined, host)
+      const event = status(root)
+      await wired.evaluate(event)
+      await wired.pointer("ses_1")
+      expect(event.effect).toBe("allow")
+      expect(entries.has(POINTER_KEY)).toBe(false)
+    })
+
+    it("remove o ponteiro de uma sessão que saiu da branch da spec", async () => {
+      const root = repo("moved-on")
+      const { host, entries } = recorder(root)
+      const wired = guard(environment(), root, undefined, host)
+      for (const head of ["0123456789012345678901234567890123456789", "ref: refs/heads/develop"]) {
+        writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY)).toBe(true)
+        writeFileSync(join(root, ".git", "HEAD"), head + "\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY), head).toBe(false)
+      }
+    })
   })
 
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
@@ -442,6 +566,7 @@ describe("o registro", () => {
       shell: { hook: hook("shell") },
       tool: { hook: hook("tool") },
       session: {
+        get: async () => ({}),
         update: async () => undefined,
         instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
         hook: hook("session"),

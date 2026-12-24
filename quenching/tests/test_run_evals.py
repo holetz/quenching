@@ -945,6 +945,53 @@ class OutsideFixture(unittest.TestCase):
         self.assertIsNone(total(True, None))
 
 
+class SubAgentTokens(unittest.TestCase):
+    """`tokens` over transcripts in Claude Code's layout: sub-agents in, each request once, floors marked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "s/subagents").mkdir(parents=True)
+
+    def write(self, name: str, *requests: tuple, tail: str = "") -> Path:
+        lines = [json.dumps({"type": "assistant", "message": {
+            "id": key, "usage": {"input_tokens": 1, "output_tokens": out}, "content": list(content)}})
+            for key, out, *content in requests]
+        path = self.root / name
+        path.write_text("\n".join(lines) + "\n" + tail, encoding="utf-8")
+        return path
+
+    def files(self, *call: dict, tail: str = "") -> list[Path]:
+        return [self.write("s.jsonl", ("m1", 1, *call), ("m1", 9), tail=tail),
+                self.write("s/subagents/agent-a.jsonl", ("m2", 99))]
+
+    def test_sub_agents_are_summed_and_a_repeated_message_counts_once(self):
+        call = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}
+        self.assertEqual(runner.run_tokens(self.files(call), 10), (110, False))
+
+    def test_no_transcript_is_the_reported_floor(self):
+        self.assertEqual(runner.run_tokens([], 10), (10, True))
+        self.assertEqual(runner.run_tokens([], None), (None, True))
+
+    def test_a_partial_transcript_is_a_floor_never_below_the_reported(self):
+        self.assertEqual(runner.run_tokens(self.files(tail='{"type": "assis'), 10), (110, True))
+        self.assertEqual(runner.run_tokens(self.files(), 50), (150, True))  # cut at a line's end
+        self.assertEqual(runner.run_tokens(self.files(), None), (110, True))  # no payload
+        call = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}
+        self.assertEqual(runner.run_tokens(self.files(call)[:1], 10), (10, True))  # its file is missing
+
+    def test_one_floor_run_marks_the_arm_and_the_delta(self):
+        def arm(*floors):
+            cases = [{"case": "c", "arms": {"with": {"tokens": 1, "tokensFloor": f, "durationMs": 0,
+                                                     "assertions": []}}} for f in floors]
+            return runner.aggregate(cases, "with")
+
+        self.assertFalse(arm(False, False)["tokensFloor"])
+        self.assertTrue(arm(False, True)["tokensFloor"])
+        self.assertTrue(runner.compare(arm(False), arm(True), True)["tokensFloor"])
+
+
 class Repetition(unittest.TestCase):
     """The six rounds of spec 2588's `repeticao.md` (`specs/develop`, Haiku), spread over its four cases in
     a way that matches both its per-round and its per-case tables: (passed, assertions) of each case, and

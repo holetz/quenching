@@ -945,11 +945,33 @@ def primary_of(directory) -> str | None:
 
 def is_slot_path(primary: str, path: str) -> bool:
     """The same rule as `quenching.git.slots._slot_pattern`, copied because a hook body imports
-    nothing of `cq`: a sibling of the primary named `<primary>-slot-N`."""
+    nothing of `cq`: `<primary>-slot-N`, beside the primary or in its `.worktrees/`."""
     primary, path = os.path.realpath(primary), os.path.realpath(path)
     pattern = re.escape(os.path.basename(primary)) + r"-slot-(\d+)$"
+    parents = (os.path.dirname(primary), os.path.realpath(os.path.join(primary, ".worktrees")))
     return (re.match(pattern, os.path.basename(path)) is not None
-            and os.path.dirname(path) == os.path.dirname(primary))
+            and os.path.dirname(path) in parents)
+
+
+def judge_clean(args: list[str], directory, found: dict) -> None:
+    """Denies a doubly forced `git clean` in a primary checkout that holds slots: a single `-f`
+    skips a nested checkout, two delete `.worktrees/` with every slot in it, locked or not."""
+    args = args[:args.index("--")] if "--" in args else args
+    short = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
+    if short.count("f") + args.count("--force") < 2 or "n" in short or "--dry-run" in args:
+        return
+    primary, root = primary_of(directory), repository(directory)
+    if not (primary and root and os.path.realpath(root) == primary):
+        return
+    nested = os.path.join(primary, ".worktrees")
+    try:
+        names = os.listdir(nested)
+    except OSError:
+        return
+    if any(is_slot_path(primary, os.path.join(nested, name)) for name in names):
+        found["deny"].append("`git clean` with `-f` twice deletes the worktree slots in "
+                             "`.worktrees/`, held ones included: use a single `-f`, which skips "
+                             "them, or `-n` to see what would go.")
 
 
 def worktree_add(args: list[str]) -> tuple[str | None, bool]:
@@ -1189,6 +1211,8 @@ def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
+    if subcommand == "clean":
+        judge_clean(args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):

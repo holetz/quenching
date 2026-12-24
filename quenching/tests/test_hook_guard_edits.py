@@ -173,5 +173,35 @@ class GuardEdits(unittest.TestCase):
                 self.assertEqual({}, self.run_raw(raw))
 
 
+class SlotsInBothPlaces(unittest.TestCase):
+    """A session in a slot writes to its own slot, wherever it sits, and never to the primary
+    outside it or to a neighbouring slot."""
+
+    def test_the_own_slot_passes_and_the_primary_and_neighbours_do_not(self):
+        with tempfile.TemporaryDirectory() as holder:
+            base = pathlib.Path(holder).resolve()
+            primary = base / "repo"
+            (primary / ".git").mkdir(parents=True)
+            places = {"inside": primary / ".worktrees", "sibling": base}
+            for label, folder in places.items():
+                own, other = folder / "repo-slot-1", folder / "repo-slot-2"
+                for slot in (own, other):
+                    gitdir = primary / ".git" / "worktrees" / f"{label}-{slot.name}"
+                    gitdir.mkdir(parents=True)
+                    (gitdir / "quenching-primary").write_text(str(primary))
+                    slot.mkdir(parents=True)
+                    (slot / ".git").write_text(f"gitdir: {gitdir}\n")
+                for path, denied in ((own / "a.py", False), (primary / "a.py", True),
+                                     (primary / ".worktrees" / "a.py", True),
+                                     (other / "a.py", label == "inside")):
+                    event = {"tool_name": "Write", "cwd": str(own),
+                             "tool_input": {"file_path": str(path), "content": "x = 1\n"}}
+                    done = subprocess.run([sys.executable, str(HANDLER)], input=json.dumps(event),
+                                          capture_output=True, text=True, cwd=own, check=True)
+                    decision = json.loads(done.stdout).get("hookSpecificOutput", {})
+                    with self.subTest(place=label, path=str(path)):
+                        self.assertEqual(denied, decision.get("permissionDecision") == "deny", done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

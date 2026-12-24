@@ -17,7 +17,8 @@ from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import open_rows, pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import is_declared_epic, parse_items
+from quenching.specs.parse.epics import (is_declared_epic, open_block, parse_items,
+                                         unblock_command)
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -432,7 +433,7 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
     return 0
 
 
-def cmd_promote(args, root: str, out: Emitter) -> int:
+def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     """The one remaining transition: `plans/` -> `archive/`, closing a spec out.
 
     v3 has a single hop. The `backlog/` -> `ready/` promote is gone with the folders — it
@@ -445,10 +446,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
 
     The file is MOVED, never renamed: the date prefix was stamped at capture and the
     basename is the spec's identity for its whole lifecycle. Git detects the rename by
-    content, so `git log --follow` reads as one history without this tool shelling out."""
-    backend, err = open_backend(root)
-    if err:
-        return out.emit_err(args.json, err)
+    content, so `git log --follow` reads as one history without this tool shelling out.
+
+    `backend` and `args.fetch` are for a caller that already holds the store and already
+    fetched: `reconcile`'s dry run, which asks these gates what `--write` would answer."""
+    if backend is None:
+        backend, err = open_backend(root)
+        if err:
+            return out.emit_err(args.json, err)
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
@@ -534,6 +539,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                      if outcome == "done" else None)
         if malformed:
             return out.emit_err(args.json, malformed)
+        # Only the answer closes an open block, so `--force` does not reach it either.
+        if outcome == "done" and (why := open_block(info)) is not None:
+            message = (f"cannot archive '{info['id']}' as done with an open block — {why}; once "
+                       f"answered: `{unblock_command(info['id'])}` (`--force` does not waive it), "
+                       "or --outcome abandoned")
+            out.emit(args.json, {"ok": False, "code": "sp-open-block", "id": info["id"],
+                                 "reason": why, "message": message}, f"refused: {message}")
+            return 2
         # An abandoned spec is EXPECTED to have open tasks — refusing there would make
         # every abandonment a forced promote. Only `done` has to be true.
         # `task --descope` deliberately closes its box as `[x] … — descoped: …` and writes
@@ -587,7 +600,8 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             return 2
 
         if outcome == "done":
-            merged, reason = merge_evidence(info, root, remote)
+            merged, reason = merge_evidence(info, root, remote,
+                                            fetch=getattr(args, "fetch", True))
             recorded = bool(merge_strategy(info)) or isinstance(reason, PrRefusal)
             if not merged and not (recorded and args.force):
                 branch = info["frontmatter"]["branch"]
