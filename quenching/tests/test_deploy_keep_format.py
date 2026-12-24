@@ -139,16 +139,20 @@ class TheDeploy(unittest.TestCase):
     @staticmethod
     def lost(before, after):
         """The user's lines, ending included, that are gone; one may only gain a comma or, when it
-        is an array or object written on one line, the new members inside it."""
+        is an array or object written on one line, the new members inside it (in an object, before
+        the user's too: a permission rule of the deploy is read first)."""
         left = after.split("\n")
         gone = []
         for line in before.split("\n"):
             bare = line.removesuffix("\r")
             tail = line[len(bare):]
             closing = bare.rstrip(",").rstrip("]}")
+            head, brace, rest = bare.partition("{")
             found = next((at for at, other in enumerate(left) if other in (line, bare + "," + tail)
                           or (closing != bare.rstrip(",") and closing.strip()
-                              and other.startswith(closing) and other.endswith("\r") == bool(tail))), None)
+                              and other.startswith(closing) and other.endswith("\r") == bool(tail))
+                          or (brace and rest.strip() and other.startswith(head + brace)
+                              and other.endswith(rest + tail))), None)
             if found is None:
                 gone.append(line)
             else:
@@ -204,24 +208,17 @@ class TheDeploy(unittest.TestCase):
         self.deploy("--write")
         self.assertEqual(text, self.read(OPENCODE))
 
-    def test_the_deploys_permissions_stay_after_a_catch_all_added_below_them(self):
-        """OpenCode applies the last rule that matches: only the deploy's own lines move."""
+    def test_a_catch_all_added_below_the_deploys_permissions_moves_nothing(self):
+        """OpenCode applies the last rule that matches: an allow moved below the `ask` undoes it."""
         self.put({OPENCODE: crlf(FILES[OPENCODE])})
         self.deploy("--write")
-        rules = json.loads(self.read(OPENCODE))["permission"]["bash"]
-        last = f'{json.dumps(list(rules)[-1])}: "allow"'
-        text = self.read(OPENCODE)
-        self.assertEqual(1, text.count(last))
-        self.put({OPENCODE: text.replace(last, last + ', "*": "ask"')})
-        self.assertEqual(1, self.deploy("--check")[0])
+        text = self.read(OPENCODE).replace('"rm *": "deny"', '"rm *": "deny", "*": "ask"')
+        self.put({OPENCODE: text})
+        code, report = self.deploy("--check")
+        self.assertEqual((0, []), (code, report["changes"]))
+        self.assertTrue([w for w in report["warnings"] if "prevail" in w])
         self.deploy("--write")
-        after = self.read(OPENCODE)
-        self.assertEqual(["rm *", "*", *[rule for rule in rules if rule != "rm *"]],
-                         list(json.loads(after)["permission"]["bash"]))
-        self.assertEqual(after.count("\n"), after.count("\r\n"))
-        self.assertEqual([], self.lost(crlf(FILES[OPENCODE]), after))
-        self.deploy("--write")
-        self.assertEqual(after, self.read(OPENCODE))
+        self.assertEqual(text, self.read(OPENCODE))
 
     def test_a_drifted_entry_is_repaired_alone(self):
         self.put({MCP: crlf(FILES[MCP]), CODEX: crlf(FILES[CODEX])})
