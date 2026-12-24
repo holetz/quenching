@@ -34,6 +34,51 @@ def _first_file(directory: Path) -> Path | None:
     return None
 
 
+# The places GitHub reads a community file from, in its order of precedence.
+_GITHUB_DIRS = (".github", "", "docs")
+_TEXT = ("", ".md", ".markdown", ".mdown", ".txt", ".rst", ".adoc", ".asciidoc", ".org", ".textile",
+         ".rdoc", ".html")
+_ISSUE = (".md", ".yml", ".yaml")
+# artifact -> (directories, lower-case names, extensions). CODEOWNERS alone is read by exact name.
+COMMUNITY_FILES = {
+    "codeowners": (_GITHUB_DIRS, ("CODEOWNERS",), ("",)),
+    "conduct": (_GITHUB_DIRS, ("code_of_conduct",), _TEXT),
+    "contributing": (_GITHUB_DIRS, ("contributing",), _TEXT),
+    "support": (_GITHUB_DIRS, ("support",), _TEXT),
+    "pr-template": (_GITHUB_DIRS, ("pull_request_template",), _TEXT),
+    "issue-bug": ((".github/ISSUE_TEMPLATE",), ("bug_report",), _ISSUE),
+    "issue-feature": ((".github/ISSUE_TEMPLATE",), ("feature_request",), _ISSUE),
+    "license": (("",), ("license", "licence", "copying"), _TEXT),
+}
+# Catalog evidence patterns that name one of those files.
+_COMMUNITY_PATTERNS = {
+    "CODEOWNERS": "codeowners",
+    ".github/CODEOWNERS": "codeowners",
+    "CODE_OF_CONDUCT*": "conduct",
+    "CONTRIBUTING*": "contributing",
+    ".github/PULL_REQUEST_TEMPLATE*": "pr-template",
+}
+
+
+def community_file(root: str | Path, artifact: str) -> str | None:
+    """The relative path of the file GitHub already reads for ``artifact``, under any of its places."""
+    if artifact not in COMMUNITY_FILES:
+        return None
+    directories, names, extensions = COMMUNITY_FILES[artifact]
+    for directory in directories:
+        try:
+            entries = sorted(os.listdir(Path(root, directory)))
+        except OSError:
+            continue
+        for entry in entries:
+            stem, extension = os.path.splitext(entry)
+            if artifact != "codeowners":
+                stem, extension = stem.lower(), extension.lower()
+            if stem in names and extension in extensions and Path(root, directory, entry).is_file():
+                return f"{directory}/{entry}" if directory else entry
+    return None
+
+
 def _match(root: Path, pattern: str) -> str | None:
     """Return the first path the pattern names under ``root``, reading as little as possible."""
     if pattern.endswith("/**"):
@@ -47,7 +92,7 @@ def _match(root: Path, pattern: str) -> str | None:
     for found in sorted(root.glob(pattern)):
         if found.is_file():
             return found.relative_to(root).as_posix()
-    return None
+    return community_file(root, _COMMUNITY_PATTERNS.get(pattern, ""))
 
 
 def _workflows(root: Path) -> list[Path]:
@@ -150,8 +195,8 @@ def _requirement(root: Path, requirement: dict[str, Any]) -> dict[str, Any]:
     if probe:
         return {**result, **probe(root)}
     try:
-        matched = [found for found in (_match(root, pattern) for pattern in evidence.get("paths", []))
-                   if found]
+        found_paths = (_match(root, pattern) for pattern in evidence.get("paths", []))
+        matched = list(dict.fromkeys(filter(None, found_paths)))
     except OSError:
         return {**result, "state": "refused", "evidence": [], "reason": "unreadable"}
     return {**result, "state": "present" if matched else "missing", "evidence": matched}

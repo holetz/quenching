@@ -181,6 +181,46 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual("os-target-exists", refusal["code"])
         self.assertEqual(written, unchanged)
 
+    def test_a_file_github_reads_elsewhere_counts_and_is_never_shadowed(self):
+        cases = (("codeowners", "CODEOWNERS", {"owners": "@ada"}),
+                 ("codeowners", "docs/CODEOWNERS", {"owners": "@ada"}),
+                 ("conduct", ".github/CODE_OF_CONDUCT.md", {"contact": "a@example.org"}),
+                 ("contributing", "docs/contributing.rst", {"project": "p", "discussion": "d"}),
+                 ("support", ".github/SUPPORT.md", {"discussion": "d"}),
+                 ("pr-template", "docs/pull_request_template.md", {}),
+                 ("issue-bug", ".github/ISSUE_TEMPLATE/bug_report.yml", {}),
+                 ("license", "LICENSE.md", {"spdx": "MIT", "year": "2026", "holders": "Ada"}))
+        for artifact, existing, values in cases:
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as root:
+                path = pathlib.Path(root, existing)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mine\n", encoding="utf-8")
+                payload = status(root)
+                row = next(r for r in payload["artifacts"] if r["artifact"] == artifact)
+                self.assertEqual((True, existing), (row["present"], row["found"]))
+                self.assertNotIn(artifact, [a.get("artifact") for a in payload["advisories"]])
+                with self.assertRaises(Refusal) as caught:
+                    apply(root, artifact, values)
+                self.assertEqual(("os-target-exists", existing),
+                                 (caught.exception.payload["code"], caught.exception.payload["target"]))
+                self.assertEqual([path], [p for p in pathlib.Path(root).rglob("*") if p.is_file()])
+
+    def test_the_control_evidence_agrees_with_the_artifacts(self):
+        with tempfile.TemporaryDirectory() as root:
+            for existing in ("docs/CODEOWNERS", ".github/CONTRIBUTING.md", "docs/CODE_OF_CONDUCT.md",
+                             "pull_request_template.md"):
+                path = pathlib.Path(root, existing)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mine\n", encoding="utf-8")
+            payload = status(root)
+        codes = {row["code"] for row in payload["findings"] + payload["advisories"]}
+        self.assertFalse(codes & {"os-contributing-missing", "os-conduct-missing",
+                                  "os-codeowners-missing"})
+        evidence = {item["id"]: item["evidence"] for block in payload["owners"]
+                    for control in block["controls"] for item in control["requirements"]}
+        self.assertEqual(["docs/CODEOWNERS"], evidence["OSPS-GV-01.01"])
+        self.assertEqual(["pull_request_template.md"], evidence["COMMUNITY-PR-TEMPLATE.01"])
+
     def test_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as root:
             result = apply(root, "pr-template", {}, dry_run=True)
