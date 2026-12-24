@@ -4,7 +4,7 @@ title: Skill evaluation
 description: What it takes to claim a skill works — with/without runs in isolated processes, assertions graded on quoted evidence, a rate reported with its fixture, and a delta reported even when it is zero
 resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py, scripts/eval_images/**
 tags: [automation, skills, evaluation, testing, benchmark]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate on 2026-07-27, with the benchmarks of /quenching-components agent-new and /quenching-components hook-new committed then and removed from the repository since"
@@ -195,6 +195,12 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
 - **On the host, the `without` arm's `PATH` offers no `cq`.** A directory that holds one is replaced by links to the rest
   of its content (dropped on Windows), so an installed `cq` does not reach that arm by name. It still can by absolute
   path, or from a shell profile that puts the directory back; only the container isolates it.
+- **`tokens` is the arm's agent, sub-agents included; `tokensFloor` says when it is only a floor.** It sums the `usage` of
+  the main session and every sub-agent in the transcripts of a host `claude` run, each request (`message.id`) once, and
+  never reads below what the harness reported for the main session. `tokensFloor: true`, per run, arm and delta, marks no
+  transcript (a container, a profile with no `transcript`), a broken or cut one, a sub-agent call with no file, a timeout
+  or a run with no count. A spend ceiling read from a floor is underestimated. The grader is not counted. **A stored file
+  without `tokensFloor` counted the main session only** (spec 2923): its `tokens` is not comparable with a newer one.
 - **`outsideFixture` counts who left the fixture; it fails nothing.** A run counts when a tool call names, outside the
   run's disposable directory, a path holding `quenching` or a `cq`: listing the installed plugins' parent folder does not
   count, naming a quenching folder does, whether or not content came back. `summary.json` gives it per arm, beside
