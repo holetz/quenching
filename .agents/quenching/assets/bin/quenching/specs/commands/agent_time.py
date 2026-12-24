@@ -140,7 +140,7 @@ def measure(root: Path, database: Path, seen: dict | None = None) -> tuple[dict,
             anomalies: list = []
             requests = cache.opencode_requests(database, None, anomalies, attributed=False)[0]
             for _, path, role, agent, _, _ in claude:
-                requests += cache._claude_file(path, role, agent, anomalies, attributed=False)
+                requests += [req for req, _ in cache._claude_file(path, role, agent, anomalies, attributed=False)]
             kept = {r.session for r in cache.dedupe(requests)[0] if r.harness == "claude"}
             mirrored = {r.session for r in requests if r.harness == "claude"} - kept
             claude = [row for row in claude if str(row[1]) not in mirrored]

@@ -3,7 +3,9 @@
 Reads every `agent-*.jsonl` under `<session>/subagents/`, at any depth, with the agent type taken from the
 `agent-*.meta.json` beside each. The Claude Code transcript writes one record per content
 block and repeats the same `message.id` with a growing `usage`, so the unit counted here is
-the request (one `message.id`), never the line, and the request keeps its final usage.
+the request (one `message.id`), never the line, and the request keeps its final usage. Two
+transcripts in scope that carry the same request count it once; a copy that another session holds
+is not looked for, because `cost` reads one session.
 
 Tokens are never summed across models: tiers price differently, so the totals are per model
 and the payload has no grand total."""
@@ -135,7 +137,8 @@ def parse_instant(value) -> datetime | None:
 
 
 def _requests(transcript: Path, anomalies: list) -> dict:
-    """message.id -> (model, usage, timestamp, line) with the usage of the largest `output_tokens` seen."""
+    """Request key -> (model, usage, timestamp, line, origin) with the usage of the largest `output_tokens`
+    seen; `origin` is (message.id or None, whether the record says it was forked, its `sessionId`)."""
     seen: dict = {}
     with transcript.open(encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
@@ -160,7 +163,8 @@ def _requests(transcript: Path, anomalies: list) -> dict:
             if prev is None or (usage.get("output_tokens") or 0) >= (prev[1].get("output_tokens") or 0):
                 model = msg.get("model")
                 seen[key] = (model if isinstance(model, str) and model else UNKNOWN, usage,
-                             parse_instant(rec.get("timestamp")), n)
+                             parse_instant(rec.get("timestamp")), n,
+                             (msg.get("id"), bool(rec.get("forkedFrom")), rec.get("sessionId")))
     return seen
 
 
@@ -179,27 +183,27 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
         if descendants_of is None:
             return {"groups": [], "byModel": [], "anomalies": [], "noOrchestrator": True}
     transcripts = scoped(agent_files(directory), descendants_of, nested)
-    for tr in transcripts:
-        agent = _agent_type(tr)
-        for model, usage, when, line in _requests(tr, anomalies).values():
-            if since is not None:
-                if when is None:
+    from quenching.session.commands.cache import _context, claude_rows, once  # cache imports this module
+
+    def in_window():
+        for tr in transcripts:
+            for req, origin, line in claude_rows(tr, "subagent", _agent_type(tr), anomalies):
+                if since is not None and req.at is None:
                     anomalies.append({"file": tr.name, "line": line,
                                       "message": "request has no parsable timestamp, not counted under --since"})
-                    continue
-                if when < since:
-                    continue
-            g = groups.setdefault((agent, model), {
-                "agentType": agent, "model": model, "requests": 0, "input": 0,
-                "cacheRead": 0, "cacheWrite": 0, "output": 0, "maxWindow": 0})
-            inp, cr, cw = _n(usage, "input_tokens"), _n(usage, "cache_read_input_tokens"), \
-                _n(usage, "cache_creation_input_tokens")
-            g["requests"] += 1
-            g["input"] += inp
-            g["cacheRead"] += cr
-            g["cacheWrite"] += cw
-            g["output"] += _n(usage, "output_tokens")
-            g["maxWindow"] = max(g["maxWindow"], inp + cr + cw)
+                elif since is None or req.at >= since:
+                    yield req, origin
+
+    for r in once(in_window()):
+        g = groups.setdefault((r.agent, r.model), {
+            "agentType": r.agent, "model": r.model, "requests": 0, "input": 0,
+            "cacheRead": 0, "cacheWrite": 0, "output": 0, "maxWindow": 0})
+        g["requests"] += 1
+        g["input"] += r.input
+        g["cacheRead"] += r.read
+        g["cacheWrite"] += r.write
+        g["output"] += r.output
+        g["maxWindow"] = max(g["maxWindow"], _context(r))
     rows = sorted(groups.values(), key=lambda g: (g["agentType"], g["model"]))
     models: dict = {}
     for g in rows:
