@@ -1,6 +1,6 @@
 """`cost` — what a session's subagents spent, per agent type, model and window.
 
-Reads `<session>/subagents/agent-*.jsonl`, with the agent type taken from the
+Reads every `agent-*.jsonl` under `<session>/subagents/`, at any depth, with the agent type taken from the
 `agent-*.meta.json` beside each. The Claude Code transcript writes one record per content
 block and repeats the same `message.id` with a growing `usage`, so the unit counted here is
 the request (one `message.id`), never the line, and the request keeps its final usage.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session.model import bare_agent
-from quenching.session.transcript import own_sessions, resolve_project_dirs, resolve_transcript
+from quenching.session.transcript import agent_files, own_sessions, resolve_project_dirs, resolve_transcript
 
 UNKNOWN = "unknown"
 
@@ -175,10 +175,10 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
     anomalies: list = []
     groups: dict = {}
     if latest:
-        descendants_of = latest_orchestrator(sorted(directory.glob("agent-*.jsonl")))
+        descendants_of = latest_orchestrator(agent_files(directory))
         if descendants_of is None:
             return {"groups": [], "byModel": [], "anomalies": [], "noOrchestrator": True}
-    transcripts = scoped(sorted(directory.glob("agent-*.jsonl")), descendants_of, nested)
+    transcripts = scoped(agent_files(directory), descendants_of, nested)
     for tr in transcripts:
         agent = _agent_type(tr)
         for model, usage, when, line in _requests(tr, anomalies).values():

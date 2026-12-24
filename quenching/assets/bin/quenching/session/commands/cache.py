@@ -22,7 +22,7 @@ from typing import NamedTuple
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
 from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
-from quenching.session.transcript import projects_root, ran_here, resolve_project_dirs
+from quenching.session.transcript import agent_files, projects_root, ran_here, resolve_project_dirs, session_folder
 
 COLD_FLOOR = 5000
 COLD_SHARE = 0.5
@@ -118,18 +118,20 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
     files: list = []
     for project in dirs:
         files += [("main", "main", main) for main in project.glob("*.jsonl")]
-        files += [("subagent", bare(_agent_type(sub)), sub) for sub in project.glob("*/subagents/agent-*.jsonl")]
+        files += [("subagent", bare(_agent_type(sub)), sub)
+                  for folder in project.glob("*/subagents") for sub in agent_files(folder)]
     if directory is not None and not named:
         own = {path.with_suffix(""): ran_here(path, directory) for role, _, path in files if role == "main"}
         # A subagent whose main transcript is gone answers for itself.
         files = [row for row in files if own.get(row[2].with_suffix("") if row[0] == "main" else
-                                                 row[2].parent.parent) or
-                 (row[0] != "main" and row[2].parent.parent not in own and ran_here(row[2], directory))]
+                                                 session_folder(row[2])) or
+                 (row[0] != "main" and session_folder(row[2]) not in own and ran_here(row[2], directory))]
     if directory is not None and len(dirs) > 1:
         once: dict = {}
         for row in files:
             path = row[2]
-            key = path.name if row[0] == "main" else (path.parent.parent.name, path.name)
+            folder = session_folder(path)
+            key = path.name if row[0] == "main" else (folder.name, path.relative_to(folder))
             if key not in once or path.stat().st_mtime > once[key][2].stat().st_mtime:
                 once[key] = row
         files = list(once.values())
