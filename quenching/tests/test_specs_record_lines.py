@@ -34,6 +34,8 @@ READ = {
     "blank line inside the block": "branch:\n  base: main\n\n  work: plan/1-x\n",
     "comment before the block": "branch:\n# cut by hand\n  base: main\n  work: plan/1-x\n",
     "indented comment in the block": "branch:\n  base: main\n  # cut by hand\n  work: plan/1-x\n",
+    "double-quoted key": '"branch": {base: main, work: plan/1-x}\n',
+    "single-quoted key": "'branch': {base: main, work: plan/1-x}\n",
 }
 # The document names the work and the reader returns something else: `sp-record-unreadable`.
 REFUSED = {
@@ -47,8 +49,6 @@ REFUSED = {
     "indented block": " branch:\n   base: main\n   work: plan/1-x\n",
     "nested in another record": "refined:\n  mode: compose\n  branch: {base: main, work: plan/1-x}\n",
     "under a list": "tags:\n  - a\n  branch: {base: main, work: plan/1-x}\n",
-    "double-quoted key": '"branch": {base: main, work: plan/1-x}\n',
-    "single-quoted key": "'branch': {base: main, work: plan/1-x}\n",
     "capital": "Branch: {base: main, work: plan/1-x}\n",
     "no colon": "branch {base: main, work: plan/1-x}\n",
     "no colon, plain": "branch plan/1-x\n",
