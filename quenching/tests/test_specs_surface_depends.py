@@ -1,3 +1,4 @@
+import _paths  # noqa: F401
 import pathlib
 import unittest
 

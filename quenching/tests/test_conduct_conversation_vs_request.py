@@ -1,5 +1,6 @@
 """The conduct contract tells conversation from a request before acting, in both copies."""
 
+import _paths  # noqa: F401
 import pathlib
 import unittest
 

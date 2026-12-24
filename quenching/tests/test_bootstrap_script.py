@@ -1,6 +1,7 @@
 """The per-user bootstrap script the deploy generates: read-only `--check`, listed and backed-up
 `--write`, idempotence, and JSON with comments left alone. Every run uses a temporary HOME."""
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

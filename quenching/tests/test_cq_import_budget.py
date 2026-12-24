@@ -3,6 +3,7 @@
 Every `cq` call starts a new interpreter, so each module imported on the way in is paid again and
 re-scanned by the antivirus on every call. The count is the stable measure (milliseconds vary with
 the machine); the named modules are the ones a pillar once pulled in through an eager import."""
+import _paths  # noqa: F401
 import os
 import pathlib
 import subprocess

@@ -2,6 +2,7 @@
 `.mcp.json`, `opencode.json` and `.codex/config.toml`, survives a write, a second write changes
 nothing, drift in an owned key is repaired, and a file that does not parse is refused."""
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import sys

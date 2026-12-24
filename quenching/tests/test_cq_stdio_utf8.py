@@ -1,4 +1,5 @@
 """cq reads stdin and writes stdout as UTF-8 whatever the locale says."""
+import _paths  # noqa: F401
 import os
 import pathlib
 import subprocess

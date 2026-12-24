@@ -1,8 +1,12 @@
 """A `verify:` names a test file by path, so every test file must run its cases that way (spec 2884):
 without the `__main__` block it exits 0 having run nothing, and what sits below the block is not
-defined yet when `unittest.main()` runs. A helper is named `_*.py`, outside the pattern."""
+defined yet when `unittest.main()` runs. A helper is named `_*.py`, outside the pattern.
+
+A script never loads `conftest.py`, so every test file also imports `_paths` (or a helper that does)
+before `quenching`: that is where the suite's isolation lives (spec 2958)."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import ast
 import pathlib
 import unittest
@@ -32,6 +36,27 @@ def fault(source: str) -> str | None:
     return None
 
 
+def _imports(source: str) -> list[tuple[int, str]]:
+    """(line, module) of every import a file runs on load, function and class bodies aside."""
+    found, pending = [], list(ast.parse(source).body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.Import):
+            found += [(node.lineno, name.name) for name in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            found.append((node.lineno, node.module or ""))
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pending += ast.iter_child_nodes(node)
+    return sorted(found)
+
+
+def isolated(source: str, loaders: set[str]) -> bool:
+    """Whether a loader of `_paths` is imported, and before the first `quenching` import."""
+    modules = [module for _, module in _imports(source)]
+    loads = next((i for i, module in enumerate(modules) if module in loaders), None)
+    return loads is not None and not any(m.split(".")[0] == "quenching" for m in modules[:loads])
+
+
 class EveryTestFileRunsAsAScript(unittest.TestCase):
     def test_the_guard_sees_both_faults(self):
         block = 'if __name__ == "__main__":\n    unittest.main()\n'
@@ -57,6 +82,21 @@ class EveryTestFileRunsAsAScript(unittest.TestCase):
         found = {path.name: said for path in sorted(pathlib.Path(__file__).parent.glob("test_*.py"))
                  if (said := fault(path.read_text(encoding="utf-8")))}
         self.assertEqual({}, found)
+
+    def test_the_isolation_guard_wants_paths_first(self):
+        self.assertTrue(isolated("import _paths\nfrom quenching.common import config\n", {"_paths"}))
+        self.assertFalse(isolated("from quenching.common import config\nimport _paths\n", {"_paths"}))
+        self.assertFalse(isolated("def f():\n    import _paths\n", {"_paths"}))
+
+    def test_every_test_file_loads_the_isolation(self):
+        here = pathlib.Path(__file__).parent
+        helpers = {path.stem: path.read_text(encoding="utf-8") for path in here.glob("_*.py")}
+        loaders = {"_paths"}
+        while more := {name for name, source in helpers.items()
+                       if name not in loaders and isolated(source, loaders)}:
+            loaders |= more
+        self.assertEqual([], [path.name for path in sorted(here.glob("test_*.py"))
+                              if not isolated(path.read_text(encoding="utf-8"), loaders)])
 
 
 if __name__ == "__main__":
