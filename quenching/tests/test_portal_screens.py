@@ -143,10 +143,6 @@ assert.match(Member({m: stories[1]}), /Abandonada/);
 """)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 #: A component that keeps its state between renders: `render()` draws it again, `handler` reads what one tag listens to
 #: and `answers` holds the requests still waiting for the server.
 HOOKS = """
@@ -211,3 +207,7 @@ for (const late of [changed, (p) => p.reject({message: "não"})]) {
   assert.equal(read("cfg-preview", 'data-test="preview">'), "");
 }
 """)
+
+
+if __name__ == "__main__":
+    unittest.main()
