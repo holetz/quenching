@@ -433,7 +433,7 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
     return 0
 
 
-def cmd_promote(args, root: str, out: Emitter) -> int:
+def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
     """The one remaining transition: `plans/` -> `archive/`, closing a spec out.
 
     v3 has a single hop. The `backlog/` -> `ready/` promote is gone with the folders — it
@@ -446,10 +446,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
 
     The file is MOVED, never renamed: the date prefix was stamped at capture and the
     basename is the spec's identity for its whole lifecycle. Git detects the rename by
-    content, so `git log --follow` reads as one history without this tool shelling out."""
-    backend, err = open_backend(root)
-    if err:
-        return out.emit_err(args.json, err)
+    content, so `git log --follow` reads as one history without this tool shelling out.
+
+    `backend` and `args.fetch` are for a caller that already holds the store and already
+    fetched: `reconcile`'s dry run, which asks these gates what `--write` would answer."""
+    if backend is None:
+        backend, err = open_backend(root)
+        if err:
+            return out.emit_err(args.json, err)
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
@@ -596,7 +600,8 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
             return 2
 
         if outcome == "done":
-            merged, reason = merge_evidence(info, root, remote)
+            merged, reason = merge_evidence(info, root, remote,
+                                            fetch=getattr(args, "fetch", True))
             recorded = bool(merge_strategy(info)) or isinstance(reason, PrRefusal)
             if not merged and not (recorded and args.force):
                 branch = info["frontmatter"]["branch"]
