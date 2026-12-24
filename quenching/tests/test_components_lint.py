@@ -698,6 +698,17 @@ class AgentGrantGap(unittest.TestCase):
         self.assertEqual(codes, ["sk-agent-grant-gap", "sk-cq-cli-citation", "sk-cq-cli-citation",
                                  "sk-cq-flag"])
 
+    def test_lint_agents_reads_the_body_beside_a_generic_surface(self):
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, ".claude", "agents")
+            agents.mkdir(parents=True)
+            (agents / "a.md").write_text(
+                "---\nname: a\ntools: Read\n---\nRun `git status`.\n", encoding="utf-8")
+            surface = os.path.join(root, ".agents")
+            found = lint_agents(surface, surface)
+        self.assertEqual([(f["code"], f["path"]) for f in found],
+                         [("sk-agent-grant-gap", "../.claude/agents/a.md")])
+
     def test_lint_without_commands_still_checks_the_agents(self):
         from quenching.components.commands.lint import cmd_lint
         with tempfile.TemporaryDirectory() as root:

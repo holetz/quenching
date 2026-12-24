@@ -457,12 +457,11 @@ def lint_agents(root: str, base: str, source: bool = False,
                 mount: frozenset[str] | None = None) -> list[dict]:
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
-        path = os.path.join(root, "agents", filename)
-        where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
         # the definition `agent_definitions` read, beside a generic `.agents/` surface
-        definition = os.path.join(claude_side(root), "agents", filename)
-        if not_utf8(definition):
-            out.append(unreadable_finding(rel(definition, base), where["command"]))
+        path = os.path.join(claude_side(root), "agents", filename)
+        where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
+        if not_utf8(path):
+            out.append(unreadable_finding(where["path"], where["command"]))
             continue
         body = body_after_frontmatter(read_text(path) or "")
         out.extend(_cq_call_findings(body, where))
