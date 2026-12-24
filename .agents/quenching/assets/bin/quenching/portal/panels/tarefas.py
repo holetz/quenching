@@ -295,6 +295,12 @@ def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | N
         loose = "Sem feature" if epics else "Avulsa"
     return {"level": level, "features": features, "epics": epics, "loose": loose}
 
+def blocked(row: Mapping[str, Any]) -> bool:
+    """The one answer the panels give to "is it blocked?", over a `list` or a `status` row: a `[!]` task, an open
+    block or a task line the grammar does not read (`malformedTasks`, spec 2563)."""
+    lines = row.get("malformedTasks") or (row.get("promote") or {}).get("malformedTasks")
+    return bool((row.get("tasks") or {}).get("blocked") or row.get("openBlock") or _malformed(lines))
+
 
 class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
@@ -371,10 +377,8 @@ class Tarefas(Panel):
                 continue
             ranked = ranks.get(str(row["id"]), {})
             malformed = _malformed(row.get("malformedTasks"))
-            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed) \
-                or bool(row.get("openBlock"))
             derived = row.get("stage") or ranked.get("stage")
-            stage = "blocked" if stuck else derived
+            stage = "blocked" if blocked(row) else derived
             records = marked(row.get("records"))
             rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
@@ -683,7 +687,8 @@ class Tarefas(Panel):
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         return {
-            "lane": "dropped" if gone else lane(status.get("stage"), marked(records)),
+            "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
+                    else lane(status.get("stage"), marked(records)),
             "trail": self._trail(status, records, gone),
             "epic": epic, "created": str(status.get("date") or ""),
             "commits": len({c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}),

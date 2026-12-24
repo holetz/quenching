@@ -73,7 +73,7 @@ def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
     if member["status"] == "unreadable":
         return "unread"
     row = rows.get(member["spec"] or "", {})
-    if member["status"] == "blocked" or member["stage"] == "blocked" or (row.get("tasks") or {}).get("blocked"):
+    if member["status"] == "blocked" or member["stage"] == "blocked" or tarefas.blocked(row):
         return "blocked"
     return "build" if lane(member["stage"], marked(row.get("records"))) in ("build", "review") else "design"
 
@@ -369,8 +369,7 @@ class Portfolio(Panel):
             loose.append({
                 "id": s["id"], "title": str(s.get("title") or ""), "level": s.get("level") or "story",
                 "type": marcos.type_label(labels, kind), "type_id": kind,
-                "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
-                else lane(s.get("stage"), marked(s.get("records"))),
+                "lane": "blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
                 "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
