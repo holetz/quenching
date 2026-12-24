@@ -1,4 +1,4 @@
-"""A `cq specs` write whose text the store guard normalized says how many excerpts it replaced."""
+"""A `cq specs` write says how many local paths the store guard replaced in the stored document."""
 from __future__ import annotations
 
 import contextlib
@@ -57,7 +57,7 @@ class MaskedNotice(GitStoreFixture):
     def assertMasked(self, count: int, *argv):
         code, said, err = self.run_cq(*argv)
         self.assertEqual((0, count), (code, said.get("masked")), said)
-        self.assertIn(f"warning: {count} excerpt(s)", err)
+        self.assertIn(f"warning: {count} local path(s)", err)
         self.assertNotIn(HOME, err + json.dumps(said.get("masked")))
 
     def test_each_write_says_how_many_excerpts_it_replaced(self):
@@ -68,6 +68,15 @@ class MaskedNotice(GitStoreFixture):
         self.assertMasked(2, "discover", "1", TWO)
         with mock.patch("sys.stdin", io.StringIO(f"## Problem\n\n{TWO}\n")):
             self.assertMasked(2, "new", "second")
+
+    def test_a_path_already_stored_is_not_blamed_on_the_written_text(self):
+        with mock.patch.dict(os.environ, {"HOME": "/home/other"}):     # stored raw
+            with mock.patch("sys.stdin", io.StringIO(f"{HOME}/old\n")):
+                self.assertEqual(0, self.run_cq("section", "1", "Proposal", "--write")[0])
+        code, said, err = self.run_cq("discover", "1", "clean text")
+        self.assertEqual((0, 1), (code, said.get("masked")), said)
+        self.assertIn("may include text already there", err)
+        self.assertNotIn("written text", err)
 
     def test_the_handoff_write_says_it_too(self):
         body = "".join(f"## {name}\n\n{TWO if not n else 'text'}\n\n" for n, name in enumerate(
@@ -81,7 +90,7 @@ class MaskedNotice(GitStoreFixture):
                                      "--from", self.file(TWO), as_json=False)
         self.assertEqual(0, code)
         self.assertIn("wrote ", out)
-        self.assertIn("warning: 2 excerpt(s)", err)
+        self.assertIn("warning: 2 local path(s)", err)
 
     def test_the_mcp_answer_carries_the_count(self):
         payload, failed = mcp.call_tool("specs_discover", {"spec": "1", "text": TWO}, self.path)
@@ -99,7 +108,7 @@ class MaskedNotice(GitStoreFixture):
                                       "--from", self.file(TWO))
         self.assertEqual(2, code)
         self.assertNotIn("masked", said)
-        self.assertNotIn("excerpt", err)
+        self.assertNotIn("local path(s)", err)
 
 
 if __name__ == "__main__":

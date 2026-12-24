@@ -52,8 +52,8 @@ class _HeldStdout:
         self.out.flush()
 
     def release(self) -> None:
-        """Pass what was held on, saying a refused store read and a masked write; from here on
-        nothing is held."""
+        """Pass what was held on, saying a refused store read and local paths replaced in the stored
+        document; from here on nothing is held."""
         from quenching.specs.backends.git import refused_read
         self.released = True
         text, refused = self.held.getvalue(), refused_read(self.root)
@@ -63,8 +63,8 @@ class _HeldStdout:
             said["storeRead"] = refused
         masked = take_masked()
         if masked:
-            print(f"warning: {masked} excerpt(s) of the written text were masked (local paths) "
-                  "before the store; read it back to see what was stored", file=sys.stderr)
+            print(f"warning: {masked} local path(s) replaced in the document as stored (may "
+                  "include text already there); read it back to check", file=sys.stderr)
             said["masked"] = masked
         if said:
             try:
@@ -78,8 +78,8 @@ class _HeldStdout:
 
 @contextlib.contextmanager
 def said_store_read(root: str, as_json: bool):
-    """Tell whoever asked that a store read was refused, or that the text they wrote was masked,
-    on the ONE path every verb goes through: a warning on stderr, and `storeRead` or `masked` added
+    """Tell whoever asked that a store read was refused, or that local paths were replaced in the
+    document as it was stored (text already there included), on the ONE path every verb goes through: a warning on stderr, and `storeRead` or `masked` added
     to the JSON object the verb printed, however it printed it. With neither, the output passes byte
     for byte."""
     take_masked()     # what a long-lived process replaced outside a verb is not this one's

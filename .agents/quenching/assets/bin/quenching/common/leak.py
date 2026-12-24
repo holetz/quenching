@@ -258,12 +258,14 @@ def _normalized(text: str, root: str | None) -> tuple[str, int]:
     return text, count
 
 
-# What the store guard replaced since the last `take_masked`: excerpts per original line.
+# Local paths the store guard replaced, since the last `take_masked`, in the documents as they were
+# stored (text already there and its copies in the history included): excerpts per original line.
 _MASKED: Counter[str] = Counter()
 
 
 def take_masked() -> int:
-    """How many excerpts the store guard replaced since the last call, forgetting them."""
+    """How many excerpts the store guard replaced in what it stored since the last call, forgetting
+    them."""
     count = sum(_MASKED.values())
     _MASKED.clear()
     return count
