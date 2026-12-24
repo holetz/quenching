@@ -192,16 +192,60 @@ def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
     return document, info, None
 
 
-def find_repo_root(specs_root: str) -> str:
-    """Find the repository containing the shared configuration home."""
-    current = os.path.abspath(specs_root)
+# Embedded submodules git already named, `(top, config holder)`: `belongs_to` asks git for those.
+_MEMBERS: set[tuple[str, str]] = set()
+
+
+def _is_repository_top(path: str) -> bool:
+    """Whether a git repository starts at `path`: a checkout, or a git directory itself."""
+    return os.path.lexists(os.path.join(path, ".git")) or (
+        os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
+        and os.path.isdir(os.path.join(path, "refs")))
+
+
+def _config_home(start: str) -> tuple[str | None, str | None, str | None]:
+    """`(home, top, outer)` walking up from `start`: the directory whose configuration governs it,
+    the top of the first repository on the way, and the directory of a configuration found above
+    that top when it governs another repository (`home` is None then)."""
+    current, top = os.path.abspath(start), None
     while True:
         if any(os.path.isfile(os.path.join(current, name)) for name in CONFIG_FILES):
-            return current
+            if top is None or (top, current) in _MEMBERS:
+                return current, top, None
+            from quenching.common.checkouts import belongs_to   # only a crossed top pays for it
+            if belongs_to(top, current):
+                _MEMBERS.add((top, current))
+                return current, top, None
+            return None, top, current
+        if top is None and _is_repository_top(current):
+            top = current
         parent = os.path.dirname(current)
         if parent == current:
-            break
+            return None, top, None
         current = parent
+
+
+def enclosing_repository(root: str) -> tuple[str, str] | None:
+    """`(repository, enclosing)` when the repository holding `root` declares no configuration and
+    sits inside another one that does; None otherwise."""
+    _, top, outer = _config_home(root)
+    if not top or not outer:
+        return None
+    from quenching.common.checkouts import _checkout_root
+    holder = _checkout_root(outer)
+    return (top, holder) if holder else None
+
+
+def find_repo_root(specs_root: str) -> str:
+    """The directory whose configuration governs `specs_root`, else the top of its repository.
+
+    The search leaves a linked worktree or a submodule for the repository it belongs to, and never
+    a repository nested inside an unrelated one."""
+    home, nested, outer = _config_home(specs_root)
+    if home:
+        return home
+    if nested and outer:
+        return nested
     start = os.path.abspath(specs_root)
     top = _TOPLEVEL.get(start)
     if top is None and os.path.isdir(specs_root) and not os.environ.get("GIT_DIR") \
