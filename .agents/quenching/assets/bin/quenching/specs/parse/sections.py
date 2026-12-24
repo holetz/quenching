@@ -136,6 +136,28 @@ def section_version(sections: dict, heading: str, root: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
+def approval_version(spec_id: object, title: object, filled: dict, root: str) -> dict:
+    """What an approval covers, as its reader got it: the spec, the title and the version of each
+    filled section in `filled`. `## Discoveries` collects notes, not what a person approves."""
+    return {"spec": str(spec_id), "title": str(title or ""),
+            "sections": {h: section_version(filled, h, root)
+                         for h in canonical_headings() if h in filled and h != "Discoveries"}}
+
+
+def approval_changes(read: dict, now: dict) -> list[str]:
+    """What differs between two `approval_version`s: `spec`, `title` and section headings."""
+    changed = [k for k in ("spec", "title") if read.get(k) != now[k]]
+    held = read.get("sections") or {}
+    return changed + [h for h in canonical_headings() if held.get(h) != now["sections"].get(h)]
+
+
+def is_approval_version(value: object) -> bool:
+    """Whether `value` has the shape `approval_version` answers."""
+    return (isinstance(value, dict) and isinstance(value.get("spec"), str) and isinstance(value.get("title"), str)
+            and isinstance(value.get("sections"), dict)
+            and all(isinstance(v, str) for v in value["sections"].values()))
+
+
 def versions_answer(args, info: dict, new_text: str, heading: str, root: str) -> dict:
     """The versions a write left and reached, and the text it stored, for the portal alone: it is
     the one caller that sets `expect`, so the command line's answer is unchanged."""

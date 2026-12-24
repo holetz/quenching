@@ -615,6 +615,9 @@ def _add_record_promote_task(sub) -> None:
                     help="branch only: move a recorded `work` to a rebuilt branch (with --set "
                          "work=<new>), keeping the previous head in `supersedes` and REASON in "
                          "`reason`")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="approved only: stamp only if the title and sections still have this "
+                         "version")
 
     sp = add_json(sub.add_parser("promote", help="the gated close-out: plans/ → archive/"))
     sp.add_argument("spec")
@@ -850,6 +853,8 @@ def _add_inspection(sub) -> None:
                                                  "task, open question or decision) and its "
                                                  "attention minutes"))
     sp.add_argument("--person", help="a person id, handle or @me")
+    sp.add_argument("--versions", action="store_true",
+                    help="each approval also answers the version of its title and sections")
 
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))

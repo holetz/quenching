@@ -95,6 +95,9 @@ class StoreCase(unittest.TestCase):
             main(["--root", self.root, *argv, "--json"])
         return json.loads(out.getvalue())
 
+    def approval(self, spec_id):
+        return {"spec": spec_id, "version": self.panel.spec(self.ctx, {"id": spec_id})["version"]}
+
     def board(self, **query):
         return self.panel.board(self.ctx, query)
 
@@ -294,7 +297,7 @@ class Reads(StoreCase):
         self.assertLessEqual(abs(cards[self.alfa]["age_days"] - age), 1)
 
     def test_an_approved_spec_is_in_execution_and_one_with_a_review_in_review(self):
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "build")
         store_loan.verb(self.root, ["record", self.beta, "reviewed", "--set=date=2026-01-03"])
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "review")
@@ -733,7 +736,8 @@ class ApproveOverHttp(OverHttp):
 
     def test_a_person_running_the_server_approves_as_before(self):
         self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
-        status, got = self.call("POST", "approve", {"spec": self.beta})
+        version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
+        status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
 
     def test_the_role_check_of_a_write_stays_a_persons_where_an_agent_runs_the_server(self):
@@ -886,10 +890,10 @@ class Writes(StoreCase):
 
     def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
         with self.assertRaises(pm.Refused) as caught:
-            self.panel.approve(self.ctx, {"spec": self.alfa})
+            self.panel.approve(self.ctx, self.approval(self.alfa))
         self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-not-ready"))
         self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
 
     def test_read_only_refuses_every_write(self):
