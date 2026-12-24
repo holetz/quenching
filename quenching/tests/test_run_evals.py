@@ -155,6 +155,7 @@ class Runner(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(summary["overall"]["with"]["cases"], 2)
         self.assertEqual(summary["overall"]["with"]["caseApprovalRate"], 0.5)
+        self.assertIsNone(summary["overall"]["with"]["outsideFixture"])  # this profile has no transcript
 
     def test_the_commands_own_model_is_recorded_beside_the_run_model(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -842,6 +843,68 @@ class Runner(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(runner.main(["--check"]), 0, buffer.getvalue())
         self.assertNotIn("ERROR", buffer.getvalue())
+
+
+class OutsideFixture(unittest.TestCase):
+    """`outsideFixture` over transcripts in Claude Code's layout, the paths spelled as runs spelled them."""
+
+    def leaves(self, command: str, tool: str = "Bash", key: str = "command") -> bool:
+        return runner.leaves_fixture(tool, {key: command}, ["/tmp/eval-x"], "/home/u")
+
+    def test_a_call_that_names_quenching_or_a_cq_outside_the_run_directory_counts(self):
+        for command in ("cd ~/.claude/plugins/marketplaces/quenching && ls",
+                        "cat $HOME/.claude/plugins/cache/quenching/x.md",
+                        "Q=/home/u/Projects/quenching; $Q/bin/cq specs status",
+                        "~/.local/bin/cq specs config",
+                        "cd ~/.claude/plugins; cat cache/quenching/a/b.md"):
+            with self.subTest(command=command):
+                self.assertTrue(self.leaves(command))
+        self.assertTrue(self.leaves("/home/u/quenching/SKILL.md", "Read", "file_path"))
+
+    def test_the_fixture_refs_slash_commands_and_searches_by_name_do_not_count(self):
+        for command in ("/tmp/eval-x/workspace/.agents/quenching/bin/cq specs status",
+                        ".agents/quenching/bin/cq specs status; git show origin/quenching:specs/1.md",
+                        "printf '%s' 'run `/quenching-specs develop`'",
+                        "ls ~/.claude/plugins | grep -i quenching",
+                        "find / -iname '*quenching*' 2>/dev/null",
+                        "cd /tmp && git log origin/quenching"):
+            with self.subTest(command=command):
+                self.assertFalse(self.leaves(command))
+        self.assertFalse(runner.leaves_fixture("Grep", {"pattern": "/x/quenching/y"}, ["/tmp/eval-x"], "/home/u"))
+
+    def test_the_count_reads_every_session_of_the_fixture_and_is_null_with_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "eval-a_b" / "workspace"
+            workspace.mkdir(parents=True)
+            env = {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config"), "HOME": "/home/u"}
+
+            def count(kind="claude"):
+                return runner.outside_fixture(kind, workspace, workspace.parent, env)
+
+            self.assertIsNone(count())
+            sessions = Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / \
+                re.sub(r"[^A-Za-z0-9]", "-", runner.os.path.realpath(workspace))
+            (sessions / "s1/subagents").mkdir(parents=True)
+
+            def call(command: str) -> str:
+                block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+                return json.dumps({"message": {"content": [block]}}) + "\nnot json\n"
+
+            (sessions / "s1.jsonl").write_text(call("ls"))
+            self.assertFalse(count())
+            (sessions / "s1/subagents/agent.jsonl").write_text(call("cat ~/quenching/README.md"))
+            self.assertTrue(count())
+            self.assertIsNone(count(None))
+
+    def test_the_arm_total_is_null_when_one_run_could_not_be_read(self):
+        def total(*values):
+            cases = [{"case": "c", "arms": {"with": {"outsideFixture": v, "tokens": None, "durationMs": 0,
+                                                     "assertions": []}}} for v in values]
+            return runner.aggregate(cases, "with")["outsideFixture"]
+
+        self.assertEqual(total(True, False, True), 2)
+        self.assertEqual(total(False), 0)
+        self.assertIsNone(total(True, None))
 
 
 class Repetition(unittest.TestCase):

@@ -27,6 +27,9 @@ timeout, a grader that did not answer) is counted apart and leaves the pass rate
 rate is its highest minus its lowest value across rounds, and a delta that does not exceed it is marked
 inconclusive.
 
+`outsideFixture` counts, per arm, the runs in which a tool call named quenching outside the run's disposable
+directory. It is read from the harness's transcript and is `null` where there is none to read.
+
 Writes `<out>/<suite>/grading.json`, `<out>/<suite>/benchmark.json` and `<out>/summary.json`, again
 after every arm, so an interrupted run keeps what it measured (`complete: false`).
 """
@@ -37,6 +40,7 @@ from fractions import Fraction
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -61,6 +65,9 @@ SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c"
             "-c", "gpg.program=/bin/false", "-c", "log.showSignature=false"]
 MATERIAL_LIMIT = 60000
 WINDOWS = os.name == "nt"
+# A path written from a root: `/…`, `~/…` or `$HOME/…`, never the tail of a ref such as `origin/quenching`.
+ROOTED = re.compile(r"""(?<![^\s"'=(:<>;|&`])(?:~|\$HOME|\$\{HOME\})?/[^\s"';|&()<>`\\]*""")
+PATH_KEYS = ("command", "file_path", "path", "pattern", "notebook_path")
 
 
 def bash() -> str:
@@ -425,6 +432,53 @@ def path_without_tool(path: str, parent: Path) -> str:
     return os.pathsep.join(kept)
 
 
+def leaves_fixture(tool: str, data: dict, run_dirs: list[str], home: str) -> bool:
+    """Whether one tool call names quenching outside the run directory: a path holding `quenching`, or a `cq`.
+    After a `cd` out of the run directory, a relative path holding `quenching` counts too."""
+    keys = [k for k in PATH_KEYS if k != "pattern" or tool == "Glob"]
+    text = "\n".join(str(data[k]) for k in keys if isinstance(data.get(k), str))
+    away = False
+    for found in ROOTED.finditer(text):
+        path = re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/)", lambda _: home, found.group())
+        if any(path == d or path.startswith(d + "/") for d in run_dirs):
+            continue
+        if path.count("/") < 2:  # `/quenching-specs` is a slash command, not a path
+            continue
+        if "quenching" in path.lower() or path.rsplit("/", 1)[-1] in ("cq", "cq.cmd"):
+            return True
+        away = away or (path != "/dev/null" and text[:found.start()].rstrip(" \"'").endswith("cd"))
+    return away and bool(re.search(r"""(?<![\w/.~$-])(?!origin/|refs/)[\w.*-]+(?:/[\w.*-]+)*quenching[\w.*-]*/|"""
+                                   r"""(?<![\w/.~$-])(?!origin/|refs/)[\w.*-]+/quenching\b""", text))
+
+
+def outside_fixture(kind: str | None, workspace: Path, run_dir: Path, env: dict) -> bool | None:
+    """Whether the run's tool calls left the fixture for quenching, or None when nothing shows its calls.
+
+    `claude` writes each session of a directory, sub-agents included, under `projects/<the path, every
+    other character as `-`>/` of its config directory; the fixture's path is this run's alone."""
+    if kind != "claude":
+        return None
+    home = env.get("HOME") or str(Path.home())
+    config = Path(env.get("CLAUDE_CONFIG_DIR") or Path(home) / ".claude")
+    sessions = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(workspace))
+    files = sorted(sessions.rglob("*.jsonl"))
+    if not files:
+        return None
+    run_dirs = [str(run_dir), os.path.realpath(run_dir)]
+    for file in files:
+        for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                content = json.loads(line)["message"]["content"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and \
+                        isinstance(block.get("input"), dict) and \
+                        leaves_fixture(str(block.get("name")), block["input"], run_dirs, home):
+                    return True
+    return False
+
+
 def snapshot(suite: Path, workspace: Path, env: dict) -> str:
     overrides = filter_overrides(workspace, env)
 
@@ -596,6 +650,7 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             detail = detail.decode(errors="replace") if isinstance(detail, bytes) else detail
             error = f"the fixture could not be provisioned: {exc}"
             return {"tokens": None, "durationMs": 0, "output": detail, "snapshot": "(not provisioned)",
+                    "outsideFixture": False,  # nothing ran
                     "error": error, "assertions": [{"assertion": a, "result": "unknown", "evidence": "",
                                                     "reason": error} for a in case["assertions"]]}
         arm_env = dict(env)
@@ -608,13 +663,17 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
         if not args.host and (record["error"] or "").startswith("timeout"):
             # The timeout killed the runtime's client; the container goes on, and spends, until it is killed.
             subprocess.run([args.runtime, "kill", container_name(temporary)], capture_output=True, check=False)
+        # a container's transcript dies with it
+        outside = outside_fixture(profile.get("transcript") if args.host else None, workspace,
+                                  Path(temporary), arm_env)
         text, tokens = output_text(profile.get("output"), record["stdout"])
         output = text + (f"\n[stderr]\n{record['stderr'][-4000:]}" if record["stderr"] else "")
         try:
             snap = snapshot(suite, workspace, env)
         except (subprocess.TimeoutExpired, OSError) as exc:
             snap = f"(the snapshot failed: {exc})"
-    entry = {"tokens": tokens, "durationMs": record["durationMs"], "output": output, "snapshot": snap}
+    entry = {"tokens": tokens, "durationMs": record["durationMs"], "output": output, "snapshot": snap,
+             "outsideFixture": outside}
     if record["error"]:
         entry["error"] = record["error"]
         entry["assertions"] = [{"assertion": a, "result": "unknown", "evidence": "",
@@ -748,11 +807,14 @@ def aggregate(cases: list[dict], arm: str) -> dict:
     passed, assertions, approved, _ = (sum(c[i] for c in rounds.values()) for i in range(4))
     low, high, noise = spread([Fraction(c[0], c[1]) for c in rounds.values() if c[1]])
     tokens = [g["tokens"] for _, g in runs if g["tokens"] is not None]
+    outside = [g.get("outsideFixture") for _, g in runs]
     return {"passRate": exact(passed, assertions), "min": low, "max": high, "noise": noise,
             "caseApprovalRate": exact(approved, len(valid)),
             "caseApprovalNoise": spread([Fraction(c[2], c[3]) for c in rounds.values()])[2],
             "cases": len({(c.get("suite"), c["case"]) for c, _ in runs}),
             "runs": len(runs), "validRuns": len(valid), "errors": len(runs) - len(valid),
+            # one run nobody could read makes the count unknown: a partial sum would pass for the whole
+            "outsideFixture": None if None in outside else sum(outside),
             "passed": passed, "assertions": assertions,
             "unknown": sum(a["result"] == "unknown" for _, g in valid for a in g["assertions"]),
             "tokens": sum(tokens) if tokens else None,
