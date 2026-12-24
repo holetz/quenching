@@ -232,6 +232,13 @@ class Writes(Case):
         answer = self.post("/api/panels/notes/add", b"{" + b" " * srv.MAX_BODY + b"}")
         self.assertEqual((answer[0], self.code(answer)), (413, "sp-portal-too-large"))
 
+    def test_json_nested_too_deep_or_with_a_lone_surrogate_is_400_and_reaches_no_write(self):
+        deep = b'{"text": ' + b"[" * 10_000 + b"]" * 10_000 + b"}"
+        for raw in (deep, b'{"text": [[[' + b"[" * 40 + b"]" * 43 + b"}", rb'{"text": "a\ud800"}'):
+            answer = self.post("/api/panels/notes/add", raw)
+            self.assertEqual((answer[0], self.code(answer)), (400, "sp-portal-bad-json"))
+        self.assertEqual(self.notes.seen, [])
+
     def test_a_body_that_is_not_a_json_object_is_400(self):
         for raw in (b"{", b"[1]", b"\xff"):
             with self.subTest(raw=raw):
@@ -460,6 +467,24 @@ class Socket(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["panels"][0]["id"], "inicio")
         self.assertEqual(call({"Host": "evil:1", "X-Quenching-Token": TOKEN})[0], 403)
+
+    def test_after_a_413_the_connection_closes_instead_of_reading_the_rest_as_a_request(self):
+        server = srv.make_server("/tmp", store=MemoryBackend(), token=TOKEN)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.portal.port
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        self.addCleanup(conn.close)
+        headers = {"Host": f"127.0.0.1:{port}", "X-Quenching-Token": TOKEN, "Content-Type": "application/json",
+                   "Origin": f"http://127.0.0.1:{port}"}
+        conn.request("POST", "/api/send", body=b"x" * (2 * srv.MAX_BODY), headers=headers)
+        reply = conn.getresponse()
+        self.assertEqual((413, "close"), (reply.status, reply.headers["Connection"]))
+        reply.read()
+        conn.request("GET", "/api/shell", headers=headers)      # http.client opens a new connection
+        self.assertEqual(200, conn.getresponse().status)
 
 
 if __name__ == "__main__":

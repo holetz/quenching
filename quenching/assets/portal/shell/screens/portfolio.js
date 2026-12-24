@@ -118,7 +118,8 @@ function Epics({ rows, milestones, writable, allTeams, version, onDone }) {
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> Ocultar concluídos</label>
       <span class="note end" data-test="pf-shown">${shown.length} de ${plural(rows.length, "épico", "épicos")}</span></div>
     ${picked.length ? html`<div class="filter-note" role="status"><span>${plural(picked.length, "épico selecionado", "épicos selecionados")}</span>
-      ${allTeams.length ? html`<label class="field">Trocar de time <select value="" onChange=${(e) => e.target.value && run("epic-team", { specs: picked, team: e.target.value })}>
+      ${allTeams.length ? html`<label class="field">Trocar de time <select value="" onChange=${(e) => e.target.value && run("epic-team", { specs: picked, team: e.target.value,
+        shown: Object.fromEntries(picked.map((id) => [id, (rows.find((r) => r.id === id) || {}).team_id || ""])) })}>
         <option value="">Escolha…</option>${allTeams.map((t) => html`<option value=${t.id}>${t.name}</option>`)}</select></label>` : null}
       <button type="button" class="btn btn-small" onClick=${() => setPicked([])}>Limpar seleção</button></div>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
