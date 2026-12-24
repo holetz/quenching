@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2892 — a capture publishes its id; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2892 — capture publishes its id; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
 maintainer: quenching
 ---
 
