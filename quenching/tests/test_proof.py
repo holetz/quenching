@@ -17,7 +17,7 @@ from unittest import mock
 import _paths  # noqa: F401 — must precede the `quenching` import
 from _surface import assert_done_when, assert_step_order, assert_tool_call, workflow_steps
 from quenching.proof.ci import discover_ci
-from quenching.proof.checks import conditional_status, run_checks
+from quenching.proof.checks import check_readme_stale, conditional_status, run_checks
 from quenching.proof.inventory import build_inventory
 from quenching.proof.model import CostContract, Fixture, Layer, ProofInventory, TestModule
 from quenching.proof.ratchet import evaluate, measured_percentages
@@ -342,6 +342,50 @@ class GeneratedProofReadme(unittest.TestCase):
             self.assertTrue(first.startswith(authored + "\n"))
             self.assertIn("\n<!-- quenching-proof-readme-end -->\n", first)
             self.assertEqual(first, render_readme_document(first, inventory))
+
+    def test_write_keeps_the_line_endings_of_a_crlf_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            path = root / "tests" / "README.md"
+            head = b"# Policy\r\n\r\nKept.\r\n\r\n"
+            tail = b"\r\nAfter\nmixed.\r\n"
+            path.write_bytes(head + b"<!-- quenching-proof-readme-start -->\r\n"
+                             b"<!-- quenching-proof-readme-end -->" + tail)
+            inventory = self._inventory(root)
+
+            self.assertTrue(write_readme(inventory))
+            first = path.read_bytes()
+            self.assertTrue(first.startswith(head), first[:80])
+            self.assertTrue(first.endswith(b"<!-- quenching-proof-readme-end -->" + tail))
+            self.assertNotIn(b"\n", first[len(head):-len(tail)].replace(b"\r\n", b""))
+            self.assertFalse(write_readme(inventory))
+            self.assertEqual(first, path.read_bytes())
+
+    def test_an_unreadable_or_doubled_readme_is_refused_and_kept(self):
+        from quenching.proof.cli import main
+
+        zone = b"<!-- quenching-proof-readme-start -->\n<!-- quenching-proof-readme-end -->\n"
+        for label, content in (("latin-1", b"ol\xe1\n"), ("two zones", zone * 2)):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tests").mkdir()
+                path = root / "tests" / "README.md"
+                path.write_bytes(content)
+                inventory = self._inventory(root)
+                for flag in ("--check", "--write"):
+                    with self.subTest(label, flag=flag):
+                        out = io.StringIO()
+                        with mock.patch("quenching.proof.cli.build_inventory",
+                                        return_value=(inventory, {})), \
+                                contextlib.redirect_stdout(out):
+                            code = main(["--root", str(root), "readme", flag, "--json"])
+                        payload = json.loads(out.getvalue())
+                        self.assertEqual((2, "pf-readme-invalid"), (code, payload["code"]))
+                        self.assertIn(str(path), payload["message"])
+                        self.assertEqual(content, path.read_bytes())
+                findings = check_readme_stale(inventory)
+                self.assertEqual(["pf-readme-invalid"], [item.code for item in findings])
 
     def test_a_new_test_module_leaves_the_block_unchanged(self):
         # Every PR adds tests; a count or a path in the block makes two open PRs conflict on it.
