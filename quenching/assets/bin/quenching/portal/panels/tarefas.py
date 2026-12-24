@@ -1134,10 +1134,15 @@ class Tarefas(Panel):
         return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Create a spec holding only its title and problem; the problem keeps its indentation (an
-        indented first line is a code block), only the blank lines around it go. A `subject` must be
-        one the store declares; without one the verb takes the declared default, or refuses."""
+        """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
+        argv, stdin = self._new_spec(ctx, body)
+        return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+
+    def _new_spec(self, ctx: PortalContext, body: Mapping[str, Any]) -> tuple[list[str], str]:
+        """The `new` call of a capture. The problem keeps its indentation (an indented first line is a code block),
+        only the blank lines around it go. A `subject` must be one the store declares; without one the verb takes the
+        declared default, or refuses."""
         title = " ".join(_text(body, "title", MAX_TITLE).split())
         _text(body, "problem", MAX_TEXT)
         problem = str(body["problem"]).strip("\r\n").rstrip()
@@ -1157,40 +1162,48 @@ class Tarefas(Panel):
             flags.append(f"--subject={subject}")
         if body.get("level") == "epic":
             flags.append("--level=epic")
-        created = self._verb(ctx, "new", _slug(title), *flags)
-        spec_id = str(created["id"])
-        try:
-            self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
-        except Refused as error:
-            raise unfinished(error, f"a #{spec_id}, sem o problema") from None
-        return {"spec": spec_id}
+        return ["new", _slug(title), *flags], f"## Problem\n\n{problem}\n"
 
     def child_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A new story, or a new feature, listed by `parent`. A feature is a spec that lists members, so it is born
-        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created."""
+        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created,
+        and both specs of a feature pass the checks of `new` before the first one is."""
         self._writable(ctx)
-        parent = spec_ref(body.get("parent"), "parent")
-        feature = body.get("kind") == "feature"
-        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         guard = getattr(self.loan(), "guard", None)
         if guard is not None:
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
                 raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+        parent = spec_ref(body.get("parent"), "parent")
+        feature = body.get("kind") == "feature"
+        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
-        made = self.capture(ctx, fields)["spec"]
-        written = [f"a #{made}"]
+        calls = [self._new_spec(ctx, fields)]
+        if feature:
+            calls.append(self._new_spec(ctx, {**fields, "title": first}))
+            for argv, stdin in calls:
+                self._verb(ctx, *argv, "--check", stdin=stdin)
+        made, listed, written = [], False, []
         try:
+            for argv, stdin in calls:
+                made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
+                written.append(f"a #{made[-1]}")
             if feature:
-                story = self.capture(ctx, {**fields, "title": first})["spec"]
-                written.append(f"a #{story}")
-                self._verb(ctx, "link", "add", made, story)
-                written.append(f"a #{story} listada na #{made}")
-            self._verb(ctx, "link", "add", parent, made)
+                self._verb(ctx, "link", "add", made[0], made[1])
+                listed = True
+                written.append(f"a #{made[1]} listada na #{made[0]}")
+            self._verb(ctx, "link", "add", parent, made[0])
         except Refused as error:
-            raise unfinished(error, f"{', '.join(written)}; a #{made} não foi ligada à #{parent}") from None
-        return {"spec": made}
+            if not made:
+                raise
+            left = f"a #{made[0]} não foi ligada à #{parent}"
+            if feature and len(made) == 2 and not listed:
+                left = f"a #{made[1]} não foi listada na #{made[0]}, e {left}"
+            failed = unfinished(error, f"{', '.join(written)}; {left}")
+            failed.extra = {**failed.extra, "created": made}
+            raise failed from None
+        return {"spec": made[0]}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Append one discovery line to `spec`."""

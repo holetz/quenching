@@ -9,10 +9,11 @@ import re
 import sys
 
 from quenching.common.dates import today
+from quenching.common.leak import guard_text, store_refusal
 from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
-from quenching.specs.commands.granular import refuse_mojibake
+from quenching.specs.commands.granular import refuse_mojibake, refuse_unclosed_fence
 from quenching.specs.commands.output import Emitter, display_locator, refuse_omitted
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
@@ -23,7 +24,7 @@ from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
-                                        stream_heading_names,
+                                        stream_heading_names, unclosed_fence,
                                         upsert_section)
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
@@ -176,6 +177,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
                                  "wins is not derivable"},
                      "error: the stream carries the same heading twice")
             return 2
+        for heading, section_body in blocks:
+            if opener := unclosed_fence(section_body):
+                return refuse_unclosed_fence(args, out, heading, opener)
 
     policy = args.verification or DEFAULT_VERIFICATION
     title = args.title or args.name
@@ -255,6 +259,12 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         card_args = {"card": args.card}
     if code := refuse_omitted(args, out, body):
         return code
+    if args.check:
+        _, findings = guard_text(body, root)
+        if findings:
+            return out.emit_err(args.json, store_refusal(findings))
+        out.emit(args.json, {"ok": True, "checked": True}, "the capture passes; nothing was written")
+        return 0
     if backend.name == "git":
         # Only the id is reserved on the remote, so it is not handed out twice; the text stays
         # pending for the sync point.

@@ -225,6 +225,8 @@ def _add_new(sub) -> None:
                     help="adopt issue / work item N as this spec's card: its text becomes "
                          "`## Problem` when none is supplied, N becomes the spec's ID and the "
                          "item is rewritten to the thin card (the branch store only)")
+    sp.add_argument("--check", action="store_true",
+                    help="run the checks of the capture and write nothing")
 
 
 def _add_contract(sp) -> None:
