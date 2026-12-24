@@ -25,7 +25,8 @@ from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
 from quenching.config.schema import REGISTRY, schema as key_schema, unknown_leaves, validate
-from quenching.config.seed import missing_keys, seed_document, set_leaf, unset_leaf
+from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
+                                   unset_leaf)
 
 
 def _render(payload: dict) -> str:
@@ -268,6 +269,13 @@ def cmd_set(args) -> int:
                        + "; rewriting the file would delete the earlier one",
                        "remedy": "join the declarations of each key into one, then run it again"},
                       args.json, [])
+    # names the node and never its value, which may be private
+    node = blocked_node(document, args.key)
+    if node is not None:
+        return refuse({"code": "cq-config-path-not-object", "config": path, "node": node,
+                       "message": f"{node} in {path} is not an object, so {args.key} cannot be "
+                                  f"{'unset' if unset else 'set'} under it; nothing was written",
+                       "remedy": f"fix {node} by hand, then run it again"}, args.json)
     if unset:
         changed, previous = unset_leaf(document, args.key)
     else:
