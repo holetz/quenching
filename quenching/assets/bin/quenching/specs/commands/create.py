@@ -28,7 +28,8 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, spli
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
 from quenching.specs.parse.sections import section_state
-from quenching.specs.parse.tasks import malformed_tasks_error
+from quenching.specs.parse.tasks import (malformed_tasks_error, parse_tasks,
+                                         verify_pipe_write_error)
 from quenching.specs.parse.text import section_text
 from quenching.specs.schema import (DEFAULT_VERIFICATION, canonical_headings, capture_form,
                                     load_schema, section_guidance)
@@ -230,6 +231,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     parent = subject.get("parent") if subject and hasattr(backend, "parent_id") else None
     if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
         return out.emit_err(args.json, malformed)
+    if masked := verify_pipe_write_error([], parse_tasks(body), "nothing was written"):
+        return out.emit_err(args.json, masked)
     card_args = {}
     if getattr(args, "card", None) is not None:
         if not hasattr(backend, "read_card"):

@@ -32,7 +32,7 @@ from quenching.specs.parse.sections import (duplicate_headings, gate_report, par
 from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks, _annotation, _files_bad_annotation,
                                          files_unreadable, malformed_tasks,
                                          operational_entries, verify_pipe_masked,
-                                         verify_pipe_early_close, PIPE_FORM)
+                                         verify_pipe_early_close, PIPE_FORM, PIPE_REMEDY)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
                                     canonical_headings, is_done, load_schema)
@@ -514,10 +514,9 @@ def validate_spec(backend: SpecBackend, s: dict,
             if why:
                 out.append(_finding("sp-verify-pipe-masked", "error",
                                     f"{where}: task {t['id'] or t['index']} declares "
-                                    f"`verify: {t['verify']}` — {why}", spec=spec_id,
-                                    path=where, task=t["id"] or t["index"],
-                                    remedy="run it with no pipe, or start the command with "
-                                           f"`set -o pipefail;` and end the pipe in {PIPE_FORM}"))
+                                    f"`verify: {t['verify']}` — {why}; {PIPE_REMEDY}",
+                                    spec=spec_id, path=where, task=t["id"] or t["index"],
+                                    remedy=PIPE_REMEDY))
             why = verify_pipe_early_close(t["verify"])
             if why:
                 out.append(_finding("sp-verify-pipe-early-close", "warn",
