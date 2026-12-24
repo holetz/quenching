@@ -264,6 +264,8 @@ class GitBackend(SpecBackend):
         self._absent_at: float | None = None    # its last fetch answered "no store", and when
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
+        self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((blob, path), info)
+        self._replayed: tuple[tuple[str, str | None], dict[str, str]] | None = None   # what `_view` last laid over
         self._parents: dict[str, str | None] = {}
         self._trees: dict[str, str] = {}
         self._objdir: str | None = None
@@ -736,9 +738,12 @@ class GitBackend(SpecBackend):
         except OSError:
             pass
 
-    # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
+    # A long-lived reader (the portal) sets this False and fetches when a person asks, so no
     # read ever waits on the network.
     fetch_on_read = True
+    # True while such a reader answers a read: `read_specs` then derives only the documents whose
+    # blob changed since it last did. A blob is immutable, so nothing here is ever invalidated.
+    keep_derived = False
     provisional: str | None = None      # why the last capture's id was not published
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
@@ -887,7 +892,10 @@ class GitBackend(SpecBackend):
         tip, pending = self._heads()
         if pending is None:
             return self._snapshot(tip)
-        return _Tree(self, self._replay(pending, tip)["view"])
+        held = self._replayed
+        if held is None or held[0] != (pending, tip):       # two commits decide it, and neither changes
+            held = self._replayed = ((pending, tip), self._replay(pending, tip)["view"])
+        return _Tree(self, held[1])
 
     def _replay(self, pending: str, tip: str | None, drop: tuple = ()) -> dict:
         """The pending commit replayed onto `tip`, judged per spec ID.
@@ -1040,7 +1048,7 @@ class GitBackend(SpecBackend):
                 key = lean_key(spec_phase, blob)
                 fields = cache.get(key, _LEAN_FIELDS)
                 if fields is None:
-                    info = derive_info(row, snapshot[path][1])
+                    info = self._derive(snapshot, spec_id, spec_phase, path)
                     fields = {name: derive(info) for name, derive in _LEAN_FIELDS.items()}
                     cache.put(key, fields)
                 row.update({"title": fields["title"],
@@ -1086,11 +1094,21 @@ class GitBackend(SpecBackend):
             if hit is None:
                 out[key] = None
                 continue
-            blob, text = snapshot[hit[1]]
-            info = derive_info(self._descriptor(int(key), hit[0], hit[1]), text)
-            info["_git_blob"] = blob
-            out[key] = info
+            out[key] = self._derive(snapshot, int(key), *hit)
         return out
+
+    def _derive(self, snapshot: "_Tree", spec_id: int, phase: str, path: str) -> dict:
+        """The `info` of one document of `snapshot`; under `keep_derived` its derivation is reused
+        while the blob stands."""
+        seen = (snapshot.blobs[path], path)
+        held = self._derived.get(spec_id) if self.keep_derived else None
+        if held is None or held[0] != seen:
+            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+            info["_git_blob"] = seen[0]
+            if not self.keep_derived:
+                return info
+            held = self._derived[spec_id] = (seen, info)
+        return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
 
     def read_archived_marked(self, marker: str) -> list[dict]:
         """One snapshot and one blob load; a document without `marker` is never parsed."""
@@ -1102,7 +1120,7 @@ class GitBackend(SpecBackend):
         for spec_id, path in hits:
             text = snapshot[path][1]
             if marker in text:
-                out.append(derive_info(self._descriptor(spec_id, "archive", path), text))
+                out.append(self._derive(snapshot, spec_id, "archive", path))
         return out
 
     def write_spec(self, info: dict, text: str) -> None:

@@ -332,13 +332,13 @@ class Reads(StoreCase):
         self.assertEqual(self.cards(data)[delta]["tags"], ["infra"])
         self.assertEqual(data["tags"], ["infra"])
 
-    def test_the_full_list_reuses_the_reservations_across_polls(self):
+    def test_the_full_list_reuses_the_reservations_across_reads(self):
         claims.invalidate()
         self.addCleanup(claims.invalidate)
         clock = [1000.0]
         with mock.patch.object(claims.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(claims, "Store", wraps=claims.Store) as store:
-            for _ in range(4):  # the shell polls every 30 s
+            for _ in range(4):
                 self.board()
                 clock[0] += 30
             self.assertEqual(store.call_count, 1)

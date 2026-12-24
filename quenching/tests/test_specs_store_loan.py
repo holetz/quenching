@@ -14,9 +14,11 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from test_specs_git_backend import GitStoreFixture
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, store_loan
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
@@ -216,26 +218,112 @@ class EffortCache(Signed):
 
 
 class SlowRemote(Signed):
-    def test_no_read_waits_for_the_fetch(self):
-        release, fetched = threading.Event(), threading.Event()
+    def setUp(self):
+        super().setUp()
+        self.release, self.fetched, self.laps = threading.Event(), threading.Event(), []
 
         def slow():
-            fetched.set()
-            release.wait(10)
+            self.laps.append(1)
+            self.fetched.set()
+            self.release.wait(10)
 
         self.backend.fetch_on_read = True
         self.backend.has_local_ref = lambda: True
         self.backend.refresh_remote = slow
-        stop = store_loan.keep_fresh(self.root, self.backend)
+        store_loan.hold(self.root, self.backend)
         self.addCleanup(claims.release, self.root)
-        self.addCleanup(release.set)
-        self.addCleanup(stop.set)
-        self.assertTrue(fetched.wait(5))
+        self.addCleanup(self.release.set)
+        for held in (store_loan._REFRESHES, store_loan._REFRESHED):
+            self.addCleanup(held.clear)
+
+    def test_nothing_is_fetched_until_somebody_asks(self):
+        self.assertFalse(self.backend.fetch_on_read)
+        store_loan.verb(self.root, ["rank"])
+        self.assertEqual([], self.laps)
+        self.assertEqual({"refreshing": False, "refreshedAt": None}, store_loan.refresh_state(self.root))
+
+    def test_no_read_waits_for_the_fetch(self):
+        asking = threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True)
+        asking.start()
+        self.assertTrue(self.fetched.wait(5))
         started = time.monotonic()
         code, _ = store_loan.verb(self.root, ["rank"])
         self.assertEqual(code, 0)
         self.assertLess(time.monotonic() - started, 5)
-        self.assertFalse(self.backend.fetch_on_read)
+        self.assertTrue(asking.is_alive(), "the refresh waits for the network, the read does not")
+        self.assertTrue(store_loan.refresh_state(self.root)["refreshing"])
+        self.release.set()
+        asking.join(10)
+        self.assertFalse(asking.is_alive())
+        self.assertIsNotNone(store_loan.refresh_state(self.root)["refreshedAt"])
+
+    def test_who_asks_while_one_runs_waits_for_that_one(self):
+        asking = [threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True) for _ in range(3)]
+        for thread in asking:
+            thread.start()
+        self.assertTrue(self.fetched.wait(5))
+        time.sleep(0.2)
+        self.release.set()
+        for thread in asking:
+            thread.join(10)
+        self.assertEqual([1], self.laps)
+
+
+class DerivedOnce(GitStoreFixture):
+    """A change of one spec derives that spec alone, whatever the store holds beside it."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = find_repo_root(self.clone("a"))
+        self.backend = git_mod.GitBackend(self.root)
+        for n in range(4):
+            self.backend.create_spec("plans", SPEC.format(title=f"S{n}"))
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        counted = mock.patch("quenching.specs.backends.git.derive_info", side_effect=git_mod.derive_info)
+        self.derived = counted.start()
+        self.addCleanup(counted.stop)
+
+    def full(self):
+        self.derived.reset_mock()
+        code, payload = store_loan.verb(self.root, ["list", "--full"])
+        self.assertEqual(0, code, payload)
+        return [s["title"] for s in payload["specs"]]
+
+    def test_only_the_changed_document_is_derived_again(self):
+        self.assertEqual(["S0", "S1", "S2", "S3"], self.full())
+        self.assertEqual(4, self.derived.call_count)
+        info, _ = self.backend.read_spec(2)
+        self.backend.write_spec(info, info["text"].replace("title: S1", "title: Moved"))
+        self.assertEqual(["S0", "Moved", "S2", "S3"], self.full())
+        self.assertEqual(1, self.derived.call_count)
+
+    def test_a_reader_that_edits_its_answer_changes_nobody_elses(self):
+        self.backend.keep_derived = True
+        self.addCleanup(setattr, self.backend, "keep_derived", False)
+        first = self.backend.read_specs(["1"])["1"]
+        first["frontmatter"]["title"], first["stage"] = "edited", "edited"
+        again = self.backend.read_specs(["1"])["1"]
+        self.assertEqual("S0", again["frontmatter"]["title"])
+        self.assertNotEqual("edited", again["stage"])
+
+    def test_a_write_and_the_cli_derive_every_document_they_read(self):
+        self.full()
+        self.derived.reset_mock()
+        self.backend.read_specs(["1", "2"])
+        self.assertEqual(2, self.derived.call_count)
+
+    def test_the_pending_writes_are_replayed_once_per_change(self):
+        self.backend.create_spec("plans", SPEC.format(title="Pending"), push=False)
+        with mock.patch.object(self.backend, "_replay", side_effect=self.backend._replay) as replay:
+            for _ in range(3):
+                self.backend._tip_memo = None
+                self.assertEqual(5, len(self.backend.list_specs()))
+            self.assertEqual(1, replay.call_count)
+            info, _ = self.backend.read_spec(5)
+            self.backend.write_spec(info, info["text"].replace("title: Pending", "title: Again"))
+            self.assertIn("title: Again", self.backend.read_spec(5)[0]["text"])
 
 
 class KeptReservations(unittest.TestCase):

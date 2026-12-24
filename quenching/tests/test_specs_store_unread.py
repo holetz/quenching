@@ -9,7 +9,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import unittest
 from unittest import mock
@@ -22,7 +21,7 @@ except ModuleNotFoundError:
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.specs import backends as backends_mod
-from quenching.specs import roles, store_loan
+from quenching.specs import claims, roles, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
@@ -312,16 +311,9 @@ class NeverRead(GitStoreFixture):
     def test_a_running_portal_does_not_take_a_new_clone_for_a_store_with_no_policy(self):
         path, clone = self.held_clone()
         backend, _ = store_loan.open_store(path)
-        fetched, real = threading.Event(), GitBackend.refresh_remote
-
-        def refresh(held):
-            real(held)
-            fetched.set()
-        with mock.patch.object(GitBackend, "refresh_remote", refresh):
-            stop = store_loan.keep_fresh(path, backend, every=3600)
-            self.addCleanup(stop.set)
-            self.assertTrue(fetched.wait(30))
-            time.sleep(0.5)                                 # both first fetches are done
+        store_loan.hold(path, backend)
+        self.addCleanup(claims.release, path)
+        store_loan.refresh(path)
         clone()
         code, payload = store_loan.verb(path, ["new", "x"])
         self.assert_held((code, payload), "sp-role-forbidden")

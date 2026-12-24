@@ -42,12 +42,17 @@ exit 2) when nothing is lent. A new cross-pillar capability takes the same route
 No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
 `serve_in_background`; the CLI and the MCP server keep asking inline.
 
-- **Fetch.** A daemon thread fetches the store branch and the reservations every 30 s (`keep_fresh`);
-  the git backend's `fetch_on_read` is off and `claims.keep` answers the snapshot held, however old.
-  The new snapshot is taken first and only then replaces the old one, a failed fetch keeps what is
-  held, and a claim write of this process still invalidates at once. The first page reads the last
-  local mirror; only a clone with no local copy of the store fetches before serving. A page may be
-  30 s behind, and a write still carries its version check (409).
+- **Fetch.** Only a person brings the store up to date: "Atualizar", at the foot of the navigation, posts
+  `/api/refresh`, which fetches the store branch, the reservations and the foreign stores in use
+  (`store_loan.refresh`) and waits for them; the page reads its screen again when it answers. No timer, in the
+  server or in the page, fetches or reads anything. One refresh runs at a time and who asks meanwhile waits
+  for that one; it holds no lock a read needs, so navigation goes on over what is held. The server runs one
+  refresh by itself, when it starts, and a page that opened before its end waits for it and reads again. The
+  git backend's `fetch_on_read` is off and `claims.keep` answers the snapshot held, however old. The new
+  snapshot is taken first and only then replaces the old one, a failed fetch keeps what is held and the
+  button says why, and a claim write of this process still invalidates at once. The first page reads the last
+  local mirror; only a clone with no local copy of the store fetches before serving. A page is as old as
+  "Atualizado há …" says, and a write still carries its version check (409).
 - **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
@@ -58,23 +63,34 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
   answer is also kept per reader, below). A
   backend without `index_signature` is never cached, and no write ever comes from memory.
+- **Derived once.** A change of the store drops every kept answer, so the next read runs its verbs again, but
+  not the parse of the store: while a read verb runs, the git backend keeps the derivation of each document by
+  its blob (`keep_derived`) and derives only the ones whose blob changed. A write and the CLI derive every
+  document they judge. The replay of the clone's pending writes is kept for the pair of commits it came from,
+  and the parser of `cq specs` is built once per process.
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
-  foreign store the read opened, and no request fetches such a store after its first read. A mirror
-  is renewed every 30 s only while some answer needed it in the last 90 s (three of the page's 30 s
-  polls), each repository on its own thread; with no such request nothing is fetched. Any open,
-  visible page counts as use, whatever its screen: it polls `/api/shell`, whose Portfólio summary
-  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. With a
-  remote that answers in a few seconds, a push shows at the second page poll (60 s) at the latest,
-  and at the first only when a renewal ran between the push and that poll: 120 fetches an hour leave
-  no room to renew ahead of it. The first request after an idle time answers what
-  the mirror holds, **unmarked**, and starts the renewal. One still running after 25 s over a mirror
-  older than 60 s answers `unreadable`, as does one that failed, never `missing`. A repository no
-  epic names any more ages out the same way.
-- **`QUENCHING_SPECS_NO_FETCH`** stops the portal's renewal of its own store and of the foreign
-  mirrors. It does not cover the reservations, which are still fetched every 30 s.
+  foreign store the read opened, and no request fetches such a store after its first read. A refresh renews
+  the mirrors an answer needed since the previous one, each repository on its own thread, and waits at most
+  25 s for them. A renewal still running after that over a mirror older than 60 s answers `unreadable`, as
+  does one that failed, never `missing`. A repository no epic names any more is not renewed.
+- **`QUENCHING_SPECS_NO_FETCH`** stops the refresh of the portal's own store and of the foreign
+  mirrors. It does not cover the reservations, which a refresh still fetches.
+
+## The first paint and the way back
+
+- `GET /api/frame` answers what `/api/shell` answers with nothing counted (no summary, inbox or events): it
+  runs no verb and takes no lock, so the navigation is drawn while the store is read for the first time.
+- After printing its URL the server derives the whole store on a thread (`store_loan.warm`), ahead of the first page.
+- A screen already seen opens with the data the page holds and is checked by a conditional GET: a 304 changes
+  nothing on screen, and a refusal or a server that does not answer replaces the data and is said. Two
+  readers of one path share the request in progress; a write starts a new one.
+- While a write is being sent the shell asks `GET /api/send`, the state of the sending alone, each second.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
-provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s.
+provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s. On a copy of
+this repository's store (1,950 specs, 320 open, 10 epics, 311 writes pending) right after a change:
+`/api/shell` 0.8 s, board 0.6 s and one spec 0.3 s, against 11.0 s, 7.4 s and 6.6 s before the derivation
+and the replay were kept; a screen already seen is drawn in under 0.1 s, a board of 310 cards included.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
@@ -97,7 +113,7 @@ other clones without `cq specs push`.
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
   so it survives a restart; the reason of the last failure lives in the process.
 - **The portal's git asks nobody** (`common.git.unattended`): every request (`Portal.handle`), the background push
-  and the background fetches run with no
+  and every refresh run with no
   terminal prompt, no askpass, no interactive credential manager and ssh in batch mode over the person's own ssh
   command. A credential helper or an ssh agent that answers alone keeps working.
 - **What the banner says.** How many writes wait, "Enviando ao remoto…" once a push runs past `SLOW_AFTER` (5 s), and
@@ -185,7 +201,11 @@ verb that writes, on the document it writes, never on an earlier read.
 - `GET /` — the shell page, with the token; the `?nonce=` trade as below.
 - `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
 - `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
-- `GET /api/shell` — `project`, `root`, `sections`, `refresh_seconds`, `read_only`, every panel's
+- `GET /api/frame` — the same shell with nothing counted (§The first paint and the way back).
+- `POST /api/refresh` — brings the store up to date and waits; no write, so `--read-only` and the role policy do not
+  refuse it, and the token, `Origin` and `application/json` do. `storeRead` in the answer says the remote did not answer.
+- `GET /api/send` — `unsent` alone; `POST /api/send` tries the sending again.
+- `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
   declaration with its `summary`, `inbox`, the items of every available panel, `today`, the 7 newest
   events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
@@ -197,8 +217,7 @@ verb that writes, on the document it writes, never on an earlier read.
   check and keeps every other gate.
 
 `/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
-`If-None-Match` with a bodyless 304; the shell polls `/api/shell` every `refresh_seconds` (30) and
-the kit reuses the held data on a 304. An unknown panel, read, write or route is a 404
+`If-None-Match` with a bodyless 304, on which the kit reuses the held data. An unknown panel, read, write or route is a 404
 (`sp-portal-not-found`); a root that vanished is a 410 (`sp-portal-root-missing`).
 
 **Gates.** The codes of §Security guarantees: loopback
@@ -474,7 +493,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
 | Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme |
-| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store and the age of the last read at the foot |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
 | State | a word or a number always comes with the color |

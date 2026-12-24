@@ -120,10 +120,12 @@ class Sending(SendCase):
         with mock.patch.object(GitBackend, "push", held):
             self.say("waiting")
             self.assertTrue(self.shell()["unsent"]["sending"])
+            self.assertTrue(self.call("GET", "/api/send")[1]["unsent"]["sending"])
             self.assertEqual([], self.remote_texts())
             gate.set()
             self.settle(["waiting"])
         self.assertEqual(["waiting"], self.remote_texts())
+        self.assertEqual((200, {"unsent": None}), self.call("GET", "/api/send"))
 
     def test_a_write_made_while_a_push_runs_reaches_the_remote_too(self):
         reached, gate, real = threading.Event(), threading.Event(), GitBackend._push
