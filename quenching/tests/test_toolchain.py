@@ -345,6 +345,13 @@ class SlotsPackaged(unittest.TestCase):
             "pyproject.toml": self.PYPROJECT
             + "[tool.hatch.build.targets.sdist]\nonly-include = ['src']\n"}))
 
+    def test_a_wrong_value_type_reads_as_absent(self):
+        for value in ("exclude = 5", "include = 5", "exclude = [['a']]"):
+            with self.subTest(value=value):
+                self.assertEqual(["pyproject.toml"], self._paths({
+                    "pyproject.toml": self.PYPROJECT
+                    + f"[tool.hatch.build.targets.sdist]\n{value}\n"}))
+
     def test_slots_outside_the_checkout_are_not_looked_at(self):
         self.assertEqual([], self._paths({"Dockerfile": ""}, config=None))
 

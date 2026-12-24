@@ -205,6 +205,11 @@ def _table(data: object, *keys: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _strings(value: object) -> list[str]:
+    """The string items of a TOML list; any other shape reads as absent."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def _sdist_carries_slots(root: Path) -> bool:
     """Whether the root's hatch sdist has nothing keeping `.worktrees/` out."""
     project, error = _read_toml(root / "pyproject.toml")
@@ -217,11 +222,11 @@ def _sdist_carries_slots(root: Path) -> bool:
     options = {**build, **_table(build, "targets", "sdist")}
     if options.get("only-include") or options.get("packages"):
         return False
-    include = options.get("include")
-    if include and all(str(item).startswith("/") and not str(item).startswith("/.worktrees")
+    include = _strings(options.get("include"))
+    if include and all(item.startswith("/") and not item.startswith("/.worktrees")
                        for item in include):
         return False
-    return not _SDIST_RULES & set(options.get("exclude") or ())
+    return not _SDIST_RULES & set(_strings(options.get("exclude")))
 
 
 def _context_carries_slots(root: Path) -> str | None:
