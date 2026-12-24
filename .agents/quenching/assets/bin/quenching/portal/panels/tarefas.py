@@ -81,6 +81,8 @@ def _wait(item: Mapping[str, Any]) -> dict:
         target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = "pronta e sem aprovação"
+    elif item.get("openBlock"):
+        reason = f"bloqueada: {item['openBlock']}"
     elif item.get("malformed"):
         line = item["malformed"]
         reason = f"linha {line['line']} não é lida como tarefa: {line['text']}"
@@ -360,7 +362,7 @@ class Tarefas(Panel):
 
     def _open(self, ctx: PortalContext) -> list[dict]:
         """Every open spec: the full list's row, with the ranking's rank and priority. A spec with a
-        blocked task (`- [!]`) or a task line the grammar does not read (`malformedTasks`, spec 2563)
+        blocked task (`- [!]`), an open block or a task line the grammar does not read (`malformedTasks`, spec 2563)
         stands in the `blocked` column, as the verbs derive no such stage."""
         ranks = {str(r["id"]): r for r in self._ranked(ctx)}
         rows = []
@@ -369,7 +371,8 @@ class Tarefas(Panel):
                 continue
             ranked = ranks.get(str(row["id"]), {})
             malformed = _malformed(row.get("malformedTasks"))
-            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed)
+            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed) \
+                or bool(row.get("openBlock"))
             derived = row.get("stage") or ranked.get("stage")
             stage = "blocked" if stuck else derived
             records = marked(row.get("records"))
@@ -612,6 +615,7 @@ class Tarefas(Panel):
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
             "waits_for": [str(s["name"]) for s in spec.get("waitsFor") or ()],
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
+            **({"block_reason": spec["openBlock"]["reason"]} if spec.get("openBlock") else {}),
         }
 
     def _done_card(self, row: Mapping[str, Any], at: str, epics: Mapping[str, dict],
@@ -795,6 +799,7 @@ class Tarefas(Panel):
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
+            m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
         nodes = self._schedule_nodes(ctx)
@@ -884,7 +889,8 @@ class Tarefas(Panel):
                 inside.append(story({
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
                     "stage": item.get("stage"), "done": done, "tasks": None,
-                    "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))),
+                    "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))
+                                             or bool(row.get("openBlock"))),
                     "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]

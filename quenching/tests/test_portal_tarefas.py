@@ -142,6 +142,27 @@ class Levels(StoreCase):
         self.assertEqual(set(self.cards(self.board(epic=epic))), {only_epic, feature, kept})
 
 
+class OpenBlock(StoreCase):
+    def test_an_open_block_puts_the_card_in_blocked_and_the_epic_agrees(self):
+        info = self.backend.read_spec(self.beta)[0]
+        self.backend.write_spec(info, info["text"]
+                                .replace("date: 2026-01-01", "date: 2026-01-01\napproved: {date: 2026-01-01, by: human}")
+                                .replace("Discoveries text.", "- blocked: a person decides"))
+        data = self.board()
+        card = self.cards(data)[self.beta]
+        self.assertEqual(("blocked", True, "a person decides"),
+                         (card["stage"], card["blocked"], card["block_reason"]))
+        column = next(c for c in data["columns"] if c["stage"] == "blocked")
+        self.assertIn(self.beta, [c["id"] for c in column["cards"]])
+        self.assertNotIn("block_reason", self.cards(data)[self.alfa])
+        view = self.panel.epic(self.ctx, {"id": self.epic})
+        (member,) = [m for m in [*view["loose_stories"], *view["members"]] if m["spec"] == self.beta][:1]
+        self.assertEqual(("blocked", True, "blocked"),
+                         (member["status"], member["blocked"], member["lane"]), member)
+        (wait,) = [w for w in view["waiting"] if w["spec"] == self.beta]
+        self.assertIn("a person decides", wait["reason"])
+
+
 class Contract(StoreCase):
     def test_the_panel_keeps_the_contract_and_is_mounted_in_trabalho(self):
         self.assertIsNone(pm.check(self.panel))
