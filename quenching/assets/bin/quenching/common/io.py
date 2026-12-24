@@ -62,8 +62,16 @@ def write_text(path: str, text: str) -> None:
 
     The temp file is created in the SAME directory, so the rename never crosses a filesystem.
     `mkstemp` gives each writer its own name even where no lock covers them (a workspace still in
-    the code tree has no worktree and takes no lock)."""
+    the code tree has no worktree and takes no lock).
+
+    A file that exists keeps its mode bits. A new one keeps `mkstemp`'s 0600, which the caches,
+    handoffs and dumps of private content rely on."""
     p = pathlib.Path(path)
+    try:
+        # Windows has only a read-only bit, and a read-only temp file could not be cleaned up
+        mode = None if os.name == "nt" else stat.S_IMODE(os.stat(p).st_mode)
+    except OSError:
+        mode = None
     fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.tmp-", dir=str(p.parent))
     owned_fd: int | None = fd
     try:
@@ -74,6 +82,11 @@ def write_text(path: str, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        if mode is not None:
+            try:
+                os.chmod(tmp_name, mode)
+            except OSError:
+                pass      # a filesystem without modes: the content still lands
         os.replace(tmp_name, p)
     finally:
         if owned_fd is not None:

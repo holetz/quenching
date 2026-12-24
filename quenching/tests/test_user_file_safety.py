@@ -5,12 +5,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import stat
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401
+from quenching.common.io import write_text
 from quenching.config import main as config_main
 from quenching.portal.settings_data import write_payload
 
@@ -55,6 +59,30 @@ class PathNotAnObject(Sandbox):
                          (status, body["code"], body["node"]))
         self.assertNotIn("private words", json.dumps(body))
         self.assertEqual(before, self.path.read_text(encoding="utf-8"))
+
+
+@unittest.skipIf(os.name == "nt", "POSIX mode bits")
+class FileMode(Sandbox):
+    def mode(self):
+        return stat.S_IMODE(self.path.stat().st_mode)
+
+    def test_an_existing_file_keeps_its_mode(self):
+        for mode in (0o644, 0o640, 0o600):
+            self.path.write_text("{}", encoding="utf-8")
+            self.path.chmod(mode)
+            write_text(str(self.path), "new")
+            self.assertEqual((mode, "new"), (self.mode(), self.path.read_text(encoding="utf-8")))
+
+    def test_a_new_file_stays_private(self):
+        write_text(str(self.path), "new")
+        self.assertEqual(0o600, self.mode())
+
+    def test_a_chmod_that_fails_does_not_lose_the_write(self):
+        self.path.write_text("{}", encoding="utf-8")
+        with mock.patch("os.chmod", side_effect=PermissionError):
+            write_text(str(self.path), "new")
+        self.assertEqual("new", self.path.read_text(encoding="utf-8"))
+        self.assertEqual([self.path], list(self.path.parent.iterdir()))
 
 
 if __name__ == "__main__":
