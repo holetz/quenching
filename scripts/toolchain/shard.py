@@ -54,8 +54,9 @@ def stored() -> dict:
 
 
 def weight(name: str, root: pathlib.Path, table: dict) -> float:
-    if name in table["files"]:
-        return table["files"][name]
+    stem = pathlib.PurePath(name).stem
+    if stem in table["files"]:
+        return table["files"][stem]
     try:
         count = len(TEST_DEF.findall((root / name).read_text(encoding="utf-8")))
     except OSError:

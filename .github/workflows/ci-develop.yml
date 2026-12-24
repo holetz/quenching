@@ -80,7 +80,16 @@ jobs:
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
           QUENCHING_GATE_PART: ${{ matrix.part }}/2
           QUENCHING_GATE_PART_MANIFEST: ${{ runner.temp }}/part.json
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
+      - name: Measure the seconds per file (temporary)
+        env:
+          JUNIT: ${{ runner.temp }}/junit.xml
+        run: |
+          python3 -c 'import collections,os,xml.etree.ElementTree as E
+          s=collections.Counter()
+          for c in E.parse(os.environ["JUNIT"]).iter("testcase"): s[c.get("classname").split(".")[2]]+=float(c.get("time") or 0)
+          for n,v in sorted(s.items()): print("WEIGHT",n,round(v,2))'
       - name: Publish what this part ran
         id: manifest
         env:

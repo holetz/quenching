@@ -47,7 +47,7 @@ class TheSplitOfTheSuite(unittest.TestCase):
         self.assertLess(abs(loads[0] - loads[1]), 0.02 * sum(loads))
 
     def test_a_stored_duration_replaces_the_count_of_a_slow_file(self):
-        table = {"files": {"a.py": 90.0}, "per_test": 2.0, "part_one": 0}
+        table = {"files": {"a": 90.0}, "per_test": 2.0, "part_one": 0}
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "b.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
