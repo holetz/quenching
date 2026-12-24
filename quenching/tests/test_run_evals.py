@@ -872,6 +872,19 @@ class Repetition(unittest.TestCase):
         self.assertTrue(got["deltaVsBaseline"]["inconclusive"]["passRate"])
 
 
+class Deltas(unittest.TestCase):
+    def test_a_delta_equal_to_the_noise_is_inconclusive_whatever_rounding_does(self):
+        def run_of(passed):
+            results = ["pass"] * passed + ["fail"] * (3 - passed)
+            return {"tokens": None, "durationMs": 0, "assertions": [{"result": r} for r in results]}
+
+        entries = [{"case": "c", "round": n, "arms": {"with": run_of(w), "without": run_of(o)}}
+                   for n, (w, o) in enumerate(((0, 1), (1, 2), (1, 2)), 1)]
+        delta = runner.measure(entries, ["with", "without"], True)["delta"]
+        self.assertTrue(delta["inconclusive"]["passRate"])
+        self.assertEqual((delta["passRate"], delta["noise"]["passRate"]), (-0.3333, 0.3333))
+
+
 class Containment(unittest.TestCase):
     def test_the_snapshot_never_runs_the_workspace_fsmonitor(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -33,6 +33,7 @@ after every arm, so an interrupted run keeps what it measured (`complete: false`
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -714,17 +715,26 @@ def ratio(part: int, whole: int) -> float | None:
     return round(part / whole, 4) if whole else None
 
 
-def spread(rates: list[float]) -> tuple[float | None, float | None, float | None]:
+def exact(part: int, whole: int) -> Fraction | None:
+    return Fraction(part, whole) if whole else None
+
+
+def rounded(values: dict) -> dict:
+    """Exact rates as they are written; everything is compared before this."""
+    return {k: round(float(v), 4) if isinstance(v, Fraction) else v for k, v in values.items()}
+
+
+def spread(rates: list[Fraction]) -> tuple[Fraction | None, Fraction | None, Fraction | None]:
     """The lowest, the highest and the noise (their distance) of the per-round rates; one round measures no noise."""
     if not rates:
         return None, None, None
     low, high = min(rates), max(rates)
-    return round(low, 4), round(high, 4), round(high - low, 4) if len(rates) > 1 else None
+    return low, high, high - low if len(rates) > 1 else None
 
 
 def aggregate(cases: list[dict], arm: str) -> dict:
     """One arm over graded entries, one per case and round. A run with an `error` did not execute: it is
-    counted in `errors` and stays out of every rate."""
+    counted in `errors` and stays out of every rate. Rates are exact fractions."""
     runs = [(c, c["arms"][arm]) for c in cases if arm in c["arms"]]
     valid = [(c, g) for c, g in runs if "error" not in g]
     rounds: dict[int, list[int]] = {}
@@ -736,11 +746,11 @@ def aggregate(cases: list[dict], arm: str) -> dict:
         counts[2] += bool(results) and results.count("pass") == len(results)
         counts[3] += 1
     passed, assertions, approved, _ = (sum(c[i] for c in rounds.values()) for i in range(4))
-    low, high, noise = spread([c[0] / c[1] for c in rounds.values() if c[1]])
+    low, high, noise = spread([Fraction(c[0], c[1]) for c in rounds.values() if c[1]])
     tokens = [g["tokens"] for _, g in runs if g["tokens"] is not None]
-    return {"passRate": ratio(passed, assertions), "min": low, "max": high, "noise": noise,
-            "caseApprovalRate": ratio(approved, len(valid)),
-            "caseApprovalNoise": spread([c[2] / c[3] for c in rounds.values()])[2],
+    return {"passRate": exact(passed, assertions), "min": low, "max": high, "noise": noise,
+            "caseApprovalRate": exact(approved, len(valid)),
+            "caseApprovalNoise": spread([Fraction(c[2], c[3]) for c in rounds.values()])[2],
             "cases": len({(c.get("suite"), c["case"]) for c, _ in runs}),
             "runs": len(runs), "validRuns": len(valid), "errors": len(runs) - len(valid),
             "passed": passed, "assertions": assertions,
@@ -752,7 +762,7 @@ def aggregate(cases: list[dict], arm: str) -> dict:
 def compare(one: dict, other: dict, complete: bool) -> dict:
     """The delta between two arms. A rate's delta is inconclusive unless it exceeds the larger of the two
     arms' noise, and always when the noise was not measured or the run did not finish."""
-    delta = {k: (round(one[k] - other[k], 4) if None not in (one[k], other[k]) else None)
+    delta = {k: (one[k] - other[k] if None not in (one[k], other[k]) else None)
              for k in ("passRate", "caseApprovalRate", "tokens", "durationMs")}
     delta["noise"], delta["inconclusive"] = {}, {}
     for rate, key in (("passRate", "noise"), ("caseApprovalRate", "caseApprovalNoise")):
@@ -760,15 +770,16 @@ def compare(one: dict, other: dict, complete: bool) -> dict:
         delta["noise"][rate] = noise
         delta["inconclusive"][rate] = (not complete or noise is None or delta[rate] is None
                                        or abs(delta[rate]) <= noise)
-    return delta
+    return {**rounded(delta), "noise": rounded(delta["noise"])}
 
 
 def measure(cases: list[dict], arms: list[str], complete: bool) -> dict:
     """Every arm over these entries, and the deltas of `with` against the others."""
-    result = {arm: aggregate(cases, arm) for arm in arms}
+    measured = {arm: aggregate(cases, arm) for arm in arms}
+    result = {arm: rounded(values) for arm, values in measured.items()}
     for other, key in (("without", "delta"), ("baseline", "deltaVsBaseline")):
         if "with" in arms and other in arms:
-            result[key] = compare(result["with"], result[other], complete)
+            result[key] = compare(measured["with"], measured[other], complete)
     return result
 
 
