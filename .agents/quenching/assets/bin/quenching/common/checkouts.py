@@ -56,16 +56,6 @@ def _common_dir(root: str) -> str | None:
     return os.path.realpath(value if os.path.isabs(value) else os.path.join(gitdir, value))
 
 
-def _is_bare(path: str) -> bool:
-    return (os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
-            and os.path.isdir(os.path.join(path, "refs")))
-
-
-def is_repository_top(path: str) -> bool:
-    """Whether a git repository starts at `path`: a checkout, or a git directory itself."""
-    return os.path.lexists(os.path.join(path, ".git")) or _is_bare(path)
-
-
 def belongs_to(top: str, outer: str) -> bool:
     """Whether the repository starting at `top` is part of the one holding `outer`: one of its
     linked worktrees, a submodule, or its own git directory. Git keeps the first two inside the

@@ -10,7 +10,6 @@ import json
 import os
 from typing import Protocol
 
-from quenching.common.checkouts import _checkout_root, belongs_to, is_repository_top
 from quenching.common.git import _git, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
@@ -197,6 +196,13 @@ def repository_document(root: str) -> tuple[dict | None, dict, dict | None]:
 _MEMBERS: set[tuple[str, str]] = set()
 
 
+def _is_repository_top(path: str) -> bool:
+    """Whether a git repository starts at `path`: a checkout, or a git directory itself."""
+    return os.path.lexists(os.path.join(path, ".git")) or (
+        os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
+        and os.path.isdir(os.path.join(path, "refs")))
+
+
 def _config_home(start: str) -> tuple[str | None, str | None, str | None]:
     """`(home, top, outer)` walking up from `start`: the directory whose configuration governs it,
     the top of the first repository on the way, and the directory of a configuration found above
@@ -206,11 +212,12 @@ def _config_home(start: str) -> tuple[str | None, str | None, str | None]:
         if any(os.path.isfile(os.path.join(current, name)) for name in CONFIG_FILES):
             if top is None or (top, current) in _MEMBERS:
                 return current, top, None
+            from quenching.common.checkouts import belongs_to   # only a crossed top pays for it
             if belongs_to(top, current):
                 _MEMBERS.add((top, current))
                 return current, top, None
             return None, top, current
-        if top is None and is_repository_top(current):
+        if top is None and _is_repository_top(current):
             top = current
         parent = os.path.dirname(current)
         if parent == current:
@@ -222,8 +229,11 @@ def enclosing_repository(root: str) -> tuple[str, str] | None:
     """`(repository, enclosing)` when the repository holding `root` declares no configuration and
     sits inside another one that does; None otherwise."""
     _, top, outer = _config_home(root)
-    holder = _checkout_root(outer) if outer else None
-    return (top, holder) if top and holder else None
+    if not top or not outer:
+        return None
+    from quenching.common.checkouts import _checkout_root
+    holder = _checkout_root(outer)
+    return (top, holder) if holder else None
 
 
 def find_repo_root(specs_root: str) -> str:
