@@ -17,7 +17,8 @@ from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.commands.epic import open_rows, pr_states
 from quenching.specs.members import read_members
-from quenching.specs.parse.epics import is_declared_epic, parse_items
+from quenching.specs.parse.epics import (is_declared_epic, open_block, parse_items,
+                                         unblock_command)
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_key
 from quenching.specs.parse.records import (record_of, sweep_owed, terminal, unreadable_evidence,
                                            unreadable_reason)
@@ -534,6 +535,14 @@ def cmd_promote(args, root: str, out: Emitter) -> int:
                      if outcome == "done" else None)
         if malformed:
             return out.emit_err(args.json, malformed)
+        # Only the answer closes an open block, so `--force` does not reach it either.
+        if outcome == "done" and (why := open_block(info)) is not None:
+            message = (f"cannot archive '{info['id']}' as done with an open block — {why}; once "
+                       f"answered: `{unblock_command(info['id'])}` (`--force` does not waive it), "
+                       "or --outcome abandoned")
+            out.emit(args.json, {"ok": False, "code": "sp-open-block", "id": info["id"],
+                                 "reason": why, "message": message}, f"refused: {message}")
+            return 2
         # An abandoned spec is EXPECTED to have open tasks — refusing there would make
         # every abandonment a forced promote. Only `done` has to be true.
         # `task --descope` deliberately closes its box as `[x] … — descoped: …` and writes

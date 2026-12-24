@@ -28,7 +28,7 @@ from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
 from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
-from quenching.specs.steps import said
+from quenching.specs.steps import reach, said
 
 
 def _descend(index: ScopeIndex, root: str) -> list[str]:
@@ -57,6 +57,21 @@ def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
     their `dependsOn` still holds what they list."""
     return {c for c in index.members
             if c not in within and index.passes(c) and within.intersection(_descend(index, c))}
+
+
+def block_holders(index: ScopeIndex) -> dict[str, str]:
+    """`{spec: the composite whose open block holds it}`: every composite of the store that lists
+    it, at any depth, by the walk a human step takes. No scope narrows it."""
+    def read(ids: list[str]) -> dict:
+        return {i: index.infos[i] for i in ids if i in index.infos}
+
+    found: dict[str, str] = {}
+    for holder in sorted(index.members):
+        if open_block(index.infos[holder]) is not None:
+            for key in reach([holder], read) - {holder}:
+                if not index.moved(holder, key):
+                    found.setdefault(key, holder)
+    return found
 
 
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
@@ -106,9 +121,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         return [m for m in _descend(index, dep)
                 if m not in index.members and state(m) != "done"]
 
-    # A composite's open block holds what it lists, as a step linked to it does.
-    asked = {k: h for k in stories for h in sorted(above.get(k, ()))
-             if open_block(index.infos[h]) is not None and not index.moved(h, k)}
+    # A composite's open block holds what it reaches, as a step linked to it does.
+    asked = block_holders(index)
     left: dict[str, tuple[str, list[str]]] = {}
     candidates = []
     for k in stories:

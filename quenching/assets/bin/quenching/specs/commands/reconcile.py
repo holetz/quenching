@@ -25,6 +25,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
+from quenching.specs.parse.epics import open_block, unblock_command
 from quenching.specs.parse.records import (record_of, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.sections import section_state
@@ -222,10 +223,14 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
         row = {"id": info["id"], "title": fm.get("title") or "",
                "work": fm["branch"]["work"], "reason": reason,
                "action": "would-archive", "why": ""}
-        if section_state(info["sections"], "Outcome") != "filled":
-            row.update(action="needs-human",
-                       why=_why("merged but ## Outcome is not written",
-                                promote.tasks_exit(info, backend, root)))
+        blocked = open_block(info)
+        unwritten = section_state(info["sections"], "Outcome") != "filled"
+        if blocked is not None or unwritten:
+            row.update(action="needs-human", why=_why(
+                f"merged but blocked: {blocked} — once answered: `{unblock_command(info['id'])}`"
+                if blocked is not None else "",
+                "merged but ## Outcome is not written" if unwritten else "",
+                promote.tasks_exit(info, backend, root)))
         elif args.write:
             close_args = argparse.Namespace(json=True, spec=info["id"], to="archive",
                                             outcome="done", force=False, dry_run=False,

@@ -46,7 +46,7 @@ class Rule(unittest.TestCase):
         self.assertIsNone(self.open_block(info("- blocked: a", "archive")))
 
 
-class Verbs(steps_test.VerbFixture):
+class Fixture(steps_test.VerbFixture):
     def setUp(self):
         super().setUp()
         self.epic, self.story = self.spec("epico"), self.spec("historia")
@@ -62,6 +62,7 @@ class Verbs(steps_test.VerbFixture):
     def run_set(self) -> dict:
         return self.fresh("next", "--epic", self.epic, "--autonomous")[1]
 
+class Verbs(Fixture):
     def test_it_waits_for_a_person_and_leaves_the_run_until_answered(self):
         self.block()
         (item,) = self.waiting()
@@ -150,6 +151,78 @@ class Verbs(steps_test.VerbFixture):
         self.assertIn(f"discover {self.epic}", row["why"])
         self.assertEqual(0, self.cli("discover", self.epic, "unblocked: go")[0])
         self.assertEqual([self.story], [str(i) for i in self.run_set()["order"]])
+
+def archivable(case, ident: str):
+    """The sections the archive's gate asks of a spec made by `new`."""
+    for heading, body in (("Problem", "x"), ("Outcome", "Delivered.")):
+        with mock.patch("sys.stdin", io.StringIO(body)):
+            case.assertEqual(0, case.cli("section", ident, heading, "--write")[0])
+
+
+class Composites(Fixture):
+    """A composite's open block holds what it reaches, in the run's scope or not (spec 2927)."""
+
+    def setUp(self):
+        super().setUp()
+        self.feature, self.a, self.b, self.other = (self.spec(n) for n in ("feature", "um", "dois", "outra"))
+        for holder, member in ((self.epic, self.feature), (self.feature, self.a), (self.feature, self.b),
+                               (self.other, self.b)):
+            self.assertEqual(0, self.cli("link", "add", holder, member)[0])
+        self.assertEqual(0, self.cli("milestone-set", "m1", "--name", "Marco")[0])
+        for ident in (self.a, self.b):
+            self.assertEqual(0, self.cli("milestone", ident, "m1")[0])
+
+    def left(self, *argv) -> dict:
+        got = self.fresh("next", *argv, "--autonomous")[1]
+        return {str(r["spec"]): r.get("why", "") for r in got["leftOut"] if r["reason"] == "blocked"}
+
+    def hold(self, ident: str):
+        self.assertEqual(0, self.cli("discover", ident, f"blocked: {WHY}")[0])
+
+    def test_the_run_of_a_milestone_holds_the_stories_of_a_blocked_composite_outside_it(self):
+        for holder in (self.feature, self.epic):
+            self.hold(holder)
+            held = self.left("--milestone", "m1")
+            self.assertEqual({self.a, self.b}, set(held), held)
+            self.assertIn(f"discover {holder}", held[self.a])
+            self.assertEqual(0, self.cli("discover", holder, "unblocked: go")[0])
+        self.assertEqual({}, self.left("--milestone", "m1"))
+
+    def test_one_blocked_composite_of_two_holds_the_story_in_either_run(self):
+        self.hold(self.feature)
+        self.assertEqual({self.b}, set(self.left("--epic", self.other)))
+
+    def test_a_block_above_a_plain_composite_holds_its_members(self):
+        self.hold(self.epic)
+        self.assertEqual({self.a, self.b}, set(self.left("--epic", self.feature)))
+
+    def test_an_abandoned_composite_holds_nothing(self):
+        self.hold(self.feature)
+        archivable(self, self.feature)
+        self.assertEqual(0, self.cli("promote", self.feature, "--outcome", "abandoned")[0])
+        self.assertEqual({}, self.left("--milestone", "m1"))
+
+
+class Archiving(Fixture):
+    """An open block is not archived away as done (spec 2927)."""
+
+    def setUp(self):
+        super().setUp()
+        archivable(self, self.story)
+        self.block()
+
+    def test_done_is_refused_even_forced_and_status_says_so(self):
+        gates = self.fresh("status", "--spec", self.story)[1]["promote"]
+        self.assertEqual((False, WHY), (gates["ok"], gates.get("openBlock")), gates)
+        for extra in ((), ("--force",), ("--dry-run",)):
+            code, said = self.fresh("promote", self.story, "--outcome", "done", *extra)
+            self.assertEqual((2, "sp-open-block"), (code, said["code"]), said)
+            self.assertIn(f"discover {self.story}", said["message"])
+        self.assertEqual(0, self.cli("discover", self.story, "unblocked: go")[0])
+        self.assertEqual(0, self.fresh("promote", self.story, "--outcome", "done")[0])
+
+    def test_abandoning_stays_free(self):
+        self.assertEqual(0, self.fresh("promote", self.story, "--outcome", "abandoned")[0])
 
 
 if __name__ == "__main__":
