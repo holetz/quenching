@@ -9,8 +9,8 @@ repository's store reads `— spec: <owner>/<repo>#<id>`, and its key keeps that
 repo lower-cased) so it never collides with a local id. The `### N.` headings above the items
 are its waves. The item's state is DERIVED from the member document: done when the member is
 archived with `outcome: done` (and, when its PR is known, merged: `unmerged` otherwise),
-blocked when one of its tasks is `[!]` or it holds an open block. The box written in the composite is never read as
-state, which is why `task` refuses a spec item.
+blocked when one of its tasks is `[!]` or it holds an open block. The box written in the composite
+is never read as state, which is why `task` refuses a spec item.
 
 Composition is a PROPERTY, not a type: any spec with at least one spec item is a composite,
 may nest, and may belong to several composites. `workItemType: epic` does not define it. The
