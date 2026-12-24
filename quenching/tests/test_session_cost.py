@@ -163,6 +163,27 @@ class CostTests(unittest.TestCase):
         self.assertIsNone(data["overBudget"])
         self.assertIn("role budget", data["overBudgetReason"])
 
+    def test_a_workflow_agent_nested_under_the_session_is_read(self):
+        nested = pathlib.Path(self.tmp.name) / "flow" / "subagents" / "workflows" / "wf_1"
+        nested.mkdir(parents=True)
+        write(nested / "agent-n.jsonl", [rec("n1", "opus", 4)])
+        (nested / "agent-n.meta.json").write_text('{"agentType":"workflow-subagent"}')
+        write(nested / "journal.jsonl", [rec("j1", "opus", 4)])
+        code, out = run("--json", str(nested.parents[2]))
+        self.assertEqual(code, 0, out)
+        data = json.loads(out)
+        self.assertEqual([("workflow-subagent", 1)], [(g["agentType"], g["requests"]) for g in data["groups"]])
+        self.assertEqual(["n"], [a["agentId"] for a in data["agents"]])
+
+    def test_a_directory_above_the_sessions_is_not_one_session(self):
+        self.assertEqual(2, run("--json", self.tmp.name)[0])
+
+    def test_a_request_two_agents_carry_counts_once(self):
+        write(self.sub / "agent-d.jsonl", [rec("m3", "sonnet", 5, cr=7) | {"forkedFrom": {"sessionId": "x"}}])
+        data = json.loads(run("--json", str(self.sub))[1])
+        self.assertEqual([("Explore", 1)], [(g["agentType"], g["requests"]) for g in data["groups"]
+                                            if g["model"] == "sonnet"])
+
     def test_never_one_total_across_models(self):
         data = json.loads(run("--json", str(self.sub))[1])
         self.assertEqual({m["model"] for m in data["byModel"]}, {"opus", "sonnet"})

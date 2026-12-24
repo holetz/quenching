@@ -4,7 +4,7 @@ title: Context discipline — open less, run for less time, and emit fewer turns
 description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus where rationale lives (under docs/, never in the installed surface) and the segmentation into more files, measured and refused
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-12-17
+timestamp: 2026-12-24
 audience: both
 authority: background
 source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12), 2588 (2026-12-17); lineage in ADR 0004
@@ -553,8 +553,21 @@ writing.
 shape: requests, hit rate, median first request, median peak, and cold requests by the gap before
 them, per harness, model, role and agent. A request is cold at 5,000 tokens of context or more with
 over half of them missed; a miss is a cache write on Claude and plain input on DeepSeek. It reports
-tokens only and never sums across models, because neither store holds the gateway's price.
+tokens only unless `--usd` asks, because neither store holds the gateway's price, and never sums
+tokens across models.
 
+- **Every subagent of a session is read.** `cache` and `cost` take each `agent-*.jsonl` under the
+  session's `subagents/`, at any depth: a workflow keeps its own in `subagents/workflows/<id>/`.
+- **A request counts once among the files read.** A resumed or forked session copies earlier records
+  with their `message.id`; the request goes to the session that made it (the record without
+  `forkedFrom`, else the oldest). `cost` reads one session, so it applies the rule among that
+  session's agents and still counts a request copied from another session. A request with no id is
+  never merged with one of another file.
+- **`--usd` is a list-price estimate, summed request by request**, each at its own prompt size (the
+  long-prompt rate) and with its 5-minute and 1-hour cache writes apart; a write whose lifetime the
+  record does not say takes the 5-minute rate. OpenCode keeps only session totals, so `cost` prices
+  the total there, and `pricing.basis` says which was used. A model the table lacks is `unpriced`
+  (`null` in JSON).
 - **No lifetime is a constant.** A delegation or wait rule cites the measured `boundaries` for the
   harness and model it runs on, never a remembered number. Plan, API key and gateway change the
   lifetime; so does a move to usage credits on Claude.
