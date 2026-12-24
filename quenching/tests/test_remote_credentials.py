@@ -247,7 +247,8 @@ class ErrorText(Machine):
                 ("pull", lambda: pull._tool("gh", "view", HTTPS), failed),
                 ("delegate", lambda: delegate._gh_agent_task(root, HTTPS, "a", "b"), failed)):
             with self.subTest(runner=name), \
-                    mock.patch.object(subprocess, "run", return_value=answer) as ran:
+                    mock.patch.object(subprocess, "run", return_value=answer) as ran, \
+                    mock.patch.object(git, "run_network", ran):
                 self.assertEqual(f"fatal: unable to access '{HTTPS_SHOWN}/': 403", run()[2])
                 self.assertIn(HTTPS, ran.call_args.args[0])
 
@@ -265,7 +266,7 @@ class ErrorText(Machine):
         def late(argv, **kwargs):
             raise subprocess.TimeoutExpired(argv, 1)
 
-        with mock.patch.object(subprocess, "run", side_effect=late) as ran, \
+        with mock.patch.object(git, "run_network", side_effect=late) as ran, \
                 self.assertRaises(BackendRefusal) as refused:
             store._fetch()
         self.assertIn(HTTPS, ran.call_args.args[0])
