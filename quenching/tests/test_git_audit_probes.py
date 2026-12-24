@@ -62,7 +62,7 @@ class AuditProbes(unittest.TestCase):
         for rel in ("tests/test_a.py", "pkg/test_b.py", "changelog.d/1.md", "CHANGELOG.md",
                     ".claude/skills/copy.md"):
             _write(self.wt, rel, 200)
-        _write(self.wt, "docs/a.md", 3)
+        _write(self.wt, "docs/index.md", 3)
         self.assertEqual(self._probes(), {"lines": 3, "threshold": 100, "required": False})
 
     def test_removed_lines_count_and_a_pure_rename_does_not(self):
