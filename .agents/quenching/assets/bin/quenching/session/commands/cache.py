@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
-from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
+from quenching.session.commands.cost import _agent_type, _n, _requests, add_usd, money, parse_instant
 from quenching.session.transcript import agent_files, projects_root, ran_here, resolve_project_dirs, session_folder
 
 COLD_FLOOR = 5000
@@ -639,10 +639,18 @@ def cmd_cache(args) -> int:
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return FINDINGS if anomalies else OK
     print(f"{'harness':<10}{'host':<15}{'role':<10}{'agent':<18}{'model':<26}{'sess':>6}{'req':>8}{'hit':>7}"
-          f"{'first':>8}{'peak':>9}{'prefix':>9}")
+          f"{'first':>8}{'peak':>9}{'prefix':>9}" + (f"{'usd':>12}" if priced else ""))
     for r in rows:
         print(f"{r['harness']:<10}{r['host'][:14]:<15}{r['role']:<10}{r['agent'][:17]:<18}{r['model'][-25:]:<26}{r['sessions']:>6}"
-              f"{r['requests']:>8}{(r['hitRate'] or 0):>7.1%}{r['firstRequestMedian']:>8}{r['peakMedian']:>9}{r['prefixMedian']:>9}")
+              f"{r['requests']:>8}{(r['hitRate'] or 0):>7.1%}{r['firstRequestMedian']:>8}{r['peakMedian']:>9}{r['prefixMedian']:>9}"
+              + (f"{money(r['usd']):>12}" if priced else ""))
+    if priced:
+        models: dict = {}
+        for r in rows:
+            add_usd(models.setdefault(r["model"], {}), r["usd"])
+        print(f"\nusd per model ({out['pricing']['basis']}; prices of {out['pricing']['sourceDate']}):")
+        for model in sorted(models):
+            print(f"  {model}: {money(models[model]['usd'])}")
     print("\ncold requests by the gap before them (a model never sums into another):")
     for g in gaps:
         print(f"  {g['harness']:<10}{g['role']:<10}{g['model'][-25:]:<26}{g['gap']:<8}"
