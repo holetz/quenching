@@ -15,6 +15,7 @@ specs_write(verb="reconcile", write=true)   # archives merged specs that pass pr
 specs_read(verb="status", spec=<id>)
 specs_read(verb="config")
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
+git_read(verb="state")   # `branch`, `branchSpecs` (the specs the branch belongs to), `checkout`
 ```
 
 ```bash
@@ -28,7 +29,12 @@ git worktree list
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
 
-`git status --porcelain` non-empty → first compare every path with the next open task's `files:`
+**The checkout is this spec's** when `branch` is the record's `work`, or, with no `branch` record,
+is neither the base nor `releaseBranch` and `branchSpecs` names this spec, or is empty with
+`checkout: linked` (a worktree the harness cut). Anywhere else — another spec's branch, detached —
+it is not: its dirty paths are not this run's and stay there, and nothing commits or switches in it.
+
+`git status --porcelain` non-empty in this spec's checkout, or on the base → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff
 as that task's interrupted attempt** and go on, per
 [execution.md](.agents/quenching/references/specs-execute/execution.md)
@@ -70,9 +76,7 @@ payload's `remedy`. A work ref named `hotfix/<id>-…` under `flow: integration`
 isolation: a checkout standing on it is never adopted and takes the two routes below, cut from the
 resolved base. `record branch` refuses it as `work` (`sp-record-branch-release`).
 
-**Not on the base nor the release branch → adopt the current branch, and skip the cut.**
-`git branch --show-current` disagreeing with both means the human already answered the isolation
-question at checkout. Show the inference before stamping (`base: main — inferred; this branch was not cut by this command`) and stamp:
+**No record and the checkout is this spec's → adopt the current branch, and skip the cut.** Show the inference before stamping (`base: main — inferred; this branch was not cut by this command`) and stamp:
 
 ```text
 specs_write(verb="record", spec=<id>, name="branch", fields={"base": "<resolved base>", "work": "<current branch>"})
@@ -89,6 +93,9 @@ branch to the primary: **refuse**, stamp nothing, and name the remedy, a `hotfix
 from `origin/<releaseBranch>` with only the fix's commits. `null` (git could not tell) → fetch the
 two branches and ask again; still `null` is the same refusal. `false` → stamp `base` as
 `<releaseBranch>`.
+
+**Any other checkout takes the two routes below, as if it stood on the base**, and is left as it
+stands.
 
 **On the base (or release branch) with the work ref alive and unclaimed → take a slot over it, unasked, never a
 second branch.** `git_write(verb="worktree_acquire", branch=<work ref>, base=<base>)`

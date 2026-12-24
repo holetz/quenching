@@ -1,9 +1,12 @@
-# /quenching-git branch — step 3, take the worktree — only from the base, and with nothing to ask
+# /quenching-git branch — step 3, take the worktree, with nothing to ask
 
-If the current branch is neither the resolved base nor, under `flow: integration`,
-`releaseBranch`, report that the checkout is already isolated and carry it forward; do not cut a
-second branch or worktree. On either of the two — the release branch is never a work ref —
-the form is **Worktree**, unasked, and the worktree is a **slot**: a reusable `../<repo>-slot-<n>`
+**The checkout is already isolated only on the work's own branch**, read from step 1's
+`git_read(verb="state")`: never detached, the base or, under `flow: integration`, `releaseBranch`,
+and — with an ID — `branchSpecs` names that ID, or is empty with `checkout: linked` (a worktree
+the harness cut); without one, `branchSpecs` is empty. Then report it and carry it forward; do not
+cut a second branch or worktree. Anywhere else — another spec's branch included, in a linked
+worktree or a slot too — the form is **Worktree**, unasked, leaving this checkout and its dirty
+files as they stand, and the worktree is a **slot**: a reusable `../<repo>-slot-<n>`
 that outlives the spec, so its `.venv` and caches are not rebuilt — or rescanned by an on-access
 antivirus — for every spec. State the base branch (from step 1, or the primary for a hotfix, below), the branch name that will be
 cut — `config.branchName` from step 1 governs it where declared, else the target's docs, else

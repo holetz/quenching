@@ -200,9 +200,11 @@ never counts it, and `acquire` neither takes nor reuses it. Adoption is the whol
 - **The hook's message is a convenience; the side effects are the contract.** A client that
   discards SessionStart output still gets the tree prepared, and the runner and the orchestrator
   detect the linked worktree from git: `--git-dir` differing from `--git-common-dir`.
-- **A worker given no worktree asks before cutting.** In a linked worktree it runs `adopt`, stamps
-  `branch: {base, work}` from what the verb reports and works there; in a slot it uses the slot as
-  it stands; only on the base or the release branch does it cut. The orchestrator that stands in an adopted worktree
+- **A worker given no worktree asks before cutting.** In a harness worktree on a branch of no
+  spec it runs `adopt`, stamps `branch: {base, work}` from what the verb reports and works there.
+  Elsewhere a checkout is a spec's only on that spec's branch (`git_read(verb="state")`: `branchSpecs`, or
+  the record's `work`): another spec's branch, in the primary, a slot or a linked worktree, is
+  left as it stands and the worker cuts. The orchestrator that stands in an adopted worktree
   holds one worker at a time and names that path in every prompt — one checkout cannot host two
   indexes, two HEADs or two branches.
 - **Adoption takes no lock.** The harness opens one session per worktree and owns its lifecycle;
