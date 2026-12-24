@@ -2714,40 +2714,6 @@ class State(RepoCase):
         self.assertEqual(payload["staged"], ["staged.txt"])
         self.assertEqual(payload["remotes"], {"origin": "https://example.invalid/o/r.git"})
 
-    def _isolation(self, cwd=None):
-        payload = _cq_json(cwd or self.repo, "state")
-        return payload["checkout"], payload["branchSpecs"]
-
-    def test_branch_specs_name_the_spec_of_the_current_branch(self):
-        for branch, specs in (("main", []), ("fix/2935-own", ["2935"]),
-                              ("perf/2919-other", ["2919"]), ("hotfix/2935-urgent", ["2935"]),
-                              ("plan/12-archived", ["12"]), ("feature/no-spec", []),
-                              ("chore/2026-12-17-note", [])):
-            with self.subTest(branch=branch):
-                _run(self.repo, "checkout", "-q", "-B", branch)
-                self.assertEqual(self._isolation(), ("primary", specs))
-                pathlib.Path(self.repo, "a.txt").write_text(branch, encoding="utf-8")
-                self.assertEqual(self._isolation(), ("primary", specs))
-                _run(self.repo, "checkout", "-q", "--", "a.txt")
-
-    def test_branch_specs_include_the_marking_and_are_empty_detached(self):
-        _run(self.repo, "checkout", "-q", "-b", "feature/marked")
-        _run(self.repo, "config", "branch.feature/marked.description",
-             "note\nquenching-specs: 2935")
-        self.assertEqual(self._isolation()[1], ["2935"])
-        _run(self.repo, "checkout", "-q", "--detach")
-        self.assertEqual(self._isolation()[1], [])
-
-    def test_checkout_tells_a_slot_from_another_linked_worktree(self):
-        for name, branch, expected in ((f"{os.path.basename(self.repo)}-slot-1", "fix/7-x",
-                                        ("slot", ["7"])),
-                                       ("harness", "worktree-abc", ("linked", []))):
-            with self.subTest(expected=expected):
-                path = os.path.join(os.path.dirname(self.repo), name)
-                _run(self.repo, "worktree", "add", "-q", "-b", branch, path)
-                self.addCleanup(_run, self.repo, "worktree", "remove", "--force", path)
-                self.assertEqual(self._isolation(path), expected)
-
     def test_status_lists_untracked_files_despite_show_untracked_files_no(self):
         _run(self.repo, "config", "status.showUntrackedFiles", "no")
         pathlib.Path(self.repo, "new.txt").write_text("n\n", encoding="utf-8")

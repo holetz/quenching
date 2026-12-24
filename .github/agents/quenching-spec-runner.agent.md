@@ -32,18 +32,12 @@ once, and work only there afterwards.
 - **Release the build's reservation when you return `blocked` or `failed`.** Execute acquired it (`specs_external(verb="claim_acquire")`, `docs/standards/workflows/spec-claims.md`) and conclude releases it on `done`; a `blocked` or `failed` return releases it right after the `run` stamp: `specs_external(verb="claim_release", claim_id=<id>)`. `continue` keeps it (the next spawn renews it). `not-holder` (another machine holds it, the `held-by:` stop) and exit 2 are reported in `NOTE`; a `take` is the human's, and a failed release leaves the STATE as it was.
 - **Under `autonomous`, one spawn runs develop, execute and conclude.** When execute leaves every task checked and every task's `verify:` green (execute closes on the affected scope), invoke `/quenching-specs conclude <id> autonomous --outcome done` in this same spawn and return after it, with the PR it opened on `PR:`; the `spec-verifier` runs once, after you return and before the merge. A re-spawn after a FAIL resumes from the stage `specs_read(verb="status", spec=<id>)` reports and runs the conclude again in the same spawn.
 - **Without `autonomous`, execute and conclude are two spawns.** Without the word `conclude`, run execute only: when execute leaves every task checked and every task's `verify:` green, return `STATE: continue` with `NOTE: execute-done: <n>/<n> tasks; conclude pending`. Given the word `conclude`, skip develop and execute (already done) and run `/quenching-specs conclude`, resuming from the stage `specs_read(verb="status", spec=<id>)` reports; this holds under either policy.
-- **Take the worktree yourself when your prompt names none, unless you are already isolated.**
-  A checkout is yours only on this spec's branch (`git_read(verb="state")`: `branch` is the
-  record's `branch.work`, or `branchSpecs` names the spec), or in a harness worktree on a branch whose
-  `branchSpecs` is empty. Another spec's branch is never yours — primary, slot or linked: cut as
-  below, leaving that checkout and its dirty files as they stand.
-  `git rev-parse --git-dir` differing from `git rev-parse --git-common-dir` means a linked worktree.
-  There, unless it is another spec's, run `cq git worktree adopt --json`: exit 0 adopts it (the
-  declared paths linked, `worktreeSetup` once, `branch: {base, work}` stamped with the `base` it
-  reports); exit 2 `git-worktree-slot` means a prepared slot — use it only on this spec's branch;
-  any other refusal is reported and the run stops. An adopted worktree standing on the release
-  branch of an integration flow (`git_read(verb="base")`) is not a work ref: cut as below.
-  Otherwise run `/quenching-git branch "<id>"`, as an authorized cut, from your checkout: it cuts the
+- **Take the worktree yourself when your prompt names none.**
+  `git_read(verb="state", spec=<id>)`: `isolation.own` → work here, after
+  `cq git worktree adopt --json` (exit 0: links, `worktreeSetup`, and `branch: {base, work}` to
+  stamp when the spec has none; `git-worktree-primary` or `git-worktree-slot`: nothing to prepare;
+  any other refusal stops the run).
+  Not own → run `/quenching-git branch "<id>"`, as an authorized cut, from your checkout: it cuts the
   worktree from `origin/<base>`, runs the declared `worktreeSetup` and stamps the `branch:` record.
   That is the only write allowed outside the worktree. Move into the returned or adopted worktree
   and run every later command there. A refusal is `STATE: blocked` with its message and no further

@@ -28,8 +28,8 @@ as staying behind, and the base branch is resolved.
 
 ### 2. Resolve the ID, when one was given
 `$ARGUMENTS` naming a spec → `specs_read(verb="status", spec=<id>)` and read its `records.branch`.
-Already stamped → report it (`base`, `work`) and **stop**; a second isolation for an already-isolated
-spec is a no-op, not a fresh cut. No record → continue to the cut below, carrying the ID through
+Already stamped → `git_read(verb="state", spec=<id>)`: `isolation.own` → report it (`base`,
+`work`) and **stop**; else continue to the cut with `work` as the branch name. No record → continue to the cut below, carrying the ID through
 to step 4. `$ARGUMENTS` naming no spec (or empty) → continue with no ID; nothing gets stamped in
 step 4, only the worktree itself. **Done when:** the ID (or its absence) and any
 existing `branch:` record are resolved.

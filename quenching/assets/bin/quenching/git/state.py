@@ -4,41 +4,16 @@ the porcelain status, the staged paths, the stash entries and the remotes. One f
 them. A REPORT only, exit 0 on any facts; a read that failed is an entry of `errors`
 (`complete: false`), never an empty list. A path arrives as it is on disk, accents and spaces
 included; only one that is not UTF-8 keeps git's quoted form (`common.git.path_text`). A remote's URL
-arrives without the credential embedded in it. `branchSpecs` and `checkout` answer whether this
-checkout is a spec's isolation: the specs the current branch belongs to (the id in its name and
-its `quenching-specs:` marking) and `primary`, `slot` or `linked` (another linked worktree)."""
+arrives without the credential embedded in it. `isolation` says whose checkout this is
+(`git/isolation.py`), for `--spec` when one is given."""
 from __future__ import annotations
 
 import os
 
 from quenching.common.output import emit, refuse
 from quenching.common.remote import without_credentials
-from quenching.common.workref import branch_spec
-from quenching.common.worktree_list import worktree_list
 from quenching.git.audit import _error, _inert_env, _lines, _names, _run, _status
-from quenching.git.slots import is_slot_path
-from quenching.git.slugs import _read_specs
-
-
-def _checkout(cwd: str, top: str, env: dict) -> str | None:
-    code, out = _run(cwd, "rev-parse", "--git-dir", "--git-common-dir", env=env)
-    lines = out.splitlines()
-    if code != 0 or len(lines) != 2:
-        return None
-    gitdir, common = (os.path.realpath(os.path.join(cwd, line)) for line in lines)
-    if gitdir == common:
-        return "primary"
-    trees = worktree_list(cwd)
-    if not trees:
-        return None
-    return "slot" if is_slot_path(trees[0]["path"], top) else "linked"
-
-
-def _branch_specs(cwd: str, branch: str | None) -> list[str]:
-    if not branch:
-        return []
-    named = branch_spec(branch)
-    return sorted(set(_read_specs(cwd, branch)[1]) | ({named} if named else set()))
+from quenching.git.isolation import isolation
 
 
 def cmd_state(args) -> int:
@@ -61,18 +36,17 @@ def cmd_state(args) -> int:
         "ok": True,
         "root": top.strip(),
         "branch": branch,
-        "branchSpecs": _branch_specs(cwd, branch),
-        "checkout": _checkout(cwd, top.strip(), env),
         "status": _status(cwd, env, errors),
         "staged": _names(cwd, "diff", "--cached", "--name-only", "-z", env=env, errors=errors),
         "stash": _lines(cwd, "stash", "list", env=env, errors=errors),
         "remotes": remotes,
-        "errors": errors,
-        "complete": not errors,
     }
+    payload["isolation"] = isolation(cwd, env, top.strip(), branch,
+                                     getattr(args, "spec", None), errors)
+    payload.update(errors=errors, complete=not errors)
     human = [f"branch: {payload['branch'] or '(detached)'}",
-             f"branch specs: {', '.join(payload['branchSpecs']) or 'none'}",
-             f"checkout: {payload['checkout']}",
+             f"isolation: {'own' if payload['isolation']['own'] else 'not own'} "
+             f"({payload['isolation']['why']})",
              f"status: {len(payload['status'])} entries", f"staged: {len(payload['staged'])} path(s)",
              f"stash: {len(payload['stash'])} entries",
              *(f"remote {n}: {u}" for n, u in remotes.items())]

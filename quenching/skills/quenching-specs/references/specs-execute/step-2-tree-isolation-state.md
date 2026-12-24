@@ -15,7 +15,7 @@ specs_write(verb="reconcile", write=true)   # archives merged specs that pass pr
 specs_read(verb="status", spec=<id>)
 specs_read(verb="config")
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
-git_read(verb="state")   # `branch`, `branchSpecs` (the specs the branch belongs to), `checkout`
+git_read(verb="state", spec=<id>)   # `branch`, `isolation`
 ```
 
 ```bash
@@ -29,12 +29,7 @@ git worktree list
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
 
-**The checkout is this spec's** when `branch` is the record's `work`, or, with no `branch` record,
-is a branch other than the base and `releaseBranch` (never detached) and `branchSpecs` names this spec, or is empty with
-`checkout: linked` (a worktree the harness cut). Anywhere else — another spec's branch, detached —
-it is not: its dirty paths are not this run's and stay there, and nothing commits or switches in it.
-
-`git status --porcelain` non-empty in this spec's checkout, or on the base → first compare every path with the next open task's `files:`
+`git status --porcelain` non-empty on the base, or with `isolation.own` → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff
 as that task's interrupted attempt** and go on, per
 [execution.md](.agents/quenching/references/specs-execute/execution.md)
@@ -53,17 +48,10 @@ with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. T
 
 **A `done` step in `status.steps`** carries a `result`: it binds the build as an answered decision.
 
-**Then resolve the work ref, and check before offering.** The spec's work branch is the `branch`
-record's `work` when the `status` payload carries one, else the `<prefix>/<id>-…` ref already listed, whatever prefix `branchName` declares.
-A record naming something else takes one `git branch --list "<work>"` to know whether it is alive. Two outcomes end the question here:
-
-- **This checkout is on the work ref** (`git branch --show-current` equals it) → the spec **is**
-  isolated. Go straight to the loop and offer nothing.
-- **The ref is alive but held elsewhere** — a `git worktree list` entry, or a checkout this one is
-  not on — → it is being built somewhere else, and starting here would fork the work. Name where,
-  and stop.
-
-Anything short of being on the ref falls through to the branches below.
+**Then check isolation before offering.** `isolation.own` → the spec **is** isolated: carry on
+here. Otherwise leave this checkout and its dirty paths as they stand. The work ref is the `branch`
+record's `work`, else the `<prefix>/<id>-…` ref already listed; checked out in another worktree, it
+is being built there — name where, and stop.
 
 **Resolve the base branch next**: the spec's own `branch.base` record, when one already exists;
 else the `base` that `git_read(verb="base")` returned above — the declared
@@ -72,11 +60,9 @@ else the `base` that `git_read(verb="base")` returned above — the declared
 payload's `remedy`. A work ref named `hotfix/<id>-…` under `flow: integration` resolves to
 `releaseBranch` instead: the prefix marks the hotfix, cut from the primary and merged into it.
 
-**Under the integration flow (`flow: integration`), `releaseBranch` counts as the base** for
-isolation: a checkout standing on it is never adopted and takes the two routes below, cut from the
-resolved base. `record branch` refuses it as `work` (`sp-record-branch-release`).
-
-**No record and the checkout is this spec's → adopt the current branch, and skip the cut.** Show the inference before stamping (`base: main — inferred; this branch was not cut by this command`) and stamp:
+**Own, with no `branch` record or one whose `work` branch is gone → stamp this branch.** Show the
+inference first (`base: main — inferred; this branch was not cut by this command`); over a gone
+branch add `supersede="branch renamed"`:
 
 ```text
 specs_write(verb="record", spec=<id>, name="branch", fields={"base": "<resolved base>", "work": "<current branch>"})
@@ -94,15 +80,11 @@ from `origin/<releaseBranch>` with only the fix's commits. `null` (git could not
 two branches and ask again; still `null` is the same refusal. `false` → stamp `base` as
 `<releaseBranch>`.
 
-**Any other checkout takes the two routes below, as if it stood on the base**, and is left as it
-stands.
-
-**On the base (or release branch) with the work ref alive and unclaimed → take a slot over it, unasked, never a
-second branch.** `git_write(verb="worktree_acquire", branch=<work ref>, base=<base>)`
+**Not own, with the work ref alive → take a slot over it, unasked, never a second branch.** `git_write(verb="worktree_acquire", branch=<work ref>, base=<base>)`
 switches a free slot (or a new one under `shared.worktreeSlots.max`) to the work ref, links the
 declared shared paths and runs the declared `worktreeSetup` (displayed verbatim) inside it. A ref already checked out in a slot returns that slot. Nothing is stamped: a `branch` record, where one exists, is write-once and already true. At the ceiling the verb refuses `git-worktree-slots-full` with each holder named: wait with `--wait`, and on `git-worktree-slots-timeout` stop and tell the human.
 
-**On the base (or release) branch, with nothing to check out → hand off to `/quenching-git branch`**, which
+**Not own, with no work ref → hand off to `/quenching-git branch`**, which
 cuts the worktree from the remote base (its cost stated, `worktreeSetup`, the `branch:` record and
 the branch's `quenching-specs:` marking). It is a worktree by default; a plain branch only when this run's input asked for one in the human's own words. It is a `Skill` call:
 

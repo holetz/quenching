@@ -72,10 +72,8 @@ The command body's step 2 takes the worktree and stamps `branch: {base, work}`, 
 [git/isolation.md](.agents/quenching/references/git/isolation.md)
 §Recording the isolation.
 
-**The cut fires unless `HEAD` is on the spec's own branch, and its form is a worktree.** Its
-own is the `branch` record's `work`, or with no record a branch whose `branchSpecs`
-(`git_read(verb="state")`) names it, or a harness worktree on a branch of no spec. Another spec's branch is
-never isolation.
+**The cut fires when `isolation.own` is false, and its form is a worktree**
+(`git_read(verb="state", spec=<id>)`).
 
 Two things the loop needs, whatever brought it there:
 
