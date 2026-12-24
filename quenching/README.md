@@ -277,8 +277,9 @@ The **unit of work is a spec** — ONE canonical markdown document for its whole
 ONE local pending commit and sent only at sync points (archive and restore,
 `cq git push`, `cq git pr create|merge`, `cq specs push`): each sync replaces the branch with one
 parentless commit under `--force-with-lease`, so concurrent writes to different specs both land and
-the branch always holds a single commit. `cq specs status` lists the specs with unsent local
-writes. The card holds a
+the branch always holds a single commit. Creating a spec sends one thing ahead of those points:
+the next id number (`specs/.next-id`), never the spec's text. `cq specs status` lists the specs with
+unsent local writes. The card holds a
 title, a summary, `Tasks n/N`, the phase and stage, a link to the file and the `spec:*` labels, is
 rewritten only at lifecycle transitions, and never holds the plan; `card: github | azure-boards |
 none` configures it, and `cq specs new --card <n>` adopts an existing issue. **Frontmatter records human judgments** (`priority`, `refined`,
