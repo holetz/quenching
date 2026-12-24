@@ -131,7 +131,7 @@ _BLOCK = re.compile(r"^- (un)?blocked:(.*)$")
 
 def open_block(info: dict) -> str | None:
     """The reason of an open spec's last `- blocked:` line of `## Discoveries`, or None once a later
-    `- unblocked:` answers it. Only a top-level bullet counts: a quoted or fenced one is a citation
+    `- unblocked: <answer>` closes it; one with no answer closes nothing. Only a top-level bullet counts: a quoted or fenced one is a citation
     (spec 2913)."""
     if info.get("phase") != "plans":
         return None
@@ -140,7 +140,10 @@ def open_block(info: dict) -> str | None:
         if line.lstrip().startswith("```"):
             fenced = not fenced
         elif not fenced and (m := _BLOCK.match(line)):
-            found = None if m.group(1) else m.group(2).strip() or "no reason given"
+            if not m.group(1):
+                found = m.group(2).strip() or "no reason given"
+            elif m.group(2).strip():
+                found = None
     return found
 
 

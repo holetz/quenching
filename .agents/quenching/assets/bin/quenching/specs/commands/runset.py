@@ -106,6 +106,9 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         return [m for m in _descend(index, dep)
                 if m not in index.members and state(m) != "done"]
 
+    # A composite's open block holds what it lists, as a step linked to it does.
+    asked = {k: h for k in stories for h in sorted(above.get(k, ()))
+             if open_block(index.infos[h]) is not None and not index.moved(h, k)}
     left: dict[str, tuple[str, list[str]]] = {}
     candidates = []
     for k in stories:
@@ -113,7 +116,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         approved = bool(info["frontmatter"].get("approved"))
         if got == "unmerged" or (got == "unverified" and info["phase"] == "archive"):
             left[k] = ("waiting", [])
-        elif got in ("blocked", "unverified"):
+        elif got in ("blocked", "unverified") or k in asked:
             left[k] = ("blocked", [])
         elif not (approved or info["stage"] == "executing" or autonomous):
             left[k] = ("needs-approval" if ready_report(info)["ok"] else "needs-design", [])
@@ -157,8 +160,11 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
            for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
     for row in out:
         _say_abandoned(index, above, row)
-        if (why := open_block(index.infos[row["spec"]])) is not None:
-            row["why"] = f"blocked: {why} — once answered: `{unblock_command(row['spec'])}`"
+        held = row["spec"] if open_block(index.infos[row["spec"]]) is not None \
+            else asked.get(row["spec"])
+        if held is not None:
+            row["why"] = (f"blocked: {open_block(index.infos[held])} — once answered: "
+                          f"`{unblock_command(held)}`")
         if steps and row["spec"] in steps:
             row["waitsFor"] = steps[row["spec"]]
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],

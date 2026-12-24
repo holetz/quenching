@@ -28,7 +28,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (closed_past, composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
                                          is_declared_epic, open_block, presentation_level, pr_number,
-                                         render_item, split_ref)
+                                         render_item, split_ref, unblock_command)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
@@ -753,12 +753,17 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
     named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
     waits = holding_waits(root, named)
-    ready = sorted((i for i in d["ready"] + develop if str(i["spec"]) not in waits), key=lambda i: (
+    asked = open_block(info)     # its own open block holds every member
+    ready = sorted((i for i in d["ready"] + develop
+                    if asked is None and str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
     taken = {i["label"] for i in ready}
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
                  "reason": "waiting" if str(i["spec"]) in waits
+                 else "blocked" if asked is not None
                  else LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"],
+                 **({} if asked is None else {"why": f"blocked: {asked} — once answered: "
+                                              f"`{unblock_command(info['id'])}`"}),
                  **({"waitsFor": waits[str(i["spec"])]} if str(i["spec"]) in waits else {})}
                 for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}

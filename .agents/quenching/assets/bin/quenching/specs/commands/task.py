@@ -19,7 +19,7 @@ from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
-from quenching.specs.parse.epics import open_block, parse_items
+from quenching.specs.parse.epics import open_block, parse_items, unblock_command
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_break
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
@@ -384,8 +384,6 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     subject, commit = _upsert_anchors(lines, t, args)
     if args.uncheck:
         lines = _record_discovery(info, lines, f"task {ident} unchecked: {args.reason.strip()}")
-    if args.check and open_block(info) is not None:     # the build moved on after it
-        lines = _record_discovery(info, lines, f"unblocked: task {ident} checked after it")
     if args.descope:
         lines = _record_descope(info, lines, ident, args.reason.strip())
     # THE FAILURE-REPORTING CONTRACT: this call is the one that can fail out from under a
@@ -403,6 +401,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if args.check:
         warnings = (_no_files_warning(t, ident)
                     or ([] if args.commit or args.subject else _no_commit_warning(t, ident)))
+        warnings += _open_block_warning(info, ident)
     hint = note_hint(backend, load_config(root), root, info["id"], info["frontmatter"],
                      subject="risk") if args.block else {}
     okr = okr_hint(args, backend, root, info) if args.descope else {}
@@ -431,6 +430,15 @@ def _no_files_warning(t: dict, ident: str) -> list[dict]:
                         f"every path its commit touched",
              "remedy": "append a task declaring the paths (or `files: (operational)` when it "
                        "wrote none) and descope this one with `--replaced-by <id>`"}]
+
+
+def _open_block_warning(info: dict, ident: str) -> list[dict]:
+    """A tick answers nothing: the open block still holds the spec, and only its answer closes it."""
+    if (why := open_block(info)) is None:
+        return []
+    return [{"code": "sp-open-block", "task": ident,
+             "message": f"the open block still holds spec {info['id']}: {why}",
+             "remedy": f"once a person answers: `{unblock_command(info['id'])}`"}]
 
 
 def _no_commit_warning(t: dict, ident: str) -> list[dict]:
@@ -471,6 +479,12 @@ def cmd_discover(args, root: str, out: Emitter) -> int:
     if any(c in SCALAR_LINE_BREAKS for c in args.text.strip()):
         msg = "the finding carries a line break — one discovery is one line"
         out.emit(args.json, {"ok": False, "code": "sp-discover-multiline", "message": msg},
+                 f"error: {msg}")
+        return 2
+    if args.text.strip() == "unblocked:":
+        msg = ("`unblocked:` with no answer closes nothing — write what was decided: "
+               f"`{unblock_command(info['id'])}`")
+        out.emit(args.json, {"ok": False, "code": "sp-discover-unblock-empty", "message": msg},
                  f"error: {msg}")
         return 2
     if code := refuse_omitted(args, out, args.text.strip(), info["id"]):

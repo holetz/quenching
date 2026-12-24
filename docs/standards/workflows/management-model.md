@@ -63,7 +63,7 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
-`openBlock` of `specStatus`).
+`openBlock` of `specStatus` and `specRow`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -855,11 +855,13 @@ closed (`step`, §Human steps).
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
 
 **The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` with no
-later `- unblocked:` line holds the spec: `waiting` lists it (unless an open human step already holds
-the spec, which is the one entry), `status` carries `openBlock`, a composition and a milestone count
-the member `blocked`, and `next` does not offer it. `cq specs discover <id> 'unblocked: <what was
-decided>'` closes it, and checking a task after it writes that line. A quoted or fenced citation, and
-an archived spec, hold nothing.
+later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
+blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
+`openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
+the member `blocked`; `next` does not offer it, and a composite's own block holds its members in
+`next --epic`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
+`discover` refuses an `unblocked:` with no answer, and checking a task closes nothing: it says the
+block still holds the spec. A quoted or fenced citation, and an archived spec, hold nothing.
 
 Who was asked to review a PR is not read: `cq` does not have it.
 

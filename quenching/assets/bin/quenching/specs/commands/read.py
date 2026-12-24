@@ -303,6 +303,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
             **malformed_field(info),
+            **_open_block(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             "level": None if unreadable else presentation_level(info),
@@ -527,6 +528,12 @@ def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
             row["waitsFor"] = waits[str(row["id"])]
 
 
+def _open_block(info: dict) -> dict:
+    """`{openBlock: {reason, close}}`, or `{}`."""
+    why = open_block(info)
+    return {} if why is None else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}
+
+
 def _objectives(backend, cfg: dict) -> dict:
     """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
     element git cannot give or read keeps the key, so `okrs` is run and says why."""
@@ -624,8 +631,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
-        **({} if (why := open_block(info)) is None
-           else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}),
+        **_open_block(info),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.

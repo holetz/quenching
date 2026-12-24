@@ -44,18 +44,20 @@ def _approvers(cfg: dict) -> list[str]:
 
 def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
     """`(kind, reason, extra)` an open spec's own document asks for; a blocked one asks for
-    nothing else."""
+    nothing else, and an open block is said beside whatever else blocks it."""
     malformed = malformed_tasks(info.get("text") or "")
     blocked = [t for t in info.get("tasks") or [] if t.get("blocked")]
+    reasons, extra = [], {}
     if malformed:
         line = {"line": malformed[0]["line"], "text": _text(malformed[0]["text"])}
-        return [("blocked", f"line {line['line']} is not read as a task: {line['text']}",
-                 {"malformed": line})]
-    if blocked:
-        return [("blocked", f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}", {})]
+        reasons, extra = [f"line {line['line']} is not read as a task: {line['text']}"], {"malformed": line}
+    elif blocked:
+        reasons = [f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}"]
     if (why := open_block(info)) is not None:
-        close = unblock_command(info["id"])
-        return [("blocked", f"blocked: {why} — once answered: `{close}`", {"openBlock": True})]
+        reasons.append(f"blocked: {why} — once answered: `{unblock_command(info['id'])}`")
+        extra["openBlock"] = _text(why)
+    if reasons:
+        return [("blocked", "; ".join(reasons), extra)]
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":
@@ -86,11 +88,9 @@ def _step(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
             "people": [resolve_person(owner, cfg.get("people") or [])] if owner else []}
 
 
-def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
-            stepped=()) -> list[dict]:
+def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> list[dict]:
     """One entry per thing that waits: `{spec|milestone|project|step, title, kind, since, reason,
-    minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps,
-    `stepped` the specs they hold: a step already lists such a spec's open block."""
+    minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps."""
     found = [_step(row, cfg, infos) for row in steps]
     people_of = {}
     for key, info in infos.items():
@@ -98,8 +98,6 @@ def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
         if info.get("phase") != "plans":
             continue
         for kind, reason, extra in spec_waits(info):
-            if extra.pop("openBlock", False) and key in stepped:
-                continue
             people_of[key, kind] = _approvers(cfg) if kind == "approval" \
                 else _responsible(info, cfg)
             found.append({"spec": key, "kind": kind, "since": str(info.get("date") or ""),
