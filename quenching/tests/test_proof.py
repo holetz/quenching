@@ -713,6 +713,44 @@ class ProofFixtureTrees(unittest.TestCase):
                              {row.provider for row in rows})
             self.assertTrue(all(row.runs_gate for row in rows))
 
+    def test_a_ci_comment_is_not_an_invocation_of_the_gate(self):
+        cases = {
+            "comment only": ("# TODO: run pytest --random-order here\njobs: {}\n", "", False),
+            "shell comment in a block": ("run: |\n  # pytest --random-order\n  make\n", "", False),
+            "trailing comment": ("run: pytest -q  # not --random-order\n", "run: pytest -q", False),
+            "hash in quotes": ("run: pytest -k 'a #b' --random-order\n",
+                               "run: pytest -k 'a #b' --random-order", True),
+            "hash in a word and a url": ("run: echo a#b http://x/#c && pytest\n",
+                                         "run: echo a#b http://x/#c && pytest", False),
+            "note after the command": ("run: pytest # note\n", "run: pytest", False),
+        }
+        for name, (source, command, randomized) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                workflow = Path(directory) / ".github" / "workflows" / "ci.yml"
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(source, encoding="utf-8")
+                [row] = discover_ci(directory)
+                self.assertEqual((command, bool(command), randomized),
+                                 (row.command, row.runs_gate, row.randomizes_order))
+
+    def test_a_line_whose_quoting_is_uncertain_keeps_its_gate(self):
+        cases = {
+            "double quote over two lines": 'run: |\n  git commit -m "first\n  second # tail" && pytest\n',
+            "single quote over two lines": "run: |\n  echo 'first\n  x # y' && pytest\n",
+            "ansi c quoting": "run: |\n  echo $'a # b' && pytest\n",
+            "quote after a separator": "run: |\n  echo a;' # ' ; pytest\n",
+            "quote after a parenthesis":
+                "run: |\n  python -c 'x' && (\"echo\" ' # ') ; f=(\" # \") && pytest\n",
+            "flow mapping": '{env: {K: [v=", " #x"]}, steps: [{run: pytest}]}\n',
+        }
+        for name, source in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                workflow = Path(directory) / ".github" / "workflows" / "ci.yml"
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(source, encoding="utf-8")
+                [row] = discover_ci(directory)
+                self.assertTrue(row.runs_gate)
+
     def test_an_azure_pipeline_in_any_folder_proves_with_what_its_templates_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
