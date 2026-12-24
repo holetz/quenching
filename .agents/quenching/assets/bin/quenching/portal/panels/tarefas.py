@@ -657,10 +657,11 @@ class Tarefas(Panel):
         status = self._verb(ctx, "status", spec_id)
         states = {s["heading"]: s["state"] for s in status.get("sections") or ()}
         filled = [h for h, state in states.items() if state == "filled"]
-        bodies = {}
+        stored = {}
         if filled:
             shown = self._verb(ctx, "section", spec_id, ",".join(filled))
-            bodies = {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
+            stored = {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}
+        bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
         tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
@@ -721,9 +722,8 @@ class Tarefas(Panel):
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
-            # Of the text this answer carries, never of a later read: what the screen shows is what is approved.
-            "version": approval_version(status["id"], status.get("title", ""),
-                                        {h: {"body": b} for h, b in bodies.items()}, ctx.root),
+            # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
+            "version": approval_version(status["id"], status.get("title", ""), stored, ctx.root),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
             "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),

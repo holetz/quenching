@@ -22,8 +22,8 @@ from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_record, set_frontmatter_title,
                                           set_heading_title, strip_frontmatter_keys)
 from quenching.specs.parse.records import record_keys, unreadable_reason
-from quenching.specs.parse.sections import (approval_changes, approval_version, is_approval_version,
-                                            ready_report)
+from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
+                                            is_approval_version, ready_report)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
@@ -339,8 +339,7 @@ def _unapprovable(args, info: dict, expect: str, root: str) -> dict | None:
     if args.name != "approved" or not args.set or not is_approval_version(read):
         return {"code": "sp-bad-expect", "record": args.name,
                 "message": "--expect goes with `approved --set` and is the version a read answered"}
-    filled = {h: s for h, s in info["sections"].items() if s["filled"]}
-    now = approval_version(info["id"], info["frontmatter"].get("title"), filled, root)
+    now = approval_version(info["id"], info["frontmatter"].get("title"), filled_bodies(info["sections"]), root)
     if changed := approval_changes(read, now):
         return {"code": "sp-approve-changed", "changed": changed,
                 "message": f"changed after it was read ({', '.join(changed)}); nothing was approved"}

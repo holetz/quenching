@@ -21,7 +21,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
                                           scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
-from quenching.specs.parse.sections import approval_version
+from quenching.specs.parse.sections import approval_version, filled_bodies
 from quenching.specs.schema import is_done
 
 FIELDS = {"agent": effort.AGENT_RECORD, "human": effort.HUMAN_RECORD}
@@ -332,8 +332,8 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     if getattr(args, "versions", False):
         for item in (i for group in found for i in group["items"] if i["kind"] == "approval"):
             info = infos[str(item["spec"])]
-            filled = {h: s for h, s in info["sections"].items() if s["filled"]}
-            item["version"] = approval_version(item["spec"], info["frontmatter"].get("title"), filled, root)
+            item["version"] = approval_version(item["spec"], info["frontmatter"].get("title"),
+                                               filled_bodies(info["sections"]), root)
     obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
     lines = []
     if not cfg["people"]:

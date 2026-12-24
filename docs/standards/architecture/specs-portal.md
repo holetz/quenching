@@ -162,7 +162,8 @@ and is refused with `409`, nothing written, when the store says something else. 
 verb that writes, on the document it writes, never on an earlier read.
 
 - **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
-  without `## Discoveries`, computed from the text the answer carries. `spec` answers it, and so does each approval
+  without `## Discoveries`. One function (`approval_version`) makes it on every side, from the STORED bodies the
+  answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
   of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
   `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
   `409 sp-approve-version-missing` is a call without one, `422` a wrong shape. A record, event or note alone refuses

@@ -608,6 +608,11 @@ class Effort(StoreCase):
         self.fix(spec=self.alfa, agent="99", why="depois de ler")
         self.assertEqual(99, self.read(self.alfa)["effort"]["agent"]["minutes"])
 
+    def test_the_version_of_a_value_stored_with_any_text_is_the_one_the_write_takes(self):
+        self.cli("effort", self.alfa, "--agent=10", "--why=  Ação — «medida» em 中文, com  espaços  ")
+        self.fix(spec=self.alfa, agent="11", why="depois de ler")
+        self.assertEqual(11, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
     def test_an_estimate_that_moved_is_not_a_changed_value(self):
         read = self.read(self.alfa)["version"]
         self.cli("record", self.alfa, "priority", "--set=complexity=low")

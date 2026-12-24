@@ -11,10 +11,12 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as fixtures
 from test_specs_git_backend import GitStoreFixture
+from quenching.common.dates import today
 from quenching.portal import panel as pm
 from quenching.portal.panels import tarefas
 from quenching.specs import roles, store_loan
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.parse.sections import approval_version, filled_bodies
 from quenching.specs.schema import canonical_headings
 
 APPROVED = [h for h in canonical_headings() if h != "Discoveries"]
@@ -96,7 +98,7 @@ class Approval(fixtures.StoreCase):
         got = self.refusal(self.shown())
         self.assertEqual(["Proposal"], got.extra["changed"])
 
-    def test_two_people_with_the_same_text_both_get_an_answer_and_one_stamp(self):
+    def test_approving_again_with_the_same_version_keeps_the_one_stamp(self):
         read = self.shown()
         self.approve(read)
         stamped = self.record()
@@ -143,6 +145,70 @@ class Approval(fixtures.StoreCase):
         self.assertEqual([], [c for c in calls if "version:" not in c])
 
 
+#: Bodies as a document can store them, each under one heading of an otherwise ready spec.
+SHAPES = {
+    "indented first line": "    cq specs status\n\nRun the command above.\n",
+    "tab indented first line": "\tcq specs status\n",
+    "blank lines around": "\n\n\nText.\n\n\n",
+    "trailing spaces": "Text.   \n\nMore.  \n",
+    "crlf": "Text.\r\n\r\nMore.\r\n",
+    "code fence first": "```sh\ncq specs status\n```\n",
+    "indented list": "  - one\n  - two\n",
+    "empty": "",
+    "heading only": None,
+    "non-ascii": "Ação, coração — não “é” só ASCII: 中文.\n",
+    "a task or block opening indented": "    - [ ] 1.1 build it\n",
+}
+
+
+def document(title: str, heading: str, body: str | None) -> str:
+    """A ready spec whose `## heading` holds `body`; None leaves the heading as the last line."""
+    parts = [f"## {h}\n\n{'- [ ] 1.1 build it' if h == 'Tasks' else h + ' text.'}\n\n"
+             for h in canonical_headings() if h != heading]
+    special = f"## {heading}\n" if body is None else f"## {heading}\n\n{body}\n"
+    parts.insert(len(parts) if body is None else canonical_headings().index(heading), special)
+    return f"---\ntitle: {title}\ndate: 2026-01-01\n---\n\n" + "".join(parts)
+
+
+class StoredShapes(fixtures.StoreCase):
+    """One version for one stored text, whatever its shape: every document of a generated store."""
+
+    def test_every_document_is_approved_as_read_and_one_changed_character_is_not(self):
+        made = []
+        for heading in canonical_headings():
+            for shape, body in SHAPES.items():
+                title = f"Título — «{shape}» em {heading}"
+                self.backend.create_spec("plans", document(title, heading, body))
+                made.append((str(self.backend.list_specs("plans")[-1]["id"]), heading, shape))
+        queue = {i["spec"]: i["version"] for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "approval"}
+        approved = changed = 0
+        for spec_id, heading, shape in made:
+            with self.subTest(heading=heading, shape=shape):
+                info, _ = self.backend.read_spec(spec_id)
+                got = self.panel.spec(self.ctx, {"id": spec_id})
+                stored = approval_version(spec_id, info["frontmatter"].get("title"),
+                                          filled_bodies(info["sections"]), self.ctx.root)
+                self.assertEqual(stored, got["version"])
+                if not got["ready"]:    # an emptied required section: nothing to approve
+                    continue
+                if spec_id in queue:
+                    self.assertEqual(stored, queue[spec_id])
+                original = info["text"]
+                name = heading if heading in stored["sections"] and heading != "Tasks" else "Problem"
+                head, _, tail = original.partition(f"## {name}\n")
+                at = next(i for i, c in enumerate(tail) if c.isalnum())
+                self.backend.write_spec(info, f"{head}## {name}\n{tail[:at]}X{tail[at + 1:]}")
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.approve(self.ctx, {"spec": spec_id, "version": got["version"]})
+                self.assertEqual((409, [name]), (caught.exception.status, caught.exception.extra["changed"]))
+                changed += 1
+                self.backend.write_spec(self.backend.read_spec(spec_id)[0], original)
+                self.panel.approve(self.ctx, {"spec": spec_id, "version": got["version"]})
+                approved += 1
+        self.assertEqual(approved, changed)
+        self.assertGreater(approved, len(canonical_headings()) * 5)
+
+
 class AnotherClone(GitStoreFixture):
     def setUp(self):
         super().setUp()
@@ -162,6 +228,33 @@ class AnotherClone(GitStoreFixture):
         with open(os.path.join(path, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"backend": "git"}, handle)
         return path
+
+    def test_an_indented_section_in_crlf_is_approved_as_read(self):
+        backend = GitBackend(self.a)
+        info, _ = backend.read_spec(self.spec)
+        backend.write_spec(info, info["text"].replace("Proposal text.", "    cq specs status\r\n\r\nRun it.\r"))
+        read = self.panel.spec(self.ctx, {"id": self.spec})["version"]
+        self.panel.approve(self.ctx, {"spec": self.spec, "version": read})
+
+    def test_a_stamp_landing_between_the_check_and_the_write_of_another_is_judged_again(self):
+        """Two people at once: the second one writes while the first one's write is under way."""
+        read = self.panel.spec(self.ctx, {"id": self.spec})["version"]
+        real, landed = GitBackend.write_spec, []
+
+        def late(backend, info, text):
+            if not landed:
+                landed.append(True)
+                other = GitBackend(self.a)      # their own process: its own instance over the same clone
+                theirs, _ = other.read_spec(self.spec)
+                real(other, theirs, theirs["text"].replace(
+                    "date: 2026-01-01", f"date: 2026-01-01\napproved: {{date: {today()}, by: human}}"))
+            return real(backend, info, text)
+
+        with mock.patch.object(GitBackend, "write_spec", late):
+            self.panel.approve(self.ctx, {"spec": self.spec, "version": read})
+        self.assertEqual([True], landed)
+        text = GitBackend(self.a).read_spec(self.spec)[0]["text"]
+        self.assertEqual(1, text.count("\napproved:"))
 
     def test_a_change_sent_by_another_clone_is_seen_before_stamping(self):
         read = self.panel.spec(self.ctx, {"id": self.spec})["version"]

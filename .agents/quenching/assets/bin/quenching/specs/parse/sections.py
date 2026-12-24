@@ -136,9 +136,17 @@ def section_version(sections: dict, heading: str, root: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
-def approval_version(spec_id: object, title: object, filled: dict, root: str) -> dict:
-    """What an approval covers, as its reader got it: the spec, the title and the version of each
-    filled section in `filled`. `## Discoveries` collects notes, not what a person approves."""
+def filled_bodies(sections: dict) -> dict[str, str]:
+    """The stored body of each filled section of a parsed document."""
+    return {h: s["body"] for h, s in sections.items() if s["filled"]}
+
+
+def approval_version(spec_id: object, title: object, bodies: dict[str, str], root: str) -> dict:
+    """What an approval covers: the spec, the title and the version of each filled section.
+    `## Discoveries` collects notes, not what a person approves. `bodies` are the STORED ones
+    (`filled_bodies`, or what `section` answers), never a text trimmed to be shown: the reader
+    and the write both come here, so one text has one version."""
+    filled = {h: {"body": body} for h, body in bodies.items()}
     return {"spec": str(spec_id), "title": str(title or ""),
             "sections": {h: section_version(filled, h, root)
                          for h in canonical_headings() if h in filled and h != "Discoveries"}}
