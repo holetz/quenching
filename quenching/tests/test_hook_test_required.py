@@ -59,6 +59,25 @@ class TestRequired(unittest.TestCase):
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual("", done.stderr)
 
+    def test_an_accented_test_beside_code_passes(self):
+        self.stage("src/a.py", "tests/test_ação.py")
+        done = self.run_hook()
+        self.assertEqual((0, ""), (done.returncode, done.stderr))
+
+    def test_an_accented_code_file_alone_is_refused(self):
+        self.stage("src/ação.py")
+        done = self.run_hook()
+        self.assertEqual(1, done.returncode, done.stderr)
+        self.assertIn("src/a", done.stderr)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no newline in a file name")
+    def test_a_name_with_a_space_or_a_newline_is_judged(self):
+        for name in ("src/a b.py", "src/a\nb.py"):
+            with self.subTest(name=name):
+                self.stage(name)
+                self.assertEqual(1, self.run_hook().returncode)
+                self.git("rm", "-q", "--cached", name)
+
     def test_warn_is_the_default_and_never_refuses(self):
         self.declare({"code": ["src/**/*.py"], "tests": ["tests/**"]})
         self.stage("src/a.py")

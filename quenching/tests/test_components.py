@@ -53,6 +53,20 @@ class EveryLevelIndex(unittest.TestCase):
                                (2, "Beta"), (2, "Gamma")])
 
 
+class ReadNotUtf8(unittest.TestCase):
+    def test_the_refusal_names_the_file_with_and_without_sections(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "latin.md"
+            path.write_bytes("# Seção\n".encode("latin-1"))
+            for argv in ((), ("Seção",)):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = components_cli.main(["read", str(path), *argv, "--json"])
+                payload = json.loads(out.getvalue())
+                self.assertEqual((2, "sk-read-not-utf8"), (code, payload["code"]), argv)
+                self.assertIn("latin.md is not UTF-8", payload["message"])
+
+
 class SubHeadingResolution(unittest.TestCase):
     def test_a_level_3_heading_resolves_on_its_own_and_stops_at_the_next_same_or_shallower(self):
         sub, missing = select_sections(markdown_sections(SECTION_FIXTURE), ["Alpha sub"])

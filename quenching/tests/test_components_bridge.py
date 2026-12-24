@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import unittest
@@ -84,15 +85,25 @@ class Bridge(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertEqual("the human's own\n", (self.copy / "SKILL.md").read_text())
 
-    def test_a_file_added_by_hand_to_a_generated_folder_is_drift_and_is_removed(self):
+    def test_a_file_the_bridge_never_wrote_stays_and_is_named(self):
         self.run_cli("--write")
         (self.copy / "extra.md").write_text("hand\n")
-        code, payload = self.run_cli("--check")
-        self.assertEqual((1, [{"path": "mlops-comum/extra.md", "change": "orphan"}]),
-                         (code, payload["changes"]))
+        expected = (0, [{"path": "mlops-comum/extra.md", "change": "unrecorded"}])
+        for argv in (("--check",), ("--write",), ("--write",), ("--check",)):
+            code, payload = self.run_cli(*argv)
+            self.assertEqual(expected, (code, payload["changes"]), argv)
+        self.assertEqual("hand\n", (self.copy / "extra.md").read_text())
+
+    def test_a_removed_skill_loses_its_recorded_files_and_keeps_the_person_s(self):
         self.run_cli("--write")
-        self.assertFalse((self.copy / "extra.md").exists())
-        self.assertEqual(0, self.run_cli("--check")[0])
+        (self.copy / "references" / "mine.md").write_text("hand\n")
+        shutil.rmtree(self.repo / ".agents" / "skills" / "mlops-comum")
+        self.assertEqual(0, self.run_cli("--write")[0])
+        self.assertEqual([self.copy / "references" / "mine.md"],
+                         [p for p in self.copy.rglob("*") if p.is_file()])
+        code, payload = self.run_cli("--write")
+        self.assertEqual((0, []), (code, payload["changes"]))
+        self.assertEqual("hand\n", (self.copy / "references" / "mine.md").read_text())
 
     def test_an_executable_script_stays_executable_in_the_copy(self):
         script = self.repo / ".agents" / "skills" / "mlops-comum" / "run.sh"
