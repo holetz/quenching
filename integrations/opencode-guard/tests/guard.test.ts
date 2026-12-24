@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
@@ -309,6 +309,13 @@ describe("a sessão", () => {
     expect(await run("git clean -ffdx")).toBe("deny")
     expect(await run("git clean -fdx")).toBe("allow")
     expect(await run("git clean -ffdxn")).toBe("allow")
+
+    // O principal alcançado por um link é o mesmo principal, como no `guard-shell.py`.
+    const link = join(dirname(primary), "clean-inside-link")
+    symlinkSync(primary, link)
+    const event = evaluation("bash", { resources: ["git clean -ffdx"] })
+    await guard(environment(), link).evaluate(event)
+    expect(event.effect).toBe("deny")
   })
 
   describe("a sessão dona de uma vaga", () => {

@@ -284,7 +284,7 @@ function judgeClean(env: Env, all: string[], directory: string | null, found: Fo
   if (forces < 2 || short.includes("n") || args.includes("--dry-run")) return
   const primary = primaryOf(env, directory)
   const root = repository(env, directory)
-  if (primary === null || root === null || resolve(root) !== primary) return
+  if (primary === null || root === null || realPath(root) !== primary) return
   const nested = join(primary, ".worktrees")
   if (!(env.probe.list?.(nested) ?? []).some((name) => isSlotPath(primary, join(nested, name)))) return
   found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
