@@ -2192,6 +2192,7 @@ class GitBackend(SpecBackend):
         self._guard_identity()
         self.last_sync = None
         self._element_conflicts = []
+        self.unclosed, self._contended = None, False
         limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
         attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
         tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
@@ -2365,6 +2366,9 @@ class GitBackend(SpecBackend):
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
         return code, without_credentials(said)
 
+    unclosed: dict | None = None    # what the last sync could not close of the pending ref
+    _contended = False              # it closed only after `MAX_ATTEMPTS` lost to other writers
+
     def _close(self, sent: str | None, pushed: str | None, observed: str | None) -> None:
         """Move the tracking ref from `observed` (the tip the sync read) to `pushed`, and retire
         the pending commit that was `sent`, both by compare-and-swap.
@@ -2382,36 +2386,65 @@ class GitBackend(SpecBackend):
                 self._touch_cache()
         if sent is None:
             return
-        for _ in range(MAX_ATTEMPTS):
-            code, _, _ = self._git("update-ref", "-d", self.pending_ref, sent)
-            if code == 0:
-                return
-            try:
-                current = self._pending()
-            except BackendRefusal:
-                return              # the push landed; the next sync retires the ref
-            if current is None:
+        previous = sent
+        for attempt in range(RESERVE_ATTEMPTS):
+            code, _, why = self._git("update-ref", "-d", self.pending_ref, sent)
+            if code != 0:
+                try:
+                    current = self._pending()
+                except BackendRefusal as refused:
+                    self.unclosed = self._left_open(refused.err["message"], unsent=True)
+                    return
                 # Only a sync deletes the pending ref (a local write keeps it, empty if need be),
-                # so another sync already retired what this one sent.
-                return
-            late, held = self._late(sent, current, pushed)
-            if not late:
-                code, _, _ = self._git("update-ref", "-d", self.pending_ref, current)
-            else:
-                parent = pushed
-                if held:
-                    # The pushed commit moved a spec under the late write: the parent keeps the
-                    # document that write was based on, so the next sync judges the conflict.
-                    parent, _ = self._commit(pushed, held, f"{COMMIT_PREFIX} late base",
-                                             [pushed] if pushed else [])
-                ops = [op for op in self._ops(current) if op not in self._ops(sent)]
-                commit, _ = self._commit(pushed, late,
-                                         f"{COMMIT_PREFIX} {'; '.join(ops) or 'write'}",
-                                         [parent] if parent else [])
-                code, _, _ = self._git("update-ref", "-m", "quenching: pending write",
-                                       self.pending_ref, commit, current)
+                # so with none left another sync already retired what this one sent.
+                if current is None:
+                    return
+                late, held = self._late(sent, current, pushed)
+                if not late:
+                    code, _, why = self._git("update-ref", "-d", self.pending_ref, current)
+                else:
+                    parent = pushed
+                    if held:
+                        # The pushed commit moved a spec under the late write: the parent keeps
+                        # the document that write was based on, so the next sync judges the
+                        # conflict.
+                        parent, _ = self._commit(pushed, held, f"{COMMIT_PREFIX} late base",
+                                                 [pushed] if pushed else [])
+                    ops = [op for op in self._ops(current) if op not in self._ops(sent)]
+                    commit, _ = self._commit(pushed, late,
+                                             f"{COMMIT_PREFIX} {'; '.join(ops) or 'write'}",
+                                             [parent] if parent else [])
+                    code, _, why = self._git("update-ref", "-m", "quenching: pending write",
+                                             self.pending_ref, commit, current)
             if code == 0:
+                self._contended = attempt >= MAX_ATTEMPTS
                 return
+            if attempt >= MAX_ATTEMPTS - 1:
+                # Other writers move the ref between tries and will stop; a ref that stood
+                # still is held (a `.lock`), and no further try would close it.
+                if current == previous or time_left() == 0:
+                    break
+                time.sleep(random.uniform(0, min(0.01 * 2 ** (attempt - MAX_ATTEMPTS + 1), 0.2)))
+            previous = current
+        self.unclosed = self._left_open(why, unsent=current != sent)
+
+    def _left_open(self, why: str, unsent: bool) -> dict:
+        """The warning of a sync whose push the remote accepted and whose pending ref could not
+        be closed, said on stderr and returned for the caller's payload. A `.lock` is named and
+        never removed: a live git may hold it."""
+        said = [f"the remote has what was sent, but the pending ref '{self.pending_ref}' was not "
+                f"closed: {' '.join(why.split()) or 'git gave no reason'}"]
+        if unsent:
+            said.append("writes made during the push may still be unsent — run `cq specs push` again")
+        for name in (f"{self.pending_ref}.lock", "packed-refs.lock"):
+            code, out, _ = self._git("rev-parse", "--git-path", name)
+            path = os.path.join(self.repo_root, out.decode("utf-8", "replace").strip())
+            if code == 0 and os.path.exists(path):
+                said.append(f"delete `{normalize_paths(path, self.repo_root)}` once no git is "
+                            "running in this repository")
+        message = "; ".join(said)
+        print(f"warning: {message}", file=sys.stderr)
+        return {"code": "sp-git-pending-unclosed", "ref": self.pending_ref, "message": message}
 
     def _late(self, sent: str, current: str, pushed: str | None) -> tuple[dict, dict]:
         """What a write that landed during the sync adds on top of the pushed commit.
@@ -2539,9 +2572,37 @@ class GitBackend(SpecBackend):
         than one commit when nothing is pending (`cq specs push`); the code-side sync points
         pass False."""
         self._discarded: list[dict] = []
-        self._store(None, "", drop=tuple(int(d) for d in drop), collapse=collapse)
+        dropped = tuple(int(d) for d in drop)
+        self._store(None, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
-        return {**result, "discarded": self._discarded} if drop else result
+        discarded = self._discarded
+        for _ in range(MAX_ATTEMPTS):
+            # Other writers kept the ref busy while it closed: what they wrote goes now too.
+            if not self._contended or time_left() == 0:
+                break
+            try:
+                self._store(None, "", collapse=False)
+            except BackendRefusal as refused:      # the first push landed: a warning, no error
+                message = ("the remote has what was sent first; the writes made meanwhile stayed "
+                           f"pending: {refused.err['message']}")
+                print(f"warning: {message}", file=sys.stderr)
+                self.unclosed = {"code": refused.err["code"], "ref": self.pending_ref,
+                                 "message": message}
+                break
+            if later := self.last_sync:
+                cards = result.get("cardFailures", []) + later.get("cardFailures", [])
+                result = {**result, **later, **({"cardFailures": cards} if cards else {})}
+        if self._contended and not self.unclosed and self.pending_state() is not None:
+            self.unclosed = self._left_open("other writers kept changing it", unsent=True)
+        if self.unclosed:
+            if dropped:
+                again = shell_line(["cq", "specs", "push",
+                                    *(w for d in dropped for w in ("--drop", str(d)))])
+                self.unclosed["message"] += (f"; the ref may still hold the dropped writes, which "
+                                             f"a plain push would send: run `{again}` again")
+                print(f"warning: run `{again}` again", file=sys.stderr)
+            result = {**result, "unclosed": self.unclosed}
+        return {**result, "discarded": discarded} if drop else result
 
     def pending_state(self) -> dict | None:
         """The unsent local writes, without reading the remote: `{specs, artifacts, since,
