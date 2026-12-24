@@ -1,5 +1,6 @@
 """`dispatch.py` — every hook of one matcher in one process, combined, failing open."""
 
+import _paths  # noqa: F401
 import importlib.util
 import json
 import os

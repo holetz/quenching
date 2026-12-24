@@ -1,6 +1,7 @@
 """Structural proof for the shared local-front mold."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import pathlib
 import unittest
 

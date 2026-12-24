@@ -2,6 +2,7 @@
 
 A real server over a throwaway copy of the package, its sources rewritten while it is up."""
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

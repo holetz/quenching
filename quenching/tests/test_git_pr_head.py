@@ -3,6 +3,7 @@
 Local bare remotes and a faked `gh`/`az` only: no real host is ever reached."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import contextlib
 import io
 import json

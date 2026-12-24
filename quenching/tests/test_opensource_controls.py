@@ -1,4 +1,5 @@
 """Ownership, completeness and evidence boundaries of the offline controls catalog."""
+import _paths  # noqa: F401
 import copy
 import importlib.util
 from pathlib import Path

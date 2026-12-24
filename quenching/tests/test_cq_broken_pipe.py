@@ -1,4 +1,5 @@
 """A reader that closes the pipe ends `cq` in silence with exit 141."""
+import _paths  # noqa: F401
 import os
 import pathlib
 import subprocess
