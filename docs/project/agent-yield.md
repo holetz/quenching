@@ -47,7 +47,8 @@ piso. Não é o que foi cobrado.
 - O custo de uma sessão com várias specs é dividido por igual entre elas. O do revisor não tem spec:
   é o total sobre as 320 specs com runner. O do condutor é o da sessão principal inteira, dividido
   pelas specs dos agentes que ela lançou, e inclui conversa que não é de spec nenhuma.
-- **O que faltou:** 10 das 320 specs com runner não têm sessão de verifier; 20 das 38 sessões de
+- **O que faltou:** 10 das 320 specs com runner não têm sessão de verifier (256, 277, 528, 2601, 2613,
+  2639, 2892, 2899, 2902 e 2903); 20 das 38 sessões de
   scout são mapeamentos sem spec e ficam fora da coluna por spec; 1 sessão do condutor não tem
   transcrição. Sessões de agentes genéricos (`general`, `explore`) não entram.
 
@@ -66,18 +67,20 @@ piso. Não é o que foi cobrado.
 
 | Origem do FAIL | FAILs | O que acharam |
 | --- | --- | --- |
-| Um check numerado | 53 | 9 grants: 25 · 10 régua: 16 · 4 escopo: 12 · 8 conclusão: 5 · 2 commits: 4 · 7 histórico: 3 · 5 higiene: 1 (um FAIL pode somar dois) |
+| Um check numerado | 52 | 9 grants: 25 · 10 régua: 14 · 4 escopo: 12 · 8 conclusão: 5 · 2 commits: 4 · 7 histórico: 3 · 5 higiene: 1 (um FAIL pode somar dois) |
 | Sonda extra, com os dez em ordem | 17 (9 specs) | Defeito de comportamento reproduzido: vazamento de segredo, perda de trabalho, espera sem limite, spec segurada que é solta |
-| Fora dos checks, por processo | 4 | Entrada faltando no prompt, base atrasada, nota |
+| Fora dos checks, por processo | 5 | Entrada faltando no prompt, base atrasada, nota |
 
-- Depois de um FAIL, o runner voltou com commits novos em 16 dos 53 de check numerado e em 14 dos 21
+- Os números por check incluem seis marcas da 2650 (2, 4, 5, 7, 9 e 10) de um audit que não conseguiu
+  ler uma branch já apagada: não são falhas observadas.
+- Depois de um FAIL, o runner voltou com commits novos em 16 dos 52 de check numerado e em 14 dos 22
   restantes. É um piso: correção feita pelo condutor não aparece.
 - **Os defeitos de comportamento saíram das sondas, não dos dez checks.** Os checks auditam o estado
   (tasks, commits, escopo, grants, régua); nenhum lê o código atrás de defeito. Além dos 17 FAILs,
   as 82 devoluções depois do PASS são de PRs que os dez aprovaram.
-- Grants e régua, 41 das marcas, são pedidos de autorização ao dono: trabalho útil, mas sai do
+- Grants e régua, 39 das marcas, são pedidos de autorização ao dono: trabalho útil, mas sai do
   `git_read(verb="audit")`, que é determinístico.
-- Dois FAILs do check 8 foram retratados pelo próprio verifier.
+- Três FAILs do check 8 foram retratados ou dados como marcados por engano pelo próprio verifier.
 - O custo dos dez checks e o das sondas não se separam: rodam na mesma sessão.
 
 A separação check numerado contra o resto é lida dos relatórios; a lista dos FAILs por sonda e por
@@ -91,8 +94,8 @@ processo e a contagem do scout foram classificadas à mão e estão no script.
 | condutor | **Manter** as sondas; escrever como procedimento as que se repetem (segredo na saída, perda de trabalho, comparação com a `develop`) | 60 specs devolvidas; hoje a sonda é pedida caso a caso |
 | `spec-reviewer` | **Manter** antes de release | 73 achados por ao menos USD 41 no total |
 | `spec-scout` | **Manter**, só em triagem de fila com várias specs ou spec envelhecida | O menor custo da tabela e muda o que entra na rodada |
-| `spec-orchestrator` | **Rodar só em alguns casos**: épico grande em que o contexto do condutor é o limite | Custo por spec acima do verifier sem achado próprio; o fluxo já anda sem ele |
-| `spec-runner` | **Manter**; o custo dele se ataca na leitura e no modelo, não removendo o agente | É quem constrói, e é o maior gasto |
+| `spec-orchestrator` | **Rodar só em alguns casos**. Quais (opinião, sem número que sustente): épico grande em que o contexto do condutor é o limite | Custo por spec acima do verifier sem achado próprio; o fluxo já anda sem ele |
+| `spec-runner` | **Manter**. Opinião, sem número que sustente: o custo dele se ataca na leitura e no modelo | É quem constrói, e é o maior gasto |
 
 O que isto não mostra: o efeito preventivo de um agente (o que o runner deixa de errar por saber que
 será verificado) e o que aconteceria sem ele.
