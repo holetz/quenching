@@ -474,6 +474,28 @@ class TheAccessItems(unittest.TestCase):
         self.assertEqual({p: "allow" for p in self.patterns},
                          document["permission"]["external_directory"])
 
+    def test_a_file_that_is_not_utf8_is_manual_and_untouched(self):
+        for encoding in ("cp1252", "utf-16"):
+            machine = Machine(["opencode", "claude"], vscode=True)
+            self.addCleanup(machine.close)
+            subprocess.run(["git", "init", "-q", str(machine.repo)], check=True, capture_output=True)
+            data = '{"experimental": {"nota": "configura\u00e7\u00e3o"}}'.encode(encoding)
+            paths = [machine.home / ".config" / "opencode" / "opencode.json",
+                     machine.home / ".claude" / "settings.json",
+                     machine.home / ".config" / "Code" / "User" / "settings.json"]
+            for path in paths:
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            done = machine.run("--write")
+            self.assertNotIn("Traceback", done.stderr)
+            self.assertEqual(1, done.returncode, done.stderr)
+            for item, path in zip(("opencode-access", "claude-access", "vscode-settings"), paths):
+                if item == "vscode-settings" and sys.platform == "darwin":
+                    continue
+                self.assertIn(f"manual {item}: {path} "
+                              "could not be read (not valid UTF-8; save it as UTF-8)", done.stdout)
+                self.assertEqual(data, path.read_bytes())
+
     def test_a_config_with_comments_is_manual_and_untouched(self):
         machine = self.machine(["opencode", "claude"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
