@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import ast
 import dataclasses
+import functools
 import json
 import pathlib
 import re
@@ -240,6 +241,16 @@ def _module_of(path: str) -> str | None:
     return ".".join(parts) or None
 
 
+@functools.cache
+def _parsed(text: str) -> ast.AST:
+    """The tree of one file content, parsed once per process.
+
+    The key is the content, never the path: every call reads the file again, so a changed one is a
+    new entry. What is derived from a tree is cached on the tree, which this cache keeps alive.
+    """
+    return ast.parse(text)
+
+
 class _TestUnreadable(Exception):
     """A test file cannot be read, so which prose it cites is unknown."""
 
@@ -270,7 +281,7 @@ class _Tests:
     def tree(self, path: pathlib.Path) -> ast.AST:
         if path not in self._trees:
             try:
-                self._trees[path] = ast.parse(self.text(path))
+                self._trees[path] = _parsed(self.text(path))
             except (_TestUnreadable, SyntaxError, ValueError) as exc:
                 self._trees[path] = exc
         tree = self._trees[path]
@@ -294,6 +305,7 @@ def _statements(nodes: list[ast.AST]) -> Iterator[ast.AST]:
             pending.extend(getattr(node, field, ()))
 
 
+@functools.cache
 def _imports_of(tree: ast.AST) -> frozenset[str]:
     names: set[str] = set()
     for node in _statements(getattr(tree, "body", [])):
@@ -326,11 +338,24 @@ def _shipped_modules(root: pathlib.Path) -> dict[str, pathlib.Path]:
 def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -> set[str]:
     """The known modules `path` imports, absolute and relative, `from pkg import sub` included."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = _parsed(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError) as exc:
         raise _GraphUndecided(f"{path.name} does not parse: {exc}") from exc
     package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     edges: set[str] = set()
+    for target in _import_targets(tree, tuple(package)):
+        # `import a.b.c` runs a, a.b and a.b.c; each known one is a dependency.
+        parts = target.split(".")
+        edges.update(".".join(parts[:i]) for i in range(1, len(parts) + 1)
+                     if ".".join(parts[:i]) in known)
+    edges.discard(module)
+    return edges
+
+
+@functools.cache
+def _import_targets(tree: ast.AST, package: tuple[str, ...]) -> frozenset[str]:
+    """Every dotted name the imports of `tree`, written inside `package`, may load."""
+    found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             targets = [alias.name for alias in node.names]
@@ -347,13 +372,8 @@ def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -
             targets = [base, *(f"{base}.{alias.name}" for alias in node.names)]
         else:
             continue
-        for target in targets:
-            # `import a.b.c` runs a, a.b and a.b.c; each known one is a dependency.
-            parts = target.split(".")
-            edges.update(".".join(parts[:i]) for i in range(1, len(parts) + 1)
-                         if ".".join(parts[:i]) in known)
-    edges.discard(module)
-    return edges
+        found.update(targets)
+    return frozenset(found)
 
 
 def _dependents(root: pathlib.Path, modules: set[str]) -> set[str]:
@@ -446,7 +466,8 @@ def _may_cite_source(text: str) -> bool:
     return "assets" in text and "bin" in text
 
 
-def _source_citations(tree: ast.AST) -> set[str]:
+@functools.cache
+def _source_citations(tree: ast.AST) -> frozenset[str]:
     """Every path under `assets/bin/` a test's literals name, as strings or `pathlib` chains."""
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -461,7 +482,7 @@ def _source_citations(tree: ast.AST) -> set[str]:
                 if match:
                     found.add(match.group(0).rstrip("/."))
                 start = run.find(SOURCE_ANCHOR, start + 1)
-    return found
+    return frozenset(found)
 
 
 def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
@@ -498,7 +519,8 @@ def _path_targets(path: str) -> tuple[str, ...]:
     return tuple("/".join(parts[:end]) for end in range(len(parts), 1, -1))
 
 
-def _path_tokens(tree: ast.AST) -> set[str]:
+@functools.cache
+def _path_tokens(tree: ast.AST) -> frozenset[str]:
     """Every path-like token a module's literals name, as a string or a `pathlib` chain."""
     tokens: set[str] = set()
     for node in ast.walk(tree):
@@ -508,10 +530,10 @@ def _path_tokens(tree: ast.AST) -> set[str]:
         joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
         for run in joined.split("\0"):
             tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
-    return tokens
+    return frozenset(tokens)
 
 
-def _names_target(tokens: set[str], targets: tuple[str, ...]) -> bool:
+def _names_target(tokens: frozenset[str], targets: tuple[str, ...]) -> bool:
     return any(token == target or token.endswith("/" + target)
                for token in tokens for target in targets)
 
