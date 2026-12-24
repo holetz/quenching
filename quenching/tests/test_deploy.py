@@ -1701,6 +1701,14 @@ class DeployRegression(unittest.TestCase):
         self.assertIsNone(deploy_tree.source_commit(self.root))
         self.assertEqual(self.other, deploy_tree.source_commit(self.src))
 
+    def test_the_source_commit_is_found_at_the_source_repository_root(self):
+        source = self.src / "quenching"
+        (source / "assets").mkdir(parents=True)
+        self.assertIsNone(deploy_tree.source_commit(source))
+        (source / "assets" / "modules.json").write_text("{}")
+        self.assertEqual(self.other, deploy_tree.source_commit(source))
+
+
 class SourceDialect(unittest.TestCase):
     """The source is written in the target dialect; the deploy refuses what is not."""
 
