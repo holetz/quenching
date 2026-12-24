@@ -1,0 +1,173 @@
+"""Slots inside the primary checkout (`shared.worktreeSlots.location: inside`), against real
+repositories: both places are slots, the new one is ignored before it is cut, and a sibling leaves
+the pool only when nothing of it can be lost."""
+from __future__ import annotations
+
+import os
+import pathlib
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common import access
+from quenching.git import slots, stale
+from quenching.session import worktrees as session_worktrees
+from test_git_worktree_slots import SlotRepo, _git
+
+LIMITS = {"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": 1}
+
+
+class InsideRepo(SlotRepo):
+    def inside(self, **more):
+        self.config({**LIMITS, **more, "location": "inside"})
+
+    def sibling(self, **more):
+        self.config({**LIMITS, **more})
+
+    def take(self, branch):
+        code, payload = self.run_verb("acquire", branch=branch)
+        self.assertEqual(0, code, payload)
+        return payload
+
+    def nested(self, n):
+        return os.path.join(self.main, ".worktrees", f"repo-slot-{n}")
+
+    def beside(self, n):
+        return os.path.join(self.base, f"repo-slot-{n}")
+
+    def exclude(self):
+        return pathlib.Path(self.main, ".git", "info", "exclude").read_text()
+
+
+class Creation(InsideRepo):
+    def test_the_slot_is_cut_inside_and_ignored_once(self):
+        self.inside()
+        self.assertEqual(self.nested(1), self.take("work/a")["path"])
+        self.assertEqual(self.nested(2), self.take("work/b")["path"])
+        self.assertEqual(1, self.exclude().splitlines().count("/.worktrees/"))
+        self.assertNotIn(".worktrees", _git(self.main, "status", "--porcelain"))
+        self.assertFalse(os.path.exists(os.path.join(self.main, ".worktrees", ".gitignore")))
+
+    def test_nothing_is_cut_when_the_exclude_cannot_be_written(self):
+        self.inside()
+        info = os.path.join(self.main, ".git", "info", "exclude")
+        if os.path.exists(info):
+            os.remove(info)
+        os.makedirs(info)
+        code, payload = self.run_verb("acquire", branch="work/a")
+        self.assertEqual(("git-worktree-exclude-failed", 2), (payload["code"], code))
+        self.assertFalse(os.path.exists(os.path.join(self.main, ".worktrees")))
+
+    def test_numbering_and_the_ceiling_count_both_places(self):
+        self.sibling()
+        self.take("work/a")
+        self.inside(max=2)
+        self.assertEqual(self.nested(2), self.take("work/b")["path"])
+        code, payload = self.run_verb("acquire", branch="work/c")
+        self.assertEqual("git-worktree-slots-full", payload["code"], code)
+        self.assertEqual([1, 2], [s["n"] for s in slots.survey(self.main)["slots"]])
+        # The other place still reads as a slot under the default.
+        self.sibling()
+        self.assertEqual([1, 2], [s["n"] for s in slots.survey(self.main)["slots"]])
+
+    def test_a_free_sibling_is_the_last_resort_under_inside(self):
+        self.sibling()
+        self.take("work/a")
+        self.run_verb("release", path=self.beside(1), branch="work/a")
+        self.inside(max=2)
+        self.assertEqual(self.nested(2), self.take("work/b")["path"])
+        self.assertEqual(self.beside(1), self.take("work/c")["path"])
+
+
+class Retirement(InsideRepo):
+    def test_releasing_a_held_sibling_removes_it(self):
+        self.sibling()
+        self.take("work/a")
+        os.makedirs(os.path.join(self.beside(1), ".venv"))
+        self.inside()
+        code, payload = self.run_verb("release", path=self.beside(1), branch="work/a")
+        self.assertEqual((0, True), (code, payload["retired"]), payload)
+        self.assertFalse(os.path.exists(self.beside(1)))
+        self.assertEqual([], slots.survey(self.main)["slots"])
+
+    def test_releasing_an_inside_slot_pools_it(self):
+        self.inside()
+        self.take("work/a")
+        _code, payload = self.run_verb("release", path=self.nested(1), branch="work/a")
+        self.assertNotIn("retired", payload)
+        self.assertEqual("free", slots.survey(self.main)["slots"][0]["state"])
+
+    def pool(self, count):
+        self.sibling(min=count, max=count + 1)
+        for n in range(1, count + 1):
+            self.take(f"work/{n}")
+        for n in range(1, count + 1):
+            self.run_verb("release", path=self.beside(n), branch=f"work/{n}")
+
+    def test_migrate_is_a_dry_run_then_ignores_the_floor(self):
+        self.pool(3)
+        self.inside(min=3, max=4)
+        # empty ignored directories are nothing to keep, inside the work area or out of it
+        os.makedirs(os.path.join(self.beside(1), ".quenching", "specs", "7"))
+        os.makedirs(os.path.join(self.beside(2), ".tmp", "deep", "deeper"))
+        code, payload = self.run_verb("migrate", write=False)
+        self.assertEqual(0, code)
+        self.assertEqual([1, 2, 3], [r["slot"] for r in payload["retired"]], payload)
+        self.assertTrue(all(os.path.isdir(self.beside(n)) for n in (1, 2, 3)))
+        _code, payload = self.run_verb("migrate", write=True)
+        self.assertEqual([1, 2, 3], [r["slot"] for r in payload["retired"]], payload)
+        self.assertEqual([], slots.survey(self.main)["slots"])
+        self.assertEqual(self.nested(1), self.take("work/next")["path"])
+
+    def test_migrate_keeps_what_it_could_lose_and_names_it(self):
+        self.pool(3)
+        self.sibling(min=1, max=4)
+        with open(os.path.join(self.main, ".git", "info", "exclude"), "a") as fh:
+            fh.write("secret.txt\n")
+        pathlib.Path(self.beside(2), "secret.txt").write_text("x")
+        pathlib.Path(self.beside(3), "new.txt").write_text("x")
+        self.assertEqual(self.beside(1), self.take("work/held")["path"])
+        self.inside(max=4)
+        _code, payload = self.run_verb("migrate", write=True)
+        reasons = {k["slot"]: k["reason"] for k in payload["kept"]}
+        self.assertEqual([], payload["retired"], payload)
+        self.assertIn("held", reasons[1])
+        self.assertIn("secret.txt", reasons[2])
+        self.assertIn("uncommitted", reasons[3])
+        self.assertTrue(all(os.path.isdir(self.beside(n)) for n in (1, 2, 3)))
+
+    def test_migrate_does_nothing_under_sibling(self):
+        self.pool(1)
+        _code, payload = self.run_verb("migrate", write=True)
+        self.assertEqual(([], "sibling"), (payload["retired"], payload["location"]))
+        self.assertTrue(os.path.isdir(self.beside(1)))
+
+
+class BothPlaces(InsideRepo):
+    def test_the_shared_rule_reads_both_places_and_nothing_else(self):
+        for good in (self.beside(3), self.nested(3)):
+            self.assertTrue(slots.is_slot_path(self.main, good), good)
+        for bad in (os.path.join(self.main, "repo-slot-3"), os.path.join(self.nested(3), "x"),
+                    os.path.join(self.base, "other", "repo-slot-3")):
+            self.assertFalse(slots.is_slot_path(self.main, bad), bad)
+
+    def test_access_names_both_families(self):
+        found = access.patterns(self.main)
+        self.assertIn(f"{self.base}/repo-slot-*", found)
+        self.assertIn(f"{self.main}/.worktrees/repo-slot-*", found)
+
+    def test_an_unregistered_slot_folder_is_reported_in_both_places(self):
+        self.inside()
+        self.take("work/a")
+        admin = os.path.join(self.main, ".git", "worktrees", "repo-slot-1")
+        left = self.nested(9)
+        os.makedirs(left)
+        pathlib.Path(left, ".git").write_text(f"gitdir: {admin}-gone\n")
+        self.assertIn(left, [w["path"] for w in stale._unregistered_worktrees(self.main)])
+
+    def test_a_removed_inside_slot_is_still_the_repositorys(self):
+        self.assertTrue(session_worktrees.removed_slot(self.nested(4), self.main))
+        self.assertTrue(session_worktrees.removed_slot(self.beside(4), self.main))
+
+
+if __name__ == "__main__":
+    unittest.main()

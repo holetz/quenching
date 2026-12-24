@@ -37,7 +37,7 @@ source = ["quenching/assets/bin/quenching"]
 target-version = "py311"
 # `.agents/quenching/` is the byte copy of quenching installed by `cq deploy`, linted once as
 # the source.
-extend-exclude = [".agents", ".opencode", ".quenching"]
+extend-exclude = [".agents", ".opencode", ".quenching", ".worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F"]
