@@ -19,7 +19,7 @@ from quenching import git as git_pillar
 from quenching.common import identity
 from quenching.git import azure_pull, pull, window
 from quenching.specs.commands.cli import main as specs_main
-from test_git_azure_merge import BUILD, PR as AZURE_PR, URL as AZURE_URL
+from test_git_azure_merge import BUILD, ORIGIN, PR as AZURE_PR, URL as AZURE_URL
 from test_git_inventory import Flow, git
 
 DOC = {"backend": "git",
@@ -308,6 +308,7 @@ class TheMerge(WindowRepo):
             return 0, "{}" if argv[0] == "rest" else json.dumps(next(reads)), ""
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote", return_value=ORIGIN), \
                 mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}):
             return self.cq("pr", "merge", "--url", AZURE_URL, *argv)
 
