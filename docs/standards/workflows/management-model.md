@@ -62,7 +62,8 @@ cadence keys of `flow` and `chatContext`; `1.13.0` with the chat context's `risk
 with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `service` and
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
-milestones, projects and the waiting list).
+milestones, projects and the waiting list; `1.27.0` with the
+`openBlock` of `specStatus`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -842,7 +843,7 @@ of it; `cq specs effort <id>` is the read that estimates, and only the agent's m
 `cq specs waiting [--person P]` (`specs_read(verb="waiting")`) is the one rule. The portal's
 decision list and inbox show its answer, each entry once whoever it waits for, notes on a milestone,
 a project or an archived spec included. It lists an open spec that is `ready` and not approved
-(`approval`), one with a blocked task or a task line nothing reads (`blocked`), every
+(`approval`), one with a blocked task, an open block or a task line nothing reads (`blocked`), every
 `question` or `decision` note no person has replied to (§Notes), and every human step nobody has
 closed (`step`, §Human steps).
 
@@ -852,6 +853,13 @@ closed (`step`, §Human steps).
 - **Minutes.** A group's `minutes` are the recorded attention of its specs, each spec once, whole
   (not only the part that is waiting); `noBasis` counts those with none. The agent's time is not in it.
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
+
+**The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` with no
+later `- unblocked:` line holds the spec: `waiting` lists it (unless an open human step already holds
+the spec, which is the one entry), `status` carries `openBlock`, a composition and a milestone count
+the member `blocked`, and `next` does not offer it. `cq specs discover <id> 'unblocked: <what was
+decided>'` closes it, and checking a task after it writes that line. A quoted or fenced citation, and
+an archived spec, hold nothing.
 
 Who was asked to review a PR is not read: `cq` does not have it.
 
