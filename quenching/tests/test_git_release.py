@@ -179,6 +179,18 @@ class ReleaseVerbs(unittest.TestCase):
         self.assertIn("## 1.1.0\n\n- a fix\n- ninth (9)", self.changelog())
         self.assertTrue(Path(self.repo, "changelog.d", "10.md").exists())
 
+    def test_draft_starts_at_the_last_version_tag_and_ignores_the_others(self):
+        self._commit_files(**{"3.md": "- third (3)\n"})
+        _run(self.repo, "tag", "deploy-prod")
+        _run(self.repo, "tag", "-a", "2024-deploy", "-m", "x")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertEqual(got["since"], "1.0.0")
+        self.assertIn("third (3)", got["body"])
+        _run(self.repo, "tag", "-d", "1.0.0")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertIsNone(got["since"])
+        self.assertIn("third (3)", got["body"])
+
     def test_draft_without_a_previous_tag_takes_every_fragment(self):
         _run(self.repo, "tag", "-d", "1.0.0")
         self._commit_files(**{"3.md": "- third (3)\n"})

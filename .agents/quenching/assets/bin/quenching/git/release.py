@@ -103,16 +103,27 @@ def _render(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def fragments(repo: str, start: str | None, end: str) -> list[str]:
-    """The text of each changelog fragment `end` added since `start`, in id order. Read from git's
+def previous_tag(repo: str, end: str) -> str | None:
+    """The version tag (`VERSION_RE`) nearest to `end` among those it reaches, None when it reaches
+    none: any other tag (`deploy-prod`) says nothing about where the previous release was."""
+    from quenching.git.release_status import _last_tag   # it imports this module
+    code, out, _ = _git_run(repo, "for-each-ref", f"--merged={end}",
+                            "--format=%(refname:strip=2) %(objectname) %(*objectname)", "refs/tags")
+    rows = [line.split() for line in out.splitlines()] if code == 0 else []
+    tags = {row[0]: row[-1] for row in rows if VERSION_RE.match(row[0])}
+    return _last_tag(repo, end, tags)[0] if tags else None
+
+
+def fragments(repo: str, start: str | None, end: str) -> list[tuple[str, str, str]]:
+    """`(path, id, text)` of each changelog fragment `end` added since `start`, in id order. Read from git's
     trees and never deleted: a released fragment is in the previous tag, so it is not new again."""
     args = (("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", start, end) if start
             else ("ls-tree", "-r", "--name-only", "-z", end))
     code, out, _ = _git_run(repo, *args, "--", FRAGMENTS, raw=True)
-    found = [(int(m.group(1)), m.group(0)) for path in (out.split("\0") if code == 0 else [])
+    found = [(int(m.group(1)), m.group(0), m.group(1)) for path in (out.split("\0") if code == 0 else [])
              for m in [_FRAGMENT_RE.match(path)] if m]
-    texts = (_git(repo, "show", f"{end}:{path}").strip() for _, path in sorted(found))
-    return [t for t in texts if t]
+    texts = ((path, key, _git(repo, "show", f"{end}:{path}").strip()) for _, path, key in sorted(found))
+    return [row for row in texts if row[2]]
 
 
 def draft_body(unreleased: str, rows: list[dict]) -> str:
@@ -132,13 +143,12 @@ def cmd_draft(args) -> int:
     end = args.to or "HEAD"
     start = args.since
     if start is None:
-        code, out, _ = _git_run(repo, "describe", "--tags", "--abbrev=0", end)
-        start = out.strip() if code == 0 else None
+        start = previous_tag(repo, end)
     path = os.path.join(repo, CHANGELOG)
     text = read_text(path) or ""
     exists = has_entry(text, version)
     rows = merges(repo, start, end)
-    pending = [unreleased_body(text), *fragments(repo, start, end)]
+    pending = [unreleased_body(text), *(t for _, _, t in fragments(repo, start, end))]
     body = entry_body(text, version) if exists else draft_body("\n".join(filter(None, pending)), rows)
     written = False
     if args.write and not exists:
@@ -468,7 +478,7 @@ def add_parser(sub) -> None:
     pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased, the changelog.d fragments and the "
                                       "merges since the previous tag; --write puts it in CHANGELOG.md")
     pp.add_argument("release_version", metavar="X.Y.Z", help="the version the entry is for")
-    pp.add_argument("--since", metavar="REF", help="the previous release (default: the last tag before --to)")
+    pp.add_argument("--since", metavar="REF", help="the previous release (default: the last version tag before --to)")
     pp.add_argument("--to", metavar="REF", help="the tip to tag (default: HEAD)")
     pp.add_argument("--write", action="store_true", help="write the entry into CHANGELOG.md")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
