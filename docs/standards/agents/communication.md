@@ -7,7 +7,7 @@ tags: [agents, language, communication, harness]
 timestamp: 2026-12-23
 audience: both
 authority: background
-source: spec plan/declare-repo-body-language — binds the loose language clause that six standards and shipped references deferred to without any of them defining it; spec 1754 decision sheet as the default question form (2026-10-16); spec 2421 question-tool delivery (2026-12-12); spec 2909 pending items ready to continue (2026-12-23)
+source: spec plan/declare-repo-body-language; specs 1754 (decision sheet default, 2026-10-16), 2421 (question-tool delivery, 2026-12-12), 2909 (pending items, 2026-12-23)
 maintainer: quenching
 ---
 
