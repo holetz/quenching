@@ -55,6 +55,8 @@ STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
+MAX_DEPTH = 32                  # no write sends a body nested deeper
+MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
 REFRESH_SECONDS = 30
 MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -101,6 +103,25 @@ def _validated(headers: dict, obj) -> tuple[int, dict, bytes]:
     if headers.get("if-none-match") == tag:
         return 304, head, b""
     return status, head, body
+
+
+def _unusable(data: object) -> str:
+    """Why a parsed body cannot be taken: nested too deep for the code that reads it, or holding text no file
+    can store. "" when it can."""
+    pending = [(data, 1)]
+    while pending:
+        value, depth = pending.pop()
+        if isinstance(value, (dict, list)):
+            if depth > MAX_DEPTH:
+                return "the body is nested too deeply"
+            inner = [*value, *value.values()] if isinstance(value, dict) else value
+            pending.extend((v, depth + 1) for v in inner)
+        elif isinstance(value, str):
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                return "the body holds text that is not valid UTF-8 (a lone surrogate)"
+    return ""
 
 
 class Portal:
@@ -269,8 +290,12 @@ class Portal:
             data = json.loads(body.decode("utf-8") or "{}")
         except (ValueError, UnicodeDecodeError):
             return _error(400, "sp-portal-bad-json", "the body is not valid JSON")
+        except RecursionError:
+            return _error(400, "sp-portal-bad-json", "the body is nested too deeply")
         if not isinstance(data, dict):
             return _error(400, "sp-portal-bad-json", "the body must be a JSON object")
+        if why := _unusable(data):
+            return _error(400, "sp-portal-bad-json", why)
         if route == ["send"]:       # try again: pushes what was written, adds no permission
             self._send(0)
             return _json(200, {"ok": True})
@@ -372,6 +397,9 @@ def respond(request, method: str, handle) -> None:
         length = int(request.headers.get("Content-Length") or 0)
     except ValueError:
         length = -1
+    unread = max(0, length - MAX_BODY - 1)
+    # what stays unread would be parsed as the next request of a kept connection
+    closing = unread > 0 or length > MAX_BODY or bool(request.headers.get("Transfer-Encoding"))
     if length < 0:
         request.close_connection = True
         status, headers, payload = _error(400, "sp-portal-bad-length", "Content-Length is not a size")
@@ -387,11 +415,30 @@ def respond(request, method: str, handle) -> None:
         for key, value in headers.items():
             request.send_header(key, value)
         request.send_header("Content-Length", str(len(payload)))
+        if closing:
+            request.send_header("Connection", "close")
+            request.close_connection = True
         request.end_headers()
         if method != "HEAD":
             request.wfile.write(payload)
+        if unread:
+            _drain(request, unread)
     except ConnectionError:
         request.close_connection = True
+
+
+def _drain(request, unread: int) -> None:
+    """Read off what is left of a refused body: closing over unread bytes resets the connection, and the client
+    loses the answer."""
+    connection = getattr(request, "connection", None)
+    if connection is not None:
+        connection.settimeout(1)
+    try:
+        left = min(unread, MAX_DRAIN)
+        while left > 0 and (got := request.rfile.read(min(left, 65536))):
+            left -= len(got)
+    except OSError:
+        pass
 
 
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False, *,

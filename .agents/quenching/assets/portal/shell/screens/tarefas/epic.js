@@ -120,6 +120,7 @@ function NewChild({ ask, epic, onClose, onDone }) {
   const [values, setValues] = useState({ title: "", story: "", problem: "", subject: epic.default_subject });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [written, setWritten] = useState(false);   // parte já gravada: reenviar criaria outra
   const set = (name) => (event) => setValues({ ...values, [name]: event.target.value });
   const save = async (event) => {
     event.preventDefault();
@@ -130,6 +131,7 @@ function NewChild({ ask, epic, onClose, onDone }) {
       onClose();
     } catch (e) {
       setError(e.message);
+      setWritten(Boolean(e.body && e.body.created));
       setBusy(false);
     }
   };
@@ -143,7 +145,7 @@ function NewChild({ ask, epic, onClose, onDone }) {
       ${epic.subjects.map((s) => html`<option value=${s.id}>${s.name}</option>`)}</select></label>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button>
-      <button type="submit" class="btn primary" disabled=${busy || !ready}>Criar</button></div></form><//>`;
+      <button type="submit" class="btn primary" disabled=${busy || written || !ready}>Criar</button></div></form><//>`;
 }
 
 const EPIC_HEALTH = (e) => (e.members.some((m) => m.lane === "blocked") ? ["Em risco", "attention"] : null);

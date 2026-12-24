@@ -259,7 +259,7 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         card_args = {"card": args.card}
     if code := refuse_omitted(args, out, body):
         return code
-    if args.check:
+    if getattr(args, "check", False):
         _, findings = guard_text(body, root)
         if findings:
             return out.emit_err(args.json, store_refusal(findings))

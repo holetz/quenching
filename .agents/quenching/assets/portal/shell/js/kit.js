@@ -53,7 +53,10 @@ export class ApiError extends Error {
 export const REFUSALS = {
   "sp-email-in-text": "O texto tem um e-mail. O store pode ser público: escreva sem e-mail.",
   "sp-directory-email": "O cadastro de pessoas não aceita e-mail aqui.",
-  "sp-leak": "O texto parece ter um segredo ou um dado pessoal, e nada foi gravado.",
+  "sp-leak": "O texto parece ter um segredo, um dado pessoal ou um caractere invisível, e nada foi gravado.",
+  "sp-write-unclosed-fence": "O texto abre um bloco de código e não fecha: feche o bloco.",
+  "sp-write-mojibake": "O texto tem `?` no meio de palavras, sinal de acento perdido ao colar: confira.",
+  "sp-bad-title": "O título tem um caractere de controle: digite-o de novo.",
   "sp-store-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi gravado.",
   "sp-sync-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi enviado.",
   "sp-identity-not-allowed": "O e-mail do seu git não está entre os permitidos para este store.",
@@ -106,7 +109,8 @@ export async function api(path, { method = "GET", body } = {}) {
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
-      : refusalText(data && data.code, data && (data.message || data.error)) || `O servidor respondeu ${reply.status}.`;
+      : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
+        || `O servidor respondeu ${reply.status}.`;
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
   const etag = reply.headers.get("etag");
