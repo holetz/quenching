@@ -537,7 +537,7 @@ def cmd_inflow(args, directory: Path | None, since: datetime | None) -> int:
         for _, agent, path in files:
             if since is not None and datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < since:
                 continue
-            calls, steps = inflow.claude_file(path, anomalies)
+            calls, steps = inflow.claude_file(path, anomalies, since)
             tally.add("claude", calls, steps, agent)
     if args.harness in ("all", "opencode"):
         path = opencode_db(args.opencode_db)

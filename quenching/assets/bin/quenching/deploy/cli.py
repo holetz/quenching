@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from quenching.common import access
 from quenching.common.git import real_git_path
-from quenching.common.links import _is_link, _linked_part
+from quenching.common.links import _is_link, _linked_part, _outside, _safe_relative
 from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -970,29 +970,11 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
             "changed": delete or (merged.text is not None and merged.text != current)}
 
 
-def _safe_relative(rel: str) -> bool:
-    path = Path(rel)
-    return not path.is_absolute() and ".." not in path.parts and "\\" not in rel
-
-
 def _contained(target: Path, path: Path) -> bool:
     """The path resolves inside the target: a symlinked directory cannot carry a write out."""
     root = os.path.realpath(target)
     parent = os.path.realpath(path.parent)
     return parent == root or parent.startswith(root + os.sep)
-
-
-def _outside(target: Path, rel: str) -> str | None:
-    """Why a generated file at `rel` is refused: a symlink, at the file or above it, takes the path
-    out of the target. `realpath` follows a chain, and a dangling link to where a write would land."""
-    root = os.path.realpath(target) + os.sep
-    real = os.path.realpath(target / rel)
-    if real.startswith(root):
-        return None
-    parts = rel.split("/")
-    link = next(way for way in ("/".join(parts[:n + 1]) for n in range(len(parts)))
-                if not os.path.realpath(target / way).startswith(root))
-    return f"{link} is a symlink that resolves it outside the target, to {real}"
 
 
 def _present(target: Path, rels: set[str]) -> set[str]:
@@ -1083,7 +1065,9 @@ def _replace(path: Path, data: bytes, mode: int | None = None) -> None:
         mode = stat.S_IMODE(path.stat().st_mode)
     temporary = path.parent / f".{path.name}.{secrets.token_hex(4)}{TEMPORARY}"
     try:
-        with open(temporary, "xb") as handle:
+        # Born private when a mode follows: the umask must not expose a private file's bytes first.
+        with open(temporary, "xb", opener=lambda name, flags: os.open(
+                name, flags, 0o666 if mode is None else 0o600)) as handle:
             handle.write(data)
         if mode is not None:
             os.chmod(temporary, mode)

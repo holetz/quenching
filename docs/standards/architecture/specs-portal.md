@@ -177,7 +177,7 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
   (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
   showed) the key is written, and a layer holding another value by then is `409 cq-config-changed` (below). Registry
-  refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`
+  refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`, `cq-config-scope-private`
   are 400, the rest 409) and their `remedy`. The summary is `ok` with the key count.
 - `deploy` (`#/deploy`): the read `modules` lists the registry's owning modules, the installed set and
   versions, and `compatible`; the read `plan[?modules=a,b]` is the carrier of `cq deploy --json` plus

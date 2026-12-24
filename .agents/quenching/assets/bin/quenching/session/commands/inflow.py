@@ -10,7 +10,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+
+from quenching.session.commands.cost import parse_instant
 
 CQ_READ = re.compile(r"components\s+read\s+(?:--\S+\s+)*[\"']?([^\s\"']+)")
 READ_TOOLS = {"read", "view"}
@@ -95,9 +98,22 @@ class Tally:
         return sorted(self.rows.values(), key=lambda r: (-r["reread"], r["harness"], r["origin"], r["agent"]))[:limit]
 
 
-def claude_file(path: Path, anomalies: list) -> tuple:
-    """(calls, steps) of one transcript; a request is a distinct `message.id`."""
-    seen: set = set()
+def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> tuple:
+    """(calls, steps) of one transcript; a request is a distinct `message.id`.
+
+    Under `since`, a request is judged once, by its first record; an older one is no step and an older tool
+    result is left out. What was re-read does not depend on it: positions count every request."""
+    def counted(rec: dict, line: int, what: str) -> bool:
+        if since is None:
+            return True
+        when = parse_instant(rec.get("timestamp"))
+        if when is None:
+            anomalies.append({"file": path.name, "line": line,
+                              "message": f"{what} has no parsable timestamp, not counted under --since"})
+            return False
+        return when >= since
+
+    seen: dict = {}     # request id -> whether it is in the window
     pending: dict = {}
     calls: list = []
     try:
@@ -115,7 +131,9 @@ def claude_file(path: Path, anomalies: list) -> tuple:
                 if not isinstance(content, list):
                     continue
                 if rec.get("type") == "assistant":
-                    seen.add(msg.get("id") or rec.get("requestId") or rec.get("uuid"))
+                    request = msg.get("id") or rec.get("requestId") or rec.get("uuid")
+                    if request not in seen:
+                        seen[request] = counted(rec, n, "request")
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             pending[block.get("id")] = origin(block.get("name"), block.get("input"))
@@ -123,11 +141,14 @@ def claude_file(path: Path, anomalies: list) -> tuple:
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_result" \
                                 and block.get("tool_use_id") in pending:
-                            calls.append((pending.pop(block["tool_use_id"]), _size(block.get("content")),
-                                          len(seen)))
+                            call = pending.pop(block["tool_use_id"])
+                            if counted(rec, n, "tool result"):
+                                calls.append((call, _size(block.get("content")), len(seen)))
     except OSError:
         pass
-    return calls, len(seen)
+    steps = sum(seen.values())
+    skipped = len(seen) - steps     # moves each position with `steps`, so `steps - at` stays the whole file's
+    return [(call, chars, at - skipped) for call, chars, at in calls], steps
 
 
 def opencode_calls(db: sqlite3.Connection, keep, since_ms: int | None, anomalies: list) -> dict:

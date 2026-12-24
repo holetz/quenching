@@ -125,9 +125,16 @@ def _split_sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
 
 
-def _split_tools(spec: str) -> list[str]:
+def _split_tools(spec: object) -> list[str]:
     """Split `Read, Bash(git add:*, git commit:*), Edit` on top-level commas only — a
-    scoped grant may carry commas inside its parentheses."""
+    scoped grant may carry commas inside its parentheses.
+
+    A `[a, b]` or `- item` list is rejoined first: the frontmatter reader cuts an inline list at
+    those inner commas too. A record or a null grants nothing."""
+    if isinstance(spec, list):
+        spec = ", ".join(item for item in spec if isinstance(item, str))
+    if not isinstance(spec, str):
+        return []
     out, depth, cur = [], 0, ""
     for ch in spec:
         if ch == "(":
@@ -140,7 +147,7 @@ def _split_tools(spec: str) -> list[str]:
         else:
             cur += ch
     out.append(cur.strip())
-    return [t for t in out if t]
+    return [t for t in out if t and t not in ("null", "~")]
 
 
 def _numbered_steps(body: str) -> list[str]:
@@ -275,7 +282,7 @@ def _shell_command_lines(body: str) -> list[tuple[int, str]]:
 def _bash_grants(fm: dict) -> tuple[bool, list[str]]:
     """Return whether all shell commands are granted, plus each scoped Bash prefix."""
     prefixes: list[str] = []
-    for tool in _split_tools(str(fm.get("allowed-tools", ""))):
+    for tool in _split_tools(fm.get("allowed-tools", "")):
         if tool == "Bash":
             return True, []
         if not tool.startswith("Bash(") or not tool.endswith(")"):
@@ -344,7 +351,7 @@ def _granted_words(binary: str, args: list[str]) -> list[str]:
 INSTALLED_CQ_RE = re.compile(r"\.agents/quenching/bin/cq(?:\.cmd)?(?= |$)")
 
 
-def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
+def _agent_grant_findings(body: str, tools: object, where: dict) -> list[dict]:
     """Every `cq`, `git` or `gh` an agent body tells it to run must sit under a `Bash(<prefix>:*)`
     of its own `tools:` — the agent has no other grant to fall back on. A grant on the installed
     launcher for a command the body types as bare `cq …` is a warning: the grant exists, and the
@@ -394,7 +401,7 @@ def _agent_grant_findings(body: str, tools: str, where: dict) -> list[dict]:
     return out
 
 
-def _agent_disallowed_bash_findings(disallowed: str, where: dict, tools: str = "",
+def _agent_disallowed_bash_findings(disallowed: object, where: dict, tools: object = "",
                                     body: str = "") -> list[dict]:
     """A `Bash(...)` pattern in an agent's `disallowedTools` removes the whole Bash tool
     (measured, Claude Code 2.1.294), so the agent's scoped `tools:` grants silently vanish. A
@@ -421,7 +428,7 @@ def _agent_disallowed_bash_findings(disallowed: str, where: dict, tools: str = "
     return out
 
 
-def _agent_skill_findings(tools: str, where: dict) -> list[dict]:
+def _agent_skill_findings(tools: object, where: dict) -> list[dict]:
     """`Skill` reaches every model-invocable skill, whose `allowed-tools` widen the agent that runs
     it, and `Skill(<name>)` in `tools:` restricts nothing (measured, Claude Code 2.1.294): an agent
     without unrestricted `Bash` holds a fence that `Skill` breaks (spec 1365)."""
@@ -457,26 +464,22 @@ def lint_agents(root: str, base: str, source: bool = False,
                 mount: frozenset[str] | None = None) -> list[dict]:
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
-        path = os.path.join(root, "agents", filename)
-        where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
         # the definition `agent_definitions` read, beside a generic `.agents/` surface
-        definition = os.path.join(claude_side(root), "agents", filename)
-        if not_utf8(definition):
-            out.append(unreadable_finding(rel(definition, base), where["command"]))
+        path = os.path.join(claude_side(root), "agents", filename)
+        where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
+        if not_utf8(path):
+            out.append(unreadable_finding(where["path"], where["command"]))
             continue
         body = body_after_frontmatter(read_text(path) or "")
         out.extend(_cq_call_findings(body, where))
-        out.extend(mcp_citations.findings(body, where, source=source, mount=mount))
+        out.extend(mcp_citations.findings(body, where, source=source, mount=mount,
+                                          logical=f"agents/{filename}"))
         disallowed = fm.get("disallowedTools", "")
-        if isinstance(disallowed, list):
-            disallowed = ", ".join(str(item) for item in disallowed)
         tools = fm.get("tools", "")
-        if isinstance(tools, list):
-            tools = ", ".join(str(item) for item in tools)
-        out.extend(_agent_disallowed_bash_findings(str(disallowed), where, str(tools), body))
+        out.extend(_agent_disallowed_bash_findings(disallowed, where, tools, body))
         if "tools" in fm:
-            out.extend(_agent_skill_findings(str(tools), where))
-            out.extend(_agent_grant_findings(body, str(tools), where))
+            out.extend(_agent_skill_findings(tools, where))
+            out.extend(_agent_grant_findings(body, tools, where))
     return out
 
 
@@ -699,7 +702,7 @@ def lint_command(cmd: dict, base: str, named_by: set[str] | None = None,
                            key=issue["key"], line=issue["line"], kind=issue["kind"],
                            remedy=issue["remedy"], **where))
 
-    tools = _split_tools(str(fm.get("allowed-tools", "")))
+    tools = _split_tools(fm.get("allowed-tools", ""))
     if _body_has_confirmation_gate(body) and "AskUserQuestion" not in tools:
         out.append(finding("sk-prose-gate", "error",
                            "the body pauses for a user confirmation but `AskUserQuestion` is "
@@ -808,7 +811,7 @@ def lint_command(cmd: dict, base: str, named_by: set[str] | None = None,
     # BOTH cases are reported, and that is the point: the grant is still the whole shell for
     # the turn either way. What the marker changes is the REMEDY — the unpriced message asks
     # for something the reader can do, instead of pointing at a body this check never read.
-    for bare in (t for t in _split_tools(str(fm.get("allowed-tools", ""))) if t in UNSCOPED_TOOLS):
+    for bare in (t for t in _split_tools(fm.get("allowed-tools", "")) if t in UNSCOPED_TOOLS):
         priced = marker_present(body, bare)
         message = (f"`{bare}` is granted unscoped and the body prices it — the grant is still "
                    "the whole shell for the turn" if priced else
@@ -844,7 +847,7 @@ def _lint_profile(fm: dict, where: dict) -> list[dict]:
                            f"{'/'.join(EFFORT_VALUES)} — Claude Code reads it as unset",
                            **where))
     if context == "fork":
-        tools = _split_tools(str(fm.get("allowed-tools", "")))
+        tools = _split_tools(fm.get("allowed-tools", ""))
         if any(t == "AskUserQuestion" or t.startswith("AskUserQuestion(") for t in tools):
             out.append(finding("sk-fork-gate", "error",
                                "`context: fork` beside an `AskUserQuestion` grant — a forked "
@@ -976,14 +979,14 @@ def router_grant_findings(cmd: dict, flows: dict[str, str], where: dict) -> list
     """`sk-router-grant` (error): the router grants the UNION of its flows' `allowed-tools`, each
     declared in the flow's own reference. A tool a flow needs and the router lacks fails the flow
     the moment the router loads it; a bare `Bash` covers every scoped `Bash(...)`."""
-    granted = set(_split_tools(str(cmd["frontmatter"].get("allowed-tools", ""))))
+    granted = set(_split_tools(cmd["frontmatter"].get("allowed-tools", "")))
     bash_open, prefixes = _bash_grants(cmd["frontmatter"])
     missing: dict[str, list[str]] = {}
     for flow, path in flows.items():
         text = read_text(path)
         if text is None:
             continue
-        for tool in _split_tools(str(parse_frontmatter(text).get("allowed-tools", ""))):
+        for tool in _split_tools(parse_frontmatter(text).get("allowed-tools", "")):
             if tool in granted or (bash_open and tool.startswith("Bash(")):
                 continue
             if tool.startswith("Bash(") and tool.endswith(")"):

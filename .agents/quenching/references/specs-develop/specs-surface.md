@@ -42,7 +42,7 @@ and for the flags no tool publishes
 | — (CLI only) | `.agents/quenching/bin/cq specs migrate` | one-way fold to the current layout (`backlog/` + `ready/` → `plans/`, and v1 three-file folders → one file); **exit 2** when there is nothing to migrate; `specs/archive/**` is left as it is |
 | — (CLI only) | `.agents/quenching/bin/cq specs export --spec <id> \| --all [--out DIR]` | dump the canonical markdown to disk: a rescue copy that nothing reads back |
 | — (CLI only) | `.agents/quenching/bin/cq specs delegate <id> [--send] [--custom-agent NAME]` | the GitHub Copilot cloud agent's task: without `--send` it prints the delegation brief; with it, hands the brief to `gh agent-task create --base <branch.work>`. Refuses an unapproved spec, a missing `branch:`/projection/provider, a branch absent from `origin` and a missing projected runner agent |
-| `specs_external(verb="push")` | `.agents/quenching/bin/cq specs push [--drop <id>]…` | send every pending write of the clone in one push that leaves the store branch a single parentless commit; `--drop <id>` (repeatable) discards that spec's pending writes first. A repository that declares no git store refuses `sp-push-no-store` (exit 2) |
+| `specs_external(verb="push")` | `.agents/quenching/bin/cq specs push [--drop <id>]…` | send every pending write of the clone in one push that leaves the store branch a single parentless commit; `--drop <id>` (repeatable) discards that spec's pending writes first, the unsent notes on it included. A repository that declares no git store refuses `sp-push-no-store` (exit 2) |
 
 A value that carries a line break or a control character refuses (`sp-bad-scalar`). The declared
 backend is read by `specs_read(verb="config")` and changed only by the align.

@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
-from quenching.deploy import bootstrap  # noqa: E402
+from quenching.common import access  # noqa: E402
+from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
@@ -474,6 +476,28 @@ class TheAccessItems(unittest.TestCase):
         self.assertEqual({p: "allow" for p in self.patterns},
                          document["permission"]["external_directory"])
 
+    def test_a_file_that_is_not_utf8_is_manual_and_untouched(self):
+        for encoding in ("cp1252", "utf-16"):
+            machine = Machine(["opencode", "claude"], vscode=True)
+            self.addCleanup(machine.close)
+            subprocess.run(["git", "init", "-q", str(machine.repo)], check=True, capture_output=True)
+            data = '{"experimental": {"nota": "configura\u00e7\u00e3o"}}'.encode(encoding)
+            paths = [machine.home / ".config" / "opencode" / "opencode.json",
+                     machine.home / ".claude" / "settings.json",
+                     machine.home / ".config" / "Code" / "User" / "settings.json"]
+            for path in paths:
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            done = machine.run("--write")
+            self.assertNotIn("Traceback", done.stderr)
+            self.assertEqual(1, done.returncode, done.stderr)
+            for item, path in zip(("opencode-access", "claude-access", "vscode-settings"), paths):
+                if item == "vscode-settings" and sys.platform == "darwin":
+                    continue
+                self.assertIn(f"manual {item}: {path} "
+                              "could not be read (not valid UTF-8; save it as UTF-8)", done.stdout)
+                self.assertEqual(data, path.read_bytes())
+
     def test_a_config_with_comments_is_manual_and_untouched(self):
         machine = self.machine(["opencode", "claude"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
@@ -538,6 +562,137 @@ class TheAccessItems(unittest.TestCase):
                 _machine, document, out = self.access(before, other)
                 self.assertEqual(before(self.patterns), document)
                 self.assertIn("without effect", out)
+
+    def test_a_null_permission_is_written_as_if_absent(self):
+        for before in ({"permission": None}, {"permission": {"external_directory": None}}):
+            with self.subTest(document=before):
+                _machine, document, out = self.access(lambda p: before)
+                self.assertIn("done   opencode-access", out)
+                self.assertEqual({p: "allow" for p in self.patterns},
+                                 document["permission"]["external_directory"])
+
+    def test_the_doctor_lists_as_missing_what_the_script_writes(self):
+        for before in (lambda p: {}, lambda p: {"permission": None},
+                       lambda p: {"permission": {"external_directory": {p[0]: "deny"}}},
+                       lambda p: {"permission": {"external_directory": {p[1]: "allow"}}},
+                       lambda p: {"permission": {"external_directory": "ask"}},
+                       lambda p: {"permission": {"external_directory": {
+                           p[0].replace("-*", "-x/*"): "deny"}}}):
+            machine = self.machine(["opencode"])
+            config = machine.home / ".config" / "opencode" / "opencode.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps(before(self.patterns)), encoding="utf-8")
+            env = {"HOME": str(machine.home), "XDG_CONFIG_HOME": str(machine.home / ".config"),
+                   "CLAUDE_CONFIG_DIR": str(machine.home / ".claude")}
+            with self.subTest(document=before(self.patterns)), mock.patch.dict(os.environ, env):
+                os.environ.pop("OPENCODE_CONFIG", None)
+                missing = access.report(str(machine.repo))["opencode"]["missingPatterns"]
+                held = access.opencode_allowed(before(self.patterns))
+                machine.run("--write")
+                written = access.opencode_allowed(json.loads(config.read_text(encoding="utf-8")))
+                self.assertEqual(sorted(missing), sorted(set(written) - set(held)))
+
+    DENY = '{"permission": {"external_directory": {"*": "deny"}}}'
+    UNREADABLE = {
+        "latin-1": ('{ // n\u00e3o\n' + DENY[1:]).encode("latin-1"),
+        "invalid JSON": DENY[:-1].encode(),
+        "not an object": f"[{DENY}]".encode(),
+        "no read permission": DENY.encode()}
+
+    def beside_an_unreadable_file(self, form, target):
+        """A machine whose first global file holds `target` and whose second one, with the
+        person's refusal, cannot be read; and a check that no byte or file of it changed."""
+        if form == "no read permission" and os.geteuid() == 0:
+            self.skipTest("root reads every file")
+        machine = self.machine(["opencode"])
+        folder = machine.home / ".config" / "opencode"
+        folder.mkdir(parents=True)
+        (folder / "opencode.json").write_text(json.dumps(target(self.patterns)), encoding="utf-8")
+        refusal = folder / "opencode.jsonc"
+        refusal.write_bytes(self.UNREADABLE[form])
+        if form == "no read permission":
+            refusal.chmod(0)
+
+        def files():
+            return {path.name: (path.stat().st_ino, path.stat().st_mtime_ns, path.stat().st_size)
+                    for path in folder.iterdir()}
+        before = files()
+
+        def untouched():
+            self.assertEqual(before, files())
+            self.assertEqual(json.dumps(target(self.patterns)),
+                             (folder / "opencode.json").read_text(encoding="utf-8"))
+        return machine, refusal, untouched
+
+    def doctor(self, machine):
+        env = {"HOME": str(machine.home), "XDG_CONFIG_HOME": str(machine.home / ".config"),
+               "CLAUDE_CONFIG_DIR": str(machine.home / ".claude")}
+        settings = machine.repo / ".claude" / "settings.local.json"
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(json.dumps({"permissions": {"allow": self.rules}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop("OPENCODE_CONFIG", None)
+            value = access.report(str(machine.repo))
+        return value["opencode"], access.human(value)
+
+    def test_no_allow_is_written_while_another_global_file_cannot_be_read(self):
+        for form in self.UNREADABLE:
+            with self.subTest(form=form):
+                machine, refusal, untouched = self.beside_an_unreadable_file(form, lambda p: {})
+                for mode in ("--check", "--write"):
+                    done = machine.run(mode)
+                    self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+                    self.assertIn(f"manual opencode-access: {refusal} could not be read (", done.stdout)
+                    self.assertIn("nothing is written: repair it first", done.stdout)
+                    self.assertIn("paste: add at the start", done.stdout)
+                    untouched()
+                item, text = self.doctor(machine)
+                self.assertEqual(self.patterns, item["missingPatterns"])
+                self.assertEqual(self.patterns, item["unwrittenPatterns"])
+                self.assertIn(f"remedy: repair {refusal} first", text)
+                self.assertNotIn("bootstrap.sh --write", text)
+
+    def test_every_unreadable_global_file_is_named(self):
+        machine, refusal, _untouched = self.beside_an_unreadable_file("invalid JSON", lambda p: [])
+        out = machine.run("--write").stdout
+        target = refusal.with_name("opencode.json")
+        self.assertIn(f"manual opencode-access: {target} could not be read (the root must be an "
+                      f"object); {refusal} could not be read (not JSON: ", out)
+        self.assertIn(f"remedy: repair {target}, {refusal} first", self.doctor(machine)[1])
+
+    def test_with_nothing_to_add_the_unreadable_file_is_still_named(self):
+        for form in self.UNREADABLE:
+            with self.subTest(form=form):
+                machine, refusal, untouched = self.beside_an_unreadable_file(
+                    form, lambda p: {"permission": {"external_directory": dict.fromkeys(p, "allow")}})
+                for mode in ("--check", "--write"):
+                    out = machine.run(mode).stdout
+                    self.assertIn("ok     opencode-access", out)
+                    self.assertIn(f"{refusal} could not be read (", out)
+                    self.assertIn("a refusal in it may prevail", out)
+                    untouched()
+                item, text = self.doctor(machine)
+                self.assertEqual([], item["missingPatterns"])
+                self.assertIn(f"also read: {refusal} (unreadable)", text)
+                self.assertNotIn("remedy:", text)
+
+    def test_a_rule_in_another_case_changes_no_byte_of_what_is_written_on_any_platform(self):
+        other = lambda p: {"permission": {"external_directory": {  # noqa: E731
+            p[1]: "allow", p[2]: "allow", p[0].replace("repo-slot", "Repo-slot"): "deny"}}}
+        machine, document, _out = self.access(other)
+        before = other(self.patterns)["permission"]["external_directory"]
+        expected = {"permission": {"external_directory": {self.patterns[0]: "allow", **before}}}
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        self.assertEqual(json.dumps(expected), config.read_text(encoding="utf-8").rstrip("\n"))
+        for platform in ("linux", "darwin", "win32"):
+            with self.subTest(platform=platform), mock.patch.object(
+                    opencode_rules, "sys", mock.Mock(platform=platform), create=True):
+                mine = other(self.patterns)
+                missing, _lost = opencode_rules.external_access(
+                    [(True, mine)], mine, self.patterns, str(machine.home))
+                self.assertEqual([self.patterns[0]], missing)
+                opencode_rules.allow_directories(mine, missing)
+                self.assertEqual(json.dumps(expected), json.dumps(mine))
 
     def test_outside_git_there_is_nothing_to_grant(self):
         machine = Machine(["claude", "opencode"])
