@@ -140,7 +140,8 @@ class Loss(Store):
                     mock.patch.object(migrate_mod, "open_git_backend",
                                       return_value=(source, {})), \
                     mock.patch.object(migrate_mod, "open_github_backend",
-                                      return_value=(GitHubDouble(), {})):
+                                      return_value=(GitHubDouble(), {})), \
+                    mock.patch.object(migrate_mod, "takes_effect", return_value=None):
                 got = migrate_mod.cmd_migrate(args, source.repo_root, Emitter())
             said = out.getvalue() + err.getvalue()
             self.assertEqual(code, got, said)
