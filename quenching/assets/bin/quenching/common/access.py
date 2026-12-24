@@ -34,6 +34,7 @@ BOOTSTRAP_HINT = ("the slot and store grants are per machine: run "
 AUTO_APPROVE = "chat.tools.terminal.autoApprove"
 BLOCK_WRITES = "chat.tools.terminal.blockDetectedFileWrites"
 BLOCK_VALUE = "never"
+NOT_UTF8 = "is not valid UTF-8; save it as UTF-8"
 
 # The `cq` entry point with any arguments: the relative form, the `./` form and the python-prefixed
 # form the hooks and the fallback use. VS Code matches the regex against each command of a chain.
@@ -186,12 +187,20 @@ def _static_parent(pattern: str) -> str:
     return "/".join(kept) or os.sep
 
 
-def _read_json(path: str) -> tuple[dict | None, str | None]:
+def _read_text(path: str) -> tuple[str | None, str | None]:
     try:
         with open(path, encoding="utf-8") as handle:
-            text = handle.read()
+            return handle.read(), None
+    except UnicodeDecodeError:
+        return None, f"unreadable: {path} {NOT_UTF8}"
     except OSError:
         return None, "absent"
+
+
+def _read_json(path: str) -> tuple[dict | None, str | None]:
+    text, error = _read_text(path)
+    if text is None:
+        return None, error
     try:
         document = json.loads(text)
     except ValueError as error:
@@ -202,11 +211,9 @@ def _read_json(path: str) -> tuple[dict | None, str | None]:
 
 
 def _read_jsonc(path: str) -> tuple[dict | None, str | None]:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError:
-        return None, "absent"
+    text, error = _read_text(path)
+    if text is None:
+        return None, error
     try:
         document = jsonc_loads(text)
     except ValueError as error:
@@ -353,6 +360,9 @@ def summary(value: dict) -> str:
         gaps.append(f"opencode {len(value['opencode']['stalePatterns'])} stale")
     if not value["vscode"]["complete"]:
         gaps.append(f"vscode {value['vscode']['state']}")
+    gaps += [item["reason"] for item in (*value["opencode"]["sources"], *value["claude"]["sources"],
+                                         value["vscode"])
+             if item.get("reason", "").endswith(NOT_UTF8)]
     if not gaps:
         gaps.append("complete")
     return ("access: " + ", ".join(gaps)
@@ -371,8 +381,12 @@ def human(value: dict) -> str:
     for name in ("opencode", "claude", "vscode"):
         item = value[name]
         lines.append(f"{name}: {item['path']} ({item['state']})")
-        lines.extend(f"  also read: {source['path']} ({source['state']})"
-                     for source in item.get("sources", [])[1:])
+        if "reason" in item:
+            lines.append(f"  {item['reason']}")
+        for source in item.get("sources", [])[1:]:
+            lines.append(f"  also read: {source['path']} ({source['state']})")
+            if "reason" in source:
+                lines.append(f"    {source['reason']}")
         if name == "opencode":
             lines.extend(f"  missing pattern: {pattern}"
                          for pattern in item["missingPatterns"])
