@@ -1025,6 +1025,26 @@ class Writes(StoreCase):
             self.assertEqual(caught.exception.status, 422)
             self.assertEqual(len(self.backend.list_specs("plans")), before)
 
+    def test_a_capture_with_no_subject_and_no_default_is_refused_in_the_screens_words(self):
+        self.declare_subjects()
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P."})
+        self.assertEqual((422, "sp-no-subject"), (caught.exception.status, caught.exception.code))
+        self.assertNotIn("--subject", caught.exception.message)
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
+
+    def test_a_leak_refusal_names_the_field_and_the_kind_without_the_content(self):
+        token = "ghp" + "_" + "A1b2" * 9
+        good = {"parent": self.epic, "kind": "feature", "title": "T", "story": "S", "problem": "P."}
+        for write, field, word in ((self.panel.capture, "title", "Título"), (self.panel.capture, "problem", "Problema"),
+                                   (self.panel.child_new, "story", "Primeira story")):
+            with self.subTest(field=field), self.assertRaises(pm.Refused) as caught:
+                write(self.ctx, {**good, field: f"o token {token}"})
+            self.assertEqual((422, "sp-leak"), (caught.exception.status, caught.exception.code))
+            self.assertIn(f"o campo {word} traz conteúdo do tipo `", caught.exception.message)
+            self.assertNotIn(token, caught.exception.message)
+
     def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
         self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})
@@ -1097,6 +1117,33 @@ class Routes(StoreCase):
         shell = self.call("GET", "/api/shell")[1]
         self.assertEqual(shell["panels"][0]["summary"]["waiting"], 2)
         self.assertIn(f"approval-{self.beta}", [i["id"] for i in shell["inbox"]])
+
+    def test_a_form_sent_again_answers_the_spec_it_already_created(self):
+        def send(**body):
+            return self.call("POST", "/api/panels/tarefas/capture", {"title": "Ideia", "problem": "p", **body})
+
+        def count():
+            return len(self.backend.list_specs("plans"))
+
+        before, done = count(), []
+        threads = [threading.Thread(target=lambda: done.append(send(form_key="um"))) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        first = done[0][1]["spec"]
+        self.assertEqual([(200, first), (200, first)], [(status, data["spec"]) for status, data in done])
+        self.assertEqual(first, send(form_key="um")[1]["spec"])
+        status, data = send(form_key="um", problem="outro texto")
+        self.assertEqual((409, "sp-portal-key-reused", [first]), (status, data["code"], data["created"]))
+        self.assertEqual(before + 1, count())
+        self.assertNotEqual(first, send(form_key="dois")[1]["spec"])        # the same text, a second form
+        self.assertEqual(before + 2, count())
+
+    def test_a_refusal_that_wrote_nothing_is_not_kept_with_the_key(self):
+        body = {"title": "Ideia", "problem": "## Outra", "form_key": "um"}
+        self.assertEqual(422, self.call("POST", "/api/panels/tarefas/capture", body)[0])
+        self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
 
     def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
         self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})

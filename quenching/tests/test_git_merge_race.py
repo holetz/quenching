@@ -10,7 +10,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.git import azure_pull, pull
-from test_git_azure_merge import BUILD, PR, URL as AZURE_URL
+from test_git_azure_merge import BUILD, ORIGIN, PR, URL as AZURE_URL
 
 GH_URL = "https://github.com/o/r/pull/7"
 GREEN = [{"name": "gate", "bucket": "pass"}]
@@ -124,6 +124,7 @@ class AzureRaceTests(unittest.TestCase):
             return 0, json.dumps(next(reads)), ""
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote", return_value=ORIGIN), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=AZURE_URL, wait=0, json=True))
         return code, json.loads(out.getvalue())

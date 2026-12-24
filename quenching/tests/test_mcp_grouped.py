@@ -104,8 +104,26 @@ class ThePublishedList(unittest.TestCase):
     def test_the_list_is_far_smaller_than_one_tool_per_verb(self):
         per_verb = len(json.dumps(self.surface.inner.list_tools()))
         self.assertLess(len(json.dumps(self.tools)), per_verb // 3)
-        # what the model loads; about 18% above the 31,653 measured on 2026-12-22
-        self.assertLessEqual(len(json.dumps(self.tools)), 37_000)
+        # what the model loads; about 14% above the 26,323 measured on 2026-12-24
+        self.assertLessEqual(len(json.dumps(self.tools)), 30_000)
+
+    def test_the_core_mount_stays_under_its_ceiling(self):
+        tools = mcp_cli.surface(only=catalog.MOUNTS["core"]).list_tools()
+        # about 10% above the 15,612 characters measured on 2026-12-24
+        self.assertLessEqual(len(json.dumps(tools)), 17_200)
+
+    def test_a_description_carries_whole_lines_only_for_the_verbs_that_need_one(self):
+        described = {tool["name"]: tool["description"] for tool in self.tools}
+        served = set(self.surface._names())
+        self.assertEqual(set(), set(grouped.WHEN) - served)
+        for group, names in self.surface.groups().items():
+            for name in names:
+                entry = f"`{grouped.split(name)[1]}` — "
+                if name in grouped.WHEN:
+                    self.assertIn(entry + grouped.WHEN[name], described[group], name)
+                else:
+                    self.assertNotIn(entry, described[group], name)
+            self.assertNotIn("…", described[group], group)
 
     def test_each_verbs_signature_names_the_arguments_of_the_schema_that_validates_it(self):
         described = {tool["name"]: tool for tool in self.surface.inner.list_tools()}

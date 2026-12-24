@@ -13,12 +13,14 @@ import hashlib
 import json
 import math
 import re
+from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import partial
 from typing import Any, Mapping
 from urllib.parse import quote
 
 from quenching.common.dates import today
+from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
@@ -1150,7 +1152,27 @@ class Tarefas(Panel):
         """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
         argv, stdin = self._new_spec(ctx, body)
-        return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+        with self._naming_leak(ctx, body, (("title", "Título"), ("problem", "Problema"))):
+            return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+
+    @staticmethod
+    @contextmanager
+    def _naming_leak(ctx: PortalContext, body: Mapping[str, Any], fields):
+        """A leak refusal that wrote nothing, said with the form's field and the kind of content, never the
+        content: the same guard, run over each of `fields` (`(name in the body, label on the screen)`)."""
+        try:
+            yield
+        except Refused as error:
+            if error.code != "sp-leak" or error.extra.get("created"):
+                raise
+            for name, word in fields:
+                _, found = guard_text(str(body.get(name) or ""), ctx.root)
+                if found:
+                    label = found[0].label
+                    kind = "um termo da lista privada" if label.startswith("denylist:") else f"conteúdo do tipo `{label}`"
+                    raise Refused(422, "sp-leak", f"o campo {word} traz {kind}, que o store não grava: remova e "
+                                  "envie de novo; nada foi gravado") from None
+            raise
 
     def _new_spec(self, ctx: PortalContext, body: Mapping[str, Any]) -> tuple[list[str], str]:
         """The `new` call of a capture. The problem keeps its indentation (an indented first line is a code block),
@@ -1174,6 +1196,10 @@ class Tarefas(Panel):
             if subject not in {s["id"] for s in self._subjects(ctx)[0]}:
                 raise Refused(422, "sp-portal-bad-input", f"o assunto `{subject}` não está declarado no store")
             flags.append(f"--subject={subject}")
+        else:
+            subjects, default = self._subjects(ctx)
+            if subjects and not default:
+                raise Refused(422, "sp-no-subject", "escolha um assunto: o store declara assuntos e nenhum é o padrão")
         if body.get("level") == "epic":
             flags.append("--level=epic")
         return ["new", _slug(title), *flags], f"## Problem\n\n{problem}\n"
@@ -1195,14 +1221,18 @@ class Tarefas(Panel):
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
         calls = [self._new_spec(ctx, fields)]
+        words = [("title", "Título"), ("problem", "Problema")]
         if feature:
             calls.append(self._new_spec(ctx, {**fields, "title": first}))
-            for argv, stdin in calls:
-                self._verb(ctx, *argv, "--check", stdin=stdin)
+            words.insert(1, ("story", "Primeira story"))
+            with self._naming_leak(ctx, body, words):
+                for argv, stdin in calls:
+                    self._verb(ctx, *argv, "--check", stdin=stdin)
         made, listed, written = [], False, []
         try:
             for argv, stdin in calls:
-                made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
+                with self._naming_leak(ctx, body, () if made else words):
+                    made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
                 written.append(f"a #{made[-1]}")
             if feature:
                 self._verb(ctx, "link", "add", made[0], made[1])

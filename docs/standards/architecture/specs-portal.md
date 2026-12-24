@@ -364,6 +364,15 @@ feature pass `new --check`, the checks of `new` that writes nothing; a chosen sp
 failure says what was already recorded. Where specs were created, the answer lists them in `created` and the form
 keeps the typed text but does not send it again.
 
+**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`) makes a
+`form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
+write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
+`409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
+keys are held; a restarted portal knows none. Text is never compared across keys, so two forms with the same text
+are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
+a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
+screen's words.
+
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
 no arithmetic:** totals, the number of specs, what is left out and the bar positions (`totals.progress`) are what `cq
