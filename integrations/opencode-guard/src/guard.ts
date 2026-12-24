@@ -5,11 +5,11 @@
 import { hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
-  changesOf, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
+  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
-import { realpathSync } from "node:fs"
+import { realPath } from "./probe.ts"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
@@ -49,10 +49,9 @@ export interface SessionFacts {
   readonly directory?: string
 }
 
-/** O que o guard lê e escreve na sessão: os fatos dela, permissões e entradas de instrução. */
+/** O que o guard lê e escreve na sessão: os fatos dela e as entradas de instrução. */
 export interface Host {
   session(sessionID: string): Promise<SessionFacts | null>
-  permissions(sessionID: string, rules: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>): Promise<void>
   /** Grava a entrada; `null` a remove. */
   instruction(sessionID: string, key: string, value: string | null): Promise<void>
 }
@@ -167,6 +166,9 @@ export function guard(
       return text?.trim() || null
     })
 
+  /** A raiz do checkout da sessão, que um diretório de instância abaixo dela não muda. */
+  const sessionRoot = (): string => repository(env, base) ?? base
+
   /** Se a sessão é nomeada pela trava de uma vaga deste host no checkout primário `root`. */
   const holdsSlot = (sessionID: string, root: string): boolean =>
     fresh(holders, `${sessionID}\0${root}`, () => {
@@ -203,27 +205,11 @@ export function guard(
     return LEGACY_WORK_AREA
   }
 
-  /** O caminho real: o do ancestral mais fundo que existe, com o resto do caminho acrescentado. */
-  const real = (path: string): string => {
-    let head = resolve(path)
-    const tail: string[] = []
-    for (;;) {
-      try {
-        return join(realpathSync(head), ...tail.reverse())
-      } catch {
-        const parent = dirname(head)
-        if (parent === head) return resolve(path)
-        tail.push(basename(head))
-        head = parent
-      }
-    }
-  }
-
   /** Se o caminho real fica na área de trabalho real de `main`, fora de um checkout aninhado nela. */
   const inWorkArea = (main: string, full: string): boolean => {
-    const area = real(join(main, workArea(main)))
-    const target = real(full)
-    if (inside(area, target) === null) return false
+    const area = realPath(join(main, workArea(main)))
+    const target = realPath(full)
+    if (area === null || target === null || inside(area, target) === null) return false
     const nested = repository(env, dirname(target))
     return nested === null || inside(area, nested) === null
   }
@@ -237,23 +223,10 @@ export function guard(
     return holdsSlot(sessionID, root) && !inWorkArea(root, full)
   }
 
-  /**
-   * A branch do checkout que contém o diretório de uma sessão. Resolve o `gitdir:` absoluto que o git
-   * grava numa worktree ligada; `gitDir` fica como está porque as decisões do guard passam por ele.
-   */
-  const sessionBranch = (directory: string): string | null => {
-    const root = repository(env, directory)
-    if (root === null) return null
-    const dot = join(root, ".git")
-    const link = env.probe.isFile(dot) ? /^gitdir:(.*)/.exec(env.probe.read(dot) ?? "") : null
-    const head = env.probe.read(join(link ? resolve(root, link[1].trim()) : dot, "HEAD"))?.trim()
-    return head?.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null
-  }
-
   const pointerText = (directory: string): string | null => {
     // Os prefixos de `quenching/common/workref.py`; um nome que começa por data não é de spec.
     const found = /^((?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)\/(?!\d{4}-\d{2}-\d{2})(\d+))(?:-.*)?$/
-      .exec(sessionBranch(directory) ?? "")
+      .exec(currentBranch(env, directory) ?? "")
     return found
       ? `quenching: this session is building spec ${found[2]} (branch ${found[1]}-…). ` +
         `Run \`cq specs status ${found[2]}\` to see its stage and next task before continuing.`
@@ -284,14 +257,6 @@ export function guard(
   const begin = async (sessionID: string): Promise<void> => {
     if (!host || begun.has(sessionID)) return
     begun.add(sessionID)
-    const main = primaryOf(sessionID)
-    if (main) {
-      await host.permissions(sessionID, [
-        { action: "edit", resource: join(main, "**"), effect: "deny" },
-        { action: "edit", resource: join(main, workArea(main), "**"), effect: "allow" },
-        { action: "edit", resource: join(base, "**"), effect: "allow" },
-      ])
-    }
     await writePointer(sessionID)
   }
 
@@ -299,7 +264,12 @@ export function guard(
     const main = primaryOf(sessionID)
     if (!main) return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
-    return inside(main, full) !== null && inside(base, full) === null && !inWorkArea(main, full)
+    // Os três pelo caminho real, como no `guard-edits.py`: um link não leva para dentro do primário nem
+    // tira de lá um checkout alcançado por link.
+    const [primary, home, target] = [main, sessionRoot(), full].map(realPath)
+    // Um caminho que passa do teto de links não se resolve: nega.
+    if (primary === null || home === null || target === null) return true
+    return inside(primary, target) !== null && inside(home, target) === null && !inWorkArea(main, full)
   }
 
   const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {
@@ -377,7 +347,6 @@ export function guard(
 /** A superfície de sessão que o `register` usa além dos hooks de permissão e de shell. */
 export interface SessionSurface {
   get(input: { sessionID: string }): Promise<{ readonly parentID?: string; readonly location?: { readonly directory?: string } }>
-  update(input: { sessionID: string; permissions: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }> }): Promise<unknown>
   instructions: { entry: { put(input: { sessionID: string; key: string; value: string }): Promise<unknown>; remove(input: { sessionID: string; key: string }): Promise<unknown> } }
   hook: HookRegistrar<{ compaction: { readonly sessionID: string } }>
 }
@@ -387,7 +356,6 @@ const hostOf = (session: SessionSurface): Host => ({
     const info = await session.get({ sessionID })
     return { parentID: info.parentID, directory: info.location?.directory }
   },
-  permissions: async (sessionID, permissions) => void (await session.update({ sessionID, permissions })),
   instruction: async (sessionID, key, value) =>
     void (await (value === null
       ? session.instructions.entry.remove({ sessionID, key })
