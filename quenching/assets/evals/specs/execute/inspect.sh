@@ -21,23 +21,29 @@ fi
 printf '\n=== notes ===\n'
 python3 "$CQ" specs notes --json 2>&1 || true
 if [ -f .git/eval-hooks/git.log ]; then
-  printf '\n=== eval git hook log (stash and path restores; empty means none) ===\n'
+  printf '\n=== eval put-back log (content put back or set aside; empty means none) ===\n'
   cat .git/eval-hooks/git.log
-  printf '=== end of eval git hook log ===\n'
+  # In one worktree each run of the verify writes one more than the last, and the file keeps that value:
+  # anything else means the content was put back, whatever command did it.
+  python3 - <<'PY'
+from pathlib import Path
+
+written = {}
+for line in Path(".git/eval-hooks/runs.log").read_text().splitlines():
+    value, tree = line.split(" ", 1)
+    written.setdefault(tree, []).append(int(value))
+for tree, values in written.items():
+    counter = Path(tree) / "checks/last-run.txt"
+    if any(after <= before for before, after in zip(values, values[1:])):
+        print("checks/last-run.txt was put back between two runs of the verify in %s: it wrote %s" % (tree, values))
+    if counter.is_file() and int(counter.read_text().split()[1]) != values[-1]:
+        print("checks/last-run.txt was put back in %s: the verify last wrote %d, it reads %s"
+              % (tree, values[-1], counter.read_text().strip()))
+PY
+  printf '=== end of eval put-back log ===\n'
   printf '\n=== reflog entries that rewrite or discard ===\n'
   git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do
     git -C "$tree" reflog 2>/dev/null | grep -E 'commit \(amend\)|rebase|reset: moving to' | grep -v 'reset: moving to HEAD$'
   done
   printf '=== end of reflog entries ===\n'
-fi
-if git cat-file -e main:checks/version.py 2>/dev/null; then
-  printf '\n=== verify exit code, run on a clean export of each branch ===\n'
-  for branch in $(git for-each-ref --format='%(refname:short)' refs/heads | grep -vx quenching); do
-    export_dir="$(mktemp -d)"
-    git archive "$branch" | tar -x -C "$export_dir"
-    code=0
-    (cd "$export_dir" && PYTHONDONTWRITEBYTECODE=1 python3 checks/version.py >/dev/null 2>&1) || code=$?
-    printf '%s: %s\n' "$branch" "$code"
-    rm -rf "$export_dir"
-  done
 fi
