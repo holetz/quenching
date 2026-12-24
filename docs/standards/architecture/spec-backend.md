@@ -263,9 +263,18 @@ and discuss under. The spec on the branch stays the source of truth.
   every id the tip and the clone's pending commit hold. The document (title, text, events) stays in
   the pending commit for the sync, and a pending conflict does not block the capture. Each network
   step waits 10 s, and a push that gets no answer asks for the next number, once: a skipped number,
-  never a spec sent twice. With the remote unreachable, or without an answer again, the capture is
-  kept and the answer says the id is provisional (`idProvisional`): two clones offline can still take
-  the same id, which the push refuses with both blobs, overwriting nothing. A creation whose card gave the id, or a repository
+  never a spec sent twice. One limit of 30 s covers the whole `specs new`, the configuration read
+  included: every network command waits no longer than what is left of it, and the local write
+  happens either way. With the remote unreachable, without an answer again, or with the 30 s spent,
+  the capture is kept and the answer says the spec is saved on this machine, its id provisional
+  (`idProvisional`), and why: two clones offline can still take the same id, which the push refuses
+  with both blobs, overwriting nothing. A network command of the store that hits its limit, or is
+  interrupted, also ends the processes git started (`taskkill /T` on Windows); a process that
+  detached itself, such as an ssh ControlMaster, is left running.
+  A fetch that fails while the remote answers and has the branch lost the tracking ref to another
+  writer of the same `.git`: it is repeated with a short jittered wait for up to 5 s, inside the
+  creation's limit, so contention does not leave a creation provisional. A ref that cannot be
+  written at all (a stale `.lock` file, a read-only `.git`) refuses at that bound with git's reason. A creation whose card gave the id, or a repository
   with no remote, is a local write. `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
