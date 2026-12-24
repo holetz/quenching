@@ -263,7 +263,9 @@ and discuss under. The spec on the branch stays the source of truth.
   other pending writes are not sent, and a pending conflict does not block the capture. When the
   remote cannot take it, the spec lands in the pending commit and the answer says the id is
   provisional (`idProvisional`): two clones offline can still take the same id, which the push
-  refuses with both blobs, overwriting nothing. A creation whose card gave the id, or a repository
+  refuses with both blobs, overwriting nothing. That push waits 10 s, like the fetch before it; with no
+  answer, one more fetch tells whether the remote applied it, and only then is the spec counted as
+  sent. A creation whose card gave the id, or a repository
   with no remote, is a local write. `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
