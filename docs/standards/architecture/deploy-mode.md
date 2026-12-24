@@ -438,6 +438,9 @@ Claude Code applies a user-file `allow` without the workspace trust a committed 
   (their merge order is not relied on). `~/` and `$HOME/` compare as the home.
 - The output names the user's rules that prevail and the patterns left without effect; the item is
   not pending for them.
+- While an existing global file could not be read (not UTF-8, invalid JSON, no read permission) or
+  its root is not an object, nothing is written: a refusal in it would go unseen. The item is
+  `manual`, naming each such file with its reason; with nothing to add it stays `ok` and names them.
 
 **`cq doctor --access` is the read-only report and the paste-ready block.** It names, per client,
 the path, the state and what is missing, reading the project file and the user files together
@@ -448,7 +451,8 @@ giving part of it back, is reported as their
 choice (`userRules`), naming the rule, and is neither missing nor sent to the bootstrap. A rule that
 refuses only part of it, and any doubt, leaves the pattern missing, with the rule named beside it
 (`partialRules`); the remedy is left out for one the bootstrap would not write
-(`unwrittenPatterns`). Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
+(`unwrittenPatterns`). With an unreadable global file that is every missing pattern, and the remedy
+is to repair the file first. Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
 block — `chat.tools.terminal.autoApprove` with the three `cq` forms and
