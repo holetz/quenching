@@ -11,8 +11,9 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_git_backend as fixture
 from test_specs_cards import FakeCard
+from quenching.common.git import deadline
 from quenching.specs import backends
-from quenching.specs.backends.git import COUNTER_PATH, GitBackend
+from quenching.specs.backends.git import COUNTER_PATH, CREATE_DEADLINE_S, GitBackend
 from quenching.specs.commands import cli
 
 canonical = fixture.canonical
@@ -66,7 +67,8 @@ class ReservedAtCreation(fixture.GitStoreFixture):
         def run(n, backend):
             start.wait()
             try:
-                found[n] = (self._create(backend, f"Spec {n}"), backend.provisional)
+                with deadline(CREATE_DEADLINE_S):
+                    found[n] = (self._create(backend, f"Spec {n}"), backend.provisional)
             except Exception as exc:        # a thread's own failure must fail the test
                 errors.append(repr(exc))
 

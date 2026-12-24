@@ -282,12 +282,13 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
     unsent = getattr(backend, "provisional", None)
-    provisional = (f"spec {spec_id} was captured, but its id is provisional — another "
-                   "machine may take it until `cq specs push`. If that push is refused because "
+    provisional = (f"spec {spec_id} is saved on this machine; its number is still to be "
+                   "confirmed — another machine may take it until `cq specs push`. If that push "
+                   "is refused because "
                    f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
                    "command the refusal lists, run "
                    f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}` and capture "
-                   f"it again: {unsent}") \
+                   f"it again. Why the number is not reserved yet: {unsent}") \
         if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
