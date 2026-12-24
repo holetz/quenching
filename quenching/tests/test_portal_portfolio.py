@@ -185,6 +185,16 @@ class Portfolio(StoreCase):
         self.assertIn("2 épicos", summary.text)
 
 
+class OpenBlock(StoreCase):
+    def test_every_screen_says_an_open_block(self):
+        self.cli("start", self.loose, "2026-01-05")
+        self.cli("discover", self.loose, "blocked: a person decides")
+        loose, = self.panel.portfolio(self.ctx, {})["loose"]
+        bar, = (b for b in self.panel.gantt(self.ctx, {})["bars"] if b["id"] == self.loose)
+        detail = tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": self.loose})
+        self.assertEqual(("blocked", "blocked", "blocked"), (loose["lane"], bar["state"], detail["lane"]))
+
+
 class Unread(StoreCase):
     """A member of a store that does not answer is said to be unread, never a story to define."""
 
