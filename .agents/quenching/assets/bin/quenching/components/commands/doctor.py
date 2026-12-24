@@ -111,7 +111,10 @@ def _wider_findings(root: str) -> list[dict]:
                        "(/quenching-components agent-new)"))
 
     for settings_name in ("settings.json", "settings.local.json"):
-        text = read_text(os.path.join(claude_side(root), settings_name))
+        path = os.path.join(claude_side(root), settings_name)
+        if not_utf8(path):
+            findings.append(unreadable_finding(settings_name, settings_name))
+        text = read_text(path)
         if text is None:
             continue
         try:
