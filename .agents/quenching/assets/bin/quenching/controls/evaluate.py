@@ -50,16 +50,6 @@ COMMUNITY_FILES = {
     "issue-feature": ((".github/ISSUE_TEMPLATE",), ("feature_request",), _ISSUE),
     "license": (("",), ("license", "licence", "copying"), _TEXT),
 }
-# Catalog evidence patterns that name one of those files.
-_COMMUNITY_PATTERNS = {
-    "CODEOWNERS": "codeowners",
-    ".github/CODEOWNERS": "codeowners",
-    "CODE_OF_CONDUCT*": "conduct",
-    "CONTRIBUTING*": "contributing",
-    ".github/PULL_REQUEST_TEMPLATE*": "pr-template",
-}
-
-
 def community_file(root: str | Path, artifact: str) -> str | None:
     """The relative path of the file GitHub already reads for ``artifact``, under any of its places."""
     if artifact not in COMMUNITY_FILES:
@@ -79,6 +69,14 @@ def community_file(root: str | Path, artifact: str) -> str | None:
     return None
 
 
+def _community_artifact(pattern: str) -> str:
+    """The artifact whose file the evidence ``pattern`` asks for, or "" when it asks for something else."""
+    directory, _, name = pattern.rpartition("/")
+    name = name.rstrip("*").lower()
+    return next((artifact for artifact, (directories, names, _) in COMMUNITY_FILES.items()
+                 if directory in directories and name in (each.lower() for each in names)), "")
+
+
 def _match(root: Path, pattern: str) -> str | None:
     """Return the first path the pattern names under ``root``, reading as little as possible."""
     if pattern.endswith("/**"):
@@ -92,7 +90,7 @@ def _match(root: Path, pattern: str) -> str | None:
     for found in sorted(root.glob(pattern)):
         if found.is_file():
             return found.relative_to(root).as_posix()
-    return community_file(root, _COMMUNITY_PATTERNS.get(pattern, ""))
+    return community_file(root, _community_artifact(pattern))
 
 
 def _workflows(root: Path) -> list[Path]:
