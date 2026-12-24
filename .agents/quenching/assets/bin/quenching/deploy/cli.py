@@ -995,7 +995,7 @@ def _unlink_owned(target: Path, rel: str) -> None:
         cache = path.parent / "__pycache__"
         for stale in cache.glob(f"{path.stem}.*.pyc"):
             stale.unlink()
-        if cache.is_dir() and not any(cache.iterdir()):
+        if not _is_link(str(cache)) and cache.is_dir() and not any(cache.iterdir()):
             cache.rmdir()
     parent = path.parent
     # A link on the way up is the person's: it stays, and `rmdir` refuses it.

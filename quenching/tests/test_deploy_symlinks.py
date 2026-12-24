@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -228,6 +229,24 @@ class InsideLinkedFolders(unittest.TestCase):
                 before = self.snapshot()
                 self.assertEqual("ct-deploy-remove", self.deploy("--remove", "--write")[1]["code"])
                 self.assertEqual(before, self.snapshot())
+
+    def test_remove_keeps_a_linked_bytecode_folder_and_finishes(self):
+        code, payload = self.deploy("--modules", "core", "--write")
+        self.assertEqual(0, code, payload)
+        folder = self.target / ".agents/quenching/assets/bin/quenching/deploy"
+        kept = self.target / "kept"
+        kept.mkdir()
+        (kept / "cli.cpython-311.pyc").write_bytes(b"stale")
+        if (folder / "__pycache__").exists():
+            shutil.rmtree(folder / "__pycache__")
+        (folder / "__pycache__").symlink_to(kept, target_is_directory=True)
+        code, payload = self.deploy("--remove", "--write")
+        self.assertEqual(0, code, payload)
+        self.assertTrue((folder / "__pycache__").is_symlink())
+        self.assertTrue(kept.is_dir())
+        self.assertEqual([], os.listdir(kept))
+        self.assertFalse((folder / "cli.py").exists())
+        self.assertFalse((self.target / MANIFEST).exists())
 
     def test_an_upgrade_that_deletes_the_last_file_stops_at_the_persons_link(self):
         upgrade = ("--harness", "opencode", "--write")
