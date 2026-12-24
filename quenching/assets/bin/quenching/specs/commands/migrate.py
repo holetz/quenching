@@ -29,6 +29,7 @@ from quenching.common.config import (config_path, declared_provider, detect_prov
                                      repository_document)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.leak import guard_text
+from quenching.common.output import shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
@@ -268,8 +269,8 @@ def landing(infos: list[dict], unreadable: list[dict], target, carry, *,
             problems.append(_problem(spec_id, "frontmatter", "its `---` frontmatter never closes"))
         else:
             if tracker and not str(parse_frontmatter(text).get("title") or "").strip():
-                problems.append(_problem(spec_id, "title", "it has no `title:` — `cq specs title "
-                                         f"{spec_id} \"<title>\"`"))
+                fix = shell_line(["cq", "specs", "title", str(spec_id), "<title>"])
+                problems.append(_problem(spec_id, "title", f"it has no `title:` — `{fix}`"))
         if tracker and "\r\n" in text:
             text = text.replace("\r\n", "\n")
             kinds.append("crlf")
