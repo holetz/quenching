@@ -69,6 +69,8 @@ HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # th
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
             "command", "exec", "while", "until")
+# The programs among them, with `timeout`: also read when called by path or as `.exe`.
+WRAPPERS = ("time", "sudo", "env", "nohup", "command", "timeout")
 SEPARATORS = ";&|()\n"
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
@@ -604,10 +606,18 @@ def segments(tokens: list[str]) -> list[list[str]]:
     return [words for words in found if words]
 
 
-def command_words(words: list[str]) -> list[str]:
-    """The segment from its program on: assignments, shell keywords and wrappers skipped."""
+def program(word: str) -> str:
+    return os.path.basename(word).lower().removesuffix(".exe")
+
+
+def command_words(words: list[str], by_path: bool = True) -> list[str]:
+    """The segment from its program on: assignments, shell keywords and wrappers skipped. `by_path`
+    also reads a wrapper by its program name (`/usr/bin/env`, `env.exe`); a caller that would allow
+    more because of it (a `cd`, a `timeout`) reads the bare form only."""
     while words:
         head = words[0]
+        if by_path and not ASSIGNMENT.match(head) and program(head) in WRAPPERS:
+            head = program(head)
         if ASSIGNMENT.match(head) or head in PREFIXES:
             words = words[1:]
         elif head == "timeout":
@@ -1186,10 +1196,6 @@ SEARCHERS = ("grep", "egrep", "fgrep", "rg", "ag", "ack")  # `xargs grep git pus
 NESTING = 4  # how deep `sh -c` inside `sh -c` is read
 
 
-def program(word: str) -> str:
-    return os.path.basename(word).lower().removesuffix(".exe")
-
-
 def inner_text(name: str, args: list[str]) -> str | None:
     """The command line a shell, PowerShell, `cmd` or `eval` call runs, else None."""
     if name == "eval":
@@ -1260,10 +1266,11 @@ def judge_wrapped(words: list[str], directory, found: dict, depth: int = 0) -> N
     """Denies the `git clean` of `judge_clean` run by another program: `env`, `sudo`, `xargs` and
     their like, or the text of a shell or `eval`, each read from the directory it moves to. What cannot
     be read is denied when it names one (`UNREAD_CLEAN`)."""
-    inner = command_words(words)
+    inner = command_words(words, by_path=False)
     if not inner or (depth == 0 and os.path.basename(inner[0]) == "git"):  # `judge_git` read this one
         return
-    while inner and not command_words([program(inner[0])]):  # a wrapper called by path (`/usr/bin/env`)
+    # a wrapper called by path, or a script named like a keyword (`./do`), which `command_words` leaves alone
+    while inner and not command_words([program(inner[0])]):
         inner = command_words([program(inner[0]), *inner[1:]])
     if not inner:
         return
@@ -1331,7 +1338,7 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
         judge_wrapped_text(script, directory, found, depth + 1)
     for part in parts:
         part = without_redirects(part)
-        words = command_words(part)
+        words = command_words(part, by_path=False)  # `/usr/bin/env cd` moves nothing
         words = words[1:] if words[:1] == ["builtin"] else words
         if words and words[0].lower() in CHANGES_DIRECTORY:
             operands = [word for word in words[1:] if not (len(word) > 1 and word[0] == "-")]
@@ -1376,12 +1383,14 @@ def judge_git(call, found: dict) -> None:
 def judge_background(tokens: list[str], found: dict) -> None:
     loops, sleeps, bounded, detached = False, False, False, False
     for words in segments(tokens):
-        program = command_words(words)
-        wrappers = words[:len(words) - len(program)]
+        runs = command_words(words)
+        wrappers = words[:len(words) - len(runs)]
+        bare = words[:len(words) - len(command_words(words, by_path=False))]
         loops = loops or "while" in wrappers or "until" in wrappers
-        detached = detached or "nohup" in wrappers
-        bounded = bounded or "timeout" in wrappers
-        sleeps = sleeps or program[:1] == ["sleep"]
+        detached = detached or any(program(word) == "nohup" for word in wrappers
+                                   if not ASSIGNMENT.match(word))
+        bounded = bounded or "timeout" in bare  # by path it does not lift the warning
+        sleeps = sleeps or runs[:1] == ["sleep"]
     last = next((token for token in reversed(tokens) if token.strip("\n;")), "")
     ending = last.replace("\n", "").replace(";", "")
     final = is_separator(last) and ending.endswith("&") and not ending.endswith(("&&", "|&"))
@@ -2054,7 +2063,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
         words = command_words(stripped)
-        if words[:1] == ["cd"] and len(words) > 1:
+        if words[:1] == ["cd"] and len(words) > 1 and command_words(stripped, by_path=False) == words:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
             if len(operands) < 2 and not any(CR_MARK in word for word in words):

@@ -159,12 +159,21 @@ anything. It covers the manifest, a seed about to be created and a `__pycache__`
 `.py`. A link that resolves inside the target is followed. The files where the deploy only merges
 keys (`.claude/settings.json`, the MCP configs) are the person's and may link to a dotfile.
 
+Each file is written to a `.cq-tmp` temporary beside it and swapped in with `os.replace`, keeping
+its mode, so a killed write leaves the old bytes or the new ones; a symlink stays a symlink and the
+file it names is replaced. Before the first file, the write adds the hashes it means to leave to the
+git-ignored `.quenching/deploy-pending.json` and drops it after the manifest. The next run, from a
+newer source too, reads a file that matches it as the deploy's own, never as `edited` or unowned,
+and deletes a temporary left in a folder written whole, only one named `.<file>.<8 hex>.cq-tmp`
+beside a `<file>` the deploy writes there (one left elsewhere stays on disk and refuses nothing);
+a file that matches no recorded hash is still refused.
+
 The manifest records the `version` that wrote it. When it differs from the source's, the plan
 carries `installedVersion` and a warning naming both, so release lag reads apart from content drift.
 
 The manifest of a target (never of the source repository itself) also records `sourceCommit`, the
-HEAD of the source checkout that wrote it; a source that is no git checkout, such as a wheel, records
-none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
+HEAD of the source checkout that wrote it (the `.git` of the source repository's root, one level
+above `quenching/`); a source that is no git checkout, such as a wheel, records none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
 it is not, the source would take back what the target already carries (a vendored runtime with local
 commits, deployed from an older tag): `--write` refuses `ct-deploy-regress` (exit 2), listing in
 `lost` the commits the target's source had and this one lacks, and `--allow-regress` accepts the loss.
@@ -641,7 +650,11 @@ folder to `.claude/skills/<name>/` byte for byte, inserting one marker line righ
 `SKILL.md` frontmatter — `<!-- generated from .agents/skills/<name>/SKILL.md by cq components bridge;
 edit the source -->`. The manifest `.claude/skills/.generated-files.json` records one sha256 per
 copied file and `verifiedClaudeCode`; freshness is a byte comparison, with no aggregate digest.
-`--check` exits 1 on drift (an edited copy, a new source, an orphan). A `.claude/skills/<name>/` the
+`--check` exits 1 on drift (an edited copy, a new source, an orphan — a file the manifest records and
+the source no longer has). Only what the manifest records is ever deleted: a file in a bridged folder
+that the manifest does not record and the source does not have stays on disk, reported as
+`unrecorded` by `--check` and `--write`, with exit 0 — no `--write` would change it. A removed skill
+loses its recorded files; the person's file and its folder stay. A `.claude/skills/<name>/` the
 manifest does not list is the human's: the bridge refuses (exit 2, `ct-bridge-unowned`) rather than
 overwrite it. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
 

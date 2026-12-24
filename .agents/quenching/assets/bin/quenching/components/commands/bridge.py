@@ -12,6 +12,8 @@ A target whose deploy declares harnesses without `claude` gets no copy at all: t
 harnesses read `.agents/skills` themselves (`claude_declared`).
 
 A `.claude/skills/<name>/` the manifest does not list is the human's, and is never overwritten.
+Only a file the manifest records is ever deleted: one it does not record and the source does not
+have stays on disk, reported as `unrecorded`, which is not drift.
 
 A skill `.agents/.quenching-deploy.json` declares under `skills` is the deploy's: `cq deploy` writes
 its `.claude` copy and hashes both in its own manifest, and this verb skips the name in its expected
@@ -176,7 +178,7 @@ def plan(repo: Path) -> dict:
     for skill in sorted(owned):
         folder = destination / skill
         if folder.is_dir():
-            changes += [{"path": rel, "change": "orphan"}
+            changes += [{"path": rel, "change": "unrecorded"}
                         for rel in sorted(p.relative_to(destination).as_posix()
                                           for p in folder.rglob("*") if p.is_file())
                         if rel not in recorded and rel not in expected]
@@ -191,6 +193,8 @@ def write(repo: Path, result: dict) -> None:
     destination = repo / DESTINATION
     for change in result["changes"]:
         path = destination / change["path"]
+        if change["change"] == "unrecorded":
+            continue
         if change["change"] == "orphan":
             path.unlink()
             parent = path.parent
@@ -233,7 +237,7 @@ def cmd_bridge(args, _root: str) -> int:
                                  "or rename it, then rerun"}, args.json)
     if args.write:
         write(repo, result)
-    pending = [] if args.write else result["changes"]
+    pending = [] if args.write else [c for c in result["changes"] if c["change"] != "unrecorded"]
     payload = {"ok": not (args.check and pending), "target": str(repo),
                "skills": len({rel.split("/", 1)[0] for rel in result["expected"]}),
                "verifiedClaudeCode": VERIFIED_CLAUDE_CODE,

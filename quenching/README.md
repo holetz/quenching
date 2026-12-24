@@ -678,7 +678,9 @@ In a deployed target the CLI is `.agents/quenching/bin/cq`; this checkout runs
 
 A target upgrades by running `cq deploy --target <repo> --write` again from a newer checkout or
 release tag; the manifest keeps the recorded modules, harnesses and runtime unless a flag overrides
-them, and `cq deploy --target <repo> --check` reports drift in between.
+them, and `cq deploy --target <repo> --check` reports drift in between. Going back a version from a
+git checkout, to a source that lacks the commit the target was deployed from, needs
+`--allow-regress`; without it `--write` refuses and lists the commits that would be taken back.
 
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,

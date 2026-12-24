@@ -243,6 +243,18 @@ class Specs(RepoCase):
         payload = _cq_json(self.repo, "specs", "feature-a")
         self.assertEqual(payload["specs"], ["23"])
 
+    def test_add_refuses_what_is_not_a_spec_id_and_remove_cleans_it(self):
+        for bad in ('["2980"]', "#17", "17,23", "slug", ""):
+            proc = subprocess.run([sys.executable, CQ, "git", "specs", "feature-a", "--add", bad,
+                                   "--json"], cwd=self.repo, capture_output=True, text=True,
+                                  encoding="utf-8")
+            self.assertEqual(proc.returncode, 2, (bad, proc.stdout))
+            self.assertEqual(json.loads(proc.stdout)["code"], "git-specs-bad-id")
+        self.assertEqual(_read_specs(self.repo, "feature-a")[1], [])
+        _run(self.repo, "config", "branch.feature-a.description", 'quenching-specs: ["2980"]')
+        self.assertEqual(_cq_json(self.repo, "specs", "feature-a", "--remove",
+                                  '["2980"]')["specs"], [])
+
     def test_cq_git_specs_json_round_trips_through_the_add_flag(self):
         _cq_json(self.repo, "specs", "feature-a", "--add", "41")
         payload = _cq_json(self.repo, "specs", "feature-a")

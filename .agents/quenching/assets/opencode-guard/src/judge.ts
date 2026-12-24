@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
-  azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts,
+  ASSIGNMENT, azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts, program,
   Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
@@ -457,8 +457,6 @@ const RUNNERS = ["xargs", "nice", "stdbuf", "setsid", "ionice", "doas"]
 const NESTING = 4
 const SEARCHERS = ["grep", "egrep", "fgrep", "rg", "ag", "ack"] // `xargs grep git push` não envia nada
 
-const program = (word: string): string => basename(word).toLowerCase().replace(/\.exe$/, "")
-
 /** A linha de comando que uma chamada de shell, PowerShell, `cmd` ou `eval` roda, ou null. */
 function innerText(name: string, args: string[]): string | null {
   if (name === "eval") return args.join(" ")
@@ -635,9 +633,10 @@ function hidesClean(text: string): boolean {
  * um shell ou de `eval`, cada um lido no diretório para onde vai. O que não se lê é negado quando o nomeia.
  */
 function judgeWrapped(env: Env, input: string[], start: string | null, found: Found, depth = 0): void {
-  let inner = commandWords(input)
+  let inner = commandWords(input, false)
   if (!inner.length || (depth === 0 && basename(inner[0]) === "git")) return // esse o `judgeGit` leu
-  while (inner.length && !commandWords([program(inner[0])]).length) { // embrulho chamado por caminho (`/usr/bin/env`)
+  // embrulho chamado por caminho, ou script com nome de palavra-chave (`./do`), que o `commandWords` não pula
+  while (inner.length && !commandWords([program(inner[0])]).length) {
     inner = commandWords([program(inner[0]), ...inner.slice(1)])
   }
   if (!inner.length) return
@@ -714,7 +713,7 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   let directory = start
   for (const segment of read) {
     const part = withoutRedirects(segment)
-    let words = commandWords(part)
+    let words = commandWords(part, false) // `/usr/bin/env cd` não muda o diretório
     if (words[0] === "builtin") words = words.slice(1)
     if (words.length && CHANGES_DIRECTORY.includes(words[0].toLowerCase())) {
       const operands = words.slice(1).filter((word) => !(word.length > 1 && word[0] === "-"))
@@ -754,12 +753,13 @@ function judgeBackground(tokens: string[], found: Found): void {
   let bounded = false
   let detached = false
   for (const words of segments(tokens)) {
-    const program = commandWords(words)
-    const wrappers = words.slice(0, words.length - program.length)
+    const runs = commandWords(words)
+    const wrappers = words.slice(0, words.length - runs.length)
+    const bare = words.slice(0, words.length - commandWords(words, false).length)
     loops = loops || wrappers.includes("while") || wrappers.includes("until")
-    detached = detached || wrappers.includes("nohup")
-    bounded = bounded || wrappers.includes("timeout")
-    sleeps = sleeps || program[0] === "sleep"
+    detached = detached || wrappers.some((word) => !ASSIGNMENT.test(word) && program(word) === "nohup")
+    bounded = bounded || bare.includes("timeout") // por caminho ele não tira o aviso
+    sleeps = sleeps || runs[0] === "sleep"
   }
   let last = ""
   for (let index = tokens.length - 1; index >= 0; index -= 1) {
@@ -1219,7 +1219,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     check()
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
-    if (words[0] === "cd" && words.length > 1) {
+    if (words[0] === "cd" && words.length > 1 && commandWords(stripped, false)[0] === "cd") {
       const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
       // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
       if (operands.length < 2 && !words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1])
