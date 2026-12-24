@@ -373,6 +373,29 @@ class AdversarialTest(ReadinessCase):
         self.assertEqual("measured", self.coverage(payload)["owner-terms"]["state"])
         self.assertNotIn("qck", json.dumps(payload).lower())
 
+    def test_a_denylist_saved_with_a_bom_still_matches_its_first_term(self):
+        commit(self.root, "notes.md", "built for qckemployer\n")
+        path = os.path.join(self.tmp.name, "bom.txt")
+        with open(path, "wb") as handle:
+            handle.write(b"\xef\xbb\xbfqckemployer\r\n")
+        payload, _ = self.assess(denylist=path)
+        self.assertIn("pr-owner-term", [row["code"] for row in payload["blockers"]])
+
+    def test_a_denylist_that_is_not_utf8_text_is_unreadable(self):
+        commit(self.root, "notes.md", "built for qckemployer\n")
+        for name, content in (("utf16", "qckemployer".encode("utf-16")),
+                              ("nomark", "qckemployer".encode("utf-16-le")),
+                              ("latin1", "qckempresa\xe7".encode("latin-1"))):
+            path = os.path.join(self.tmp.name, f"{name}.txt")
+            with open(path, "wb") as handle:
+                handle.write(content)
+            with self.subTest(name=name):
+                payload, _ = self.assess(denylist=path)
+                cover = self.coverage(payload)["owner-terms"]
+                self.assertEqual(("not-measured", "pr-denylist-unreadable"),
+                                 (cover["state"], cover["code"]))
+                self.assertNotIn("qckem", json.dumps(payload))
+
     def test_an_absent_empty_or_inside_denylist_is_never_clean(self):
         commit(self.root, "a.txt", "x\n")
         cases = [(None, "not-measured", "pr-denylist-absent"),
