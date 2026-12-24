@@ -777,17 +777,18 @@ class GitBackend(SpecBackend):
 
     def fetched_view(self) -> dict:
         """One fetch whatever the caches say, then what a read sees with it: `{"view": path ->
-        blob, "conflicts": [...]}`. A remote that does not answer refuses; a repository whose
-        branch was never pushed answers with its unsent writes."""
+        blob, "conflicts": [...], "elements": [...]}`, the last being the element values the
+        unsent writes replace. A remote that does not answer refuses; a repository whose branch
+        was never pushed answers with its unsent writes."""
         self._fetch(resolve=False)
         self._tip_memo = None
         tip, pending = self._local_tip(), self._pending()
         if self.tip_unread:
             raise _refusal("sp-git-failed", self.tip_unread)
         if pending is None:
-            return {"view": dict(self._snapshot(tip).blobs), "conflicts": []}
+            return {"view": dict(self._snapshot(tip).blobs), "conflicts": [], "elements": []}
         replay = self._replay(pending, tip)
-        return {"view": replay["view"], "conflicts": replay["conflicts"]}
+        return {key: replay[key] for key in ("view", "conflicts", "elements")}
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
@@ -2384,8 +2385,7 @@ class GitBackend(SpecBackend):
             return
         self.last_sync["elementConflicts"] = conflicts
         for c in conflicts:
-            print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
-                  f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
+            print(f"warning: {said_element_conflict(c)}", file=sys.stderr)
 
     def _push(self, lease: str | None, commit: str,
               timeout: int | None = None) -> tuple[int, str]:
@@ -2807,6 +2807,12 @@ class GitBackend(SpecBackend):
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]
         return commit, blobs
+
+
+def said_element_conflict(conflict: dict) -> str:
+    """The words for one value of an element both sides changed."""
+    return (f"{conflict['path']}: {conflict['field'] or 'element'} changed on both sides — kept "
+            f"{conflict['kept']!r}, replaced {conflict['replaced']!r}")
 
 
 class _Tree:

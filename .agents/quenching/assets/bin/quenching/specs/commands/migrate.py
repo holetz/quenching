@@ -35,7 +35,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import conflict_refusal, open_git_backend, store_delta
+from quenching.specs.backends.git import (conflict_refusal, open_git_backend,
+                                           said_element_conflict, store_delta)
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
 from quenching.specs.backends.hybrid import hybrid_project
 from quenching.specs.commands.output import Emitter
@@ -897,7 +898,7 @@ def takes_effect(root: str, backend: str) -> str | None:
 def _read_store(source, profile: TrackerProfile) -> dict | None:
     """The preconditions of a tracker move, for the dry run and the write alike: the printed
     configuration would take effect, the remote was read now and no conflict is open. Returns
-    what the run started from, `{"view", "unsent"}`; None for a source with no remote."""
+    what the run started from, `{"view", "unsent", "elements"}`; None for a source with no remote."""
     fetched_view = getattr(source, "fetched_view", None)
     if fetched_view is None:
         return None
@@ -917,7 +918,7 @@ def _read_store(source, profile: TrackerProfile) -> dict | None:
     unsent = source.pending_state()
     if unsent:
         unsent = {k: unsent[k] for k in ("specs", "artifacts", "since")}
-    return {"view": held["view"], "unsent": unsent}
+    return {"view": held["view"], "unsent": unsent, "elements": _masked(held["elements"])}
 
 
 def _reread_store(source, started: dict, report: dict) -> None:
@@ -943,6 +944,8 @@ def _store_lines(report: dict) -> list[str]:
         what += [f"artifact(s) {', '.join(unsent['artifacts'])}"] if unsent["artifacts"] else []
         lines.append("  unsent: this clone holds writes never sent to the remote, read as they "
                      f"stand here: {'; '.join(what) or 'the configuration'}")
+    lines += [f"  warning: {said_element_conflict(c)}"
+              for c in report.get("elementConflicts", [])]
     changed = report.get("changedDuringRun")
     if changed:
         said = [f"spec {c['id']} {c['change']}" for c in changed["specs"]] + changed["files"]
@@ -1047,6 +1050,8 @@ def _move(args, root: str, out: Emitter, profile: TrackerProfile, source, open_t
         if started:
             if started["unsent"]:
                 report["unsent"] = started["unsent"]
+            if started["elements"]:
+                report["elementConflicts"] = started["elements"]
             if args.write and not report.get("interrupted"):
                 _reread_store(source, started, report)
     except BackendRefusal as exc:

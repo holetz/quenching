@@ -11,6 +11,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_backends as canonical
+import test_specs_migrate_fresh as fresh
 from test_specs_git_backend import GitStoreFixture
 from test_specs_migrate_azure import AzureDouble, GitSource, doc, epic_doc
 from test_specs_migrate_github import GitHubDouble
@@ -197,6 +198,31 @@ class TowardsGit(GitStoreFixture):
         for write in (False, True):
             code, report = run(self.tracker({1: doc("One")}), target, "git", write=write)
             self.assertEqual((1, [{"id": 9, "kind": "extra-in-target"}]), (code, report["diffs"]))
+
+
+class ElementsOfBothSides(fresh.Fixture):
+    def rename(self, backend, name, sync):
+        backend.update_element("milestone", "r1", lambda current, specs: (
+            {**(current or {}), "id": "r1", "name": name}, specs), sync=sync)
+
+    def test_a_value_the_unsent_write_replaces_is_said_by_both(self):
+        self.build()
+        self.rename(self.a, "first", True)
+        other = self.other()
+        self.rename(self.a, "mine", False)
+        self.rename(other, "theirs", True)
+        for write in (False, True):
+            code, report = self.run_migrate(write=write)
+            self.assertEqual((0, [{"path": "specs/artifacts/_milestones/r1.json", "field": "name",
+                                   "kept": "mine", "replaced": "theirs"}]),
+                             (code, report["elementConflicts"]), report)
+        _, said = self.run_migrate(write=False, as_json=False)
+        self.assertIn("name changed on both sides — kept 'mine', replaced 'theirs'", said)
+
+    def test_no_conflict_says_nothing(self):
+        self.build()
+        self.rename(self.a, "mine", False)
+        self.assertNotIn("elementConflicts", self.run_migrate(write=False)[1])
 
 
 if __name__ == "__main__":
