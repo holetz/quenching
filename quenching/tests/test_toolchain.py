@@ -345,8 +345,41 @@ class SlotsPackaged(unittest.TestCase):
             "pyproject.toml": self.PYPROJECT
             + "[tool.hatch.build.targets.sdist]\nonly-include = ['src']\n"}))
 
+    def _sdist(self, table: str, gitignore: str = "") -> list[str]:
+        return self._paths({
+            "pyproject.toml": self.PYPROJECT + f"[tool.hatch.build.targets.sdist]\n{table}\n",
+            ".gitignore": gitignore})
+
+    def test_include_counts_only_with_a_literal_first_segment_outside_the_slots(self):
+        for pattern in ("/*", "/**/*.example", "/.w*", "/?worktrees", "/[.]worktrees",
+                        "/.worktrees", "src"):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(["pyproject.toml"], self._sdist(f"include = ['/src', '{pattern}']"))
+        self.assertEqual([], self._sdist("include = ['/src/**/*.py', '/.worktrees-docs']"))
+
+    def test_a_listed_root_or_slot_path_does_not_count(self):
+        for key in ("only-include", "packages"):
+            for path in (".", "./", "/", ".worktrees", "./.worktrees/x", "src/.."):
+                with self.subTest(key=key, path=path):
+                    self.assertEqual(["pyproject.toml"],
+                                     self._sdist(f"{key} = ['src', '{path}']\ninclude = ['/src']"))
+            self.assertEqual([], self._sdist(f"{key} = ['src']"))
+        self.assertEqual([], self._sdist("only-include = ['.']\nexclude = ['/.worktrees/**']"))
+
+    def test_an_anchored_gitignore_rule_counts_unless_vcs_is_ignored(self):
+        for rule in ("/.worktrees/", "/.worktrees", "/.worktrees/**"):
+            with self.subTest(rule=rule):
+                self.assertEqual([], self._sdist("only-include = ['.']", f"dist\n{rule}\n"))
+                self.assertEqual(["pyproject.toml"],
+                                 self._sdist("ignore-vcs = true", f"{rule}\n"))
+        for rule in (".worktrees/", "# /.worktrees/", "!/.worktrees/"):
+            with self.subTest(rule=rule):
+                self.assertEqual(["pyproject.toml"], self._sdist("", f"{rule}\n"))
+
     def test_a_wrong_value_type_reads_as_absent(self):
-        for value in ("exclude = 5", "include = 5", "exclude = [['a']]"):
+        for value in ("exclude = 5", "include = 5", "exclude = [['a']]", "include = [5]",
+                      "only-include = 5", "only-include = {'.' = 'x'}", "packages = [['a']]",
+                      "ignore-vcs = 'yes'"):
             with self.subTest(value=value):
                 self.assertEqual(["pyproject.toml"], self._paths({
                     "pyproject.toml": self.PYPROJECT
