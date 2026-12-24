@@ -24,9 +24,10 @@ from quenching.design.model import (
 )
 
 
-def import_design(root: Path, write: bool = True) -> dict[str, Any]:
+def import_design(root: Path, write: bool = True,
+                  source_path: Path | None = None) -> dict[str, Any]:
     root = root.resolve()
-    source_path = root / ".design" / "tokens.json"
+    source_path = source_path or root / ".design" / "tokens.json"
     design_path = root / "DESIGN.md"
     source = read_json(source_path)
     try:

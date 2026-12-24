@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from quenching.design.build import (GENERATED_PATHS, PRODUCT_SECTIONS, compute_build,
-                                    unmarked_outputs, write_build)
+                                    persons_outputs, write_build)
+from quenching.design.importer import import_design
 from quenching.design.markdown import split_h2
 from quenching.design.model import DesignError
 
@@ -38,8 +39,11 @@ def align_plan(root: Path, product: dict[str, Any] | None = None, *,
         missing.append("docs/vision/product.md")
     design_text = _read_text(root / "DESIGN.md")
     product_text = _read_text(root / "PRODUCT.md")
-    external_design = bool(design_text) and not _matches_generated(root, "DESIGN.md", design_text)
-    external_product = bool(product_text) and not _matches_generated(root, "PRODUCT.md", product_text)
+    # A blank file holds nobody's work: the build regenerates it.
+    external_design = bool(design_text.strip()) and not _matches_generated(
+        root, "DESIGN.md", design_text)
+    external_product = bool(product_text.strip()) and not _matches_generated(
+        root, "PRODUCT.md", product_text)
     blockers = []
     if not (root / "docs" / "index.md").is_file():
         blockers.append("an installed /docs/ bundle is required before the design front")
@@ -53,13 +57,28 @@ def align_plan(root: Path, product: dict[str, Any] | None = None, *,
         blockers.append(
             "an external PRODUCT.md must be reviewed into OKF before it can be replaced"
         )
-    # DESIGN.md and PRODUCT.md have their own blockers above; the rest is checked here so the
-    # build cannot refuse after the pack is already installed.
-    replaced = _replaced(design_winner, bool(product_reviewed or product))
-    covered = {"DESIGN.md", "PRODUCT.md"} | ({".impeccable/design.json"} if external_design else set())
-    blockers.extend(
-        f"refusing to overwrite {refusal}" for refusal in unmarked_outputs(
-            root, [path for path in GENERATED_PATHS if path not in replaced | covered]))
+    if product and not product_target.exists() and not has_product:
+        try:
+            _product_document(product)
+        except DesignError as exc:
+            blockers.append(str(exc))
+    if external_design and design_winner == "import":
+        source_path = root / ".design" / "tokens.json"
+        try:
+            import_design(root, write=False, source_path=(
+                source_path if source_path.exists() else pack / ".design" / "tokens.json"))
+        except DesignError as exc:
+            blockers.append(str(exc))
+    # DESIGN.md and PRODUCT.md have their own blockers above; every other destination is judged
+    # here, so the build cannot refuse after the pack is already installed.
+    skipped = _replaced(design_winner, bool(product_reviewed or product))
+    skipped |= {"DESIGN.md", "PRODUCT.md"}
+    try:
+        expected = compute_build(root).outputs
+    except (DesignError, OSError, ValueError):
+        expected = {}  # a first align has nothing to compare with
+    blockers.extend(f"refusing to overwrite {refusal}" for refusal in persons_outputs(
+        root, [path for path in GENERATED_PATHS if path not in skipped], expected))
     return {
         "root": str(root),
         "missing": sorted(missing),
@@ -108,8 +127,6 @@ def align_write(root: Path, product: dict[str, Any] | None = None, *,
     if before["externalDesign"] and design_winner == "import":
         # Preserve the external proposal until the DTCG source exists, then fold its portable
         # subset before the first build is allowed to overwrite DESIGN.md.
-        from quenching.design.importer import import_design
-
         imported = import_design(root, write=True)["changed"]
     generated = write_build(compute_build(root),
                             _replaced(design_winner, before["productReviewed"]))
@@ -170,7 +187,7 @@ def _pack_files(pack: Path) -> list[Path]:
 
 def _read_text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
 

@@ -122,24 +122,28 @@ def compute_build(root: Path) -> BuildResult:
 
 
 def refuse_unmarked(result: BuildResult, replace: frozenset[str] = frozenset()) -> None:
-    """Refuse the whole build when it would overwrite a file it did not generate."""
-    differing = [relative for relative, content in result.outputs.items()
-                 if relative not in replace
-                 and _read_current(result.root / relative) not in (None, content)]
-    refusals = unmarked_outputs(result.root, differing)
+    """Refuse the whole build when it would overwrite what a person wrote."""
+    refusals = persons_outputs(
+        result.root, [path for path in result.outputs if path not in replace], result.outputs)
     if refusals:
         raise DesignError("refusing to overwrite what `cq design build` did not generate; "
                           "nothing was written. " + "; ".join(refusals))
 
 
-def unmarked_outputs(root: Path, relatives: list[str]) -> list[str]:
-    """Name each existing output that carries no generated mark, with its ways out."""
+def persons_outputs(root: Path, relatives: list[str], expected: dict[str, str]) -> list[str]:
+    """Name each destination that is a person's, with its ways out.
+
+    The one rule of `build`, `genre new` and `align`: it exists with some non-blank text, differs
+    from what would be written (`expected`, empty where nothing can be computed yet) and carries
+    no generated mark. The sidecar borrows the mark of a non-blank DESIGN.md beside it.
+    """
     refusals = []
     for relative in relatives:
-        marked = "DESIGN.md" if relative == _SIDECAR else relative
-        if ((root / relative).exists()
-                and not _MARK_RE.search("\n".join(
-                    (_read_current(root / marked) or "").splitlines()[:8]))):
+        current = _read_current(root / relative) or ""
+        if not current.strip() or current == expected.get(relative):
+            continue
+        marked = current if relative != _SIDECAR else _read_current(root / "DESIGN.md") or ""
+        if marked.strip() and not _MARK_RE.search("\n".join(marked.splitlines()[:8])):
             refusals.append(f"{relative}: {_WAYS_OUT.get(relative, 'move or remove the file')}")
     return refusals
 

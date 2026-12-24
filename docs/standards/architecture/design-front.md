@@ -82,13 +82,14 @@ reports byte-level divergence and does not choose taste — the fold implementat
 [importer.py](../../../quenching/assets/bin/quenching/design/importer.py):27.
 
 The GENERATED header declares provenance, not arbitration. `build`, `genre new` and `align` refuse,
-before writing any output, when a destination exists, differs from what they would write and carries
-no generated mark; the refusal names each file and the ways out
-([build.py](../../../quenching/assets/bin/quenching/design/build.py), `refuse_unmarked`). The mark is
+before writing any output, when a destination exists, has some non-blank text, differs from what
+they would write and carries no generated mark (a first `align`, with nothing to compare yet, blocks
+on every non-blank unmarked one); the refusal names each file and the ways out
+([build.py](../../../quenching/assets/bin/quenching/design/build.py), `persons_outputs`). The mark is
 the opening comment in its first lines, so a file an older version wrote is still regenerated, and a
 marked file edited by hand is overwritten (the source wins). `.impeccable/design.json` is JSON with
-no mark, and a person writes it through `/impeccable document`: it counts as generated when the
-`DESIGN.md` beside it carries the mark.
+no mark, and a person writes it through `/impeccable document`: it is a person's only when a
+non-blank `DESIGN.md` without the mark stands beside it.
 
 Only `align` gives up an unmarked file, on the person's word: `--design-winner` for `DESIGN.md` and
 the sidecar, `--product-reviewed` (or `--product-json`) for `PRODUCT.md`. An `import` leaves

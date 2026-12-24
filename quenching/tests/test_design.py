@@ -170,6 +170,90 @@ class DesignFront(unittest.TestCase):
             (self.root / relative).write_text(content, encoding="utf-8")
         self.assertEqual(set(older), set(write_build(compute_build(self.root))))
 
+    def _fresh(self):
+        root = self.root / "fresh"
+        shutil.rmtree(root, ignore_errors=True)
+        (root / "docs").mkdir(parents=True)
+        shutil.copy(self.root / "docs" / "index.md", root / "docs" / "index.md")
+        return root
+
+    def test_blank_design_and_product_are_regenerated_on_a_first_align(self):
+        for name in ("DESIGN.md", "PRODUCT.md"):
+            root = self._fresh()
+            (root / name).write_bytes(b"")
+            self.assertEqual([], align_plan(root, PRODUCT)["blockers"])
+            align_write(root, PRODUCT)
+            self.assertEqual([], build_drift(compute_build(root)))
+        (root / "PRODUCT.md").write_bytes(b"")
+        align_write(root)
+        self.assertEqual([], build_drift(compute_build(root)))
+
+    def test_the_sidecar_is_regenerated_when_design_md_is_absent_or_blank(self):
+        design = self.root / "DESIGN.md"
+        source_path = self.root / ".design" / "tokens.json"
+        design.unlink()
+        align_write(self.root)
+        self.assertTrue(design.is_file())
+        design.write_text(" \n", encoding="utf-8")
+        self.assertEqual([], align_plan(self.root)["blockers"])
+        align_write(self.root)
+        design.unlink()
+        source = read_json(source_path)
+        source["colors"]["primary"]["$value"]["hex"] = "#B8422E"
+        source_path.write_text(json.dumps(source), encoding="utf-8")
+        write_build(compute_build(self.root))
+        self.assertEqual([], build_drift(compute_build(self.root)))
+
+    def test_align_check_and_write_agree_and_a_refusal_changes_nothing(self):
+        generated = compute_build(self.root).outputs
+        states = {
+            "empty": b"", "blank": b" \n\n", "hand": b"written by hand\n",
+            "binary": b"\xff\xfe hand\n", "absent": None,
+        }
+        aligned = self.root.parent / f"{self.root.name}-aligned"
+        shutil.copytree(self.root, aligned)
+        self.addCleanup(shutil.rmtree, aligned)
+        for first in (True, False):
+            for relative, content in generated.items():
+                variants = {**states, "generated": content.encode("utf-8"),
+                            "marked": (content + "edited\n").encode("utf-8")}
+                for state, data in variants.items():
+                    for winner in (None, "build", "import"):
+                        if winner and relative != "DESIGN.md":
+                            continue
+                        with self.subTest(first=first, path=relative, state=state, winner=winner):
+                            self._assert_agreement(
+                                first, aligned, relative, data, winner)
+
+    def _assert_agreement(self, first, aligned, relative, data, winner):
+        if first:
+            root = self._fresh()
+            product = PRODUCT
+        else:
+            root = self.root / "case"
+            shutil.rmtree(root, ignore_errors=True)
+            shutil.copytree(aligned, root)
+            product = None
+        target = root / relative
+        if data is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+        def snapshot():
+            return {path.relative_to(root).as_posix(): path.read_bytes()
+                    for path in root.rglob("*") if path.is_file()}
+
+        before = snapshot()
+        blockers = align_plan(root, product, design_winner=winner)["blockers"]
+        if blockers:
+            with self.assertRaises(DesignError):
+                align_write(root, product, design_winner=winner)
+            self.assertEqual(before, snapshot())
+        else:
+            align_write(root, product, design_winner=winner)
+
     def test_import_of_an_untouched_project_changes_and_writes_nothing(self):
         path = self.root / ".design" / "tokens.json"
         before = path.read_bytes()
