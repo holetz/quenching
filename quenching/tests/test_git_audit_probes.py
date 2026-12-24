@@ -83,7 +83,7 @@ class ProbeProse(unittest.TestCase):
         assert_contract(self, text, "probes: ok|fail|not-run — <reason>|n/a — <lines>",
                         reader="spec-orchestrator, reading the verifier's fixed return format")
         section = text.split("## Behavior probes", 1)[1].split("## Not checked here", 1)[0]
-        for mark in ("`probes`", "`mktemp -d`", "`git -C`", "`set -euo pipefail`", "bare repositories"):
+        for mark in ("`probes`", "`mktemp -d`", "`-C <dir>`", "`set -euo pipefail`", "bare repositories"):
             self.assertIn(mark, section)
 
     def test_who_conducts_reads_not_run(self):

@@ -144,8 +144,8 @@ A check that does not apply (no PR yet; scope with an empty `changed`) is marked
 
 The audit's `probes` decides, not you: `required: false` → `probes: n/a — <lines>`. `true` → after the ten checks, take 3 to 6 probes from the diff and the spec's `## Validation`, each attacking what the change could break (a secret in output, lost work, an unbounded wait, concurrent use, an old client, a false alarm), run them and report command and result.
 
-- Write only under one new `mktemp -d` directory, with absolute paths and `git -C`; start a script with `set -euo pipefail`, so it stops at its first error.
-- Run an export, `git -C <wt> archive <tip> | tar -x -C <dir>`, and nothing inside the repository or a worktree of it.
+- Write only under one new `mktemp -d` directory, with absolute paths and `-C <dir>` on each git call; start a script with `set -euo pipefail`, so it stops at its first error.
+- Run only an export of `<tip>` (git's `archive` with `-C <wt>`, unpacked into `<dir>`), nothing inside the repository or a worktree of it.
 - Set `HOME=<dir>`. The only remotes are bare repositories you create there; reach no network and no real store. Bound each command with `timeout` and leave nothing running.
 - A behavior defect you reproduced is `probes: fail` and VERDICT FAIL; a suspicion decides nothing.
 - No grant of yours covers this shell. Refused, or no probe could run: `probes: not-run — <reason>`, which fails no verdict and holds the merge.
