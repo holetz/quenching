@@ -23,10 +23,13 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from test_specs_git_backend import GitStoreFixture
 from quenching import security
 from quenching.common import leak
+from quenching.specs import activity
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands.push import sync_store
+from quenching.specs.elements import KINDS
+from quenching.specs.notes import parse_notes
 
 TERM = "acme-corp"
 OTHER = "globex-inc"
@@ -88,6 +91,26 @@ class Case(GitStoreFixture):
 
 
 class Resolution(Case):
+    def test_a_byte_order_mark_does_not_hide_the_first_term(self):
+        path = pathlib.Path(self.home, "bom.txt")
+        path.write_bytes(b"\xef\xbb\xbf" + f"{TERM}\n{OTHER}\n".encode())
+        self.declare(path)
+        for term in (TERM, OTHER):
+            self.assertNotIn(term, json.dumps(self.refused("sp-leak", term)))
+
+    def test_a_list_inside_a_linked_worktree_is_refused_from_the_primary_checkout(self):
+        self.declare("~/gone.txt")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=self.root, check=True)
+        pathlib.Path(self.root, ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+        for where in (pathlib.Path(self.tmp, "beside"), pathlib.Path(self.root, ".worktrees", "in")):
+            with self.subTest(where=where.name):
+                subprocess.run([*git, "worktree", "add", "-q", "--detach", str(where)],
+                               cwd=self.root, check=True, capture_output=True)
+                (where / "terms.txt").write_text(TERM + "\n", encoding="utf-8")
+                self.declare(where / "terms.txt")
+                self.refused("leak-denylist-inside")
+
     def test_each_layer_names_the_list_and_the_local_one_wins(self):
         self.declare(self.list_of("user.txt", OTHER), "user")
         self.refused("sp-leak", f"org {OTHER}")
@@ -192,6 +215,192 @@ class Sync(Case):
         with self.assertRaises(BackendRefusal) as caught:
             backend.push()
         return caught.exception.err
+
+
+class Names(Case):
+    """A name a person chooses reaches the store's tree and the commit subject like a text does."""
+
+    def store(self) -> tuple[GitBackend, int]:
+        backend = GitBackend(self.root)
+        backend.create_spec("plans", spec("clean"))
+        backend.push()
+        return backend, 1
+
+    def assert_leak(self, call) -> dict:
+        with self.assertRaises(BackendRefusal) as caught:
+            call()
+        err = caught.exception.err
+        self.assertEqual(err["code"], "sp-leak", err)
+        self.assertNotIn(TERM, json.dumps(err).lower())
+        return err
+
+    def subject(self) -> str:
+        return subprocess.run(["git", "--git-dir", self.remote, "show", "-s", "--format=%B",
+                               "quenching"], check=True, capture_output=True, text=True).stdout
+
+    def test_a_write_refuses_the_name_of_an_artifact_and_masks_it(self):
+        backend, spec_id = self.store()
+        self.declare(self.terms)
+        for owner in (spec_id, None):
+            for name in (f"{TERM}.md", f"{TERM.upper()}-notes.md", f"not one segment/{TERM}"):
+                with self.subTest(owner=owner, name=name):
+                    err = self.assert_leak(lambda: backend.write_artifact(owner, name, "clean\n"))
+                    self.assertIn("***", err["message"])
+        self.assertIsNone(backend.pending_state())
+
+    def test_the_default_list_and_the_generic_patterns_judge_the_name_too(self):
+        backend, spec_id = self.store()
+        self.assert_leak(lambda: self.with_default(
+            lambda: backend.write_artifact(spec_id, f"{TERM}.md", "clean\n")))
+        with self.assertRaises(BackendRefusal) as caught:
+            backend.write_artifact(spec_id, "111.222." + "333-44.md", "clean\n")
+        self.assertEqual(caught.exception.err["findings"][0]["label"], "brazilian-cpf")
+
+    def with_default(self, call):
+        default = self.home / ".config" / "quenching" / "denylist.txt"
+        default.parent.mkdir(parents=True)
+        default.write_text(TERM + "\n", encoding="utf-8")
+        self.addCleanup(default.unlink)
+        return call()
+
+    def test_a_write_refuses_the_id_of_every_kind_of_element(self):
+        backend, _ = self.store()
+        self.declare(self.terms)
+        tip = self.remote_tip()
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                self.assert_leak(lambda: backend.update_element(
+                    kind, TERM, lambda _old, _specs: ({"name": "clean"}, None)))
+        self.assertEqual(self.remote_tip(), tip)
+
+    def test_ordinary_names_are_written(self):
+        backend, spec_id = self.store()
+        self.declare(self.terms)
+        names = ("handoff-2026-12-24-portal-lento.md", "handoff-2026-12-24-portal-lento-2.md",
+                 "contributions.json", "gate-20261224-101112.log", "0001-fix.patch", "a.b_c-1.txt")
+        for name in names:
+            backend.write_artifact(spec_id, name, "clean\n")
+        backend.update_element("milestone", "2026-q4", lambda *_: ({"name": "clean"}, None))
+        self.assertEqual({row["name"] for row in backend.list_artifacts(spec_id)}, set(names))
+
+    def test_the_sync_refuses_a_pending_name_and_says_what_takes_it_out(self):
+        for owner, way in ((1, "--drop 1"), (None, "artifact rm")):
+            with self.subTest(owner=owner):
+                backend = self.store()[0] if owner else GitBackend(self.root)
+                backend.write_artifact(owner, f"{TERM}.md", "clean\n")
+                self.declare(self.terms)
+                tip = self.remote_tip()
+                self.assertIn(way, self.assert_leak(backend.push)["message"])
+                err = sync_store(self.root)
+                self.assertEqual((err["code"], self.remote_tip()), ("sp-leak", tip))
+                self.assertNotIn(TERM, json.dumps(err))
+                backend.write_artifact(owner, "clean.md", "clean\n")
+                backend.remove_artifact(owner, f"{TERM}.md")
+                backend.push()
+                self.assertNotIn(TERM, self.subject() + self.tree())
+                self.assertIn("clean.md", self.tree())
+                self.write(pathlib.Path(self.root, ".agents", "quenching.local.json"), {})
+
+    def tree(self) -> str:
+        return subprocess.run(["git", "--git-dir", self.remote, "ls-tree", "-r", "--name-only",
+                               "quenching"], check=True, capture_output=True, text=True).stdout
+
+    def test_a_drop_takes_the_name_out_of_the_answer_and_of_the_subject(self):
+        backend, spec_id = self.store()
+        backend.write_artifact(spec_id, f"{TERM}.md", "clean\n")
+        backend.write_artifact(None, "kept.md", "clean\n")
+        self.declare(self.terms)
+        got = backend.push(drop=(spec_id,))
+        self.assertNotIn(TERM, json.dumps(got) + self.subject() + self.tree())
+        self.assertIn("kept.md", self.tree())
+
+    def test_a_name_the_remote_already_holds_is_not_judged_again(self):
+        backend, spec_id = self.store()
+        backend.write_artifact(spec_id, f"{TERM}.md", "clean\n")
+        backend.push()
+        self.declare(self.terms)
+        backend.write_artifact(spec_id, f"{TERM}.md", "clean again\n")
+        backend.push()
+        self.assertNotIn(TERM, self.subject())
+
+    def test_the_reason_of_a_role_override_is_judged(self):
+        backend, spec_id = self.store()
+        self.declare(self.terms)
+        activity.set_override({"role": "po", "reason": f"asked by {TERM}"})
+        self.addCleanup(activity.set_override, None)
+        info, _ = backend.read_spec(spec_id)
+        self.assert_leak(lambda: backend.write_spec(info, info["text"] + "clean\n"))
+
+
+class PendingNotes(Case):
+    """A note written before the list was declared must not hold the clone's sync for good."""
+
+    def note(self, backend: GitBackend, ident: str, target: dict, text: str) -> None:
+        backend.append_log("notes", "2026-01-02T03:04:05Z", lambda _writer: [
+            {"id": ident, "at": "2026-01-02T03:04:05Z", "author": None, "agent": True,
+             "subject": "risk", "target": target, "refs": [], "text": text, "replyTo": None}])
+
+    def setUp(self):
+        super().setUp()
+        self.backend = GitBackend(self.root)
+        for _ in range(2):
+            self.backend.create_spec("plans", spec("clean"))
+        self.note(self.backend, "sent", {"kind": "spec", "id": 1}, "already on the remote")
+        self.backend.push()
+
+    def ids(self) -> list[str]:
+        return [n["id"] for n in parse_notes(GitBackend(self.root).read_log("notes"))]
+
+    def refusal(self) -> dict:
+        err = sync_store(self.root)
+        self.assertEqual(err["code"], "sp-leak", err)
+        self.assertNotIn(TERM, json.dumps(err))
+        return err
+
+    def test_the_refusal_names_the_drop_that_takes_only_that_specs_unsent_notes(self):
+        self.note(self.backend, "listed", {"kind": "spec", "id": 1}, f"org {TERM}")
+        self.note(self.backend, "other", {"kind": "spec", "id": 2}, "clean")
+        self.note(self.backend, "loose", {"kind": "milestone", "id": "m1"}, "clean")
+        self.declare(self.terms)
+        self.assertIn("cq specs push --drop 1`", self.refusal()["message"])
+        got = self.backend.push(drop=(1,))
+        self.assertEqual([["listed"]], [e["notes"] for e in got["discarded"]])
+        self.assertEqual(["loose", "other", "sent"], sorted(self.ids()))
+        self.assertIsNone(self.backend.pending_state())
+
+    def test_a_file_with_nothing_but_the_dropped_note_leaves_nothing_to_send(self):
+        self.note(self.backend, "listed", {"kind": "spec", "id": 2}, f"org {TERM}")
+        self.declare(self.terms)
+        tip = self.remote_tip()
+        self.backend.push(drop=(2,))
+        self.assertEqual((["sent"], tip), (self.ids(), self.remote_tip()))
+        self.assertTrue(sync_store(self.root)["ok"])
+
+    def test_a_write_landing_during_the_drop_does_not_bring_the_note_back(self):
+        self.note(self.backend, "listed", {"kind": "spec", "id": 1}, f"org {TERM}")
+        self.note(self.backend, "other", {"kind": "spec", "id": 2}, "clean")
+        self.declare(self.terms)
+        push, late = self.backend._push, [True]
+
+        def pushing(*args, **kwargs):
+            if late and late.pop():
+                self.note(GitBackend(self.root), "late", {"kind": "spec", "id": 2}, "clean")
+            return push(*args, **kwargs)
+
+        with mock.patch.object(self.backend, "_push", pushing):
+            self.backend.push(drop=(1,))
+        self.assertEqual(["late", "other", "sent"], sorted(self.ids()))
+        self.assertTrue(sync_store(self.root)["ok"])
+
+    def test_a_note_on_no_spec_is_told_apart_and_no_drop_is_offered(self):
+        self.note(self.backend, "loose", {"kind": "milestone", "id": "m1"}, f"org {TERM}")
+        self.declare(self.terms)
+        message = self.refusal()["message"]
+        self.assertNotIn("--drop", message)
+        self.assertIn(self.backend.pending_ref, message)
+        subprocess.run(["git", "update-ref", "-d", self.backend.pending_ref], cwd=self.root,
+                       check=True)
+        self.assertTrue(sync_store(self.root)["ok"])
 
 
 class Refusals(Case):

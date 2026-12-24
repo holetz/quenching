@@ -196,9 +196,13 @@ def _declared_path(root: str, declared: dict) -> Path:
 def _committable(root: str, path: str) -> bool:
     """Whether `path` is in a checkout of the repository and git does not ignore it. Only a path
     inside one costs a process."""
-    from quenching.common.checkouts import _checkout_root, primary_twin   # deferred: a declared list
+    # Deferred: only a declared list needs it.
+    from quenching.common.checkouts import _checkout_root, belongs_to, primary_twin
     real = os.path.realpath(path)
-    for start in (root, primary_twin(root)):
+    inner = _checkout_root(os.path.dirname(real))
+    linked = inner and os.path.isfile(os.path.join(inner, ".git")) and belongs_to(inner, root)
+    # The innermost checkout first: the primary ignores the folder its linked worktrees live in.
+    for start in (inner if linked else None, root, primary_twin(root)):
         top = _checkout_root(start) if start else None
         if top and os.path.normcase(real).startswith(os.path.normcase(top) + os.sep):
             # A hook exports the location of its own repository; the question is about `top`.
@@ -217,7 +221,7 @@ def load_denylist(path: Path) -> dict[str, re.Pattern[str]]:
     compiled raises `DenylistRefused`, naming the line by its number alone."""
     patterns: dict[str, re.Pattern[str]] = {}
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")     # a BOM would hide the first term
     except (OSError, UnicodeDecodeError) as exc:
         raise DenylistRefused(
             "leak-denylist-unreadable", f"the denylist at {path} cannot be read "
@@ -311,6 +315,12 @@ def _masked(line: str, pats: dict[str, re.Pattern[str]]) -> str:
         cursor = end
     out.append(line[cursor:])
     return "".join(out)
+
+
+def masked_name(text: str, pats: dict[str, re.Pattern[str]]) -> str:
+    """`text`, a store path or a commit subject, with every match masked, each name in it judged
+    on its own too: a pattern anchored to a whole name does not match inside a path."""
+    return "".join(_masked(part, pats) for part in re.split(r"([ /])", _masked(text, pats)))
 
 
 def normalize_paths(text: str, root: str | None = None) -> str:
@@ -461,20 +471,59 @@ def pending_findings(path: str, text: str, held: set[str],
                      pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     """The hits of `text`, waiting to be sent to `path`, on lines the remote does not hold yet."""
     lines = text.splitlines()
-    return [f for f in scan_text(_masked(path, pats), text, pats) if lines[f.line - 1] not in held]
+    return [f for f in scan_text(masked_name(path, pats), text, pats)
+            if lines[f.line - 1] not in held]
 
 
-def pending_refusal(findings: list[Finding], specs: list[int]) -> dict:
-    """The refusal of a store sync whose pending texts match the declared denylist."""
+def name_findings(path: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
+    """The hits of the last segment of `path`, the name a person chose, at line 0."""
+    shown = masked_name(path, pats)
+    name = path.rsplit("/", 1)[-1]
+    return [Finding(shown, 0, label, _masked(name, pats)[:EXCERPT_CHARS])
+            for label, pattern in pats.items() if pattern.search(name)]
+
+
+def guard_store_name(path: str, root: str | None, refusal: type[Exception]) -> None:
+    """Refuse a store path whose name matches the gate, by the patterns a text is judged with.
+    The answer carries the name masked."""
+    try:
+        findings = name_findings(path, patterns(root, require_denylist=False))
+    except DenylistRefused as refused:
+        raise refusal(unwritten(refused)) from None
+    if findings:
+        raise refusal({
+            "code": "sp-leak", "exit": 2, "findings": [f.as_dict() for f in findings],
+            "message": f"the name `{findings[0].excerpt}` matches the leak gate "
+                       f"([{findings[0].label}]); choose another name — nothing was written"})
+
+
+def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact: bool = False,
+                    loose_note: bool = False, ref: str = "") -> dict:
+    """The refusal of a store sync whose pending writes match the declared denylist, with what
+    takes each kind out: a spec's writes, an artifact of no spec, a note on no spec."""
     first = findings[0]
-    drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
+    spot = f"at line {first.line} of {first.where}" if first.line else \
+        f"in the name of {first.where}"
+    ways = []
+    if specs:
+        drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
+        ways.append(f"`{drop}` discards every unsent write of the spec, its notes included")
+    if loose_artifact:
+        listed = shell_line(["cq", "specs", "artifact", "list"])
+        remove = shell_line(["cq", "specs", "artifact", "rm"])
+        ways.append(f"`{remove} --name <name>` removes an artifact of no spec (`{listed}` names "
+                    "it)")
+    if loose_note:
+        ways.append("no command discards a note on a milestone, project, objective or step: "
+                    "whoever keeps the list narrows the term, or deletes the local ref "
+                    f"`{ref}`, which loses EVERY unsent write of this clone")
     return {
         "code": "sp-leak", "exit": 2, "specs": specs,
         "findings": [f.as_dict() for f in findings],
-        "message": f"a pending write matches the denylist ([{first.label}] at line {first.line} of "
-                   f"{first.where}{f' and {len(findings) - 1} more' if len(findings) > 1 else ''}); "
-                   "nothing was sent and every write stays pending — remove the content and write "
-                   "again" + (f", or discard it with `{drop}`" if specs else ""),
+        "message": f"a pending write matches the denylist ([{first.label}] {spot}"
+                   f"{f' and {len(findings) - 1} more' if len(findings) > 1 else ''}); "
+                   "nothing was sent and every write stays pending — "
+                   + "; ".join(["take the term out and write again", *ways]),
     }
 
 

@@ -791,7 +791,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
     sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes before the push (repeatable)")
+                    help="discard this spec's pending local writes, the unsent notes on it "
+                         "included, before the push (repeatable)")
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))

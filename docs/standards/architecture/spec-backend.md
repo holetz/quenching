@@ -101,18 +101,26 @@ the shared guard (`quenching/common/leak.py`) before the first byte is stored:
    not judged again, so a spec that predates the guard stays writable while what the write adds is
    still refused.
 
+**The names a person chooses are judged like the text**: an artifact's name and the id of a
+milestone, project, objective or step reach the store's tree and the commit subject. The refusal
+(`sp-leak`) masks the name, and a name the store already holds is not judged again. The commit
+subject a sync sends masks whatever an operation name matches, since it also lists writes undone
+or removed since.
+
 The guard uses the denylist when it exists and the generic patterns always; unlike the hooks of
 [`security-pillar.md`](security-pillar.md) §The leak gate, it requires the denylist only in a
 repository that declares one (`shared.denylistFile`): there a list that cannot be read refuses the
 write. In the git store the `user.email` that signs the store commit is judged too. The guard runs
 before the commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
 
-**With `shared.denylistFile` declared, the sync judges the pending texts again before it sends them**
+**With `shared.denylistFile` declared, the sync judges the pending names and texts again before it sends them**
 (`cq specs push`, and the sync at the end of `cq git push`, `pr create` and `pr merge`). A pending
 write is the whole clone's: another worker may have made it without the list. Lines the remote
 already holds in the same spec are not judged. A hit refuses with `sp-leak`, naming the spec, the label
-and the line, sends nothing and keeps every write pending. Without the key the sync judges nothing
-again.
+and the line, sends nothing and keeps every write pending. It names the way out of each kind:
+`cq specs push --drop <id>` for a spec's writes and the notes on it, `cq specs artifact rm` for an
+artifact of no spec. A pending note on a milestone, project, objective or step has no command that
+discards it, and the message says so. Without the key the sync judges nothing again.
 
 **A `cq specs` write in which the guard replaced local paths says so.** Its JSON carries `masked`, the
 number of excerpts replaced in the document as it was stored, which may include text already there
@@ -221,7 +229,9 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
 - **A conflict refuses at the sync, never at the write.** A spec changed both locally and on the
   remote since the pending base refuses with `sp-git-stale-write`, naming each spec with its local
   and remote blob, and keeps the pending ref. It lists each write `cq specs push --drop <id>`
-  deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. A conflict
+  deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. The drop
+  takes the unsent notes whose target is that spec too, by their lines: a note the remote holds, a
+  note on anything else and every read mark stay. A conflict
   seen on a cached tip is judged again on a fresh fetch, once, before the sync refuses. While a
   conflict holds the pending commit on its old base, a local write to a spec the remote changed
   refuses naming that spec and the conflicting ones. A document whose blob differs from the one

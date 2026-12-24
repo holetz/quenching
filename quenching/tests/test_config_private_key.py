@@ -79,6 +79,15 @@ class PrivateKey(unittest.TestCase):
         self.assertNotIn(self.terms.name, said)
         self.assertEqual(json.loads(self.project.read_text()), {"backend": "git"})
 
+    def test_export_hides_the_path_a_versioned_declaration_holds(self):
+        self.write(self.project, {"backend": "git", "shared": {"denylistFile": str(self.terms)}})
+        for flags in ((), ("--json",)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(0, main(["--root", str(self.repo), "export", *flags]))
+            self.assertNotIn("secret-place", out.getvalue())
+            self.assertIn("(private)", out.getvalue())
+
     def test_show_names_the_primary_checkouts_layer_from_a_linked_worktree(self):
         env = {**os.environ, "GIT_AUTHOR_NAME": "f", "GIT_AUTHOR_EMAIL": "f@example.test",
                "GIT_COMMITTER_NAME": "f", "GIT_COMMITTER_EMAIL": "f@example.test"}

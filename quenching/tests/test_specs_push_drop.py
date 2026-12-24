@@ -65,7 +65,8 @@ class DropSaysWhatItDeletes(GitStoreFixture):
         texts = {e["path"]: self.run_shown(e["read"]) for e in entries if e["read"]}
         self.assertEqual("local handoff\n", texts["specs/artifacts/1/handoff.md"])
         self.assertIn("local document", texts["specs/1.md"])
-        self.assertEqual(2, len(texts))
+        self.assertIn("local note", next(t for p, t in texts.items() if "/_notes/" in p))
+        self.assertEqual(3, len(texts))
 
     def refusal(self) -> dict:
         with self.assertRaises(BackendRefusal) as caught:
@@ -76,7 +77,8 @@ class DropSaysWhatItDeletes(GitStoreFixture):
         err = self.refusal()
         entries = err["conflicts"][0]["discards"]
         self.assertEqual(["specs/1.md", "specs/artifacts/1/gone.md",
-                          "specs/artifacts/1/handoff.md"], [e["path"] for e in entries])
+                          "specs/artifacts/1/handoff.md"], [e["path"] for e in entries[:3]])
+        self.assertEqual([["n1"]], [e["notes"] for e in entries[3:]])
         for entry in entries:
             self.assertIn(entry["path"], err["message"])
             if entry["read"]:
@@ -95,13 +97,13 @@ class DropSaysWhatItDeletes(GitStoreFixture):
         self.assertEqual("sent\n", self.backend.read_artifact(1, "handoff.md"))
         self.assert_recovers(shown)
         self.assert_recovers(got["discarded"])
-        self.assertEqual(["n1"], [n["id"] for n in
-                                  notes.parse_notes(self.backend.read_log("notes"))])
+        self.assertEqual([], notes.parse_notes(self.backend.read_log("notes")))
 
     def test_the_human_answer_lists_them(self):
         said = self.run_push([1], as_json=False)
         self.assertIn("discarded", said)
         self.assertIn("specs/artifacts/1/handoff.md", said)
+        self.assertIn("(notes n1)", said)
         self.assertIn("git cat-file -p ", said)
 
 

@@ -114,7 +114,7 @@ A repository that declares the key requires the list in force, the variable's in
 with `~` (`leak-denylist-invalid`), and inside the repository it is taken only when git ignores it
 (`leak-denylist-inside`). In the versioned file the key itself is refused, whatever the variable says
 (`leak-denylist-versioned`), and the message does not repeat the path. No refusal prints a term: a bad
-line is named by its number.
+line is named by its number. A leading byte order mark is ignored, so it never hides the first term.
 
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
 `leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:
