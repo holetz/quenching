@@ -26,8 +26,11 @@ base or the tip includes (GitLab `include`, top level or under a job's `trigger:
 `@self` included, GitHub `uses: ./`, where `./` is the whole repository), transitively, is
 surface like the root itself. An Azure pipeline is also recognized by its content, since its path is
 free, and a changed YAML file that cannot be ruled out as one is listed as unknown. `generated` is the part of `changed` that is a byte-for-byte copy of its
-source file under a module the BASE's `quenching/assets/modules.json` declares (same relative
-path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
+source file, same mode (a regular file on both sides, or absent from both): under a module the
+BASE's `quenching/assets/modules.json` declares (same relative path), or a file of the
+`quenching-guard` package the deploy installs, against the source the deploy declares
+(`common/opencode_guard.py`, the folder chosen by the BASE). Derived outputs that are no copy are
+never in it.
 `concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, the same
 over another branch of the same spec id, or `<type>(<scope>): conclude …` on a type-prefixed branch.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
@@ -49,6 +52,8 @@ import subprocess
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
                                          template_refs)
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
+from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
+                                             OPENCODE_PLUGIN)
 from quenching.common.output import emit, refuse
 from quenching.common.workref import is_conclude
 from quenching.common.worktree_list import worktree_list
@@ -530,7 +535,8 @@ SURFACE = re.compile(r"^\.github/(?:workflows|actions)/|" + SETTINGS_AT + r"|(^|
                      r"|(^|/)\.(?:claude|codex)-plugin/[^/]+\.json$|(^|/)\.(mcp|lsp)\.json$"
                      r"|(^|/)(?:\.gitlab-ci|bitbucket-pipelines)\.ya?ml$"
                      r"|(?:^|/)azure-pipelines[^/]*\.ya?ml$"
-                     r"|(^|/)\.(?:circleci|buildkite)/")
+                     r"|(^|/)\.(?:circleci|buildkite)/"
+                     r"|(^|/)\.opencode/plugins?/(?!(?:[^/]+/)*README\.md$)")   # OpenCode runs what sits there
 PROSE_KEYS = frozenset(("description", "version", "keywords", "author", "license", "homepage",
                         "repository", "category"))   # a manifest value no host executes, proved by its exact path
 MARKETPLACE_PROSE = frozenset(("owner",))
@@ -1059,7 +1065,7 @@ def _origin(path: str, view: tuple[str, list[str], dict[str, str]] | None) -> st
 
 
 def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
-            errors: list[dict], generated: frozenset[str] | set[str] = frozenset(),
+            errors: list[dict], generated: dict[str, str] | None = None,
             cache: dict | None = None) -> list[dict]:
     """Every entry the branch ADDS to the grant surface against its merge-base with `base`:
     `tools:`/`allowed-tools:` of an agent, command or skill (an agent with no `tools:` is `*`), a
@@ -1083,11 +1089,15 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     parse on either side, is read by line as above.
     Two relocations are not a widening, and only on proof: a path in `generated` (a byte-for-byte copy of
     its source that exists at the tip) adds nothing the source does not hold, and the source is audited
-    itself when it changed; and a `tools:` entry that is exactly the namespace rewrite
+    itself when it changed; a plugin copy under `.opencode/plugins/` is the exception when its source
+    changed, since OpenCode runs the copy and the source is no surface; and a `tools:` entry that is exactly the namespace rewrite
     (`quenching:<head>` -> `<module>:<head>`, by the BASE manifest) of an entry the old file held is not
     added. The old file of a new path in a module is its same relative path under the source at the fork."""
     if cache is None:
         cache = {}
+    # the copies that add nothing of their own: every proven one but a plugin whose source changed
+    inert = {path for path, origin in (generated or {}).items()
+             if not (path.startswith(OPENCODE_PLUGIN + "/") and origin in changed)}
     code, out, err = _read(cwd, env, cache, "merge-base", base, tip)
     if code != 0 or not out.strip():
         errors.append(_error(("merge-base", base), code, err or "no common ancestor"))
@@ -1112,8 +1122,8 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     roots += azure
     view = _modules(cwd, base, env, errors, cache)
     mapping = view[2] if view else {}
-    _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in generated] + [
-        f"{rev}:{p}" for p in changed if p not in generated and p not in symlinks and (
+    _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in inert] + [
+        f"{rev}:{p}" for p in changed if p not in inert and p not in symlinks and (
             ((FRONTMATTER_GRANT.search(p) or _component(p, roots)[0]) and not DOCS.match(p))
             or SURFACE.search(p) or any(kind == "surface" and _under(p, q) for kind, q in roots))
         for rev in (tip, fork)])   # the blobs the loop below reads, in one read
@@ -1122,7 +1132,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
         if path in symlinks:   # its target is never read: a link into the tree or a directory fails closed
             found.append({"path": path, "kind": "unknown", "added": ["(symlink)"]})
             continue
-        if path in generated and show(tip, path) is not None:
+        if path in inert and show(tip, path) is not None:
             continue           # a reproduced copy: its source is audited by its own change
         by_root, agent_by_root = _component(path, roots)
         frontmatter = (FRONTMATTER_GRANT.search(path) or by_root) and not DOCS.match(path)
@@ -1405,34 +1415,59 @@ def _lowered(cwd: str, base: str, tip: str, env: dict[str, str], errors: list[di
     return found
 
 
-def _blob(cwd: str, tip: str, path: str, env: dict[str, str]) -> str | None:
-    code, out = _run(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{tip}:{path}", env=env)
-    return out.strip() if code == 0 and out.strip() else None
+REGULAR = ("100644", "100755")
+PAYLOAD_DIR = ".agents/quenching"
 
 
-def _blobs(cwd: str, tip: str, paths: list[str], env: dict[str, str]) -> dict[str, str | None] | None:
-    """`_blob` of every path in ONE `cat-file --batch-check`; `None` when the read fails or a path
-    cannot ride a line-based protocol, and the caller then asks per path."""
-    if any("\n" in p or "\r" in p for p in paths):
+def _tree(cwd: str, rev: str, env: dict[str, str], errors: list[dict]) -> dict[str, tuple[str, str]] | None:
+    """`{path: (mode, sha)}` of every file at `rev`, from ONE `ls-tree -r`; `None` when the read fails."""
+    argv = ("ls-tree", "-r", "-z", "--full-tree", rev)
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(argv, code, err))
         return None
-    code, out, _err = _git_run(cwd, *SAFE, "cat-file", "--batch-check",
-                               stdin="".join(f"{tip}:{p}\n" for p in paths), env=env)
-    lines = out.split("\n")
-    if code != 0 or len(lines) != len(paths) + 1:
-        return None
-    return {p: (line.split(" ")[0] if len(line.split(" ")) == 3 and line.split(" ")[1] in ("blob", "tree", "commit")
-                else None) for p, line in zip(paths, lines)}
+    found = {}
+    for entry in out.split("\0"):
+        head, tab, path = entry.partition("\t")
+        if tab:
+            mode, _kind, sha = head.split(" ")
+            found[path_text(path)] = (mode, sha)
+    return found
+
+
+def _guard_copies(cwd: str, base: str, source: str, changed: list[str],
+                  env: dict[str, str], cache: dict | None) -> dict[str, str]:
+    """`{installed path: source path}` of the changed `quenching-guard` package files. The source
+    folder is the first one of the deploy's that holds the package at the BASE, so the branch cannot
+    point the proof at a folder of its own."""
+    for candidate in GUARD_SOURCES:
+        folder = posixpath.normpath(f"{source}/{candidate}")
+        code, _out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{folder}/package.json")
+        if code == 0:
+            break
+    else:
+        return {}
+    pairs = {}
+    for path in changed:
+        for root in (OPENCODE_PLUGIN, f"{PAYLOAD_DIR}/{GUARD_PAYLOAD}"):
+            rel = path.removeprefix(root + "/")
+            parts = rel.split("/")
+            if (rel != path and parts[0] in GUARD_FILES and (parts[0] == "src" or len(parts) == 1)
+                    and not {"node_modules", "__pycache__"} & set(parts)):
+                pairs[path] = f"{folder}/{rel}"
+    return pairs
 
 
 def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
-               errors: list[dict], cache: dict | None = None) -> list[str]:
-    """The changed paths that are a byte-for-byte copy of their source file in a declared module.
-    The manifest is read from the BASE, so the branch cannot declare its own outputs."""
+               errors: list[dict], cache: dict | None = None) -> dict[str, str]:
+    """`{path: source path}` of the changed paths that are a byte-for-byte, same-mode copy of their
+    source: a file of a declared module, or of the `quenching-guard` package. The manifest is read
+    from the BASE, so the branch cannot declare its own outputs."""
     if not changed:
-        return []
+        return {}
     code, out, err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{MODULES}")
     if code != 0:
-        return []                         # no manifest at the base: nothing is declared generated
+        return {}                         # no manifest at the base: nothing is declared generated
     try:
         manifest = json.loads(out)
         source = manifest["source"].strip("/")
@@ -1441,28 +1476,22 @@ def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str,
                  if m.get("published") and m.get("path") and ("generated" in m or "owned" in m)]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         errors.append(_error(("show", MODULES), 0, f"unreadable module manifest: {exc}"))
-        return []
-    found = []
-    sides = {}
+        return {}
+    sides = _guard_copies(cwd, base, source, changed, env, cache)
     for path in changed:
         for root in roots:
             if root != source and path.startswith(root + "/"):
                 sides[path] = f"{source}/{path[len(root) + 1:]}"
                 break
-    blobs = _blobs(cwd, tip, sorted({q for pair in sides.items() for q in pair}), env) if sides else {}
-    for path in changed:
-        for root in roots:
-            if root != source and path.startswith(root + "/"):
-                rel = path[len(root) + 1:]
-                if blobs is not None:
-                    mine, theirs = blobs[path], blobs[f"{source}/{rel}"]
-                else:
-                    mine = _blob(cwd, tip, path, env)
-                    theirs = _blob(cwd, tip, f"{source}/{rel}", env)
-                if mine == theirs:
-                    found.append(path)
-                break
-    return found
+    files = _tree(cwd, tip, env, errors) if sides else {}
+    if files is None:
+        return {}
+
+    def same(path: str, origin: str) -> bool:
+        mine, theirs = files.get(path), files.get(origin)
+        return mine == theirs and (mine is None or mine[0] in REGULAR)
+
+    return {path: sides[path] for path in changed if path in sides and same(path, sides[path])}
 
 
 def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
@@ -1652,11 +1681,12 @@ def cmd_audit(args) -> int:
                      "head": _rewrites(worktree, "HEAD", env, errors, branch=branch, cache=cache)},
     }
     payload["reflog"]["headOmitted"] = head_omitted[0] if head_omitted else 0
-    payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
+    copies = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
+    payload["generated"] = list(copies)
     payload["concluded"] = _concluded(worktree, base, tip, branch, payload["changed"], env, errors)
     payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
-                                set(payload["generated"]), cache)
+                                copies, cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
     payload["probes"] = _probes(worktree, base, tip, payload["generated"], env, errors, cache)
     payload["complete"] = not errors
