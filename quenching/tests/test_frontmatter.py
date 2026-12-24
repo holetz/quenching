@@ -9,6 +9,7 @@ selftest subcommand's. The three in-script copies go with the parsers they were 
 """
 
 import pathlib
+import random
 import tempfile
 import time
 import unittest
@@ -172,8 +173,58 @@ LIST_FORMS = [
     ("quote closed on the next line", 'k:\n  - "a # b\n    c" # d\n  - e', ["a # b c", "e"],
      ("comment-stripped",)),
     ("quote opened below the dash", "k:\n  -\n    'a # b'", ["a # b"], ()),
+    ("addresses with no indentation", "k: [\nhttps://a.b/x,\nhttps://a.b/y\n]",
+     ["https://a.b/x", "https://a.b/y"], ()),
+    ("stray address", "k: [a]\nhttps://a.b/x", ["a"], ("unread-text",)),
     ("a bracket that is no list", "k: [WIP] a title", "[WIP] a title", ()),
 ]
+
+
+# Keys YAML takes that are no plain name, as the file writes them.
+ODD_KEYS = ("cost (USD)", "a, b", "-x", "'it''s'", '"a\\"b"', '"on" ', "on ", "a b", "x/y", "a) b",
+            "n (a (b))", "C#", "'a: b'", "é", "a[0]")
+# Lines that hold a colon and open no key.
+NOT_KEYS = ("Bash(git log:*)", "Bash(git log: *)", "Bash(a (b: c))", "https://a.b/x", '"Read: x',
+            '"a: b", Read', "Bash # x: y", "- a: b", "], a: b")
+
+
+class WhatOpensAKey(unittest.TestCase):
+    """One rule for the parse, the anomalies and the end of an open list."""
+
+    VALUES = {"[a, b]": ["a", "b"], "a": "a", "\n- a\n- b": ["a", "b"], "|\n  a": "a"}
+
+    def read(self, body: str) -> tuple[dict, tuple[str, ...]]:
+        text = doc(body)
+        got = parse_frontmatter(text), kinds(text)
+        crlf = text.replace("\n", "\r\n")
+        self.assertEqual((parse_frontmatter(crlf), kinds(crlf)), got, body)
+        return got
+
+    def test_a_key_below_a_value_is_a_key_and_not_its_text(self):
+        for key in ODD_KEYS:
+            for written, value in self.VALUES.items():
+                with self.subTest(key=key, value=written):
+                    self.assertEqual(self.read(f"k: {written}\n{key}: 3"),
+                                     ({"k": value, key.strip(): "3"}, ()))
+
+    def test_an_open_list_never_takes_one(self):
+        for key in ODD_KEYS:
+            with self.subTest(key=key):
+                self.assertEqual(self.read(f"k: [\n{key}: [3]"),
+                                 ({"k": "", key.strip(): ["3"]}, ("unterminated-list",)))
+
+    def test_a_line_that_opens_no_key_is_text_of_the_value_above(self):
+        for line in NOT_KEYS:
+            with self.subTest(line=line):
+                self.assertEqual(self.read(f"k: [a]\n{line}"), ({"k": ["a"]}, ("unread-text",)))
+
+    def test_no_valid_block_has_unread_text(self):
+        draw = random.Random(3002)
+        values = (*self.VALUES, "", "[\na,\nb\n]", "\n  - a", "\n  a: b", "{a: b}", "'z'", "https://a.b/x")
+        for _ in range(3000):
+            keys = draw.sample(ODD_KEYS, 3)
+            fm, found = self.read("\n".join(f"{key}: {draw.choice(values)}" for key in keys))
+            self.assertEqual((set(fm), found), ({key.strip() for key in keys}, ()))
 
 
 class ListForms(unittest.TestCase):

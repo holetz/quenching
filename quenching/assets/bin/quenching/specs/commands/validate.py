@@ -357,8 +357,10 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-frontmatter-unparsed", "warn",
                             f"{where}: `{a['key']}`: {a['detail']}", spec=spec_id, path=where,
                             kind=a["kind"], key=a["key"],
-                            remedy="quote the value, or write the comment on its own line — "
-                                   "see /docs/standards/code/frontmatter-parser.md"))
+                            remedy=("move the text into the value, or remove it"
+                                    if a["kind"] == "unread-text" else
+                                    "quote the value, or write the comment on its own line")
+                                   + " — see /docs/standards/code/frontmatter-parser.md"))
 
     schema = load_schema()
     for name, rspec in schema.get("frontmatter", {}).get("records", {}).items():

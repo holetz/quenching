@@ -83,6 +83,14 @@ note. A map that never closes is cut at its first ` #` and reported as `comment-
 | an item continued on lines deeper than its dash | one item, joined by a space |
 | an empty item | skipped, and the items after it are read; only empty items is `[]` |
 
+**One rule says what opens a key**, for the parse, the anomalies and the end of an open list
+(`_key_end`): an unindented plain name before a colon, or any other text YAML takes as a key, whose
+colon has a space or the line end after it (`cost (USD):`, `"on" :`, `'a: b':`). A colon in quotes, in
+a closed `(…)`, in a comment or before `//` opens none, so `Bash(git log:*)` and an address are text.
+A plain name takes no space after its colon (`title:x` is a key), so an unindented list item such as
+`name:x` ends the list it stands in, reported as `unterminated-list`. A bare `...` line after a value
+is reported as `unread-text`.
+
 A `[` that never closes is reported as `unterminated-list`: the value stays the text of its line, and
 a `[` alone reads as empty.
 

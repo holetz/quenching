@@ -373,6 +373,22 @@ class Migrate(unittest.TestCase):
                                     "allowed-tools: Read\n", "allowed-tools: Grep\n")
                     (router,) = self.run_cli()[1]["routers"]
                     self.assertTrue(router["conflicts"])
+        self.add_grants("allowed-tools: [Read]\nBash(git log:*)\n", "allowed-tools: {Bash: x}\n",
+                        "allowed-tools: [[Bash], Read]\n")
+        (router,) = self.run_cli()[1]["routers"]
+        for text, conflict in zip(("`Bash(git log:*)`", "`Bash: x`", "`[Bash]`"),
+                                  router["conflicts"], strict=True):
+            self.assertIn(text, conflict["why"])
+
+    def test_a_key_of_any_name_below_the_grant_is_no_part_of_it(self):
+        for nl in ("\n", "\r\n"):
+            keys = nl.join(("cost (USD): 3", "a, b: 3", "-x: 3", "'it''s': 3", '"a\\"b": 3', '"on" : 3'))
+            for grant in ("[Read, Bash]", "Read", f"{nl}- Read{nl}- Bash"):
+                with self.subTest(grant=grant, nl=nl):
+                    self.add_grants(*(f"allowed-tools: {grant}{nl}{keys}{nl}" for _ in range(3)))
+                    self.assertEqual([], self.run_cli()[1]["routers"][0]["conflicts"])
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertNotIn("sk-frontmatter-unparsed", self.lint_codes())
 
     def test_no_tool_is_lost_in_silence_whatever_the_value(self):
         tokens = ("Read", "Bash", "Grep", "[", "]", "],", "]]", "{", "}", ",", "\n", "\n  ", "\n- ",

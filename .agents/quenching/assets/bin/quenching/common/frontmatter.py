@@ -39,9 +39,8 @@ import re
 # value for a `#` to trail.
 BLOCK_SCALAR_RE = re.compile(r"^([|>])(?:[+-]?)(?:\d*)\s*$")
 FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(.*)$")
-# A line that is a key and not the text of the value above it: `name:`, or any plain or quoted text
-# before a colon that YAML takes for one. `Bash(git log:*)` is neither.
-KEY_LINE_RE = re.compile(r"""\w[\w.-]*\s*:|(?:"[^"]*"|'[^']*'|[^\s#"'()\[\]{},-][^()\[\]{},:]*):(?:\s|$)""")
+# The name most keys have, read as one with no space after its colon too; `https://x` is a URL.
+PLAIN_KEY_RE = re.compile(r"\w[\w.-]*\s*:(?!//)")
 KNOWN_FRONTMATTER_KEYS = {
     "name", "description", "argument-hint", "allowed-tools", "disallowed-tools",
     "user-invocable", "disable-model-invocation", "effort", "context", "agent",
@@ -301,14 +300,13 @@ def _read_flow_list(body: list[str], start: int, first: str,
                     notes: list[tuple[str, str]]) -> tuple[str, int] | None:
     """The text of the list `first` opens, up to the `]` that balances it, and the index after it.
     `""` when more text follows that `]` on the key's own line; `None` when no line closes it. The
-    next top-level key ends the search, so an open list never takes one; so does any line that opens
-    a list of its own, which keeps the read of a block of open lists linear."""
+    next top-level key ends the search, so an open list never takes one and each line is searched for
+    one list only."""
     out: list[str] = []
     comments: list[str] = []
     depth, quote, fresh = 0, "", True
     for j in range(start, len(body)):
-        if j > start and (KEY_LINE_RE.match(body[j]) or (
-                _opens_key(body[j]) and body[j].partition(":")[2].lstrip()[:1] == "[")):
+        if j > start and _key_end(body[j]) >= 0:
             return None
         cur = first if j == start else body[j].strip()
         i = 0
@@ -376,15 +374,38 @@ def _read_block_record(body: list[str], start: int) -> tuple[dict, int]:
     return rec, j
 
 
-def _opens_key(line: str) -> bool:
-    """An unindented line with a colon that is no comment: where a top-level key begins."""
-    return ":" in line and line[0] not in " \t#"
+def _key_end(line: str) -> int:
+    """The index of the colon that ends the top-level key beginning here, `-1` when none does: the
+    one rule of the parse, of the anomalies and of the end of an open list. Any key YAML takes
+    (`cost (USD):`, `"on" :`) has a space or the line end after its colon; a colon in quotes, in a
+    closed `(…)` or in a comment is text, so `Bash(git log:*)` ends none."""
+    plain = PLAIN_KEY_RE.match(line)
+    if plain:
+        return plain.end() - 1
+    if ":" not in line or line[0] in " \t#[]{}," or is_list_item(line):
+        return -1
+    if line[0] in "\"'":
+        end = _quote_end(line)
+        return line.index(":", end) if end and line[end:].lstrip().startswith(":") else -1
+    colons: list[int] = []
+    opened: list[int] = []
+    for i, ch in enumerate(line):
+        if ch == "(":
+            opened.append(len(colons))
+        elif ch == ")" and opened:
+            del colons[opened.pop():]
+        elif ch == "#" and line[i - 1] in " \t":
+            break
+        elif ch == ":" and i and not line[i + 1:i + 2].strip():
+            colons.append(i)
+    return colons[0] if colons else -1
 
 
-def _read_value(body: list[str], j: int, notes: list[tuple[str, str]]) -> tuple[object, int]:
-    """The value of the key opening at line `j`, and the index after the last line it was read
-    from. `notes` receives `(anomaly kind, text)` for what was lost beneath the key's own line."""
-    val = body[j].partition(":")[2].strip()
+def _read_value(body: list[str], j: int, at: int,
+                notes: list[tuple[str, str]]) -> tuple[object, int]:
+    """The value of the key whose colon is at column `at` of line `j`, and the index after the last
+    line it was read from. `notes` receives `(anomaly kind, text)` for what was lost beneath the key's own line."""
+    val = body[j][at + 1:].strip()
     j += 1
     block = val[:1] in ("|", ">") and BLOCK_SCALAR_RE.match(val)
     if block:
@@ -430,14 +451,14 @@ def _unread_line(body: list[str], j: int) -> str | None:
     the value above that no form read."""
     while j < len(body) and (not body[j].strip() or body[j].lstrip().startswith("#")):
         j += 1
-    return body[j].strip() if j < len(body) and not KEY_LINE_RE.match(body[j]) else None
+    return body[j].strip() if j < len(body) and _key_end(body[j]) < 0 else None
 
 
 def value_end(body: list[str], j: int) -> int:
     """The index after everything that belongs to the key opening at line `j`: the lines its value
     is read from, and the indented ones under it that no form reads. What a writer replaces, so
     that rewriting a key leaves no orphan line."""
-    end = _read_value(body, j, [])[1]
+    end = _read_value(body, j, _key_end(body[j]), [])[1]
     for i in range(end, len(body)):
         if body[i][:1] in (" ", "\t") and body[i].strip():
             end = i + 1
@@ -459,9 +480,9 @@ def parse_frontmatter(text: str) -> dict:
     fm: dict = {}
     j = 0
     while j < len(body):
-        if _opens_key(body[j]):
-            key = body[j].partition(":")[0].strip()
-            fm[key], j = _read_value(body, j, [])
+        at = _key_end(body[j])
+        if at >= 0:
+            fm[body[j][:at].strip()], j = _read_value(body, j, at, [])
         else:
             j += 1
     return fm
@@ -505,11 +526,11 @@ def frontmatter_anomalies(text: str) -> list[dict]:
     seen: set[str] = set()
     j = 0
     while j < len(body):
-        if not _opens_key(body[j]):
+        at = _key_end(body[j])
+        if at < 0:
             j += 1
             continue
-        key, _, val = body[j].partition(":")
-        key, val = key.strip(), val.strip()
+        key, val = body[j][:at].strip(), body[j][at + 1:].strip()
         run, k = _indented_run(body, j + 1)
 
         if key in seen:
@@ -539,7 +560,7 @@ def frontmatter_anomalies(text: str) -> list[dict]:
         value, comment = _split_comment(val)
         notes = [("comment-stripped", comment)] if comment else \
             [("unterminated-quote", val)] if _quote_end(val) is None else []
-        got, end = _read_value(body, j, [] if key in ANOMALY_EXEMPT_KEYS else notes)
+        got, end = _read_value(body, j, at, [] if key in ANOMALY_EXEMPT_KEYS else notes)
         if key not in ANOMALY_EXEMPT_KEYS and not any(kind.startswith("unterminated") for kind, _ in notes):
             # A plain scalar wrapped onto indented lines is read only up to its first line, unnamed
             # here; under an empty key those lines are `indented-continuation`.
