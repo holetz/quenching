@@ -98,7 +98,8 @@ class Runner(unittest.TestCase):
         python = sys.executable
         profiles = {"profiles": {
             "fake": {"argv": [python, str(self.tmp / "agent.py"), "{arm}", "{prompt}"],
-                     "arms": {"with": [], "without": []}, "output": "text"},
+                     "arms": {"with": [], "without": []}, "output": "text",
+                     "version": [python, "-c", "print('fake 9.9'); print('noise')"]},
             "slow": {"argv": [python, str(self.tmp / "sleeper.py")], "arms": {"with": []}, "output": "text"},
             "dead": {"argv": [str(self.tmp / "no-such-harness")], "arms": {"with": []}, "output": "text"},
             "permed": {"argv": [python, str(self.tmp / "agent.py"), "{permission}", "{prompt}"],
@@ -637,6 +638,20 @@ class Runner(unittest.TestCase):
         out = self.full_run("fake", "--arms", "with,without")
         delta = json.loads((out / "summary.json").read_text())["overall"]["delta"]
         self.assertEqual((delta["noise"]["passRate"], delta["inconclusive"]["passRate"]), (None, True))
+
+    def test_the_summary_records_the_harness_version_the_machine_and_the_limits(self):
+        summary = json.loads((self.full_run("fake", "--timeout", "77") / "summary.json").read_text())
+        self.assertEqual(summary["harnessVersion"], "fake 9.9")
+        self.assertEqual(summary["machine"]["cores"], runner.os.cpu_count())
+        self.assertIn("memoryBytes", summary["machine"])
+        self.assertEqual(summary["limits"], {"timeoutSeconds": 77, "maxTurns": 30})
+
+    def test_the_version_in_a_container_is_read_from_the_image_with_no_network(self):
+        args = mock.Mock(host=False, runtime="docker", image="img")
+        with mock.patch.object(runner, "invoke", return_value={"stdout": "2.1\n", "error": None}) as invoke:
+            self.assertEqual(runner.harness_version(args, {"version": ["claude", "--version"]}), "2.1")
+        self.assertEqual(invoke.call_args.args[0],
+                         ["docker", "run", "--rm", "--network", "none", "--entrypoint", "claude", "img", "--version"])
 
     def test_rounds_below_one_are_refused(self):
         code, text = self.run_cli("--harness", "fake", "--model", "m", "--run-id", "r", "--rounds", "0")

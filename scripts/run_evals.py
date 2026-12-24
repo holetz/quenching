@@ -541,6 +541,29 @@ def material_of(output: str, snap: str) -> str:
 
 # --------------------------------------------------------------------------- run
 
+def machine() -> dict:
+    """The cores and memory of the machine that ran; a difference here moves a pass rate on its own."""
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        memory = None
+    return {"cores": os.cpu_count(), "memoryBytes": memory}
+
+
+def harness_version(args, profile: dict) -> str | None:
+    """The first line of the profile's `version` command, run where the arms run; None when it gives none."""
+    command = profile.get("version")
+    if not command:
+        return None
+    if not args.host:
+        command = [args.runtime, "run", "--rm", "--network", "none", "--entrypoint", command[0], args.image,
+                   *command[1:]]
+    with tempfile.TemporaryDirectory(prefix="eval-version-") as temporary:
+        record = invoke(command, Path(temporary), dict(os.environ), 60)
+    lines = record["stdout"].strip().splitlines()
+    return lines[0] if lines and not record["error"] else None
+
+
 def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
     profile = profiles[args.harness]
     with tempfile.TemporaryDirectory(prefix="eval-") as temporary:
@@ -975,6 +998,8 @@ def run_arms(args, arms: list[str]) -> int:
     out = Path(args.out or ROOT / ".quenching/evals" / args.run_id)
     head = {"runId": args.run_id, "harness": args.harness, "model": args.model, "rounds": args.rounds,
             "grader": grader_record(args), "arms": arms,
+            "harnessVersion": harness_version(args, profiles[args.harness]), "machine": machine(),
+            "limits": {"timeoutSeconds": args.timeout, "maxTurns": args.max_turns},
             **({"baselineRef": args.baseline_sha} if "baseline" in arms else {}),
             "mode": {"where": "host", "reason": args.host_reason} if args.host else
             {"where": "container", "runtime": args.runtime, "image": args.image}}
