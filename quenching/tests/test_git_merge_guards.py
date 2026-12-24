@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import pathlib
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -128,6 +129,19 @@ class OnlyAMergedPullRequestIsMerged(Base):
         self.assertEqual((code, result["ok"]), (0, True), result)
         self.assertEqual(len(gh.calls), 5, gh.calls)   # state, view, view, merge, state
 
+    def test_the_state_is_read_again_within_the_wait(self):
+        self.spec()
+        gh = Gh(states=("OPEN", "OPEN", "OPEN", "MERGED"))
+        code, result = self.run_pr(gh, spec="1", wait=90)
+        self.assertEqual((code, result["ok"], len(gh.merges())), (0, True, 1), result)
+        self.assertIsNotNone(self.stamped())
+        code, result = self.run_pr(Gh(states=("OPEN", "CLOSED")), wait=90)
+        self.assertEqual((code, result.get("reason")), (1, "merge-refused"), result)
+        self.clock[0] = 0.0
+        code, result = self.run_pr(Gh(states=("OPEN",)), wait=90)
+        self.assertEqual(result.get("reason"), "queued", result)
+        self.assertTrue(60 <= self.clock[0] <= 90, self.clock)
+
     def test_both_waits_are_waits_to_the_mcp_tool_and_the_back_merge(self):
         self.assertLessEqual({"queued", "unknown"}, CATALOG["git_pr_merge"].waits)
         self.assertLessEqual({"queued", "unknown"}, set(backmerge.TRANSIENT))
@@ -200,10 +214,41 @@ class TheSpecOwnsThePullRequest(Base):
             self.merged(Gh(head="develop", base="main"), spec="2")
             self.refused(Gh(head="plan/1-x", base="main"), spec="2")
 
+    def test_the_exceptions_refuse_forks_release_and_hotfix_names_and_stray_release_heads(self):
+        self.spec("branch: {base: develop, work: plan/1-old}\n"
+                  "pr: {number: 7, url: " + URL + ", date: 2026-10-25}\n")
+        self.refused(Gh(head="renamed", fork=True))
+        self.spec("branch: {base: develop, work: plan/2-old}\n")
+        for head in ("plan/2-new", "release/2-0", "hotfix/2-urgent"):
+            self.refused(Gh(head=head, fork=head == "plan/2-new"), spec="2")
+        self.spec(tasks="## Tasks\n\n- [x] S1 S — spec: #1\n")
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "main"}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow):
+            for head in ("dependabot/pip/x-1.2", "hotfix/urgent", "plan/9-release-2026-10-25"):
+                self.refused(Gh(head=head, base="main"), spec="3")
+            self.merged(Gh(head="plan/release-2026-10-25", base="main"), spec="3")
+
+    def test_a_hotfix_record_keeps_its_renamed_hotfix(self):
+        self.spec("branch: {base: main, work: hotfix/1-old}\n")
+        self.merged(Gh(head="hotfix/1-new", base="main"))
+
     def test_without_a_spec_nothing_is_asked(self):
         gh = Gh(head="anything")
         code, result = self.run_pr(gh)
         self.assertEqual(code, 0, result)
+
+
+class TheTextsBoundTheRepeat(unittest.TestCase):
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+    def test_every_text_that_repeats_pr_merge_carries_the_ceiling(self):
+        for name in ("agents/spec-orchestrator.md", "skills/quenching-specs/references/autopilot.md",
+                     "skills/quenching-git/references/promote.md",
+                     "skills/quenching-git/references/release-stages/step-3-test.md"):
+            text = " ".join((self.ROOT / name).read_text(encoding="utf-8").split())
+            self.assertIn("`queued`", text, name)
+            self.assertIn("up to 30 minutes in all", text, name)
+        self.assertIn("up to 30 minutes in all", pull.CALL_AGAIN)
 
 
 class TheUrlIsThisRepositorys(Base):

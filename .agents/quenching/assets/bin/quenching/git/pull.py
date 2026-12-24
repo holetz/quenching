@@ -82,6 +82,7 @@ AZURE_BODY_NOTE = "Corpo completo no primeiro comentário deste PR."
 HEAD_UNSEEN = re.compile(r"Head sha can't be blank, Base sha can't be blank, No commits between "
                          r"[^\n]+? and [^\n]+?, Head ref must be a branch")
 RETRY_PAUSE_S = 5
+CALL_AGAIN = "call pr merge again, up to 30 minutes in all, then report to the person"
 PERMISSION_ERRORS = ("http 401", "http 403", "bad credentials", "gh auth login", "authentication",
                      "permission", "not accessible", "forbidden")
 LOGIN_ERRORS = ("gh auth login", "az login", "az devops login", "not logged in", "authentication",
@@ -289,32 +290,40 @@ def _foreign(url: str, own: str) -> dict:
                        f"{own})"}
 
 
-def _into_primary(base: str) -> bool:
-    """Whether `base` is the primary of a declared integration flow: a release PR's base."""
+def _release_pr(base: str, head: str, sid: str) -> bool:
+    """Whether this is a release PR of a declared integration flow: into the primary, from the
+    integration branch or from the branch the release flow names `release-<date>`."""
     from quenching.git.base import GitFlowRefusal, branch_flow
 
     try:
         flow = branch_flow(os.getcwd())
     except GitFlowRefusal:
         return False
-    return flow["flow"] == "integration" and base == flow["releaseBranch"]
+    named = re.search(rf"(?:^|/)(?:{re.escape(sid)}-)?release-\d{{4}}-\d{{2}}-\d{{2}}(?:-|$)", head)
+    return (flow["flow"] == "integration" and base == flow["releaseBranch"]
+            and (head == flow["base"] or bool(named)))
 
 
 def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> dict | None:
-    """`_spec_vs_head` for a merge, which also accepts what is the spec's by another proof: the
-    PR its `pr` record names, a renamed branch still carrying its id, and a composite's release
-    PR into the primary. A head carrying another spec's id stays refused."""
+    """`_spec_vs_head` for a merge, which also accepts what is the spec's by another proof, never
+    for a fork's head: the PR its `pr` record names, a renamed branch still carrying its id (a
+    `release/` or `hotfix/` one only when the record is of that kind), and a composite's release
+    PR."""
     bad = _spec_vs_head(spec, head)
-    if not bad or bad["code"] != "git-pr-spec-head-mismatch":
+    if not bad or bad["code"] != "git-pr-spec-head-mismatch" or fork:
         return bad
     backend, _ = open_backend(find_repo_root(os.getcwd()))
     info, _ = read_one(backend, spec, _Quiet())
     if str(record_of(info, "pr").get("number")) == str(number):
         return None
+    sid = str(info["id"])
     carried = re.match(r"(?:.+/)?(\d+)-", head)
-    if carried:
-        return None if carried.group(1) == str(info["id"]) else bad
-    return None if not fork and has_links(info) and _into_primary(base) else bad
+    kind = head.partition("/")[0] + "/"
+    if (carried and carried.group(1) == sid
+            and (kind not in ("release/", "hotfix/")
+                 or str(record_of(info, "branch").get("work") or "").startswith(kind))):
+        return None
+    return None if has_links(info) and _release_pr(base, head, sid) else bad
 
 
 def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -> dict:
@@ -529,15 +538,24 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     # Exit 0 also enqueues on a base with a merge queue: only a PR read as merged is merged.
+    # `gh pr view` shows no queue membership, so the state is re-read within what is left of
+    # `--wait`.
     read = _state(args.url)
+    while read not in ("MERGED", "CLOSED") and time.monotonic() + POLL_S <= deadline:
+        print(f"PR not read as merged; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
+        time.sleep(POLL_S)
+        read = _state(args.url)
     if read != "MERGED":
         said = (err or out).strip()
-        payload.update(
-            reason="queued" if read else "unknown",
-            message=(f"gh pr merge exited 0 and the PR reads {read}: not merged yet (a merge "
-                     "queue); call pr merge again later" if read else
-                     "gh pr merge exited 0 and the PR state could not be read: merged or not is "
-                     "unknown; call pr merge again") + (f" — gh: {said}" if said else ""))
+        if read == "CLOSED":
+            reason, message = "merge-refused", "the PR is CLOSED without merging"
+        elif read:
+            reason, message = "queued", (f"gh pr merge exited 0 and the PR reads {read}: not "
+                                         f"merged yet (a merge queue); {CALL_AGAIN}")
+        else:
+            reason, message = "unknown", ("gh pr merge exited 0 and the PR state could not be "
+                                          f"read: merged or not is unknown; {CALL_AGAIN}")
+        payload.update(reason=reason, message=message + (f" — gh: {said}" if said else ""))
         emit(args.json, payload, f"not confirmed: {payload['message']}")
         return FINDINGS
     payload["ok"] = True
