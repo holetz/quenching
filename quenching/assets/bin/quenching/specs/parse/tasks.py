@@ -146,6 +146,8 @@ def verify_pipe_masked(verify: str | None) -> str | None:
 # The form both pipe findings name: it reads its input to the end, so no stage dies of SIGPIPE.
 PIPE_FORM = "`grep … >/dev/null`, not `grep -q`"
 _PIPE_LEADERS = ("!", "if", "elif", "while", "until")
+PIPE_REMEDY = ("run it with no pipe, or start the command with `set -o pipefail;` and end the "
+               f"pipe in {PIPE_FORM}")
 
 
 def _pipelines(command: str) -> list[tuple[list[list[str]], str]]:
@@ -660,6 +662,33 @@ def spec_label_tasks(tasks: list[dict]) -> list[dict]:
         return []
     return [t for t in tasks if t["kind"] == "task" and t["id"] is None
             and SPEC_LABEL_RE.match(t["text"])]
+
+
+def task_contract(t: dict) -> tuple:
+    """What a task promises: its words, its proof and its scope. State and `subject:` are the
+    task verbs' to write, so they are not part of it."""
+    return (TAIL_RE.sub("", t["text"]).strip(), t["verify"], t["files"], t["operational"],
+            t["cwd"])
+
+
+def verify_pipe_write_error(old: list[dict], new: list[dict], refused: str) -> dict | None:
+    """The refusal of a write that leaves a new or changed open task with a `verify:` the commit
+    would refuse, or None. An open task the write does not touch and a checked one pass, so a
+    spec that already carries either stays writable."""
+    untouched = [task_contract(t) for t in old if not t["checked"]]
+    bad = []
+    for t in new:
+        if t["kind"] == "link" or t["checked"]:
+            continue
+        if (contract := task_contract(t)) in untouched:
+            untouched.remove(contract)
+        elif why := verify_pipe_masked(t["verify"]):
+            bad.append((t["id"] or f"#{t['index']}", t["verify"], why))
+    if not bad:
+        return None
+    named = "; ".join(f"task {ident} declares `verify: {verify}`" for ident, verify, _ in bad)
+    return {"code": "sp-verify-pipe-masked", "exit": 2, "tasks": [ident for ident, _, _ in bad],
+            "message": f"{refused} — {named} — {bad[0][2]}; {PIPE_REMEDY}"}
 
 
 def task_progress(tasks: list[dict]) -> tuple[int, int, int]:
