@@ -330,5 +330,5 @@ shape, and a reader needs its contract:
   no phase gates to scope it to.
 
 The v2 equivalents map cleanly: `## Why`→`## Problem`, `## What Changes`→`## Proposal`,
-`## Context`+`## Decisions`→`## Design`, `tasks.md`→`## Tasks`. `cq specs migrate` performs exactly
-that fold for any v1 plan still **active**; it never touches the archive.
+`## Context`+`## Decisions`→`## Design`, `tasks.md`→`## Tasks`. A one-time conversion applied that
+fold to the v1 plans then **active**, leaving the archive alone; the converter has been removed.

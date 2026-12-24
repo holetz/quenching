@@ -44,9 +44,9 @@ Any other backend failure (`sp-backend-unavailable`, `sp-worktree-unusable`,
 `sp-worktree-failed`) is reported verbatim, with the finding's own declared remedy and nothing
 invented beside it.
 **A failure after the issue was created** (a refusal carrying `issue`/`url`, or any `new` that
-died past its POST) is never retried blind: search the target by exact title first
-(`specs_read(verb="list", limit=200)`, every page, by title), and reuse the issue that exists instead
-of running `new` again — a retry duplicates it.
+died past its POST) is never retried blind: search by exact title first
+(`specs_read(verb="list", limit=200)`, every page, by title), and finish or reuse the issue that exists instead
+of running `new` again: a retry duplicates.
 
 The closing `specs_read(verb="validate", spec=<id>)` is the whole check — its own finding, if any, is named
 verbatim in step 6, never swallowed.
