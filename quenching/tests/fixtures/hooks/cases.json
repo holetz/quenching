@@ -12047,7 +12047,7 @@
     "worktreeGuard": true
    },
    "layout": {
-    "gitPointer": true
+    "submodule": true
    },
    "files": {
     ".worktrees/primary-slot-1/.keep": ""
@@ -12120,6 +12120,219 @@
     "tool_name": "Bash",
     "tool_input": {
      "command": "git clean -ffdx"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean: a separate git directory is the primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean: a separate git directory, through `-C`",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C $ROOT clean -ffdx"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean: a separate git directory reached through a link",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true,
+    "alias": "alias"
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean: a separate git directory with no slot is free",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean: a separate git directory, one `-f` is free",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git clean -fd"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "worktree add: a separate git directory does not open the pool",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git worktree add ../elsewhere"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "worktree add: a separate git directory still takes its slot",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git worktree add $ROOT-slot-3 -b plan/8-y"
     },
     "cwd": "$ROOT"
    },

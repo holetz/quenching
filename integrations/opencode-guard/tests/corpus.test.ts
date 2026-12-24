@@ -24,7 +24,7 @@ interface Case {
   git: Record<string, unknown>
   files?: Record<string, string>
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
-  layout?: { gitStore?: boolean; gitPointer?: boolean; bare?: boolean; alias?: string }
+  layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -61,7 +61,13 @@ function plainLayout(tmp: string, branch: string, shape: NonNullable<Case["layou
   const head = `ref: refs/heads/${branch}\n`
   mkdirSync(root, { recursive: true })
   if (shape.bare) writeFileSync(join(root, "HEAD"), head)
-  else if (shape.gitStore || shape.gitPointer) {
+  else if (shape.submodule) {
+    const store = join(tmp, ".git", "modules", "sub")
+    mkdirSync(store, { recursive: true })
+    writeFileSync(join(tmp, ".git", "HEAD"), head)
+    writeFileSync(join(store, "HEAD"), head)
+    writeFileSync(join(root, ".git"), "gitdir: ../.git/modules/sub\n")
+  } else if (shape.gitStore || shape.gitPointer) {
     mkdirSync(join(tmp, "store"))
     writeFileSync(join(tmp, "store", "HEAD"), head)
     if (shape.gitStore) symlinkSync(join(tmp, "store"), join(root, ".git"), "dir")

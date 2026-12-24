@@ -924,11 +924,22 @@ def matches_any(patterns, text: str) -> bool:
         return True
 
 
+def in_modules(git: str) -> bool:
+    """Whether a git directory is a submodule's: under the `modules/` of another git directory."""
+    path = os.path.realpath(git)
+    while os.path.dirname(path) != path:
+        path, name = os.path.split(path)
+        if name == "modules" and os.path.exists(os.path.join(path, "HEAD")):
+            return True
+    return False
+
+
 def primaries_of(directory) -> tuple[str | None, str | None]:
     """The primary checkout of the repository holding `directory`, read from `.git` and its
     `commondir` without a process, as `(literal, resolved)`: by the path as written and with its
-    links followed, which differ when `.git` or a folder above it is a link. None where that
-    reading does not end in a `.git`."""
+    links followed, which differ when `.git` or a folder above it is a link. A `.git` file whose git
+    directory has no `commondir` (`--separate-git-dir`) is in the primary itself, unless it is a
+    submodule's. None where that reading does not end in a `.git`."""
     root = repository(directory)
     if root is None:
         return None, None
@@ -937,6 +948,9 @@ def primaries_of(directory) -> tuple[str | None, str | None]:
         if os.path.isfile(git):
             with open(git, encoding="utf-8") as handle:
                 git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+            if not os.path.exists(os.path.join(git, "commondir")):
+                own = os.path.exists(os.path.join(git, "HEAD")) and not in_modules(git)
+                return (root, os.path.realpath(root)) if own else (None, None)
             with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
                 git = os.path.join(git, handle.read().strip())
     except OSError:

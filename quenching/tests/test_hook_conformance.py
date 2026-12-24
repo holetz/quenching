@@ -92,13 +92,20 @@ def linked_worktree(tmp: pathlib.Path, branch: str, shape: dict) -> tuple[pathli
 
 def plain_layout(tmp: pathlib.Path, branch: str, shape: dict) -> pathlib.Path:
     """A checkout `primary`. `shape`: `gitStore` (`.git` is a symlink to a directory of another name),
-    `gitPointer` (`.git` is a file naming a git directory with no `commondir`, as in a submodule), `bare`
+    `gitPointer` (`.git` is a file naming a git directory with no `commondir`, as `--separate-git-dir`
+    leaves it), `submodule` (the same, in the `modules/` of the git directory above), `bare`
     (no `.git`) and `alias` (the checkout is reached, and `$ROOT` is, through a symlink of that name)."""
     root = tmp / "primary"
     root.mkdir()
     head = f"ref: refs/heads/{branch}\n"
     if shape.get("bare"):
         (root / "HEAD").write_text(head)
+    elif shape.get("submodule"):
+        store = tmp / ".git" / "modules" / "sub"
+        store.mkdir(parents=True)
+        for git_dir in (tmp / ".git", store):
+            (git_dir / "HEAD").write_text(head)
+        (root / ".git").write_text("gitdir: ../.git/modules/sub\n")
     elif shape.get("gitStore") or shape.get("gitPointer"):
         (tmp / "store").mkdir()
         (tmp / "store" / "HEAD").write_text(head)

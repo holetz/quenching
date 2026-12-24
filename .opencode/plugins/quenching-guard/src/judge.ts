@@ -209,10 +209,22 @@ export function matchesAny(patterns: unknown, subject: string): boolean {
   }
 }
 
+/** Se um diretório git é o de um submódulo: sob o `modules/` de outro diretório git. */
+function inModules(env: Env, git: string): boolean {
+  let path = realPath(git) ?? resolve(git)
+  while (dirname(path) !== path) {
+    const name = basename(path)
+    path = dirname(path)
+    if (name === "modules" && env.probe.exists(join(path, "HEAD"))) return true
+  }
+  return false
+}
+
 /**
  * O checkout primário do repositório que contém `directory`, lido de `.git` e `commondir`: pelo caminho como
- * está escrito e com os links seguidos, que diferem quando o `.git` ou uma pasta acima é um link. Null onde
- * essa leitura não termina num `.git`.
+ * está escrito e com os links seguidos, que diferem quando o `.git` ou uma pasta acima é um link. Um arquivo
+ * `.git` cujo diretório git não tem `commondir` (`--separate-git-dir`) está no próprio primário, salvo o de um
+ * submódulo. Null onde essa leitura não termina num `.git`.
  */
 function primariesOf(env: Env, directory: string | null): { literal: string | null; real: string | null } {
   const unknown = { literal: null, real: null }
@@ -221,6 +233,10 @@ function primariesOf(env: Env, directory: string | null): { literal: string | nu
   let common = join(root, ".git")
   if (env.probe.isFile(common)) {
     common = gitDir(env, root)
+    if (!env.probe.exists(join(common, "commondir"))) {
+      const own = env.probe.exists(join(common, "HEAD")) && !inModules(env, common)
+      return own ? { literal: root, real: realPath(root) } : unknown
+    }
     const shared = firstLine(env, join(common, "commondir"))
     if (!shared) return unknown
     common = resolve(common, shared)
