@@ -242,6 +242,21 @@ def set_frontmatter_title(text: str, title: str) -> str:
     return "".join(kept)
 
 
+def set_heading_title(text: str, previous: str, title: str) -> str:
+    """Rewrite the `# ` heading before the first section when it repeats `previous`; one a person
+    changed by hand stays."""
+    lines = text.splitlines(keepends=True)
+    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    for i in range(close + 1, len(lines)):
+        if lines[i].startswith(("## ", "```", "~~~")):
+            break
+        if lines[i].startswith("# "):
+            if previous and lines[i].rstrip() == f"# {previous}":
+                lines[i] = f"# {title}" + lines[i][len(lines[i].rstrip("\r\n")):]
+            break
+    return "".join(lines)
+
+
 def strip_frontmatter_keys(text: str, keys: tuple[str, ...]) -> str:
     """`text` with each of `keys`' own frontmatter line removed — the WRITE half of
     `## Design` §Stored is not projected for `tags`/`assignee`/`start`/`target`: the

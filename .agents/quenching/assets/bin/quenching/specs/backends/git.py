@@ -1209,6 +1209,9 @@ class GitBackend(SpecBackend):
             try:
                 self._store(apply, lambda: f"create {allocated['id']}", alone=True)
             except BackendRefusal as exc:
+                if exc.err.get("code") == "sp-git-capture-unconfirmed":
+                    raise
+                spec_id = exc.err.get("sentId")     # a push maybe applied keeps its id
                 self.provisional = exc.err.get("message") or exc.err.get("code")
                 held, self.fetch_on_read = self.fetch_on_read, False    # no second wait
                 try:
@@ -2170,7 +2173,8 @@ class GitBackend(SpecBackend):
                 self._close(pending, tip, tip)
                 return blobs
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
-            code, said = self._push(lease, commit)
+            limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
+            code, said = self._push(lease, commit, **limit)
             history = "collapsed"
             if code != 0 and "[remote rejected]" in said:
                 # No right to rewrite (no force push, a protected branch): append the same tree,
@@ -2182,8 +2186,11 @@ class GitBackend(SpecBackend):
                     return blobs
                 commit = self._git_ok("creating the commit", "commit-tree", tree,
                                       *(["-p", tip] if tip else []), "-m", text).decode().strip()
-                code, said = self._push(None, commit)
+                code, said = self._push(None, commit, **limit)
                 history = "appended"
+            if code == GIT_NO_ANSWER and alone:
+                self._check_unanswered(blobs, said)
+                code = 0
             if code == 0:
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
@@ -2211,6 +2218,31 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _check_unanswered(self, blobs: dict[str, str], said: str) -> None:
+        """Return when the remote's TREE holds the document of a capture whose push got no answer:
+        another writer may have replaced the commit already, so the tip says nothing. Else refuse:
+        `sentId` keeps the spec pending under the id it was sent with, never a new one, and a
+        document that now differs under that id keeps nothing."""
+        path, spec_id = next((p, _spec_id(p)) for p in blobs if _spec_id(p) is not None)
+        try:
+            tip = self._fetch(timeout=FRESH_FETCH_S)
+        except BackendRefusal:
+            tip = None
+        self._tip_memo = None
+        held = self._snapshot(tip).blobs if tip else {}
+        if held.get(path) == blobs[path]:
+            return
+        if any(_spec_id(p) == spec_id for p in held):
+            raise _refusal("sp-git-capture-unconfirmed",
+                           f"the push of spec {spec_id} got no answer, and branch '{self.branch}' "
+                           f"holds spec {spec_id} with another text, so nothing was kept locally. "
+                           f"Read it with `{shell_line(['cq', 'specs', 'show', str(spec_id)])}`: "
+                           "if it is this one, edited since, it is already there; capture again "
+                           "only if it is another document", id=spec_id)
+        raise _refusal("sp-git-push-failed",
+                       f"pushing branch '{self.branch}' to '{self.remote}' got no answer: "
+                       f"{said.strip()}", remote=self.remote, sentId=spec_id)
 
     def _hold_published(self, before: str | None, after: str) -> None:
         """A pending commit held on an old base by a conflict would read the spec just published
@@ -2308,15 +2340,16 @@ class GitBackend(SpecBackend):
             print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
                   f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
 
-    def _push(self, lease: str | None, commit: str) -> tuple[int, str]:
+    def _push(self, lease: str | None, commit: str,
+              timeout: int | None = None) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
                 *([lease] if lease else []), self.remote, f"{commit}:refs/heads/{self.branch}"]
-        code, out, err = self._git(*argv)
+        code, out, err = self._git(*argv, timeout=timeout)
         said = out.decode("utf-8", "replace") + err
         if code != 0 and any(marker in said for marker in _TRANSPORT_MARKERS):
             # A large repository drops the single RPC post: retry once with a bigger buffer over
             # HTTP/1.1, so no agent has to invent the configuration.
-            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv)
+            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout)
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
