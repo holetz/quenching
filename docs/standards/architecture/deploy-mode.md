@@ -443,7 +443,8 @@ Claude Code applies a user-file `allow` without the workspace trust a committed 
 the path, the state and what is missing, reading the project file and the user files together
 (Claude Code also `.claude/settings.local.json`), since each client combines them; a missing family
 grant names the bootstrap as the remedy. An `external_directory` pattern that a `deny` or `ask` of
-the user's global config refuses whole, with no `allow` giving part of it back, is reported as their
+the user's global config refuses whole (case counting, except on macOS and Windows), with no `allow`
+giving part of it back, is reported as their
 choice (`userRules`), naming the rule, and is neither missing nor sent to the bootstrap. A rule that
 refuses only part of it, and any doubt, leaves the pattern missing, with the rule named beside it
 (`partialRules`); the remedy is left out for one the bootstrap would not write

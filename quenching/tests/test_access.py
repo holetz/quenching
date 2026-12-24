@@ -14,6 +14,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import access, doctor
 from quenching.common.output import shell_line
+from quenching.deploy import opencode_rules
 
 CQ = pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq"
 
@@ -261,6 +262,49 @@ class ReportTest(unittest.TestCase):
             project_rules={"*": "deny"})
         self.assertIn(slots, item["missingPatterns"])
         self.assertEqual({}, item["userRules"])
+
+    def test_a_deny_that_differs_only_in_case_is_a_choice_only_where_paths_fold(self):
+        slots, inside, store = self.family()
+        other = slots.replace("proj", "Proj")
+        rules = {inside: "allow", store: "allow", other: "deny"}
+        for platform, chosen in (("linux", False), ("darwin", True), ("win32", True)):
+            for held in (False, True):  # before and after the bootstrap writes the allow
+                written = {slots: "allow", **rules} if held else rules
+                with self.subTest(platform=platform, held=held), mock.patch.object(
+                        opencode_rules, "sys", mock.Mock(platform=platform), create=True):
+                    item, text = self.opencode_under({"external_directory": written})
+                    self.assertEqual([slots] if chosen else [], list(item["userRules"]))
+                    self.assertEqual([] if chosen or held else [slots], item["missingPatterns"])
+                    self.assertEqual(chosen, "your choice" in text)
+
+    def test_a_deny_in_the_exact_case_is_still_a_choice_on_linux(self):
+        slots, inside, store = self.family()
+        with mock.patch.object(opencode_rules, "sys", mock.Mock(platform="linux"), create=True):
+            item, _text = self.opencode_under(
+                {"external_directory": {inside: "allow", store: "allow", slots: "deny"}})
+        self.assertEqual([slots], list(item["userRules"]))
+
+    def test_a_choice_leaves_the_list_once_the_pattern_is_held_and_effective(self):
+        slots, inside, store = self.family()
+        rules = {inside: "allow", store: "allow"}
+        item, _text = self.opencode_under({"external_directory": {**rules, "*": "deny"}})
+        self.assertIn(slots, item["userRules"])
+        item, _text = self.opencode_under(
+            {"external_directory": {"*": "deny", **rules, slots: "allow"}})
+        self.assertEqual({}, item["userRules"])
+        self.assertEqual([], item["missingPatterns"])
+
+    def test_a_project_allow_under_any_spelling_leaves_no_choice(self):
+        slots, _inside, _store = self.family()
+        self.project_cq_only()
+        self.write_user(os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json"),
+                        {"permission": {"external_directory": "deny"}})
+        for permission in ({"external_directory": "allow"}, {"*": "allow"}, "allow"):
+            with self.subTest(permission=permission):
+                self.write(access.OPENCODE, {"permission": permission})
+                item = access.report(self.repo)["opencode"]
+                self.assertEqual({}, item["userRules"])
+                self.assertIn(slots, item["missingPatterns"])
 
     def write(self, rel, document):
         path = os.path.join(self.repo, rel)

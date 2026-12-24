@@ -262,7 +262,7 @@ def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     home = os.path.expanduser("~")
     writable, lost = external_access(configs, mine, [p for p in wanted if p not in project], home)
     documents = [config for _mine, config in configs]
-    chosen = {p: rules for p in lost if (rules := refused_whole(documents, p, home, project))}
+    chosen = {p: rules for p in lost if (rules := refused_whole(documents, p, home, document or {}))}
     missing = [p for p in wanted if p not in held and p not in chosen]
     partial = {p: lost[p] for p in missing if p in lost}
     out.update(patterns=held, userRules=chosen, partialRules=partial, missingPatterns=missing,

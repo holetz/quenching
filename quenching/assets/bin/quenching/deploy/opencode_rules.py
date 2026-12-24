@@ -4,6 +4,7 @@ Standard library only and with no import from `quenching`: the deploy also embed
 per-user bootstrap, which runs alone.
 """
 import json
+import sys
 from functools import lru_cache
 
 # OpenCode (v2.4.5) reads `tools`, then `permission` in the order of its keys, then
@@ -175,8 +176,11 @@ def _overriding(document: dict, pattern: str, home: str) -> list[str]:
 
 def _covers(resource: str, pattern: str) -> bool:
     """Every path `pattern` matches is matched by `resource`: a `*` of the pattern is taken only
-    by a `*` of the resource."""
-    resource, pattern = _forms(resource)[0], _forms(pattern)[0]
+    by a `*` of the resource. This proves a refusal, so case counts, except on macOS and Windows,
+    where OpenCode matches without it (`_overlap` folds everywhere: there folding only doubts)."""
+    resource, pattern = resource.replace("\\", "/"), pattern.replace("\\", "/")
+    if sys.platform in ("darwin", "win32"):
+        resource, pattern = resource.lower(), pattern.lower()
 
     @lru_cache(maxsize=None)
     def at(i: int, j: int) -> bool:
@@ -190,12 +194,13 @@ def _covers(resource: str, pattern: str) -> bool:
 
 
 def refused_whole(documents: list[dict], pattern: str, home: str,
-                  allowed: list[str]) -> list[str]:
+                  project: dict) -> list[str]:
     """The `deny` and `ask` of `documents` that refuse every path of `pattern`, with no `allow`
-    that may give part of it back: none read later in the same file, none in another file or in
-    `allowed` (their merge order is not relied on). Anything less is not whole."""
+    that may give part of it back: none read later in the same file, none in another file or in the
+    `project` config (their merge order is not relied on). Anything less is not whole."""
     wanted = _absolute(pattern, home)
-    if any(_overlap(_absolute(resource, home), wanted) for resource in allowed):
+    if any(rule[3] == "allow" and _meet(rule[1], "external_directory") and _overlap(rule[2], wanted)
+           for rule in _external(project, home)):
         return []
     read = [[rule for rule in _external(document, home) if _meet(rule[1], "external_directory")]
             for document in documents]

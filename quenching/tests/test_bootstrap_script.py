@@ -16,7 +16,7 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import access  # noqa: E402
-from quenching.deploy import bootstrap  # noqa: E402
+from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
@@ -569,6 +569,24 @@ class TheAccessItems(unittest.TestCase):
                 machine.run("--write")
                 written = access.opencode_allowed(json.loads(config.read_text(encoding="utf-8")))
                 self.assertEqual(sorted(missing), sorted(set(written) - set(held)))
+
+    def test_a_rule_in_another_case_changes_no_byte_of_what_is_written_on_any_platform(self):
+        other = lambda p: {"permission": {"external_directory": {  # noqa: E731
+            p[1]: "allow", p[2]: "allow", p[0].replace("repo-slot", "Repo-slot"): "deny"}}}
+        machine, document, _out = self.access(other)
+        before = other(self.patterns)["permission"]["external_directory"]
+        expected = {"permission": {"external_directory": {self.patterns[0]: "allow", **before}}}
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        self.assertEqual(json.dumps(expected), config.read_text(encoding="utf-8").rstrip("\n"))
+        for platform in ("linux", "darwin", "win32"):
+            with self.subTest(platform=platform), mock.patch.object(
+                    opencode_rules, "sys", mock.Mock(platform=platform), create=True):
+                mine = other(self.patterns)
+                missing, _lost = opencode_rules.external_access(
+                    [(True, mine)], mine, self.patterns, str(machine.home))
+                self.assertEqual([self.patterns[0]], missing)
+                opencode_rules.allow_directories(mine, missing)
+                self.assertEqual(json.dumps(expected), json.dumps(mine))
 
     def test_outside_git_there_is_nothing_to_grant(self):
         machine = Machine(["claude", "opencode"])
