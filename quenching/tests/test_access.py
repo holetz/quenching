@@ -107,7 +107,8 @@ class ReportTest(unittest.TestCase):
         self.home = os.path.join(self.tmp, "home")
         os.makedirs(self.home)
         # The report also reads the user's files: keep this machine's out of every test.
-        self.env = {"CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude"),
+        self.env = {"HOME": self.home, "USERPROFILE": self.home,
+                    "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude"),
                     "XDG_CONFIG_HOME": os.path.join(self.home, ".config")}
         patcher = mock.patch.dict(os.environ, self.env)
         patcher.start()
