@@ -155,6 +155,32 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(9, len(value["claude"]["missingRules"]))
         self.assertIn("bootstrap.sh --write", access.human(value))
 
+    def test_a_deny_or_ask_of_the_users_is_their_choice_not_a_missing_grant(self):
+        self.project_cq_only()
+        denied, asked, lacking = access.patterns(self.repo, os.path.expanduser("~"))
+        self.write_user(os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json"),
+                        {"permission": {"external_directory": {denied: "deny", asked: "ask"}}})
+        value = access.report(self.repo)
+        self.assertEqual({denied: [f"`{denied}`: deny"], asked: [f"`{asked}`: ask"]},
+                         {key: [rule.replace(os.path.expanduser("~"), "~") for rule in rules]
+                          for key, rules in value["opencode"]["userRules"].items()})
+        self.assertEqual([lacking], value["opencode"]["missingPatterns"])
+        text = access.human(value)
+        self.assertIn(f"your choice: {denied}", text)
+        self.assertNotIn(f"missing pattern: {denied}", text)
+        self.assertIn("bootstrap.sh --write", text)
+
+    def test_only_the_users_refusals_names_no_bootstrap_for_opencode(self):
+        self.project_cq_only()
+        self.write(access.CLAUDE_LOCAL, {"permissions": {"allow": access.family_rules(
+            self.repo, os.path.expanduser("~"))}})
+        self.write_user(os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json"),
+                        {"permission": {"external_directory": "deny"}})
+        value = access.report(self.repo)
+        self.assertEqual([], value["opencode"]["missingPatterns"])
+        self.assertEqual(3, len(value["opencode"]["userRules"]))
+        self.assertNotIn("remedy:", access.human(value))
+
     def write(self, rel, document):
         path = os.path.join(self.repo, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)

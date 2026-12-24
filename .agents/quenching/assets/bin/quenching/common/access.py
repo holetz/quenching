@@ -228,7 +228,10 @@ def _source(path: str, label: str, reader) -> tuple[dict, dict | None]:
 
 def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     """The project `opencode.json` (the `cq` shell rules) and, with the user's global config, the
-    `external_directory` allows: a pattern held in either counts."""
+    `external_directory` allows: a pattern held in either counts. A pattern that a rule of the
+    user's global config denies or asks about is their choice (`userRules`), not a missing one."""
+    from quenching.deploy.opencode_rules import external_access  # noqa: PLC0415 — as in `patterns`
+
     path = os.path.join(root, OPENCODE)
     document, error = _read_jsonc(path)
     sources = [{"path": OPENCODE, "state": "absent" if error == "absent"
@@ -239,14 +242,25 @@ def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     if error not in (None, "absent"):
         out["reason"] = sources[0]["reason"] = error
     held = opencode_allowed(document) if document is not None else []
+    project = list(held)
+    configs: list[tuple[bool, dict]] = []
+    target = None  # the first global file is the one the bootstrap writes
+    mine: dict = {}
     for global_path in dict.fromkeys(opencode_global_paths(env)):
         if not os.path.isfile(global_path):
             continue
         item, global_document = _source(global_path, global_path, _read_jsonc)
         sources.append(item)
+        target = target or global_path
         if global_document is not None:
+            configs.append((global_path == target, global_document))
+            if global_path == target:
+                mine = global_document
             held += [p for p in opencode_allowed(global_document) if p not in held]
-    out.update(patterns=held, missingPatterns=[p for p in wanted if p not in held],
+    _, lost = external_access(configs, mine, [p for p in wanted if p not in project],
+                              os.path.expanduser("~"))
+    out.update(patterns=held, userRules=lost,
+               missingPatterns=[p for p in wanted if p not in held and p not in lost],
                stalePatterns=[p for p in held if p not in wanted  # `.worktrees/` may not exist yet
                               and not os.path.isdir(_static_parent(p))])
     if document is not None:
@@ -376,6 +390,8 @@ def human(value: dict) -> str:
         if name == "opencode":
             lines.extend(f"  missing pattern: {pattern}"
                          for pattern in item["missingPatterns"])
+            lines.extend(f"  your choice: {pattern} — your rule(s) {', '.join(rules)} prevail; "
+                         "the bootstrap leaves them" for pattern, rules in item["userRules"].items())
             lines.extend(f"  stale pattern: {pattern}" for pattern in item["stalePatterns"])
             lines.extend(f"  missing bash: {pattern}" for pattern in item["missingBash"])
         elif name == "claude":
