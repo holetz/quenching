@@ -124,7 +124,8 @@ cannot answer — absent, timed out, no repository, an unreadable `HEAD` — pro
 file is `edited` and kept: only a clean answer lets it go. One exception: an uncommitted file the
 manifest lists, still holding the bytes the last write recorded in the git-ignored
 `.quenching/deploy-written.json`, is a `delete` — the orphan mirror of a renamed source. A symlink
-standing where a file was written is `edited` on the delete path, in every target.
+standing where a file was written is `edited` on the delete path, in every target; one that leaves
+the target is a conflict (below).
 
 A folder the deploy **writes whole** — each generated skill's folder in every skill directory it
 publishes, and each payload subtree copied whole from the source (`references/`, `agents/`, `bin/`,
@@ -150,8 +151,13 @@ its `SKILL.md`, the plan, `--check` and `--write` all refuse `ct-deploy-source` 
 missing skills and point at the plugin's checkout or wheel, and write nothing: the manifest never
 lists a skill the deploy did not provide, and a surface without one is never conformant.
 
-A generated path is written only when it **resolves inside the target**: a symlinked directory that
-carries it elsewhere is a conflict in the plan, never a write through the link.
+A generated path is written, deleted or given a mode only when it **resolves inside the target**,
+the file itself included: a symlink there or above it, a chain or a dangling link too, that takes it
+outside is a conflict in the plan naming the link and its destination. `--check` reports it,
+`--write` and `--remove` refuse (`ct-deploy-unowned`, exit 2), with `--force` too, before touching
+anything. It covers the manifest, a seed about to be created and a `__pycache__` beside a generated
+`.py`. A link that resolves inside the target is followed. The files where the deploy only merges
+keys (`.claude/settings.json`, the MCP configs) are the person's and may link to a dotfile.
 
 The manifest records the `version` that wrote it. When it differs from the source's, the plan
 carries `installedVersion` and a warning naming both, so release lag reads apart from content drift.

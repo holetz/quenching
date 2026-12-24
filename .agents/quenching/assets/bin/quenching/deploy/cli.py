@@ -14,7 +14,7 @@ from pathlib import Path
 
 from quenching.common import access
 from quenching.common.git import real_git_path
-from quenching.common.links import _linked_part
+from quenching.common.links import _is_link, _linked_part
 from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -793,13 +793,13 @@ def plan(target: Path, built: dict, previous: dict | None,
     owned = set(hashes)
     mirrored = set(built.get("mirrored", ()))
     changes: list[dict] = []
-    conflicts: list[dict] = []
+    conflicts = _escaping(target, {*tree, MANIFEST, *_present(target, owned)})
+    escaping = {conflict["path"] for conflict in conflicts}
     for rel, (data, _mode_) in sorted(tree.items()):
         path = target / rel
-        if not _contained(target, path):
-            conflicts.append({"path": rel, "why": "a symlinked directory resolves it outside "
-                                                  "the target"})
-        elif not path.exists():
+        if rel in escaping:
+            continue
+        if not path.exists():
             changes.append(_change("create", rel))
         elif not path.is_file():
             conflicts.append({"path": rel, "why": "a directory occupies a generated file's path"})
@@ -824,7 +824,7 @@ def plan(target: Path, built: dict, previous: dict | None,
             # The executable bit is the only part of the mode git carries and a caller can
             # observe; a checkout under umask 0002 creates every file 0o664, which is not drift.
             changes.append(_change("mode", rel))
-    for rel in sorted(owned - set(tree)):
+    for rel in sorted(owned - set(tree) - escaping):
         if (target / rel).is_file():
             changes.append(_change("edited" if _edited(target, rel, hashes.get(rel), deleting=True)
                                    else "delete", rel))
@@ -867,6 +867,13 @@ def plan(target: Path, built: dict, previous: dict | None,
             changes.append(_change("manifest", MANIFEST))
     else:
         changes.append(_change("create", MANIFEST))
+    # The strays and the seeds are only known here; the files the deploy merges keys into are the
+    # person's, and may be links to a dotfile.
+    late = _escaping(target, {change["path"] for change in changes
+                              if change["change"] in ("edited", "delete", "seed")})
+    conflicts += [conflict for conflict in late if conflict["path"] not in escaping]
+    escaping |= {conflict["path"] for conflict in late}
+    changes = [change for change in changes if change["path"] not in escaping]
     return {"changes": changes, "conflicts": conflicts, "warnings": warnings,
             "suggestions": _workspace_suggestions(target, workspace)}
 
@@ -930,6 +937,34 @@ def _contained(target: Path, path: Path) -> bool:
     root = os.path.realpath(target)
     parent = os.path.realpath(path.parent)
     return parent == root or parent.startswith(root + os.sep)
+
+
+def _outside(target: Path, rel: str) -> str | None:
+    """Why a generated file at `rel` is refused: a symlink, at the file or above it, takes the path
+    out of the target. `realpath` follows a chain, and a dangling link to where a write would land."""
+    root = os.path.realpath(target) + os.sep
+    real = os.path.realpath(target / rel)
+    if real.startswith(root):
+        return None
+    parts = rel.split("/")
+    link = next(way for way in ("/".join(parts[:n + 1]) for n in range(len(parts)))
+                if not os.path.realpath(target / way).startswith(root))
+    return f"{link} is a symlink that resolves it outside the target, to {real}"
+
+
+def _present(target: Path, rels: set[str]) -> set[str]:
+    """The `rels` with something on disk to delete, a dangling link included."""
+    return {rel for rel in rels if os.path.lexists(target / rel)}
+
+
+def _escaping(target: Path, rels: set[str]) -> list[dict]:
+    """The conflicts of the generated `rels` that resolve outside the target, `--force` or not. A
+    linked `__pycache__` beside a generated `.py` counts: the deploy writes and deletes bytecode."""
+    caches = {f"{folder}/__pycache__" for folder in
+              {rel.rpartition("/")[0] for rel in rels if rel.endswith(".py")}}
+    generated = {*rels, *(rel for rel in caches if _is_link(target / rel))}
+    return [{"path": rel, "why": why} for rel in sorted(generated)
+            if _safe_relative(rel) and (why := _outside(target, rel))]
 
 
 def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
@@ -1045,7 +1080,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         if not _safe_relative(rel):
             raise ValueError(f"unsafe deploy path: {rel}")
         path = target / rel
-        if not _contained(target, path):
+        if _outside(target, rel):
             raise ValueError(f"deploy path leaves the target through a symlink: {rel}")
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file() or not _same(path, data):
@@ -1387,8 +1422,11 @@ def main(argv: list[str], before_write=None) -> int:
                       regress["lost"])
     if args.write and result["conflicts"]:
         return refuse({"code": "ct-deploy-unowned", "conflicts": result["conflicts"],
-                       "message": "the target holds files no deploy manifest owns; nothing was written",
-                       "remedy": "move or rename the listed files, or remove them after review"},
+                       "message": "the target holds files no deploy manifest owns, or generated "
+                                  "files a symlink takes outside it; nothing was written",
+                       "remedy": "move or rename the listed files, or remove them after review; "
+                                 "replace a listed symlink by a regular file or folder (--force "
+                                 "does not write through it)"},
                       args.json, [f"{c['path']} — {c['why']}" for c in result["conflicts"]])
     written = False
     refusal = before_write() if args.write and before_write else None
@@ -1450,6 +1488,17 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
                                   "nothing is removed",
                        "remedy": "a surface installed before the manifest existed is removed by "
                                  "reverting the commit that installed it"}, args.json, [])
+    listed = previous.get("bootstrap")
+    generated = {*_owned_hashes(target, previous), MANIFEST, *(
+        rel for rel in (listed if isinstance(listed, list) else []) if isinstance(rel, str))}
+    conflicts = _escaping(target, _present(target, generated))
+    if conflicts:
+        return refuse({"code": "ct-deploy-unowned", "conflicts": conflicts,
+                       "message": "a symlink takes generated files outside the target; nothing was "
+                                  "removed",
+                       "remedy": "remove each listed symlink after review, then run the same "
+                                 "command again"},
+                      args.json, [f"{c['path']} — {c['why']}" for c in conflicts])
     try:
         result = remove_plan(target, previous)
     except claude_settings.SettingsRefusal as exc:
