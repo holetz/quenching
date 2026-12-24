@@ -130,8 +130,11 @@ closest keys).
 
 ## The `shared.worktreeSlots` block
 
-`{min, max, waitMinutes, pollSeconds}`, positive integers, and `setupIdempotent: boolean` —
-defaults `4`, `12`, `30`, `30`, `false`, completed leaf by leaf; `max` never drops below `min`.
+`{min, max, waitMinutes, pollSeconds}`, positive integers, `setupIdempotent: boolean` and
+`location: "sibling" | "inside"` — defaults `4`, `12`, `30`, `30`, `false`, `sibling`, completed
+leaf by leaf; `max` never drops below `min`. `location` says where a new slot goes (beside the
+primary or in its `.worktrees/`); under `inside`, a repository that packages from its root excludes
+`/.worktrees/` in its own packager configuration and `.dockerignore`.
 `max` is the ceiling `cq git worktree acquire` never cuts past, `min` the floor of free slots
 `cq git stale` keeps out of cleanup, and the wait pair paces `acquire --wait`. A free slot keeps the
 pool lock `quenching: available`: `git worktree remove`, which a client's own cleanup runs without
