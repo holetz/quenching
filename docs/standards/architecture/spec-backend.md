@@ -314,6 +314,14 @@ and discuss under. The spec on the branch stays the source of truth.
   every difference. `--thin-open-cards` rewrites only open items to the thin card; closed ones
   are never touched. The tracker backends stay supported, and `cq specs doctor` flags them as
   deprecated.
+  **One function judges the specs for the dry run and the write, in both directions**: what the
+  write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
+  its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already
+  holds (`--to git`), no `title:`, a reference that does not resolve, or a document or dependency
+  count over the destination's limit (to a tracker). The refusal carries the code of the first kind and
+  the whole list. `rewritten` names the text the destination converts, CRLF to LF and a local path to
+  its short form; it stops nothing, and the equality compares the converted text. Tags compare as a
+  set. A `— spec: #<id>` inside a closed code block is neither resolved nor rewritten.
   `cq specs migrate --to azure` moves a `git` store onto Azure Boards the other way. It is a dry
   run unless `--write`, and it refuses a source that is not `git`. It creates every spec through
   the destination's own `create_spec` in dependency order over numeric `dependsOn`, so each
@@ -324,7 +332,8 @@ and discuss under. The spec on the branch stays the source of truth.
   `origin` wins over the declared backend (`sp-migrate-config-no-effect`); the remote does not
   answer the fetch every move makes before reading (`sp-git-fetch-failed`); or an unsent write
   conflicts with the branch (`sp-git-stale-write`, with its `--drop` remedy). Unsent writes with no
-  conflict move and are named in `unsent`. After the creations the remote is read again: a
+  conflict move and are named in `unsent`; an element value they replace on the remote is named in
+  `elementConflicts`. After the creations the remote is read again: a
   document, element, artifact or configuration that changed meanwhile is named in
   `changedDuringRun`, and a read that fails in `recheck`; neither is an equal result.
   Nothing is created either when a spec is unreadable, a reference does not resolve

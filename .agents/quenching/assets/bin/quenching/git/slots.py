@@ -711,14 +711,27 @@ def open_steps(cwd: str, spec: str, unread: dict | None = None) -> list[dict]:
         return []
 
 
+def recorded_branch(cwd: str, spec: str) -> dict:
+    """The `branch` record `spec` carries; `{}` when it has none or the store cannot say."""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import find_repo_root
+    from quenching.specs.parse.records import record_of
+
+    backend, err = open_backend(find_repo_root(cwd))
+    if err:
+        return {}
+    try:
+        return record_of(backend.read_specs([str(spec)]).get(str(spec)) or {}, "branch")
+    except Exception:  # an unread record leaves the stamp owed, which the store then judges
+        return {}
+
+
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
     from quenching.git.pull import _spec_vs_head
     from quenching.specs.backends.base import stamp_refusal
 
-    if args.spec and (locked := stamp_refusal("the `branch` record", "--spec")):
-        return refuse(locked, args.json)
     cwd = os.getcwd()
     missing = [f"--{k}" for k in ("branch", "base") if not getattr(args, k)]
     if missing:
@@ -734,6 +747,12 @@ def acquire(args) -> int:
         if bad:
             return refuse({**bad, "code": bad["code"].replace("git-pr-", "git-worktree-")},
                           args.json)
+    # A record that already names the branch is left as it is, its base included: a resume owes
+    # no stamp, and none of the stamp's refusals.
+    recorded = recorded_branch(cwd, args.spec) if args.spec else {}
+    stamping = bool(args.spec) and recorded.get("work") != args.branch
+    if stamping and (locked := stamp_refusal("the `branch` record", "--spec")):
+        return refuse(locked, args.json)
     allow_open = getattr(args, "allow_open_deps", False)
     reason_text = (getattr(args, "reason", None) or "").strip()
     if allow_open and not reason_text:
@@ -775,7 +794,7 @@ def acquire(args) -> int:
         return refuse(refusal or {"code": "git-worktree-ref-invalid",
                                   "message": f"the base does not resolve: {args.base}"}, args.json)
     # after the fetch, so a clone that had not seen the integration branch yet is not refused
-    if args.spec and (unstampable := _record_refusal(cwd, args.branch)):
+    if stamping and (unstampable := _record_refusal(cwd, args.branch)):
         return refuse(unstampable, args.json)
     cap = limits(view["primary"])
     reason = lock_reason(str(args.spec or args.branch), getattr(args, "session", None))
@@ -861,7 +880,8 @@ def acquire(args) -> int:
                        "message": f"git switch failed in {path}: {err.strip()}"}, args.json)
     results, link_refusal = _link(path)
     regenerated, bootstrap_error = _regenerate_bootstrap(path) if slot.get("bootstrap") else ([], None)
-    stamp = _stamp_branch(args.spec, args.base, args.branch) if args.spec else None
+    stamp = _stamp_branch(args.spec, args.base, args.branch) if stamping else (
+        {"ok": True, "unchanged": True, "value": recorded} if args.spec else None)
     setup = None if link_refusal or args.no_setup else _setup(path)
     drift = eol_drift(path)
     marker_refusal = mark_primary(path)
@@ -899,7 +919,7 @@ def acquire(args) -> int:
         human.append(f"primary marker not written: {marker_refusal}")
     if link_refusal:
         human.append(f"link refused: {link_refusal.get('message')}")
-    if stamp:
+    if stamping:
         human.append(f"`branch` record stamped for spec {args.spec}" if stamp["ok"]
                      else f"`branch` record not stamped: {stamp['message']}")
     if setup:
