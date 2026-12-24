@@ -274,8 +274,9 @@ and discuss under. The spec on the branch stays the source of truth.
   A fetch that fails while the remote answers and has the branch lost the tracking ref to another
   writer of the same `.git`: it is repeated with a short jittered wait for up to 5 s, inside the
   creation's limit, so contention does not leave a creation provisional. A ref that cannot be
-  written at all (a stale `.lock` file, a read-only `.git`) refuses at that bound with git's reason. A creation whose card gave the id, or a repository
-  with no remote, is a local write. `cq specs new --card <n>` adopts an existing issue or work item instead: its
+  written at all (a stale `.lock` file, a read-only `.git`) refuses at that bound with git's reason.
+  A creation whose card gave the id, or a repository with no remote, is a local write.
+  `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
 - **Body.** A `<!-- quenching-card -->` marker (never the tracker backends' spec marker), the
