@@ -85,11 +85,17 @@ def bucket(minutes: float) -> str:
     return next(label for limit, label in GAPS if limit is None or minutes < limit)
 
 
+def _ranker(path: Path, written: float):
+    """The rank `unique` compares for one record of this transcript: the lowest made the request."""
+    session = (session_folder(path) or path.with_suffix("")).name
+    name = str(path)
+    return lambda forked, when, made_by: (forked, when or NEVER, made_by != session, written, name)
+
+
 def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = ""):
     """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares."""
     requests = _requests(path, anomalies)
-    session = (session_folder(path) or path.with_suffix("")).name
-    written = path.stat().st_mtime if requests else 0.0
+    rank = _ranker(path, path.stat().st_mtime if requests else 0.0)
     for model, usage, when, line, (mid, forked, made_by) in requests.values():
         created = usage.get("cache_creation")
         created = created if isinstance(created, dict) else {}
@@ -97,7 +103,7 @@ def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = 
                   _n(usage, "cache_read_input_tokens"), _n(usage, "cache_creation_input_tokens"),
                   _n(created, "ephemeral_5m_input_tokens"), _n(created, "ephemeral_1h_input_tokens"),
                   _n(usage, "output_tokens"), host, spec)
-        yield req, (mid, (forked, when or NEVER, made_by != session, written, str(path))), line
+        yield req, (mid, rank(forked, when, made_by)), line
 
 
 def unique(rows) -> list:
@@ -522,6 +528,64 @@ def _copilot_source(args) -> bool:
         args.harness == "all" and copilot.wants_copilot(None, getattr(args, "copilot_home", None)))
 
 
+class Made(NamedTuple):
+    """What `unique` keeps of a request when only its maker is asked."""
+    mid: str
+    path: str
+    agent: str
+    output: int = 0
+
+
+def _made_here(path: Path):
+    """(message.id, rank) of each request of one transcript, ranked by its last record. Unlike
+    `claude_rows` it reads no usage, which `--inflow` does not need and must not fail on."""
+    last: dict = {}
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"assistant"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:      # `claude_file` reports it
+                    continue
+                msg = rec.get("message") if isinstance(rec, dict) and rec.get("type") == "assistant" else None
+                mid = msg.get("id") if isinstance(msg, dict) and isinstance(msg.get("content"), list) else None
+                if isinstance(mid, str) and mid:     # only what `claude_file` counts can be a copy
+                    last[mid] = (bool(rec.get("forkedFrom")), rec.get("timestamp"), rec.get("sessionId"))
+        written = path.stat().st_mtime
+    except OSError:
+        return
+    rank = _ranker(path, written)
+    for mid, (forked, stamp, made_by) in last.items():
+        yield mid, rank(forked, parse_instant(stamp), made_by)
+
+
+def request_makers(files: list) -> dict:
+    """message.id -> (transcript, agent) of the session that made it, by `unique`'s rule, for the ids
+    more than one transcript holds; only those transcripts are read a second time to rank them."""
+    held: dict = {}     # message.id -> index of the first file holding it
+    shared: set = set()
+    copies: set = set()
+    for n, row in enumerate(files):
+        for mid, _ in _made_here(row[2]):
+            first = held.setdefault(mid, n)
+            if first != n:
+                shared.add(mid)
+                copies.update((first, n))
+    del held
+
+    def contested():
+        for n in sorted(copies):
+            _, agent, path = files[n]
+            name = str(path)
+            for mid, rank in _made_here(path):
+                if mid in shared:
+                    yield Made(mid, name, agent), (mid, rank)
+
+    return {made.mid: (made.path, made.agent) for made in unique(contested())}
+
+
 def cmd_inflow(args, directory: Path | None, since: datetime | None) -> int:
     """What entered the context by origin and how much of it was re-read (`--inflow`)."""
     from quenching.session.commands import inflow
@@ -534,11 +598,14 @@ def cmd_inflow(args, directory: Path | None, since: datetime | None) -> int:
         files, _, why = claude_files(directory)
         if why:
             unavailable["claude"] = why
+        makers = request_makers(files)     # over every file, so a maker never depends on `--since`
         for _, agent, path in files:
             if since is not None and datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < since:
                 continue
-            calls, steps = inflow.claude_file(path, anomalies, since)
-            tally.add("claude", calls, steps, agent)
+            ids: list = []
+            calls, steps = inflow.claude_file(path, anomalies, since, makers, ids)
+            tally.add("claude", calls, steps, agent, ids, str(path))
+        tally.close()
     if args.harness in ("all", "opencode"):
         path = opencode_db(args.opencode_db)
         if not path.is_file():
