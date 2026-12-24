@@ -3,15 +3,18 @@ repositories: both places are slots, the new one is ignored before it is cut, an
 the pool only when nothing of it can be lost."""
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import subprocess
+import sys
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import access
 from quenching.git import slots, stale
 from quenching.session import worktrees as session_worktrees
-from test_git_worktree_slots import SlotRepo, _git
+from test_git_worktree_slots import CQ, SlotRepo, _git
 
 LIMITS = {"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": 1}
 
@@ -140,6 +143,19 @@ class Retirement(InsideRepo):
         _code, payload = self.run_verb("migrate", write=True)
         self.assertEqual(([], "sibling"), (payload["retired"], payload["location"]))
         self.assertTrue(os.path.isdir(self.beside(1)))
+
+
+class Command(InsideRepo):
+    def test_migrate_runs_from_the_command_line_as_a_dry_run_by_default(self):
+        self.sibling()
+        self.take("work/a")
+        self.run_verb("release", path=self.beside(1), branch="work/a")
+        self.inside()
+        for extra, there in (((), True), (("--write",), False)):
+            done = subprocess.run([sys.executable, CQ, "git", "worktree", "migrate", *extra, "--json"],
+                                  cwd=self.main, capture_output=True, text=True, check=True)
+            self.assertEqual([1], [r["slot"] for r in json.loads(done.stdout)["retired"]])
+            self.assertEqual(there, os.path.isdir(self.beside(1)))
 
 
 class BothPlaces(InsideRepo):
