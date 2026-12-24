@@ -4,6 +4,8 @@ name: CI develop
 # shared.ci.integrationEnforce. It runs the affected scope of the repository gate on the newest
 # Python, Ruff and the static functional guard; the full gate (both Pythons, Windows, the coverage
 # floor) runs only on main, in `ci.yml`, when /quenching-git promote opens develop → main.
+# The suite runs in 2 parallel parts of test files; part 1 also runs the steps that are not pytest.
+# `Gate light` is the job that sums them up: the check the ruleset requires and the merge reads.
 on:
   push:
     branches: [develop]
@@ -18,10 +20,18 @@ permissions:
   contents: read
 
 jobs:
-  gate-light:
-    name: Gate light
+  suite:
+    name: Light suite (part ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    # One output per leg: a leg leaves the other's name unset, so neither overwrites the other.
+    outputs:
+      part_1: ${{ steps.manifest.outputs.part_1 }}
+      part_2: ${{ steps.manifest.outputs.part_2 }}
     steps:
       # The affected selector diffs against a base the next steps choose: the whole history and that ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,6 +46,7 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen --all-groups
       - name: Ruff (E, F)
+        if: matrix.part == 1
         run: uv run ruff check .
       # The base of the affected scope: origin/develop's commit on a PR (its sha, since the next step
       # drops the ref); on a push, the commit develop was at
@@ -67,6 +78,34 @@ jobs:
         env:
           QUENCHING_TEST_SCOPE: affected
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
+          QUENCHING_GATE_PART: ${{ matrix.part }}/2
+          QUENCHING_GATE_PART_MANIFEST: ${{ runner.temp }}/part.json
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
+      - name: Publish what this part ran
+        id: manifest
+        env:
+          PART: ${{ matrix.part }}
+          MANIFEST: ${{ runner.temp }}/part.json
+        run: echo "part_$PART=$(cat "$MANIFEST")" >> "$GITHUB_OUTPUT"
       - name: Static guard (selfcheck)
+        if: matrix.part == 1
         run: bash quenching/assets/checks/functional-checks.sh --selfcheck
+
+  gate-light:
+    name: Gate light
+    needs: suite
+    # A skipped required check counts as passed, so this job runs whatever happened to the parts.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part ended in success
+        env:
+          SUITE: ${{ needs.suite.result }}
+        run: test "$SUITE" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The parts add up to the selection
+        env:
+          PART_1: ${{ needs.suite.outputs.part_1 }}
+          PART_2: ${{ needs.suite.outputs.part_2 }}
+        run: python3 -m scripts.toolchain.shard check "$PART_1" "$PART_2"
