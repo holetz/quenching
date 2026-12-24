@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import tempfile
 
 from quenching.common.output import printable
