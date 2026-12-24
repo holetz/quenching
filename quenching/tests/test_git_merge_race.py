@@ -20,14 +20,17 @@ def run_github(*, view, merge_code=0, merged_after, merges=None):
     """`view` answers `headRefOid,mergeStateStatus` reads; `merged_after` answers `state` reads."""
     states = iter(merged_after)
     views = iter(view)
+    merges = [] if merges is None else merges
 
     def gh(*argv):
         if argv[:2] == ("pr", "merge"):
-            if merges is not None:
-                merges.append(argv)
+            merges.append(argv)
             return merge_code, "", "Pull request is already merged"
+        if argv[-1] == "state,url":
+            return 0, json.dumps({"state": next(states), "url": GH_URL}), ""
         if "state" in argv:
-            return 0, json.dumps({"state": next(states)}), ""
+            done = merges and not merge_code
+            return 0, json.dumps({"state": "MERGED" if done else next(states)}), ""
         return 0, json.dumps(next(views)), ""
 
     with mock.patch.object(pull, "_gh", side_effect=gh), \

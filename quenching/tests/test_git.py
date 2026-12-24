@@ -3614,6 +3614,16 @@ if sys.argv[1:3] == ["pr", "checks"]:
     sys.stdout.write(os.environ.get("FAKE_GH_CHECKS", "[]"))
     sys.stderr.write(os.environ.get("FAKE_GH_CHECKS_ERR", ""))
     sys.exit(int(os.environ.get("FAKE_GH_CHECKS_RC", "0")))
+if sys.argv[1:3] == ["pr", "view"] and sys.argv[-1] in ("state", "state,url"):
+    try:
+        view = json.loads(os.environ.get("FAKE_GH_VIEW", "{}"))
+    except ValueError:
+        view = {}
+    with open(log, encoding="utf-8") as f:
+        merged = any(json.loads(line)["argv"][:2] == ["pr", "merge"] for line in f)
+    print(json.dumps({"state": "MERGED" if merged else view.get("state", "OPEN"),
+                      "url": "https://github.com/o/r/pull/" + sys.argv[3]}))
+    sys.exit(0)
 if sys.argv[1:3] == ["pr", "view"]:
     sys.stdout.write(os.environ.get("FAKE_GH_VIEW", '{"headRefOid":"abc123","mergeStateStatus":"CLEAN"}'))
     sys.exit(0)
@@ -3698,7 +3708,7 @@ class PrChecksVerb(RepoCase):
 
     def test_it_only_reads_and_a_bad_url_is_refused(self):
         self._read('[{"name":"gate","bucket":"pass"}]')
-        self.assertTrue(all(c["argv"][:2] == ["pr", "checks"] for c in
+        self.assertTrue(all(c["argv"][:2] in (["pr", "checks"], ["pr", "view"]) for c in
                             (json.loads(line) for line in self.log.read_text().splitlines())))
         proc = _cq(self.repo, "pr", "checks", "--url", f"{self.URL} --x", env=self.env)
         self.assertEqual(proc.returncode, 2, proc.stdout)
@@ -3867,6 +3877,8 @@ class PullRequestVerbs(RepoCase):
                         ("green", [{"name": "gate", "bucket": "pass"}], "")])
         with mock.patch.object(pull, "_checks", side_effect=lambda url: next(answers)), \
                 mock.patch.object(pull, "_gh", return_value=(0, "", "")) as gh, \
+                mock.patch.object(pull, "_local_pr", return_value=("OPEN", self.URL, "")), \
+                mock.patch.object(pull, "_state", return_value="MERGED"), \
                 mock.patch.object(pull, "_view",
                                   return_value=("abc", "CLEAN", "main", "plan/x", False)), \
                 contextlib.redirect_stderr(io.StringIO()) as err, \

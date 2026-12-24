@@ -273,6 +273,12 @@ def cmd_set(args) -> int:
     else:
         previous = set_leaf(document, args.key, value)
         changed = previous != value
+    # `args.expect` is set by the portal alone: the value of this layer its preview showed.
+    if changed and not dry_run and hasattr(args, "expect") \
+            and json.dumps(previous, sort_keys=True) != json.dumps(args.expect, sort_keys=True):
+        return refuse({"code": "cq-config-changed", "key": args.key, "previous": previous,
+                       "message": f"{args.key} changed after it was read; nothing was written",
+                       "remedy": "preview it again"}, args.json)
     excluded = None
     if changed and not dry_run:
         os.makedirs(os.path.dirname(path), exist_ok=True)

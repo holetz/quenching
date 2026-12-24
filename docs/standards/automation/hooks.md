@@ -498,11 +498,11 @@ or `--auto-complete true`, a branch created outside
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
 `shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
 with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (also after `cd` or
-`git -C`) whose destination is not a `<repo>-slot-N` sibling of the primary checkout, and any
+`git -C`) whose destination is not a `<repo>-slot-N` slot (a sibling of the primary checkout or in its `.worktrees/`), and any
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
-process, the slot pattern is a copy of `slots._slot_pattern` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
+process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
+destination the text does not fix (`$`, a backtick) passes. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
 copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,

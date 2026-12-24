@@ -141,7 +141,8 @@ class TheGitHubMerge(Repo):
         args = SimpleNamespace(action="merge", url=GH_URL, wait=0, json=True, gate_exit=declared,
                                **flags)
         with mock.patch.object(pull, "_checks", return_value=(state, checks, "")), \
-                mock.patch.object(pull, "_is_merged", return_value=False), \
+                mock.patch.object(pull, "_local_pr", return_value=("OPEN", GH_URL, "")), \
+                mock.patch.object(pull, "_state", return_value="MERGED"), \
                 mock.patch.object(pull, "_view", return_value=("abc", "CLEAN")), \
                 mock.patch.object(pull, "_gh", return_value=(0, "", "")) as gh, \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}), \

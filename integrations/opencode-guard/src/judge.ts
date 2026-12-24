@@ -69,6 +69,7 @@ export function gitDir(env: Env, root: string): string {
   if (!env.probe.isFile(git)) return git
   const pointer = (env.probe.read(git) ?? "").split("\n")[0]
   const at = pointer.indexOf("gitdir:")
+  // git escreve o `gitdir:` de uma worktree ligada absoluto: `join` o colaria sob `root`.
   return at < 0 ? git : resolve(root, pointer.slice(at + 7).trim())
 }
 
@@ -225,12 +226,13 @@ export function primaryOf(env: Env, directory: string | null): string | null {
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-/** A regra de `slots.py` do `cq git worktree`, em cópia: um irmão do primário chamado `<primário>-slot-N`. */
+/** A regra de `slot_paths.py` do `cq`, em cópia: `<primário>-slot-N`, irmão do primário ou em `.worktrees/`. */
 export function isSlotPath(primary: string, path: string): boolean {
   const home = realPath(primary)
   const target = realPath(path)
   if (home === null || target === null) return false
-  return new RegExp(`^${escapeRegExp(basename(home))}-slot-\\d+$`).test(basename(target)) && dirname(target) === dirname(home)
+  const nested = realPath(join(home, ".worktrees"))
+  return new RegExp(`^${escapeRegExp(basename(home))}-slot-\\d+$`).test(basename(target)) && [dirname(home), nested].includes(dirname(target))
 }
 
 function worktreeAdd(args: string[]): { destination: string | null; detached: boolean } {
@@ -270,6 +272,23 @@ function judgeWorktree(env: Env, args: string[], directory: string | null, found
 }
 
 const RED = join(".quenching", "red")
+
+/**
+ * Um `git clean` com `-f` duas vezes no checkout primário apaga `.worktrees/` com toda vaga dentro,
+ * travada ou não; um `-f` só pula um checkout aninhado.
+ */
+function judgeClean(env: Env, all: string[], directory: string | null, found: Found): void {
+  const args = all.includes("--") ? all.slice(0, all.indexOf("--")) : all
+  const short = args.filter((arg) => arg.startsWith("-") && !arg.startsWith("--")).map((arg) => arg.slice(1)).join("")
+  const forces = short.split("f").length - 1 + args.filter((arg) => arg === "--force").length
+  if (forces < 2 || short.includes("n") || args.includes("--dry-run")) return
+  const primary = primaryOf(env, directory)
+  const root = repository(env, directory)
+  if (primary === null || root === null || resolve(root) !== primary) return
+  const nested = join(primary, ".worktrees")
+  if (!(env.probe.list?.(nested) ?? []).some((name) => isSlotPath(primary, join(nested, name)))) return
+  found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
+}
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
 const SECRET = /^\.env(\..+)?$/
 const SECRET_TEMPLATES = [".example", ".sample", ".template", ".dist"]
@@ -559,6 +578,7 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
 function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
+  if (subcommand === "clean") judgeClean(env, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push(FORCE_REASON)
   }

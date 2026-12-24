@@ -297,6 +297,20 @@ describe("a sessão", () => {
     })
   })
 
+  it("nega o git clean com -f duas vezes só quando há vaga dentro do principal", async () => {
+    const primary = repo("clean-inside")
+    const run = async (command: string): Promise<string> => {
+      const event = evaluation("bash", { resources: [command] })
+      await guard(environment(), primary).evaluate(event)
+      return event.effect
+    }
+    expect(await run("git clean -ffdx")).toBe("allow")
+    mkdirSync(join(primary, ".worktrees", "clean-inside-slot-1"), { recursive: true })
+    expect(await run("git clean -ffdx")).toBe("deny")
+    expect(await run("git clean -fdx")).toBe("allow")
+    expect(await run("git clean -ffdxn")).toBe("allow")
+  })
+
   describe("a sessão dona de uma vaga", () => {
     const lock = (primary: string, session: string, host: string = hostname(), name = "slot-1") => {
       const dir = join(primary, ".git", "worktrees", name)
@@ -319,6 +333,29 @@ describe("a sessão", () => {
       const area = evaluation("edit", { resources: [join(primary, ".quenching", "h.md")] })
       await wired.evaluate(area)
       expect(area.effect).toBe("allow")
+    })
+
+    it("a vaga dentro do principal é gravável pela sessão dela, e a vizinha e o principal não", async () => {
+      const primary = repo("holder-inside")
+      const [own, other] = [1, 2].map((n) => {
+        const slot = join(primary, ".worktrees", `holder-inside-slot-${n}`)
+        const gitdir = join(primary, ".git", "worktrees", `inside-${n}`)
+        mkdirSync(gitdir, { recursive: true })
+        writeFileSync(join(gitdir, "quenching-primary"), primary)
+        mkdirSync(slot, { recursive: true })
+        writeFileSync(join(slot, ".git"), `gitdir: ${gitdir}\n`)
+        return slot
+      })
+      const wired = guard(environment(), own)
+      for (const [path, effect] of [
+        [join(own, "src/a.ts"), "allow"],
+        [join(other, "src/a.ts"), "deny"],
+        [join(primary, "src/a.ts"), "deny"],
+      ]) {
+        const event = evaluation("edit", { resources: [path] })
+        await wired.evaluate(event)
+        expect(event.effect, path).toBe(effect)
+      }
     })
 
     it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {

@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -407,11 +409,61 @@ class Reading(GitStoreFixture):
         self.assertIsNone(refusal)
         self.assertEqual(2, len(calls))
 
-    def test_a_second_lost_race_still_refuses(self):
+    def test_a_race_lost_again_and_again_is_still_repeated(self):
         lock = "error: cannot lock ref 'refs/remotes/origin/quenching': is at 9 but expected 1"
-        _, calls, refusal = self._fetch_with_failures([lock, lock])
+        with mock.patch.object(git_mod, "time", self._clock(lambda _seconds: None)):
+            _, calls, refusal = self._fetch_with_failures([lock] * 6)
+        self.assertIsNone(refusal)
+        self.assertEqual(7, len(calls))
+
+    def test_a_fetch_that_never_takes_the_ref_stops_at_the_bound(self):
+        lock = "error: cannot lock ref 'refs/remotes/origin/quenching': File exists"
+        with mock.patch.object(git_mod, "LOCK_RETRY_S", 0):
+            _, calls, refusal = self._fetch_with_failures([lock] * 9)
         self.assertEqual(2, len(calls))
         self.assertEqual("sp-git-fetch-failed", refusal.err["code"])
+        self.assertIn("File exists", refusal.err["message"])
+
+    @staticmethod
+    def _clock(sleep) -> SimpleNamespace:
+        """The store's `time` with its own `sleep`: patching the module's would also count, and
+        cut short, the sleeps of threads other tests left running."""
+        return SimpleNamespace(monotonic=time.monotonic, time=time.time, sleep=sleep)
+
+    def _held_lock(self) -> tuple[GitBackend, str]:
+        """A clone behind the remote, with the lock file of its tracking ref taken."""
+        root = self.clone("a")
+        backend = GitBackend(root)
+        backend.create_spec("plans", canonical._case_doc("Seed"))
+        GitBackend(self.clone("b")).create_spec("plans", canonical._case_doc("Moved"))
+        lock = os.path.join(root, ".git", "refs", "remotes", "origin", "quenching.lock")
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        with open(lock, "w"):
+            pass
+        return backend, lock
+
+    def test_a_held_ref_lock_is_waited_out(self):
+        backend, lock = self._held_lock()
+        waits = []
+
+        def wait(_seconds):
+            waits.append(_seconds)
+            if len(waits) == 4:
+                os.remove(lock)
+
+        with mock.patch.object(git_mod, "time", self._clock(wait)):
+            self.assertEqual(self.remote_tip(), backend._fetch())
+        self.assertEqual(4, len(waits))
+
+    def test_a_stale_ref_lock_ends_at_the_bound_with_gits_reason(self):
+        backend, _ = self._held_lock()
+        start = time.monotonic()
+        with mock.patch.object(git_mod, "LOCK_RETRY_S", 0.3), \
+                self.assertRaises(BackendRefusal) as refused:
+            backend._fetch()
+        self.assertLess(time.monotonic() - start, 5)
+        # The reason is git's own, whatever words this release gives a taken lock.
+        self.assertIn("refs/remotes/origin/quenching", refused.exception.err["message"])
 
     def test_a_real_fetch_error_is_not_repeated(self):
         _, calls, refusal = self._fetch_with_failures(["fatal: unable to access remote"])
