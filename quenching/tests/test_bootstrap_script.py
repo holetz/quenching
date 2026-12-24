@@ -592,6 +592,90 @@ class TheAccessItems(unittest.TestCase):
                 written = access.opencode_allowed(json.loads(config.read_text(encoding="utf-8")))
                 self.assertEqual(sorted(missing), sorted(set(written) - set(held)))
 
+    DENY = '{"permission": {"external_directory": {"*": "deny"}}}'
+    UNREADABLE = {
+        "latin-1": ('{ // n\u00e3o\n' + DENY[1:]).encode("latin-1"),
+        "invalid JSON": DENY[:-1].encode(),
+        "not an object": f"[{DENY}]".encode(),
+        "no read permission": DENY.encode()}
+
+    def beside_an_unreadable_file(self, form, target):
+        """A machine whose first global file holds `target` and whose second one, with the
+        person's refusal, cannot be read; and a check that no byte or file of it changed."""
+        if form == "no read permission" and os.geteuid() == 0:
+            self.skipTest("root reads every file")
+        machine = self.machine(["opencode"])
+        folder = machine.home / ".config" / "opencode"
+        folder.mkdir(parents=True)
+        (folder / "opencode.json").write_text(json.dumps(target(self.patterns)), encoding="utf-8")
+        refusal = folder / "opencode.jsonc"
+        refusal.write_bytes(self.UNREADABLE[form])
+        if form == "no read permission":
+            refusal.chmod(0)
+
+        def files():
+            return {path.name: (path.stat().st_ino, path.stat().st_mtime_ns, path.stat().st_size)
+                    for path in folder.iterdir()}
+        before = files()
+
+        def untouched():
+            self.assertEqual(before, files())
+            self.assertEqual(json.dumps(target(self.patterns)),
+                             (folder / "opencode.json").read_text(encoding="utf-8"))
+        return machine, refusal, untouched
+
+    def doctor(self, machine):
+        env = {"HOME": str(machine.home), "XDG_CONFIG_HOME": str(machine.home / ".config"),
+               "CLAUDE_CONFIG_DIR": str(machine.home / ".claude")}
+        settings = machine.repo / ".claude" / "settings.local.json"
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(json.dumps({"permissions": {"allow": self.rules}}), encoding="utf-8")
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop("OPENCODE_CONFIG", None)
+            value = access.report(str(machine.repo))
+        return value["opencode"], access.human(value)
+
+    def test_no_allow_is_written_while_another_global_file_cannot_be_read(self):
+        for form in self.UNREADABLE:
+            with self.subTest(form=form):
+                machine, refusal, untouched = self.beside_an_unreadable_file(form, lambda p: {})
+                for mode in ("--check", "--write"):
+                    done = machine.run(mode)
+                    self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+                    self.assertIn(f"manual opencode-access: {refusal} could not be read (", done.stdout)
+                    self.assertIn("nothing is written: repair it first", done.stdout)
+                    self.assertIn("paste: add at the start", done.stdout)
+                    untouched()
+                item, text = self.doctor(machine)
+                self.assertEqual(self.patterns, item["missingPatterns"])
+                self.assertEqual(self.patterns, item["unwrittenPatterns"])
+                self.assertIn(f"remedy: repair {refusal} first", text)
+                self.assertNotIn("bootstrap.sh --write", text)
+
+    def test_every_unreadable_global_file_is_named(self):
+        machine, refusal, _untouched = self.beside_an_unreadable_file("invalid JSON", lambda p: [])
+        out = machine.run("--write").stdout
+        target = refusal.with_name("opencode.json")
+        self.assertIn(f"manual opencode-access: {target} could not be read (the root must be an "
+                      f"object); {refusal} could not be read (not JSON: ", out)
+        self.assertIn(f"remedy: repair {target}, {refusal} first", self.doctor(machine)[1])
+
+    def test_with_nothing_to_add_the_unreadable_file_is_still_named(self):
+        for form in self.UNREADABLE:
+            with self.subTest(form=form):
+                machine, refusal, untouched = self.beside_an_unreadable_file(
+                    form, lambda p: {"permission": {"external_directory": dict.fromkeys(p, "allow")}})
+                for mode in ("--check", "--write"):
+                    out = machine.run(mode).stdout
+                    self.assertIn("ok     opencode-access", out)
+                    self.assertIn(f"{refusal} could not be read (", out)
+                    self.assertIn("a refusal in it may prevail", out)
+                    untouched()
+                item, text = self.doctor(machine)
+                self.assertEqual([], item["missingPatterns"])
+                self.assertIn(f"also read: {refusal} (unreadable)", text)
+                self.assertNotIn("remedy:", text)
+
     def test_a_rule_in_another_case_changes_no_byte_of_what_is_written_on_any_platform(self):
         other = lambda p: {"permission": {"external_directory": {  # noqa: E731
             p[1]: "allow", p[2]: "allow", p[0].replace("repo-slot", "Repo-slot"): "deny"}}}
