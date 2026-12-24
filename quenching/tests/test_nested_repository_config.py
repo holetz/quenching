@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401 — must precede the `quenching` import
@@ -140,6 +141,19 @@ class NestedRepository(unittest.TestCase):
         git(self.real, "submodule", "--quiet", "add", str(self.bare), "old")
         self.assertTrue((self.real / "old" / ".git").is_dir())
         self.governs(self.real / "old", self.real)
+
+    def test_a_repository_the_environment_selects_does_not_hide_the_submodule(self):
+        git(self.real, "clone", "-q", str(self.bare), "old")
+        git(self.real, "submodule", "--quiet", "add", str(self.bare), "old")
+        other = self.real.parent / "other"
+        git(self.real, "clone", "-q", str(self.bare), str(other))
+        for selected in ({"GIT_DIR": str(self.real / ".git"), "GIT_WORK_TREE": str(self.real)},
+                         {"GIT_WORK_TREE": str(other)}):
+            with self.subTest(selected), mock.patch.dict(os.environ, selected):
+                self.governs(self.real / "old", self.real)
+                config._MEMBERS.clear()     # each case asks git again
+                self.write(self.real / "old")
+        self.assertIn("refs/quenching/pending", self.pending(self.real))
 
 
 if __name__ == "__main__":

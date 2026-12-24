@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from quenching.common.git import _git
+from quenching.common.git import GIT_LOCATION_ENV, _git_run
 
 
 def _read_path(path: str) -> str | None:
@@ -75,5 +75,8 @@ def belongs_to(top: str, outer: str) -> bool:
         return True
     if not embedded:
         return False
-    parent = _git(top, "rev-parse", "--show-superproject-working-tree").strip()
-    return bool(parent) and (_checkout_root(parent) == _checkout_root(outer) or belongs_to(parent, outer))
+    # The question is about `top`, whatever repository the caller's environment selects.
+    env = {name: value for name, value in os.environ.items() if name not in GIT_LOCATION_ENV}
+    code, out, _err = _git_run(top, "rev-parse", "--show-superproject-working-tree", env=env)
+    parent = out.strip()
+    return code == 0 and bool(parent) and (_checkout_root(parent) == _checkout_root(outer) or belongs_to(parent, outer))
