@@ -78,7 +78,7 @@ specs_read(verb="status", specs=[<id>, …], fields=["stage","tasks"])   # 20 id
 specs_read(verb="section", spec=<id>, headings="Problem")   # per spec being ranked, for the reason column
 specs_read(verb="rank")   # the class, effective due, WSJF and missing components of every open spec
 ```
-`list` names each spec's records, `status` gives stage and tasks, `rank` the current `priority`: no spec is opened for it. Read `/docs/vision/`, if any, to ground the order in where the repo is going, not in what is loudest.
+`list` names each spec's records, `status` gives stage and tasks, and the `rank` call carries each spec's current `priority`. Read `/docs/vision/`, if any, to ground the order in the repo's direction, not the loudest ask.
 
 Note what the table will have to explain: specs already ranked, specs whose ranking predates their
 current stage, near-duplicates, and any `priority` whose shape does not match §The record this
