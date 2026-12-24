@@ -52,6 +52,7 @@ import subprocess
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
                                          template_refs)
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
+from quenching.common.jsonc import jsonc_loads
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
                                              OPENCODE_PLUGIN)
 from quenching.common.output import emit, refuse
@@ -531,12 +532,19 @@ SURFACE_KEYS = ("hooks", "mcpServers", "lspServers")   # a path a manifest decla
 SYMLINK = "120000"
 SETTINGS_AT = r"(?:^|/)(?:\.claude|\.agents)/settings[^/]*\.json$"   # an alternation, never the literal: the Codex translation rewrites it
 SETTINGS = re.compile(SETTINGS_AT)
+# OpenCode, singular and plural folders: the config it merges, the code it loads, and the markdown
+# whose frontmatter or `!`cmd`` lines grant something.
+OPENCODE_CONFIG_AT = r"(?:^|/)opencode\.jsonc?$"
+OPENCODE_CONFIG = re.compile(OPENCODE_CONFIG_AT)
+OPENCODE_CODE = re.compile(r"(?:^|/)\.opencode/(?:plugins?|tools?)/.+\.[cm]?[jt]sx?$")
+OPENCODE_PROMPT = re.compile(r"(?:^|/)\.opencode/(?:(?P<agent>agents?/.+|modes?/[^/]+)|commands?/.+)\.md$", re.I)
 SURFACE = re.compile(r"^\.github/(?:workflows|actions)/|" + SETTINGS_AT + r"|(^|/)hooks/"
                      r"|(^|/)\.(?:claude|codex)-plugin/[^/]+\.json$|(^|/)\.(mcp|lsp)\.json$"
                      r"|(^|/)(?:\.gitlab-ci|bitbucket-pipelines)\.ya?ml$"
                      r"|(?:^|/)azure-pipelines[^/]*\.ya?ml$"
                      r"|(^|/)\.(?:circleci|buildkite)/"
-                     r"|(^|/)\.opencode/plugins?/(?!(?:[^/]+/)*README\.md$)")   # OpenCode runs what sits there
+                     r"|(^|/)\.opencode/(?:plugins?|tools?)/(?!(?:[^/]+/)*README\.md$)"   # OpenCode runs what sits there
+                     r"|(^|/)\.opencode/package\.json$|" + OPENCODE_CONFIG_AT)
 PROSE_KEYS = frozenset(("description", "version", "keywords", "author", "license", "homepage",
                         "repository", "category"))   # a manifest value no host executes, proved by its exact path
 MARKETPLACE_PROSE = frozenset(("owner",))
@@ -834,6 +842,123 @@ def _azure_by_content(cwd: str, revs: tuple[str, ...], changed: list[str], env: 
     return found, unknown
 
 
+# Config keys that neither run nor allow anything; every other key, known or not, is read.
+OPENCODE_INERT_CONFIG = frozenset((
+    "$schema", "theme", "keybinds", "layout", "tui", "username", "autoupdate", "logLevel", "model",
+    "small_model", "compaction", "snapshot", "snapshots", "watcher", "tool_output", "attachment", "media"))
+IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*(?:\(\s*)?["'](\.\.?(?:/[^"'\n]*)?)["']""")
+PLUGIN_READS = 2048   # a whole plugin folder is legitimate; past this the imports are unknown
+MODULE_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
+
+
+def _opencode_config(text: str | None) -> str | None:
+    """What an OpenCode config can grant, as one comparable string (key order kept, since the last
+    matching permission wins); `None` when it is not a JSON object. An absent file grants nothing."""
+    try:
+        data = {} if text is None else jsonc_loads(text.removeprefix("\ufeff"))
+        if not isinstance(data, dict):
+            return None
+        return json.dumps({k: v for k, v in data.items() if k not in OPENCODE_INERT_CONFIG})
+    except (ValueError, RecursionError):
+        return None
+
+
+def _local_plugins(path: str, text: str | None) -> list[str]:
+    """The repository paths the `plugins`/`plugin` entries of one config load code from."""
+    try:
+        data = jsonc_loads((text or "").removeprefix("\ufeff"))
+    except (ValueError, RecursionError):
+        return []                      # the changed config itself is listed as unreadable
+    found = []
+    for key in ("plugins", "plugin"):
+        value = data.get(key) if isinstance(data, dict) else None
+        for item in value if isinstance(value, list) else []:
+            if isinstance(item, list) and item:
+                item = item[0]
+            elif isinstance(item, dict):
+                item = item.get("package")
+            if isinstance(item, str):
+                item = item.removeprefix("file:")
+                if item.startswith("."):
+                    found += [p or "." for p in _declared(posixpath.dirname(path), item)]
+    return found
+
+
+def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
+                     errors: list[dict], cache: dict) -> list[tuple[str, str]]:
+    """`("surface", path)` for what OpenCode runs from outside its own folders: every local path a
+    config's `plugins` names, and every file the plugins and tools import by a relative path,
+    transitively. A path built at run time or an alias is not followed."""
+    found: list[tuple[str, str]] = []
+    for rev in revs:
+        code, out, _err = _read(cwd, env, cache, "ls-tree", "-r", "--name-only", "-z", rev)
+        if code != 0:
+            continue                   # `_plugin_roots` already recorded the failed listing
+        tree = {p for p in out.split("\0") if p}
+        declared = []
+        for path in filter(OPENCODE_CONFIG.search, tree):
+            code, text, _e = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            declared += _local_plugins(path, text) if code == 0 else []
+        found += [("surface", path) for path in declared]
+        queue = [p for p in tree if OPENCODE_CODE.search(p)
+                 or p.endswith(MODULE_EXT) and any(_under(p, q) for q in declared)]
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in queue])
+        seen = set(queue)
+        reads = 0
+        while queue:
+            path = queue.pop()
+            reads += 1
+            if reads > PLUGIN_READS:
+                errors.append(_error(("show", rev), 0, f"more than {PLUGIN_READS} plugin files: the imports are unknown"))
+                break
+            code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            if code != 0:
+                errors.append(_error(("show", path), code, err))
+                continue
+            for spec in IMPORT.findall(text):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(path), spec))
+                stem, ext = posixpath.splitext(target)
+                names = [target, *(target + e for e in MODULE_EXT),
+                         *(posixpath.join(target, "index" + e) for e in MODULE_EXT)]
+                if ext in (".js", ".jsx", ".mjs", ".cjs"):   # TypeScript imports name the output
+                    names += [stem + e for e in MODULE_EXT]
+                for name in names:
+                    if name in tree and name not in seen:
+                        seen.add(name)
+                        found.append(("surface", name))
+                        if name.endswith(MODULE_EXT):
+                            queue.append(name)
+    return found
+
+
+OPENCODE_INERT = ("name", "description", "argument-hint", "color", "hidden")
+OPENCODE_PERMISSIONS = ("permission", "permissions", "tools")
+SHELL_BLOCK = re.compile(r"!`([^`]+)`")   # OpenCode runs it outside the permission flow
+
+
+def _opencode_prompt(path: str, agent: bool, old: str | None, new: str) -> list[dict]:
+    """The `grants` entries of an OpenCode agent, mode or command file. Its permission maps are not
+    lists to subtract, so any change of a key outside `OPENCODE_INERT` is `unknown`, widening or
+    not; a new agent declaring no permission holds every tool; a command's new shell block is listed."""
+    old_keys, old_ok, old_raw = _block(old, ()) or ({}, True, ())
+    new_keys, new_ok, new_raw = _block(new, ()) or ({}, True, ())
+    found = []
+    if old_raw != new_raw and not (old_ok and new_ok):
+        found.append({"path": path, "kind": "unknown", "added": ["(unparsed frontmatter)"]})
+    else:
+        keys = sorted(k for k in set(old_keys) | set(new_keys)
+                      if k not in OPENCODE_INERT and old_keys.get(k) != new_keys.get(k))
+        if keys:
+            found.append({"path": path, "kind": "unknown", "added": keys})
+    if agent and old is None and not set(OPENCODE_PERMISSIONS) & set(new_keys):
+        found.append({"path": path, "kind": "tools", "added": ["*"]})
+    if not agent:
+        ran = sorted(set(SHELL_BLOCK.findall(new)) - set(SHELL_BLOCK.findall(old or "")))
+        if ran:
+            found.append({"path": path, "kind": "surface", "added": [f"!`{c}`" for c in ran]})
+    return found
+
+
 def _component(path: str, roots: list[tuple[str, str]]) -> tuple[bool, bool]:
     """`(grant-bearing frontmatter, agent)` for a path under one of `roots`: an agent or command
     `.md`, or a skill's `SKILL.md`, case-insensitively."""
@@ -897,7 +1022,8 @@ def _scalar(body: list[str]) -> bool:
     return bool(SCALAR_HEAD.match((TOP_KEY.match(body[0]).group(2) or "").strip())) or _plain(body)
 
 
-def _block(text: str | None) -> tuple[dict[str, list[str]], bool, tuple[str, ...]] | None:
+def _block(text: str | None, known: tuple[str, ...] = KNOWN_KEYS
+           ) -> tuple[dict[str, list[str]], bool, tuple[str, ...]] | None:
     """The leading frontmatter block as `{key: [its lines]}`, whether every line was recognized,
     and the block's raw lines (an unrecognized line is in no key, so only these show it changed);
     `None` when there is no block. A leading BOM is dropped and lines split on `\\n` only, as the
@@ -931,7 +1057,7 @@ def _block(text: str | None) -> tuple[dict[str, list[str]], bool, tuple[str, ...
             keys[cur].append(line)
         else:
             ok = False
-    for body in filter(None, map(keys.get, KNOWN_KEYS)):
+    for body in filter(None, map(keys.get, known)):
         inline = (TOP_KEY.match(body[0]).group(2) or "").strip()
         if _scalar(body):
             if (not body[1:] and not _plain(body)) or any(LIST_ITEM.match(ln) for ln in body[1:]):
@@ -1087,17 +1213,20 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     prose key at an exact path (`PROSE_KEYS`, `plugins[i]` by index, a marketplace's `owner` and
     `metadata.description`/`metadata.version`) adds nothing; any other difference, or JSON that does not
     parse on either side, is read by line as above.
+    For OpenCode: its `opencode.json(c)` is read by line like settings, unless nothing outside
+    `OPENCODE_INERT_CONFIG` changed, and is `unknown` when it does not parse; `.opencode/` plugins,
+    tools, `package.json`, the local plugins a config names and what they import are surface; its
+    agents, modes and commands are read by `_opencode_prompt`.
     Two relocations are not a widening, and only on proof: a path in `generated` (a byte-for-byte copy of
     its source that exists at the tip) adds nothing the source does not hold, and the source is audited
-    itself when it changed; a plugin copy under `.opencode/plugins/` is the exception when its source
-    changed, since OpenCode runs the copy and the source is no surface; and a `tools:` entry that is exactly the namespace rewrite
+    itself when it changed; a plugin copy under `.opencode/plugins/` is the exception, since OpenCode
+    runs the copy, whenever its source changed; and a `tools:` entry that is exactly the namespace rewrite
     (`quenching:<head>` -> `<module>:<head>`, by the BASE manifest) of an entry the old file held is not
     added. The old file of a new path in a module is its same relative path under the source at the fork."""
     if cache is None:
         cache = {}
-    # the copies that add nothing of their own: every proven one but a plugin whose source changed
-    inert = {path for path, origin in (generated or {}).items()
-             if not (path.startswith(OPENCODE_PLUGIN + "/") and origin in changed)}
+    # the copies that add nothing of their own: every proven one but a plugin, which is what runs
+    inert = {path for path in generated or {} if not path.startswith(OPENCODE_PLUGIN + "/")}
     code, out, err = _read(cwd, env, cache, "merge-base", base, tip)
     if code != 0 or not out.strip():
         errors.append(_error(("merge-base", base), code, err or "no common ancestor"))
@@ -1119,7 +1248,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
 
     roots = _plugin_roots(cwd, (fork, tip), env, errors, cache) + _ci_includes(cwd, (fork, tip), env, errors, cache)
     azure, doubtful = _azure_by_content(cwd, (fork, tip), changed, env, errors, cache)
-    roots += azure
+    roots += azure + _opencode_loaded(cwd, (fork, tip), env, errors, cache)
     view = _modules(cwd, base, env, errors, cache)
     mapping = view[2] if view else {}
     _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in inert] + [
@@ -1134,6 +1263,14 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             continue
         if path in inert and show(tip, path) is not None:
             continue           # a reproduced copy: its source is audited by its own change
+        prompt = None if DOCS.match(path) else OPENCODE_PROMPT.search(path)
+        if prompt:
+            new = show(tip, path)
+            if new is None:
+                found.append({"path": path, "kind": "unknown", "added": ["(deleted)"]})
+            else:
+                found += _opencode_prompt(path, bool(prompt.group("agent")), show(fork, path), new)
+            continue
         by_root, agent_by_root = _component(path, roots)
         frontmatter = (FRONTMATTER_GRANT.search(path) or by_root) and not DOCS.match(path)
         surface = SURFACE.search(path) or any(kind == "surface" and _under(path, p) for kind, p in roots)
@@ -1183,6 +1320,12 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
                     continue   # only prose values changed, by exact path: nothing a host executes
             except ValueError:
                 pass           # unparseable on either side: the line reading below, as before
+        if OPENCODE_CONFIG.search(path):
+            before, after = _opencode_config(old), _opencode_config(new)
+            if before is None or after is None:
+                found.append({"path": path, "kind": "unknown", "added": ["(unreadable config)"]})
+            elif before == after:
+                continue           # only inert keys, comments or layout changed
         if surface:
             # `--text`: a `-diff`/`binary` attribute (the base's or the branch's) would print no line
             code, out, err = _patch(cwd, f"{base}...{tip}", path, env, cache, changed)
