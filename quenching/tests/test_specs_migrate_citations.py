@@ -23,6 +23,11 @@ class SpecsMigrateCitations(unittest.TestCase):
                 if BARE.search(" ".join(path.read_text(encoding="utf-8").split()))]
         self.assertEqual([], bare)
 
+    def test_no_text_names_the_retired_backlog_folder(self):
+        named = [str(path.relative_to(ROOT)) for path in shipped()
+                 if "specs/backlog" in path.read_text(encoding="utf-8")]
+        self.assertEqual([], named)
+
     def test_a_stray_folder_is_sent_to_a_capture(self):
         text = (ROOT / "assets/bin/quenching/specs/commands/validate.py").read_text(encoding="utf-8")
         self.assertIn('remedy="v1 folder? use `/quenching-specs create`"', text)
