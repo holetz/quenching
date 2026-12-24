@@ -7,9 +7,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*)
 **Input**: `$ARGUMENTS` (an optional target repository root; omit to use the current repository).
 
 The common front contract is in
-[front-align/mold.md](.agents/quenching/references/front-align/mold.md), and the proof
-disposition map is in
-[proof-align/bands.md](.agents/quenching/references/proof-align/bands.md). This
+[front-align/mold.md](.agents/quenching/references/front-align/mold.md). This
 read-only view reports the declared proof root, layers
 with reach, budgets and test counts, fixture-library health, measured roots and floors, CI
 definitions and invocation evidence, and findings grouped by the disposition bands. It reports an
@@ -51,7 +49,7 @@ Report one compact table:
 | CI and order | each discovered provider and invocation, whether it runs the gate, and whether order is randomized |
 | Mechanical | `pf-readme-stale` |
 | Structural | `pf-unmarked`, `pf-stop-first`, `pf-loose-fixture`, `pf-fat-conftest`, `pf-no-floor`, and applicable `pf-order-unproven` findings |
-| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, and non-structural order findings |
+| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, and non-structural `pf-order-unproven` |
 | Catalog controls | the `controls` block — each catalog control id, its requirement ids with `present`, `missing`, `not-measured`, `refused` or `retired`, and the evidence paths. `present` is candidate evidence, never conformance; the block never changes `ok` or the exit code |
 
 Preserve each finding code, path, severity, evidence and disposition. If no layers are declared,
