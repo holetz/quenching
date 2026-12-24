@@ -1459,6 +1459,7 @@ class AzureBoardsBackend(SpecBackend):
                     + (f"; az said: {said}" if said else ""))
             raise
         url = f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}"
+        self.created_item = item_id            # for a caller that must list what now exists
         # A new item has no relations to read: every wanted predecessor is an add.
         ops += azure_predecessor_ops([], azure_predecessor_ids(fresh["frontmatter"], item_id,
                                                               composition_ids(fresh)),

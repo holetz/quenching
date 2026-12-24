@@ -1114,6 +1114,7 @@ class GitHubBackend(SpecBackend):
                                 payload)
         number = int((issue or {}).get("number") or 0)
         url = (issue or {}).get("html_url") or f"https://github.com/{self.repo}/issues/{number}"
+        self.created_item = number or None     # for a caller that must list what now exists
         try:
             return self._finish_create(phase, number, url, fresh, chunks)
         except BackendRefusal as refusal:

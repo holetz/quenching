@@ -14,9 +14,13 @@ rewrites only the OPEN ones to the thin card, after the commit has landed.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import signal
+import sys
+import threading
 from typing import NamedTuple
 
 from quenching.common.config import (config_path, declared_provider, detect_provider,
@@ -527,15 +531,29 @@ def links_match(expected: str, target, new_id: int) -> bool:
     return list(read_links(new_id)) == want
 
 
+def _failure(spec_id, stage: str, exc: BaseException) -> dict:
+    """The report's `failed` entry for whatever stopped a write."""
+    if isinstance(exc, KeyboardInterrupt):
+        code, message = "sp-migrate-interrupted", f"the run was interrupted ({exc or 'SIGINT'})"
+    elif isinstance(exc, BackendRefusal):
+        code, message = exc.err.get("code"), exc.err.get("message")
+    else:
+        code, message = "sp-migrate-unexpected", _masked(f"{type(exc).__name__}: {exc}")
+    return {"id": spec_id, **({"stage": stage} if stage == "verify" else {}),
+            "code": code, "message": message}
+
+
 def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
-                       declared=None, accept_loss: bool = False) -> dict:
+                       declared=None, accept_loss: bool = False, on_created=None) -> dict:
     """Run (or preview) the move of a git store onto the tracker `profile` names; returns
     the report.
 
     `declared` is the repository file's `specs.projects`, for a list the branch does not hold.
 
     Creates through the destination's own `create_spec`, in dependency order, so every
-    predecessor link is born with its item. Raises `BackendRefusal` (nothing written) on a
+    predecessor link is born with its item. `on_created(old, new)` is told each pair as it
+    happens. Once the creations start nothing escapes, an interruption included: the report
+    holds every pair created and what stopped the run. Raises `BackendRefusal` (nothing written) on a
     non-empty destination, an unreadable spec, an unresolvable reference or a document over
     the profile's ceiling; the dry run reports the same conditions instead.
 
@@ -662,52 +680,67 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
                          "git store is left untouched)")
     idmap: dict[int, int] = {}
     created: dict[int, str] = {}
-    current = None
+    report["idMap"] = idmap
+    current, stage = None, "create"
+
+    def record(old: int, new: int) -> None:
+        idmap[old] = new
+        report["created"] = len(idmap)
+        if on_created:
+            on_created(old, new)
+
+    report["created"] = 0
     try:
         for current in order:
             phase, text = docs[current]
             created[current] = remap_text(text, idmap, members=False)
+            target.created_item = None
             locator = target.create_spec(phase, created[current])
-            idmap[current] = int(re.search(r"(\d+)/?$", locator).group(1))
+            record(current, int(re.search(r"(\d+)/?$", locator).group(1)))
+        stage = "rewrite"
         for current in order:
             expected = remap_text(docs[current][1], idmap)
             if expected != created[current]:
                 info, _ = target.read_spec(idmap[current])
                 target.write_spec(info, expected)
-    except BackendRefusal as exc:
-        report.update(ok=False, idMap=idmap, failed={"id": current, "code": exc.err.get("code"),
-                                                      "message": exc.err.get("message")})
-        if len(idmap) == len(order):
-            _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
-        elif (report["configChange"].get("specs") or {}).pop("projects", None) is not None:
-            report["projectLinks"] = {"note": "`specs.projects` is not printed: the run "
-                                              "stopped before every spec had a new id",
-                                      "dropped": []}
-        return report
-    report["idMap"] = idmap
-    _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
-    left, right, mismatched, unlinked = [], [], [], []
-    # The read-back is requests too: a refusal here keeps the report, whose id map is the
-    # only record of the old ids once the items exist.
-    try:
-        for spec_id in order:
-            phase, text = docs[spec_id]
+        _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
+        stage = "verify"
+        # The read-back is requests too: a refusal here keeps the report, whose id map is the
+        # only record of the old ids once the items exist.
+        left, right, mismatched, unlinked = [], [], [], []
+        for current in order:
+            phase, text = docs[current]
             expected = remap_text(text, idmap)
-            new = idmap[spec_id]
+            new = idmap[current]
             left.append(derive_info({"id": new, "phase": phase}, expected))
             info, _ = target.read_spec(new)
             right.append(info)
             if info is None or not document_matches(expected, info):
-                mismatched.append(spec_id)
+                mismatched.append(current)
             if info is not None and not links_match(expected, target, new):
-                unlinked.append(spec_id)
-    except BackendRefusal as exc:
-        report.update(ok=False, failed={"id": spec_id, "stage": "verify",
-                                        "code": exc.err.get("code"),
-                                        "message": exc.err.get("message")})
+                unlinked.append(current)
+        report["diffs"] = [{**d, "sourceId": next(k for k, v in idmap.items() if v == d["id"])}
+                           for d in diff_fronts(left, [r for r in right if r])]
+    except (KeyboardInterrupt, Exception) as exc:
+        report.update(ok=False, failed=_failure(current, stage, exc))
+        if isinstance(exc, KeyboardInterrupt):
+            report["interrupted"] = True
+        if stage == "create" and current not in idmap:
+            # The destination keeps the number of an item it created and could not finish.
+            item = getattr(target, "created_item", None)
+            if item and item not in idmap.values():
+                record(current, item)
+                report["failed"]["incomplete"] = item
+            elif not isinstance(exc, BackendRefusal):
+                report["uncertain"] = current
+        if stage != "verify":
+            if len(idmap) == len(order):
+                _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
+            elif (report["configChange"].get("specs") or {}).pop("projects", None) is not None:
+                report["projectLinks"] = {"note": "`specs.projects` is not printed: the run "
+                                                  "stopped before every spec had a new id",
+                                          "dropped": []}
         return report
-    report["diffs"] = [{**d, "sourceId": next(k for k, v in idmap.items() if v == d["id"])}
-                       for d in diff_fronts(left, [r for r in right if r])]
     report["identical"] = not mismatched
     report["mismatched"] = mismatched
     report["unlinked"] = unlinked
@@ -803,6 +836,39 @@ def _loss_lines(report: dict, args) -> list[str]:
     return lines
 
 
+_STOPS = (signal.SIGINT, signal.SIGTERM)
+
+
+def _ignore_stops() -> None:
+    if threading.current_thread() is threading.main_thread():
+        for number in _STOPS:
+            signal.signal(number, signal.SIG_IGN)
+
+
+@contextlib.contextmanager
+def _interruptible():
+    """SIGINT and SIGTERM raise `KeyboardInterrupt` once; later ones are ignored, so the answer
+    that says what was created is written whole."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(number, _frame):
+        _ignore_stops()
+        raise KeyboardInterrupt(signal.Signals(number).name)
+
+    held = {number: signal.signal(number, stop) for number in _STOPS}
+    try:
+        yield
+    finally:
+        for number, handler in held.items():
+            signal.signal(number, handler)
+
+
+def _say_created(old: int, new: int) -> None:
+    print(f"created: {old} -> {new}", file=sys.stderr, flush=True)
+
+
 def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: TrackerProfile,
                          open_target) -> int:
     if cfg.get("backend") != "git":
@@ -817,6 +883,13 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     source, err = open_git_backend(root)
     if err:
         return out.emit_err(args.json, err)
+    with _interruptible():
+        return _move(args, root, out, profile, source, open_target)
+
+
+def _move(args, root: str, out: Emitter, profile: TrackerProfile, source, open_target) -> int:
+    """The interruptible part of a tracker move: the reads, the writes and the answer."""
+    report = None
     try:
         started = _read_store(source, profile)
         target, err = open_target(root)
@@ -824,21 +897,42 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
             return out.emit_err(args.json, err)
         report = migrate_to_tracker(source, target, profile, write=args.write,
                                     declared=repository_specs(root).get("projects"),
-                                    accept_loss=getattr(args, "accept_loss", False))
+                                    accept_loss=getattr(args, "accept_loss", False),
+                                    on_created=_say_created)
+        if started:
+            if started["unsent"]:
+                report["unsent"] = started["unsent"]
+            if args.write and not report.get("interrupted"):
+                _reread_store(source, started, report)
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
-    if started:
-        if started["unsent"]:
-            report["unsent"] = started["unsent"]
+    except KeyboardInterrupt as exc:
+        if report is None:
+            _ignore_stops()
+            return out.emit_err(args.json, {
+                "code": "sp-migrate-interrupted", "exit": 1,
+                "message": f"the run was interrupted ({exc or 'SIGINT'}) before anything was "
+                           "created"})
         if args.write:
-            _reread_store(source, started, report)
+            report["ok"] = False
+            report["recheck"] = {"code": "sp-migrate-interrupted",
+                                 "message": "the run was interrupted"}
+    _ignore_stops()
+    if args.write and not report["ok"]:
+        # The instruction to switch backends is for a move that was proved.
+        for key in ("set", "note"):
+            report["configChange"].pop(key, None)
     report["configChange"]["file"] = _config_file(root)
     if args.json:
         out.emit(True, report, "")
         return 0 if report["ok"] else 1
     verb = "migrated" if args.write else "dry run — would migrate"
-    lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
-             f"archived) from the `quenching` branch to {profile.label}"]
+    made = report.get("created", 0)
+    count = f"{made} of {report['count']}" if args.write and made < report["count"] \
+        else str(report["count"])
+    lines = [f"{verb} {count} specs ({report['open']} open, {report['closed']} "
+             f"archived{' in the source' if ' of ' in count else ''}) from the `quenching` "
+             f"branch to {profile.label}"]
     lines += _store_lines(report)
     lines += _loss_lines(report, args)
     lines += _personal_lines(report)
@@ -851,6 +945,12 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     if report.get("failed"):
         lines.append(f"  FAILED at {report['failed']['id']}: {report['failed']['message']}")
     lines += [f"  {old} -> {new}" for old, new in report["idMap"].items()]
+    if report.get("uncertain") is not None:
+        lines.append(f"  spec {report['uncertain']} was being created when the run stopped: the "
+                     f"destination may hold it too")
+    if args.write and not report["ok"] and (report["idMap"] or "uncertain" in report):
+        lines.append("  the items above already exist in the destination; a new run refuses a "
+                     "destination that is not empty")
     lines += [f"  diff: {d['sourceId']} -> {d['id']} {d['kind']} {d.get('fields', '')}"
               for d in report.get("diffs", [])]
     lines += [f"  document differs: {i}" for i in report.get("mismatched", [])]
@@ -862,14 +962,17 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
         lines.append(f"  projects: {report['projectLinks']['note']}")
         lines += [f"  project {d['project']}: `{d['field']}` link to {d['ref']} names no spec "
                   "that moves; left out" for d in report["projectLinks"]["dropped"]]
-    lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"]))
-    if report["configChange"].get("specs"):
-        lines.append("  and under `specs`: " + json.dumps(report["configChange"]["specs"],
-                                                         ensure_ascii=False))
     change = report["configChange"]
-    if change.get("topLevel"):
-        lines.append("  and at the top level of that file: "
-                     + json.dumps(change["topLevel"], ensure_ascii=False))
+    if "set" not in change:
+        lines.append(f"no change to {change['file']} is printed: the move did not fully succeed")
+    else:
+        lines.append(f"apply in {change['file']}: " + json.dumps(change["set"]))
+        if change.get("specs"):
+            lines.append("  and under `specs`: " + json.dumps(change["specs"],
+                                                             ensure_ascii=False))
+        if change.get("topLevel"):
+            lines.append("  and at the top level of that file: "
+                         + json.dumps(change["topLevel"], ensure_ascii=False))
     if change.get("notCarried"):
         lines.append(f"  not carried, a tracker holds the spec itself: "
                      f"{', '.join(change['notCarried'])}")
