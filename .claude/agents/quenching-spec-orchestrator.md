@@ -18,7 +18,7 @@ Run as a subagent, the `Agent(type)` list in `tools` restricts nothing: it docum
 
 ## Input
 
-An epic id, `milestone:<id>` or a list of spec ids, plus an optional `autonomous` flag from the conductor. Resolve the set with `specs_read(verb="list")` and `specs_read(verb="show", spec=<id>)`.
+An epic id, `milestone:<id>` or spec ids, plus optionally `autonomous`. Resolve the set with `specs_read(verb="list", limit=200)` (all pages) and `specs_read(verb="show", spec=<id>)`.
 
 ## The protocol
 
