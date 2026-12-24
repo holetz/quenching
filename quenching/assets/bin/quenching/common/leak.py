@@ -28,6 +28,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -227,7 +228,19 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     """Rewrite the absolute paths that have a known relative form: the scratchpad to
     `<scratchpad>`, the repository root to a relative path, the home directory to `~`, and the
     home slug of a Claude Code project directory to `<project>`."""
-    text = _SCRATCHPAD.sub("<scratchpad>", text)
+    return _normalized(text, root)[0]
+
+
+def _normalized(text: str, root: str | None) -> tuple[str, int]:
+    """`normalize_paths` and how many excerpts it replaced."""
+    count = 0
+
+    def rewrite(pattern: str | re.Pattern[str], new: str) -> None:
+        nonlocal text, count
+        text, found = re.subn(pattern, new, text)
+        count += found
+
+    rewrite(_SCRATCHPAD, "<scratchpad>")
     if root:
         # The root as given and as `abspath` spells it (`/r` is `C:\r` on Windows), each with
         # either separator: a Windows path reaches a text as `C:\r\x` or as `C:/r/x`.
@@ -237,12 +250,25 @@ def normalize_paths(text: str, root: str | None = None) -> str:
             if len(top) > 1:
                 tops |= {top, top.replace("\\", "/"), top.replace("/", "\\")}
         for top in sorted(tops, key=len, reverse=True):
-            text = re.sub(re.escape(top) + r"[/\\]", "", text)
-            text = re.sub(re.escape(top) + r"(?![\w./\\-])", ".", text)
+            rewrite(re.escape(top) + r"[/\\]", "")
+            rewrite(re.escape(top) + r"(?![\w./\\-])", ".")
     for home in _homes():
-        text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
-        text = re.sub(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>", text)
-    return text
+        rewrite(re.escape(home) + r"(?![\w.-])", "~")
+        rewrite(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>")
+    return text, count
+
+
+# Local paths the store guard replaced, since the last `take_masked`, in the documents as they were
+# stored (text already there and its copies in the history included): excerpts per original line.
+_MASKED: Counter[str] = Counter()
+
+
+def take_masked() -> int:
+    """How many excerpts the store guard replaced in what it stored since the last call, forgetting
+    them."""
+    count = sum(_MASKED.values())
+    _MASKED.clear()
+    return count
 
 
 def secret_mask(text: str) -> tuple[str, bytearray]:
@@ -337,6 +363,13 @@ def guard_store_write(text: str, root: str | None, previous: str | None,
     clean, findings = guard_text(text, root, previous)
     if findings:
         raise refusal(store_refusal(findings))
+    if clean != text:
+        found = Counter()
+        for line in text.split("\n"):
+            found[line] += _normalized(line, root)[1]
+        # The larger count of a line, never the sum: a write retried on a lost swap counts once.
+        for line, count in found.items():
+            _MASKED[line] = max(_MASKED[line], count)
     return clean
 
 
