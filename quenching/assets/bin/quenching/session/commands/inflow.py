@@ -82,17 +82,37 @@ def _size(content: object) -> int:
 class Tally:
     def __init__(self):
         self.rows: dict = {}
+        self.counted: dict = {}     # result -> the transcript that counted it
+        self.copied: dict = {}      # result -> (row, tokens) of one only seen as a copy so far
 
-    def add(self, harness: str, calls: list, steps: int, agent: str = "main") -> None:
-        """`calls` are (origin, chars, step the result landed at); `steps` is the session's request count."""
-        for (kind, key), chars, at in calls:
+    def add(self, harness: str, calls: list, steps: int, agent: str = "main", ids: list | None = None,
+            file: str = "") -> None:
+        """`calls` are (origin, chars, step the result landed at); `steps` is the session's request count.
+
+        `ids` runs parallel to a Claude transcript's `calls`: (result, or None with no tool id; the agent
+        that made the request when another transcript did, else None). A result counts once across
+        transcripts, for the agent that asked for it; every transcript adds what it re-read of it."""
+        for n, ((kind, key), chars, at) in enumerate(calls):
             tokens = chars // 4
-            row = self.rows.setdefault((harness, kind, key, agent), {
-                "harness": harness, "agent": agent, "kind": kind, "origin": key,
+            result, maker = ids[n] if ids else (None, None)
+            owner = maker or agent
+            row = self.rows.setdefault((harness, kind, key, owner), {
+                "harness": harness, "agent": owner, "kind": kind, "origin": key,
                 "calls": 0, "tokens": 0, "reread": 0})
-            row["calls"] += 1
-            row["tokens"] += tokens
             row["reread"] += tokens * max(0, steps - at)
+            if result is not None and maker:
+                self.copied.setdefault(result, (row, tokens))
+            elif result is None or self.counted.setdefault(result, file) == file:
+                row["calls"] += 1
+                row["tokens"] += tokens
+
+    def close(self) -> None:
+        """Count the results no maker's transcript holds: a session resumed before they arrived."""
+        for result, (row, tokens) in self.copied.items():
+            if result not in self.counted:
+                row["calls"] += 1
+                row["tokens"] += tokens
+        self.copied = {}
 
     def top(self, limit: int) -> list:
         return sorted(self.rows.values(), key=lambda r: (-r["reread"], r["harness"], r["origin"], r["agent"]))[:limit]
@@ -112,12 +132,16 @@ def _placed(calls: list, total: int, steps: int) -> list:
     return [(origin, chars, steps - ((total if end is None else end) - at)) for origin, chars, at, end in calls]
 
 
-def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> tuple:
+def claude_file(path: Path, anomalies: list, since: datetime | None = None,
+                makers: dict | None = None, ids: list | None = None) -> tuple:
     """(calls, steps) of one transcript; a request is a distinct `message.id`, and a compaction ends the
     re-reading of the results before it.
 
     Under `since`, a request is judged once, by its first record; an older one is no step and an older tool
-    result is left out. What was re-read does not depend on it: positions count every request."""
+    result is left out. What was re-read does not depend on it: positions count every request.
+
+    `makers` maps a `message.id` to (transcript, agent) of the session that made it: a request another
+    transcript made was copied here, so it is no step. `ids`, when given, gets `Tally.add`'s rows."""
     def counted(rec: dict, line: int, what: str) -> bool:
         if since is None:
             return True
@@ -128,7 +152,8 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> t
             return False
         return when >= since
 
-    seen: dict = {}     # request id -> whether it is in the window
+    name, makers = str(path), makers or {}
+    seen: dict = {}     # id of a request made here -> whether it is in the window
     pending: dict = {}
     calls: list = []
     try:
@@ -149,19 +174,26 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> t
                 if not isinstance(content, list):
                     continue
                 if rec.get("type") == "assistant":
-                    request = msg.get("id") or rec.get("requestId") or rec.get("uuid")
-                    if request not in seen:
+                    mid = msg.get("id")
+                    home, maker = makers.get(mid, (name, None))
+                    copied = home != name
+                    request = mid or rec.get("requestId") or rec.get("uuid")
+                    if not copied and request not in seen:
                         seen[request] = counted(rec, n, "request")
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_use":
-                            pending[block.get("id")] = origin(block.get("name"), block.get("input"))
+                            tool = block.get("id")
+                            pending[tool] = (origin(block.get("name"), block.get("input")),
+                                             None if tool is None else (mid, tool), maker if copied else None)
                 elif rec.get("type") == "user":
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_result" \
                                 and block.get("tool_use_id") in pending:
-                            call = pending.pop(block["tool_use_id"])
+                            call, result, maker = pending.pop(block["tool_use_id"])
                             if counted(rec, n, "tool result"):
                                 calls.append([call, _size(block.get("content")), len(seen), None])
+                                if ids is not None:
+                                    ids.append((result, maker))
     except OSError:
         pass
     steps = sum(seen.values())

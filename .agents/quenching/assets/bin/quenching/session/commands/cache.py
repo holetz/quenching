@@ -522,6 +522,47 @@ def _copilot_source(args) -> bool:
         args.harness == "all" and copilot.wants_copilot(None, getattr(args, "copilot_home", None)))
 
 
+class Made(NamedTuple):
+    """What `unique` keeps of a request when only its maker is asked."""
+    mid: str
+    path: str
+    agent: str
+    output: int = 0
+
+
+def request_makers(files: list) -> dict:
+    """message.id -> (transcript, agent) of the session that made it, by `unique`'s rule, for the ids
+    more than one transcript holds; only those transcripts are read a second time to rank them."""
+    def rows(role: str, agent: str, path: Path):
+        try:
+            for _, (mid, rank), _ in claude_rows(path, role, agent, []):   # `claude_file` reports them
+                if mid:
+                    yield mid, rank
+        except OSError:
+            return
+
+    held: dict = {}     # message.id -> index of the first file holding it
+    shared: set = set()
+    copies: set = set()
+    for n, row in enumerate(files):
+        for mid, _ in rows(*row):
+            first = held.setdefault(mid, n)
+            if first != n:
+                shared.add(mid)
+                copies.update((first, n))
+    del held
+
+    def contested():
+        for n in sorted(copies):
+            _, agent, path = files[n]
+            name = str(path)
+            for mid, rank in rows(*files[n]):
+                if mid in shared:
+                    yield Made(mid, name, agent), (mid, (*rank[:-1], name))     # one string per file
+
+    return {made.mid: (made.path, made.agent) for made in unique(contested())}
+
+
 def cmd_inflow(args, directory: Path | None, since: datetime | None) -> int:
     """What entered the context by origin and how much of it was re-read (`--inflow`)."""
     from quenching.session.commands import inflow
@@ -534,11 +575,14 @@ def cmd_inflow(args, directory: Path | None, since: datetime | None) -> int:
         files, _, why = claude_files(directory)
         if why:
             unavailable["claude"] = why
+        makers = request_makers(files)     # over every file, so a maker never depends on `--since`
         for _, agent, path in files:
             if since is not None and datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < since:
                 continue
-            calls, steps = inflow.claude_file(path, anomalies, since)
-            tally.add("claude", calls, steps, agent)
+            ids: list = []
+            calls, steps = inflow.claude_file(path, anomalies, since, makers, ids)
+            tally.add("claude", calls, steps, agent, ids, str(path))
+        tally.close()
     if args.harness in ("all", "opencode"):
         path = opencode_db(args.opencode_db)
         if not path.is_file():
