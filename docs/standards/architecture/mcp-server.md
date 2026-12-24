@@ -201,8 +201,9 @@ not answer, never the answer itself. The rule follows the class, in both halves 
 - **`write` and `external`** are also errors on `ok: false`: a commit with an empty index, a red
   check, a moved base, an open window.
 - **A wait is not an error.** A catalog row names in `waits` the `reason`s that only say "not yet";
-  today that is `git_external(verb="pr_merge")` with `pending`, checks still running or a
-  completion still queued.
+  today that is `git_external(verb="pr_merge")` with `pending` (checks still running or a
+  completion still queued), `queued` (`gh` exited 0 and the PR is not read as merged) and `unknown`
+  (merged or mergeable could not be told yet).
 
 A refused argument (`mcp-bad-arguments`), a refusal or a transport failure (exit 2) and a core that
 crashed or answered no JSON are always errors. The payload and the exit codes are the CLI's,
