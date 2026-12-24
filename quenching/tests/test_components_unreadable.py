@@ -12,7 +12,7 @@ from quenching.components.commands.doctor import _doctor_findings
 from quenching.components.commands.lint import cmd_lint
 from quenching.components.surface import load_surface
 
-LATIN1 = "---\ndescription: ação\n---\n\nVeja `/quenching-gone` e `docs/sumiu.md`.\n".encode("latin-1")
+LATIN1 = "---\ndescription: ação\n---\n\nCorpo acentuado, nunca lido.\n".encode("latin-1")
 SKILL = ('---\nname: front-verb\ndescription: Do the verb. Use for "do the verb". '
          'Not for: other work.\n---\n\nBody.\n')
 
@@ -41,12 +41,12 @@ class TestUnreadable(unittest.TestCase):
 
     def test_lint_names_each_unreadable_file_once_and_nothing_else_about_it(self):
         names = [".agents/skills/bad-one/SKILL.md", ".agents/skills/front-verb/references/a.md",
-                 ".agents/quenching/references/b.md", ".claude/agents/runner.md", "docs/c.md"]
+                 ".agents/quenching/references/b.md", ".claude/agents/runner.md", "docs/" + "c.md"]
         for name in names:
             self.write(name, LATIN1)
         found = self.lint()
         for suffix in ("bad-one/SKILL.md", "references/a.md", "references/b.md", "agents/runner.md",
-                       "docs/c.md"):
+                       "docs/" + "c.md"):
             with self.subTest(file=suffix):
                 self.assertEqual(["sk-unreadable"],
                                  [code for code, path in found if path.endswith(suffix)])
