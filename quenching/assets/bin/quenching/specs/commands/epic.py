@@ -753,17 +753,28 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
     named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
     waits = holding_waits(root, named)
-    asked = open_block(info)     # its own open block holds every member
+    # Its own open block holds every member; else the one of a composite that reaches the member.
+    from quenching.specs.commands import runset
+    from quenching.specs.milestone_scope import ScopeIndex, read_infos
+    index = ScopeIndex(read_infos(backend), load_config(root))
+    above = runset.block_holders(index)
+    own = str(info["id"]) if open_block(info) is not None else None
+    asked = {}     # label -> (the composite that asks, its reason)
+    for i in d["items"]:
+        holder = own or above.get(str(i["spec"]))
+        if holder is not None:
+            asked[i["label"]] = (holder, open_block(info if own else index.infos[holder]))
     ready = sorted((i for i in d["ready"] + develop
-                    if asked is None and str(i["spec"]) not in waits), key=lambda i: (
+                    if i["label"] not in asked and str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
     taken = {i["label"] for i in ready}
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
                  "reason": "waiting" if str(i["spec"]) in waits
-                 else "blocked" if asked is not None
+                 else "blocked" if i["label"] in asked
                  else LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"],
-                 **({} if asked is None else {"why": f"blocked: {asked} — once answered: "
-                                              f"`{unblock_command(info['id'])}`"}),
+                 **({"why": f"blocked: {asked[i['label']][1]} — once answered: "
+                            f"`{unblock_command(asked[i['label']][0])}`"}
+                    if i["label"] in asked else {}),
                  **({"waitsFor": waits[str(i["spec"])]} if str(i["spec"]) in waits else {})}
                 for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}
