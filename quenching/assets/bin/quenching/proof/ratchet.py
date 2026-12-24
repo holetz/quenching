@@ -11,6 +11,7 @@ import ast
 import json
 import os
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -229,10 +230,13 @@ def _read_floor(path: Path) -> tuple[dict[str, float], dict]:
     if not isinstance(floors, dict):
         return {}, {"code": "pf-floor-invalid", "exit": 2, "path": str(path),
                     "message": "ratchet file must contain a `floors` object"}
-    result = {str(key): float(value) for key, value in floors.items()
-              if isinstance(key, str) and isinstance(value, (int, float))
-              and not isinstance(value, bool)}
-    return result, {}
+    for root, value in floors.items():
+        # the bound also excludes NaN, Infinity and an integer no float holds
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not abs(value) <= sys.float_info.max):
+            return {}, {"code": "pf-floor-invalid", "exit": 2, "path": str(path), "root": root,
+                        "message": f"the floor of `{root}` in {path} is not a finite number"}
+    return {root: float(value) for root, value in floors.items()}, {}
 
 
 FLOOR_TOLERANCE = 1e-6  # the recorded floor is rounded to 6 places

@@ -292,6 +292,27 @@ class RatchetInputsItCannotTrust(unittest.TestCase):
                     self.assertIn("coverage json", payload["message"])
                 self.assertFalse((root / ".coverage-floor.json").exists())
 
+    def test_a_floor_that_is_not_a_finite_number_is_refused_and_kept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "coverage.json").write_text(json.dumps({
+                "files": {"src/app.py": {"covered_lines": 50, "num_statements": 100}},
+                "totals": {"percent_covered": 50.0},
+            }), encoding="utf-8")
+            floor = root / ".coverage-floor.json"
+            for value in ('"90"', "true", "null", "NaN", "Infinity", "1" + "0" * 400):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                before = floor.read_bytes()
+                for mode in ("check", "raise"):
+                    with self.subTest(value=value[:8], mode=mode):
+                        payload, code = evaluate(self._config(root), mode=mode)
+                        self.assertEqual((2, "pf-floor-invalid", "src"),
+                                         (code, payload["code"], payload.get("root")))
+                        self.assertEqual(before, floor.read_bytes())
+            for value in ("40", "40.5"):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                self.assertEqual(0, evaluate(self._config(root), mode="check")[1])
+
 
 class GeneratedProofReadme(unittest.TestCase):
     def _inventory(self, root: Path) -> ProofInventory:
