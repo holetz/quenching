@@ -1333,16 +1333,18 @@ def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | 
     return None, _payload(target, state, False)
 
 
-def write_bootstrap(target: Path, written: list[str] | None = None) -> list[str]:
+def write_bootstrap(target: Path, written: list[str] | None = None,
+                    skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Write the bootstrap files of `target`, and nothing else, from this `cq`'s own template.
 
-    It does not evaluate a deploy, which probes the interpreter prefix `target` declares: from
+    The paths in `skip` are left as they are. It does not evaluate a deploy, which probes the interpreter prefix `target` declares: from
     `target` it only reads which known harnesses and whether VS Code it declares."""
     previous = read_manifest(str(target))
     harnesses = [h for h in recorded(previous, "harnesses") or HARNESSES if h in HARNESSES]
     vscode = (workspace_settings.declared(str(target))[0]
               or "github" in _projections_option(target)[0])
     files = deploy_bootstrap.files(deploy_tree.source_root(), VERSION, harnesses, vscode)
+    files = {rel: item for rel, item in files.items() if rel not in skip}
     return _write_bootstrap(target, {"bootstrap": files}, written)
 
 

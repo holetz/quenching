@@ -143,6 +143,7 @@ GIT_OTHER = {
     "workarea": (LOCAL, ["workarea", "specs", "--spec", "1"]),
     "worktree workspace": (LOCAL, ["worktree", "workspace"]),
     "worktree link": (LOCAL, ["worktree", "link"]), "worktree adopt": (LOCAL, ["worktree", "adopt"]),
+    "worktree migrate": (CODE, ["worktree", "migrate"]),
     "worktree release": (CODE, ["worktree", "release", "--path", "{wt}"]),
     "worktree retire": (CODE, ["worktree", "retire", "--path", "{wt}"]),
     "commit": (CODE, ["commit", "--subject", "x"]), "refresh": (CODE, ["refresh"]),

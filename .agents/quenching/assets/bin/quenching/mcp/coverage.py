@@ -39,6 +39,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                       "operator chooses; `cq doctor` names the command",
     ("git", "worktree", "workspace"): "writes a machine-local editor file for the operator; the tasks "
                                       "seed runs it and no agent grant needs it",
+    ("git", "worktree", "migrate"): "removes this machine's free sibling slots once, after the "
+                                    "operator turned `location: inside` on",
 }
 
 # The bodies the coverage holds for, relative to the plugin root (`quenching/`): the references
