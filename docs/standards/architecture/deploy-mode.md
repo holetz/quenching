@@ -413,6 +413,17 @@ each client merges with the project's:
 The user file covers the primary and every slot at once, since the patterns are absolute or `~/`.
 Claude Code applies a user-file `allow` without the workspace trust a committed one waits for.
 
+**In the global OpenCode config, `opencode-access` never turns a `deny` or an `ask` into `allow`**
+(§The `opencode.json` permission: the same reading order, last matching rule):
+
+- A new allow goes before every rule of the `external_directory` object, or of the V2
+  `permissions` list.
+- It is not written for a pattern the user denied or asks about by that very name, where it would be
+  read after a matching `deny` or `ask` of the file, or where another global config file holds one
+  (their merge order is not relied on). `~/` and `$HOME/` compare as the home.
+- The output names the user's rules that prevail and the patterns left without effect; the item is
+  not pending for them.
+
 **`cq doctor --access` is the read-only report and the paste-ready block.** It names, per client,
 the path, the state and what is missing, reading the project file and the user files together
 (Claude Code also `.claude/settings.local.json`), since each client combines them; a missing family
