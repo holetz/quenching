@@ -2,7 +2,7 @@
 
 What `.agents/quenching.json` recognises (`.claude/quenching.json` is read as legacy while it exists): the root metadata and namespaced declarations `specs_read(verb="config")` reads, their defaults and the refusals a malformed value earns. Specs live on the `quenching` branch; the file selects that store and configures the tracker card and, for deprecated tracker backends, transport and placement. Other namespaces are read by their owning front.
 
-The file is the nearest one at or above the working directory, up to the top of its git repository; a linked worktree or a submodule without one uses the repository it belongs to. A repository without one, nested inside an unrelated repository that has one, is refused by the spec store (`sp-store-nested-repository`, exit 2, naming both): declare the file in it, or pass `--root`.
+The file is the nearest one at or above the working directory, up to the top of its git repository; a linked worktree inside the checkout, or a submodule, without one uses the repository it belongs to, while a worktree beside the checkout reads only its own copy of the file. A repository without one, nested inside an unrelated repository that has one, is refused by the spec store (`sp-store-nested-repository`, exit 2, naming both): declare the file in it, or pass `--root`.
 
 ## Contents
 

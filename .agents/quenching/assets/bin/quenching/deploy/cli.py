@@ -1045,7 +1045,7 @@ def _unlink_owned(target: Path, rel: str) -> None:
         cache = path.parent / "__pycache__"
         for stale in cache.glob(f"{path.stem}.*.pyc"):
             stale.unlink()
-        if cache.is_dir() and not any(cache.iterdir()):
+        if not _is_link(str(cache)) and cache.is_dir() and not any(cache.iterdir()):
             cache.rmdir()
     parent = path.parent
     # A link on the way up is the person's: it stays, and `rmdir` refuses it.
@@ -1583,7 +1583,8 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
         return refuse({"code": "ct-deploy-unowned", "conflicts": conflicts,
                        "message": "a symlink takes generated files outside the target; nothing was "
                                   "removed",
-                       "remedy": "remove each listed symlink after review, then run the same "
+                       "remedy": "after review, replace each symlink named above with a regular "
+                                 "file or folder holding the same content, then run the same "
                                  "command again"},
                       args.json, [f"{c['path']} — {c['why']}" for c in conflicts])
     try:
