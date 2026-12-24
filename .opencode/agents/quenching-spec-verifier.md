@@ -119,7 +119,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    level a path; Azure `template:`, `@self` included; GitHub `uses: ./`, `./` the whole repository), a
    `.claude-plugin/*.json` or `.codex-plugin/*.json` manifest, `.mcp.json`, `.lsp.json`, and any path
    a manifest declares under `hooks`, `mcpServers` or `lspServers`, and OpenCode's
-   config, code, agents and commands; an agent without a `tools:` key
+   files; an agent without a `tools:` key
    counts as `added: ["*"]`, and a removed `permissions.deny` or `disallowedTools` entry appears as
    `kind: deny` with the removed entries in `added`. What the audit does not understand fails closed
    as `kind: unknown`. A plugin or marketplace manifest is read as JSON, so an edit of prose values alone adds no entry; a key added or removed, a reordered `plugins[]` or JSON that does not parse is read by line. `.mcp.json`,
@@ -127,7 +127,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    branch adds or repoints at any path (`(symlink)`, its target unread), a changed surface path with no
    `+`/`-` line read (a mode flip, an empty file, a diff `.gitattributes` marks binary: `(no line read)`), a changed file that may be an Azure pipeline or template (`(pipeline not ruled out)`), any other frontmatter key added, removed or changed (its name in `added`), a
    changed frontmatter it cannot read whole (`(unparsed frontmatter)`), and a deleted settings file,
-   hook, workflow, agent, command or skill (`(deleted)`). Unchanged entries, a narrowing that removes no surface line and a relocation the audit proved do not appear: a `generated` copy (a plugin's always lists) and a `tools:` entry that is exactly the namespace rewrite (`quenching:<head>` to `<module>:<head>`) of an entry the source had, by the map of the BASE manifest (the branch's own manifest proves no equivalence). In an autonomous
+   hook, workflow, agent, command or skill (`(deleted)`). Unchanged entries, a narrowing that removes no surface line and a relocation the audit proved do not appear: a `generated` copy (OpenCode's plugin copy always lists) and a `tools:` entry that is exactly the namespace rewrite (`quenching:<head>` to `<module>:<head>`) of an entry the source had, by the map of the BASE manifest (the branch's own manifest proves no equivalence). In an autonomous
    run a non-empty `grants` is FAIL with `needs-human: alargamento`, quoting each `path` and its
    `added` entries, except the entries an epic authorization covers (§Epic authorization): the
    `spec-orchestrator` takes the rest to the human epic, and whether a
