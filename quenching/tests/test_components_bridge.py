@@ -323,6 +323,68 @@ class Bridge(unittest.TestCase):
         self.assert_settled()
         self.assertTrue((mine / "skills" / "mlops-comum" / "SKILL.md").is_file())
 
+    def test_an_unrecorded_file_at_a_new_source_path_is_refused_when_it_differs(self):
+        self.run_cli("--write")
+        new = self.repo / ".agents" / "skills" / "mlops-comum" / "new.md"
+        new.write_text("source\n")
+        (self.repo / ".agents" / "skills" / "mlops-comum" / "references" / "notes.md").write_text("v2\n")
+        (self.copy / "new.md").write_text("hand\n")
+        self.assert_refused("ct-bridge-unrecorded", "mlops-comum/new.md")
+        os.replace(self.copy / "new.md", self.copy / "kept.md")
+        self.assertEqual(0, self.run_cli("--write")[0])
+        self.assertEqual(("source\n", "hand\n"),
+                         tuple((self.copy / name).read_text() for name in ("new.md", "kept.md")))
+
+    def test_an_unrecorded_file_with_the_generated_content_is_adopted(self):
+        self.run_cli("--write")
+        (self.repo / ".agents" / "skills" / "mlops-comum" / "new.md").write_text("same\n")
+        (self.copy / "new.md").write_text("same\n")
+        code, payload = self.run_cli("--check")
+        self.assertEqual((1, [{"path": "mlops-comum/new.md", "change": "adopt"}]),
+                         (code, payload["changes"]))
+        self.assert_settled()
+        self.assertIn("mlops-comum/new.md", bridge.read_manifest(self.repo))
+
+    def test_a_copy_whose_manifest_was_lost_is_adopted(self):
+        self.run_cli("--write")
+        (self.repo / bridge.MANIFEST).unlink()
+        self.assert_settled()
+
+    def test_a_folder_or_a_file_in_the_way_of_the_tree_is_refused_before_any_write(self):
+        self.run_cli("--write")
+        source = self.repo / ".agents" / "skills" / "mlops-comum"
+        (source / "a.md").write_text("a\n")
+        (source / "data").mkdir()
+        (source / "data" / "b.md").write_text("b\n")
+        (self.copy / "a.md").mkdir()
+        (self.copy / "data").write_text("hand\n")
+        self.assert_refused("ct-bridge-unrecorded", "mlops-comum/a.md", "mlops-comum/data")
+        (self.copy / "a.md").rmdir()
+        (self.copy / "data").unlink()
+        self.assert_settled()
+
+    def test_a_source_file_that_became_a_folder_replaces_its_copy(self):
+        notes = self.repo / ".agents" / "skills" / "mlops-comum" / "references" / "notes.md"
+        self.run_cli("--write")
+        notes.unlink()
+        notes.mkdir()
+        (notes / "one.md").write_text("one\n")
+        self.assert_settled()
+        self.assertTrue((self.copy / "references" / "notes.md" / "one.md").is_file())
+
+    def test_the_way_out_of_an_unowned_folder_works(self):
+        for leave in ("files moved", "folder renamed"):
+            with self.subTest(leave=leave):
+                shutil.rmtree(self.repo / ".claude", ignore_errors=True)
+                (self.copy / "references").mkdir(parents=True)
+                (self.copy / "references" / "mine.md").write_text("hand\n")
+                self.assert_refused("ct-bridge-unowned", "mlops-comum")
+                if leave == "files moved":  # the empty folders that stay are no one's
+                    os.replace(self.copy / "references" / "mine.md", self.repo / "mine.md")
+                else:
+                    os.replace(self.copy, self.copy.with_name("mlops-mine"))
+                self.assert_settled()
+
 
 if __name__ == "__main__":
     unittest.main()
