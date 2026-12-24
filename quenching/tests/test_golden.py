@@ -5,6 +5,7 @@ snapshot of a local workspace that no longer exists.
 """
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import unittest
 

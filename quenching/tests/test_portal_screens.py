@@ -1,5 +1,6 @@
 """What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
 answers plain text, so a component is read as the words it would show."""
+import _paths  # noqa: F401
 import shutil
 import subprocess
 import unittest
@@ -77,6 +78,14 @@ assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
 assert.match(Member({m: stories[1]}), /LevelTag level="release"/);
 """)
 
+    def test_days_left_counts_from_the_local_date(self):
+        run("tarefas/epic.js", """
+process.env.TZ = "America/Sao_Paulo";
+const Real = Date;
+globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : ["2026-01-09T23:30:00-03:00"])); } };
+assert.equal(daysLeft("2026-01-10"), " · faltam 1 dia");
+""")
+
     def test_a_team_with_only_a_release_stays_in_the_epic_screen(self):
         run("tarefas/epic.js", """
 const shown = Teams({teams: [{name: "T", total: 0, done: 0, releases: 1, people: ["Ana"], busy: []}]});
@@ -133,6 +142,13 @@ assert.deepEqual(groups.map((g) => g.key), ["7"]);
 assert.deepEqual(groups[0].rows.map((r) => r.item.id).sort(), ["1", "2", "3", "4"]);
 assert.equal(groups[0].sub, "3 stories · 33%");
 assert.equal(groups[0].rows.find((r) => r.item.id === "1").item.state, "dropped");
+""")
+
+    def test_the_gantt_says_a_milestone_without_specs_has_none(self):
+        run("portfolio/gantt.js", """
+const empty = {id: "m", name: "M", due: "", stories: [], totals: {total: 0, done: 0, remaining: 0}};
+const [group] = groupsOf({items: {}, epics: [], milestones: [empty]}, "marcos", {});
+assert.equal(group.sub, "sem specs");
 """)
 
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
@@ -206,6 +222,62 @@ for (const late of [changed, (p) => p.reject({message: "não"})]) {
   assert.equal(locked(), true);
   assert.equal(read("cfg-preview", 'data-test="preview">'), "");
 }
+""")
+
+
+NOTE = """
+let tree, stale = 0;
+const dones = [];
+const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
+const found = (node, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => n < node.values.length && p.endsWith(name));
+  return i >= 0 ? {value: node.values[i]} : found(node.values, name);
+};
+const text = () => found(tree, "value=").value;
+const alert = () => found(tree, 'role="alert" data-test=');
+const save = async (answer) => {
+  const done = found(tree, "onSubmit=").value({preventDefault() {}});
+  answer(answers.shift());
+  await done;
+  render();
+};
+const refuse = (status) => (p) => p.reject({status, message: "o store recusou"});
+render();
+found(tree, "onInput=").value({target: {value: "digitado"}});
+render();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class RefusedNote(unittest.TestCase):
+    """A refused note keeps what was typed and says why inside the form (spec 2973)."""
+
+    def form(self, body: str) -> None:
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
+        self.form("""
+await save(refuse(403));
+assert.equal(text(), "digitado");
+assert.equal(alert().value, "notice");
+assert.match(JSON.stringify(tree), /o store recusou/);
+assert.deepEqual(dones, []);
+assert.equal(stale, 0);
+await save((p) => p.resolve({}));
+assert.equal(alert(), null);
+assert.equal(text(), "");
+assert.equal(dones.length, 1);
+""")
+
+    def test_a_stale_answer_also_reloads_the_screen(self):
+        self.form("""
+await save(refuse(409));
+assert.equal(stale, 1);
+assert.equal(alert().value, "conflict");
+assert.equal(text(), "digitado");
+assert.deepEqual(dones, []);
 """)
 
 

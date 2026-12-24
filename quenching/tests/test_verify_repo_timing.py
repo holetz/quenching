@@ -4,6 +4,7 @@
 from the script it guards; a marker that disappears fails the test instead of passing empty.
 """
 
+import _paths  # noqa: F401
 import pathlib
 import re
 import subprocess

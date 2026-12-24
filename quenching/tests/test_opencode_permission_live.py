@@ -6,6 +6,7 @@ CLI 2.5.1 that the old key is normalized into `permissions` with the same effect
 never green, where it is not.
 """
 
+import _paths  # noqa: F401
 import glob
 import json
 import os

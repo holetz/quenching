@@ -66,7 +66,8 @@ function Member({ m, plain }) {
 }
 
 const daysLeft = (iso) => {
-  const n = Math.round((Date.parse(iso) - Date.parse(new Date().toISOString().slice(0, 10))) / 86_400_000);
+  const now = new Date();   // o dia de quem olha, não o de UTC
+  const n = Math.round((Date.parse(iso) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000);
   return n > 0 ? ` · faltam ${plural(n, "dia", "dias")}` : "";
 };
 const range = (a, b) => (a ? (a === b ? dayMonth(a) : `${dayMonth(a)} a ${dayMonth(b)}`) : "");

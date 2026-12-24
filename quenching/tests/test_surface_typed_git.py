@@ -2,6 +2,7 @@
 asks before them, or denies them where no one can answer. A mention that is not an instruction is
 listed here with its file; a new one fails until it moves to a `cq` verb or is listed."""
 
+import _paths  # noqa: F401
 import pathlib
 import re
 import unittest

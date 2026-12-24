@@ -7,6 +7,7 @@ side must name the old file, never the current one.
 """
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import re
 import subprocess

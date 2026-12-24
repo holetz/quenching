@@ -4,6 +4,7 @@ The two blocks are cut out of the real script between their markers and run in b
 disappears fails the test instead of letting it pass empty.
 """
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import subprocess

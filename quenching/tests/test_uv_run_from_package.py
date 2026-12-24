@@ -1,4 +1,5 @@
 """`uv run` from `quenching/` reaches the tests: the project is not installed and carries the dev group."""
+import _paths  # noqa: F401
 import tomllib
 import unittest
 from pathlib import Path

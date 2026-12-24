@@ -41,14 +41,17 @@ export function Confirm({ text, action, onConfirm, onClose }) {
     </div><//>`;
 }
 
-// `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar descoberta.
-export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
+// `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar descoberta. A recusa fica no formulário,
+// com o texto: `onDone` é só do sucesso, e `onStale` relê a tela quando o store mudou (409) sem fechar nada.
+export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onStale }) {
   const note = wait && wait.note;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState(null);
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
+    setRefused(null);
     try {
       let said = `Descoberta registrada na #${spec}.`;
       if (note) {
@@ -61,7 +64,8 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
       setText("");
       onDone({ kind: "ok", text: said });
     } catch (error) {
-      onDone(toNotice(error));
+      setRefused(toNotice(error));
+      if (error && error.status === 409 && onStale) onStale();
     } finally {
       setBusy(false);
     }
@@ -69,6 +73,7 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone }) {
   return html`<form class="form" onSubmit=${save} data-test="note-form">
     <label>${label || (note ? "Resposta" : `Descoberta da #${spec}`)}<textarea rows="3" value=${text} onInput=${(e) => setText(e.target.value)}
       data-test="note-text" maxlength=${note ? 600 : undefined} required></textarea></label>
+    ${refused ? html`<p class="notice notice-error" role="alert" data-test=${refused.test}>${refused.text}</p>` : null}
     <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? "Responder" : "Registrar descoberta")}</button></div></form>`;
 }
 
@@ -274,7 +279,7 @@ function EffortCard({ spec, tick }) {
         onDone=${done} onStale=${done} />` : null}`}<//><//>`;
 }
 
-function Overview({ spec, onDone, open, onLink, tick }) {
+function Overview({ spec, onDone, onStale, open, onLink, tick }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
   const claim = spec.claimed;
   return html`<div class="columns-2">
@@ -299,7 +304,7 @@ function Overview({ spec, onDone, open, onLink, tick }) {
         <div><span>Decisões</span><strong>${spec.decisions.length}</strong></div>
         ${spec.commits ? html`<div><span>Commits</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>Complexidade</span><strong>${spec.complexity || "—"}</strong></div></div><//>
-      ${spec.writable && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} /><//>` : null}
+      ${spec.writable && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} onStale=${onStale} /><//>` : null}
       <code class="command" data-test="view-cli">${spec.cli}</code>
     </aside></div>`;
 }
@@ -388,7 +393,7 @@ export function SpecView({ id, tick }) {
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
-        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
+        ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} />` : null}
         ${tab === "impact" ? html`<${Sections} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
         ${tab === "design" ? html`<${Sections} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}
@@ -399,7 +404,7 @@ export function SpecView({ id, tick }) {
       ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}
       ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action="Aprovar" onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
       ${asking === "note" ? html`<${Dialog} title=${s.waiting && s.waiting.kind === "approval" ? "Pedir mudança" : "Registrar a decisão"} onClose=${() => setAsking("")} test="ask-note">
-        <${NoteForm} spec=${s.id} wait=${s.waiting} action="Registrar" onDone=${done} label=${s.waiting && s.waiting.kind === "approval" ? "O que precisa mudar antes de aprovar" : "O que foi decidido"}
+        <${NoteForm} spec=${s.id} wait=${s.waiting} action="Registrar" onDone=${done} onStale=${spec.reload} label=${s.waiting && s.waiting.kind === "approval" ? "O que precisa mudar antes de aprovar" : "O que foi decidido"}
           prefix=${s.waiting && s.waiting.kind === "approval" ? "mudança pedida: " : "decision: "} /><//>` : null}`;
     }}<//><//></div>`;
 }
@@ -437,7 +442,7 @@ export function DecideView({ tick }) {
           ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>Ler a spec</a>`
           : html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
           onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
-      ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} /></div>` : null}
+      ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} onStale=${decide.reload} /></div>` : null}
     </li>`;
   };
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Board", href: viewHref("board") }, { text: "Esperando" }]} title="Esperando"
