@@ -33,8 +33,7 @@ import os
 from pathlib import Path
 
 from quenching.common.deploy import dumps_hash_manifest
-from quenching.common.git import _git_run, real_git_path
-from quenching.common.links import _linked_part, _outside, _safe_relative
+from quenching.common.links import _git_folders, _in_git_dir, _linked_part, _outside, _safe_relative
 from quenching.common.output import FINDINGS, OK, emit, refuse
 
 SOURCE = Path(".agents") / "skills"
@@ -162,19 +161,6 @@ def _mode(path: Path) -> int:
     return path.stat().st_mode & 0o111
 
 
-def _in_git_dir(repo: Path, path: str) -> bool:
-    """Whether the real `path` is git's own folder or inside it, where a file can run as a hook. Git
-    names its folders, compared by identity so letter case and short names do not matter; a `.git`
-    in the path counts whatever git answers, for a folder it does not own or that is not there yet."""
-    if ".git" in os.path.relpath(path, os.path.realpath(repo)).casefold().split(os.sep):
-        return True
-    code, out, _ = _git_run(str(repo), "rev-parse", "--git-dir", "--git-common-dir", raw=True)
-    folders = [real_git_path(str(repo), line) for line in out.splitlines()] if code == 0 else []
-    ways = [path, *map(str, Path(path).parents)]
-    return any(os.path.exists(way) and os.path.exists(folder) and os.path.samefile(way, folder)
-               for folder in folders for way in ways)
-
-
 def _utf8(rel: str) -> bool:
     try:
         rel.encode("utf-8")
@@ -211,7 +197,7 @@ def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[li
     home = DESTINATION.as_posix()
     if why := _outside(repo, home):
         found = [{"path": home, "why": why}]
-    elif _linked(repo) and _in_git_dir(repo, os.path.realpath(destination)):
+    elif _linked(repo) and _in_git_dir(str(repo), os.path.realpath(destination), _git_folders(str(repo))):
         found = [{"path": home, "why": "a symlink leads it into git's own folder"}]
     elif blocked := [way for way in (DESTINATION.parent.as_posix(), home)
                      if os.path.lexists(repo / way) and not (repo / way).is_dir()]:
