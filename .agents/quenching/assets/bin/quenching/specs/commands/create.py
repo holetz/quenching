@@ -9,6 +9,7 @@ import re
 import sys
 
 from quenching.common.dates import today
+from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
 from quenching.specs.commands.granular import refuse_mojibake
@@ -282,7 +283,13 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     failures = card_failures(backend, synced)
     unsent = getattr(backend, "provisional", None)
     provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
-                   f"machine may take it until `cq specs push`: {unsent}") if unsent else None
+                   "machine may take it until `cq specs push`. If that push is refused because "
+                   f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
+                   "command the refusal lists and run "
+                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}`; capture it "
+                   f"again only if the remote's spec {spec_id} is another document — if it is "
+                   f"this one, it is already there: {unsent}") \
+        if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
