@@ -252,8 +252,10 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if code := refuse_omitted(args, out, body):
         return code
     if backend.name == "git":
-        # A capture is a local pending write; the push belongs to the sync point, not to it.
-        card_args["push"] = False
+        # Only the new document is sent, so its id is not handed out twice; every other
+        # pending write stays for the sync point.
+        card_args["push"] = "alone"
+        backend.provisional = None
     if parent:
         held, backend.parent_id = backend.parent_id, parent
     synced = getattr(backend, "last_sync", None)
@@ -278,6 +280,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # spec exists either way, so that is a warning beside it, never a failure. A server keeps the
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
+    unsent = getattr(backend, "provisional", None)
+    provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
+                   f"machine may take it until `cq specs push`: {unsent}") if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
@@ -288,8 +293,11 @@ def cmd_new(args, root: str, out: Emitter) -> int:
               "workItemType": type_key,
               "phase": "plans", "stage": "captured",
               "path": display_locator(path, root),
-              **({"cardFailures": failures} if failures else {}), **hint, **okr},
+              **({"cardFailures": failures} if failures else {}),
+              **({"idProvisional": True, "warning": provisional} if provisional else {}),
+              **hint, **okr},
              f"created '{title}'  (verification: {policy}){id_note}\n"
-             f"next: {next_step}" + card_warnings(failures) + hint_line(hint)
+             f"next: {next_step}" + (f"\nwarning: {provisional}" if provisional else "")
+             + card_warnings(failures) + hint_line(hint)
              + okr_line(okr))
     return 0
