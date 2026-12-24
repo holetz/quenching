@@ -77,6 +77,14 @@ assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
 assert.match(Member({m: stories[1]}), /LevelTag level="release"/);
 """)
 
+    def test_days_left_counts_from_the_local_date(self):
+        run("tarefas/epic.js", """
+process.env.TZ = "America/Sao_Paulo";
+const Real = Date;
+globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : ["2026-01-09T23:30:00-03:00"])); } };
+assert.equal(daysLeft("2026-01-10"), " · faltam 1 dia");
+""")
+
     def test_a_team_with_only_a_release_stays_in_the_epic_screen(self):
         run("tarefas/epic.js", """
 const shown = Teams({teams: [{name: "T", total: 0, done: 0, releases: 1, people: ["Ana"], busy: []}]});
