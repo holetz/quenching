@@ -111,6 +111,8 @@ def read_document(path: Path):
     """`(document, strict, error)`: `strict` is False when only the comment-tolerant read worked."""
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None, False, "not valid UTF-8; save it as UTF-8"
     except OSError as exc:
         return None, False, str(exc)
     try:

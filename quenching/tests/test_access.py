@@ -224,6 +224,64 @@ class ReportTest(unittest.TestCase):
         self.assertIn("no family", access.summary(value))
 
 
+class NotUtf8Test(unittest.TestCase):
+    """A client file saved in cp1252 or UTF-16 is `unreadable`, never a traceback."""
+
+    ENCODINGS = ("cp1252", "utf-16")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.repo = os.path.join(self.tmp, "proj")
+        _git("init", "-q", self.repo, cwd=self.tmp)
+        home = os.path.join(self.tmp, "home")
+        self.env = {**os.environ, "HOME": home, "USERPROFILE": home,
+                    "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
+                    "XDG_CONFIG_HOME": os.path.join(home, ".config")}
+        self.env.pop("OPENCODE_CONFIG", None)
+        self.files = [
+            *(os.path.join(self.repo, rel) for rel in
+              (access.CLAUDE, access.CLAUDE_LOCAL, access.OPENCODE, access.VSCODE)),
+            access.claude_user_settings(self.env),
+            os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json")]
+
+    def put(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+
+    def doctor(self, *args):
+        done = subprocess.run([sys.executable, str(CQ), "doctor", *args, "--root", self.repo],
+                              capture_output=True, text=True, encoding="utf-8", env=self.env)
+        self.assertNotIn("Traceback", done.stderr)
+        return done
+
+    def test_each_file_is_unreadable_by_name_and_the_report_still_comes_out(self):
+        for encoding in self.ENCODINGS:
+            for path in self.files:
+                self.put(path, '{"nota": "configura\u00e7\u00e3o"}'.encode(encoding))
+            done = self.doctor("--access", "--json")
+            self.assertEqual(0, done.returncode, done.stderr)
+            payload = json.loads(done.stdout)
+            items = [*payload["claude"]["sources"], *payload["opencode"]["sources"],
+                     payload["vscode"]]
+            self.assertEqual(["unreadable"] * len(self.files), [item["state"] for item in items])
+            self.assertEqual("present", payload["family"]["state"])
+            text = self.doctor("--access")
+            default = self.doctor()
+            as_json = self.doctor("--json")
+            self.assertEqual(default.returncode, as_json.returncode)
+            self.assertIn("access", json.loads(as_json.stdout))
+            for path in self.files:
+                reason = f"{os.path.realpath(path)} {access.NOT_UTF8}"
+                for out in (text.stdout, default.stdout):
+                    self.assertIn(reason, out.replace(path, os.path.realpath(path)))
+            self.assertIn("Copilot CLI", text.stdout)
+
+    def test_a_missing_file_stays_absent(self):
+        payload = json.loads(self.doctor("--access", "--json").stdout)
+        self.assertEqual("absent", payload["claude"]["state"])
+
+
 class TheDoctorAccessReport(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
