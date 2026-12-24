@@ -97,8 +97,8 @@ versão. Período: 2026-11-04 a 2026-12-23.
 | Tokens por tarefa feita: mediana (quartis) | Todos os tokens das sessões de runner da spec, leitura de cache incluída, sobre as tarefas `[x]` | 1,95 mi (1,38 a 2,61), n=265 | 2,02 mi (1,65 a 2,99), n=42 |
 | Custo em dinheiro por tarefa | — | `unavailable` | `unavailable` |
 
-- As duas colunas não se comparam como modelos: `opus` recebe as specs mais difíceis.
-- O verifier confere estado e gate, não correção; a linha de 34% acima é o que passa por ele.
+- As duas colunas não se comparam como modelos: a escolha do modelo não foi aleatória.
+- Aprovação do verifier não é ausência de defeito: ver os 34% em Assertividade.
 - Para o custo faltam o preço por sessão (a coluna de custo das sessões de runner não traz valor) e a versão do modelo.
   O registro `buildCost` está `unavailable` nas 992 specs que o têm.
 - `run.verifier` no store é o **último** veredito (837 `pass`, 18 `fail`, 84 `not-run`), não
