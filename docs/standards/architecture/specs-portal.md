@@ -140,8 +140,7 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   layer, action, value, confirm, expected}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
   (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
-  showed) the key is written, and a layer holding another value by then is `409 cq-config-changed` (§A write names
-  what the screen showed). Registry
+  showed) the key is written, and a layer holding another value by then is `409 cq-config-changed` (below). Registry
   refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`
   are 400, the rest 409) and their `remedy`. The summary is `ok` with the key count.
 - `deploy` (`#/deploy`): the read `modules` lists the registry's owning modules, the installed set and
@@ -250,8 +249,7 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`, only over what the screen showed: §A write names what the
-screen showed). Where the server runs inside an agent, `approve` answers
+holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
 `403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
 home queue offers no action and the screen says how a person approves: the portal they open themselves, or
 `cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
