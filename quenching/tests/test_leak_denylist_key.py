@@ -363,7 +363,12 @@ class PendingNotes(Case):
         self.note(self.backend, "loose", {"kind": "milestone", "id": "m1"}, "clean")
         self.declare(self.terms)
         self.assertIn("cq specs push --drop 1`", self.refusal()["message"])
+        with self.assertRaises(BackendRefusal) as caught:
+            self.backend.push()
+        err = caught.exception.err
         got = self.backend.push(drop=(1,))
+        self.assertEqual(err["discards"], got["discarded"])
+        self.assertIn(f"`{got['discarded'][0]['read']}`", err["message"])
         self.assertEqual([["listed"]], [e["notes"] for e in got["discarded"]])
         self.assertEqual(["loose", "other", "sent"], sorted(self.ids()))
         self.assertIsNone(self.backend.pending_state())
@@ -416,6 +421,52 @@ class Refusals(Case):
         self.terms.write_bytes(b"\xff\xfe")
         self.declare(self.terms)
         self.refused("leak-denylist-unreadable")
+
+    def test_a_declared_list_that_yields_no_term_refuses_every_caller(self):
+        backend = GitBackend(self.root)
+        backend.create_spec("plans", spec("clean"))
+        backend.push()
+        backend.write_artifact(1, "pending.md", f"org {TERM}\n")
+        tip = self.remote_tip()
+        lists = {"utf-16le": (f"{TERM}\n".encode("utf-16-le"), "NUL byte"),
+                 "utf-16be": (f"{TERM}\n".encode("utf-16-be"), "NUL byte"),
+                 "nul beside a term": (f"{TERM}\n\0\n".encode(), "NUL byte"),
+                 "empty": (b"", "no term"), "blank": (b" \r\n\n", "no term"),
+                 "bom alone": (b"\xef\xbb\xbf", "no term"),
+                 "comments": (f"# {TERM}\n# later\n".encode(), "no term"),
+                 "utf-16 with bom": (f"{TERM}\n".encode("utf-16"), "cannot be read")}
+        for layer in ("local", "user"):
+            self.declare(self.terms, layer)
+            for name, (raw, reason) in lists.items():
+                with self.subTest(layer=layer, name=name):
+                    self.terms.write_bytes(raw)
+                    with self.assertRaises(BackendRefusal) as caught:
+                        backend.write_artifact(1, "x.md", "clean\n")
+                    code, gate = self.leak_gate()
+                    self.assertEqual(2, code)
+                    for err in (caught.exception.err, sync_store(self.root), gate):
+                        self.assertEqual(err["code"], "leak-denylist-unreadable", err)
+                        self.assertIn(reason, err["message"])
+                        self.assertNotIn(TERM, json.dumps(err))
+                        if reason == "no term":
+                            self.assertIn("add one", err["message"])
+                            self.assertIn("remove `shared.denylistFile`", err["message"])
+            pathlib.Path(self.root, ".agents", "quenching.local.json").unlink(missing_ok=True)
+        self.assertEqual(self.remote_tip(), tip)
+
+    def test_windows_line_ends_keep_every_term(self):
+        self.terms.write_bytes(f"# mine\r\n{TERM}\r\n{OTHER}\r\n".encode())
+        self.declare(self.terms)
+        for term in (TERM, OTHER):
+            self.refused("sp-leak", f"org {term}")
+
+    def test_the_variables_list_must_hold_a_term_only_where_the_key_is_declared(self):
+        empty = self.home / "empty.txt"
+        empty.write_bytes(b"")
+        with mock.patch.dict(os.environ, {leak.DENYLIST_ENV: str(empty)}):
+            self.assertEqual({}, leak.denylist_patterns(self.root))
+            self.declare(self.terms)
+            self.refused("leak-denylist-unreadable")
 
     def test_an_invalid_expression_is_named_by_its_line_alone(self):
         self.terms.write_text(f"# mine\n({TERM}\n", encoding="utf-8")

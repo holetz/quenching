@@ -117,7 +117,8 @@ before the commit is built, because the store pushes with `--no-verify` and no `
 (`cq specs push`, and the sync at the end of `cq git push`, `pr create` and `pr merge`). A pending
 write is the whole clone's: another worker may have made it without the list. Lines the remote
 already holds in the same spec are not judged. A hit refuses with `sp-leak`, naming the spec, the label
-and the line, sends nothing and keeps every write pending. It names the way out of each kind:
+and the line, sends nothing and keeps every write pending. It lists what a drop
+would delete, as a conflict does, and names the way out of each kind:
 `cq specs push --drop <id>` for a spec's writes and the notes on it, `cq specs artifact rm` for an
 artifact of no spec. A pending note on a milestone, project, objective or step has no command that
 discards it, and the message says so. Without the key the sync judges nothing again.

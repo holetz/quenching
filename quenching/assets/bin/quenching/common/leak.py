@@ -216,9 +216,11 @@ def denylist_path(root: str | None = None) -> Path:
     return denylist_source(root)[0]
 
 
-def load_denylist(path: Path) -> dict[str, re.Pattern[str]]:
+def load_denylist(path: Path, declared_in: str | None = None) -> dict[str, re.Pattern[str]]:
     """One regex per line; blank lines and `#` comments are ignored. A file that cannot be read or
-    compiled raises `DenylistRefused`, naming the line by its number alone."""
+    compiled raises `DenylistRefused`, naming the line by its number alone. With `declared_in`,
+    the file that declares the list, one that would judge nothing in silence raises too: a NUL
+    byte (UTF-16 with no mark reads as terms that never match) or no term at all."""
     patterns: dict[str, re.Pattern[str]] = {}
     try:
         text = path.read_text(encoding="utf-8-sig")     # a BOM would hide the first term
@@ -226,6 +228,10 @@ def load_denylist(path: Path) -> dict[str, re.Pattern[str]]:
         raise DenylistRefused(
             "leak-denylist-unreadable", f"the denylist at {path} cannot be read "
             f"({type(exc).__name__}); fix the file or its permissions", path=str(path)) from None
+    if declared_in and "\0" in text:
+        raise DenylistRefused(
+            "leak-denylist-unreadable", f"the denylist at {path} holds a NUL byte, so it is not "
+            "UTF-8 text and its terms would match nothing; save it as UTF-8", path=str(path))
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
         if line and not line.startswith("#"):
@@ -235,6 +241,11 @@ def load_denylist(path: Path) -> dict[str, re.Pattern[str]]:
                 raise DenylistRefused(
                     "leak-denylist-unreadable", f"line {number} of the denylist at {path} is not a "
                     "valid regular expression; fix it", path=str(path)) from None
+    if declared_in and not patterns:
+        raise DenylistRefused(
+            "leak-denylist-unreadable", f"the denylist at {path} has no term, so it would protect "
+            f"nothing; add one (one regex per line), or remove `{DENYLIST_KEY}` from {declared_in}",
+            path=str(path))
     return patterns
 
 
@@ -243,7 +254,7 @@ def denylist_patterns(root: str | None = None, *, required: bool = False) -> dic
     when the caller or the repository's own declaration does."""
     path, declared = denylist_source(root)
     if path.is_file():
-        return load_denylist(path)
+        return load_denylist(path, denylist_declaration(root)["path"] if declared else None)
     if required or declared:
         raise DenylistMissing(path, declared)
     return {}
@@ -498,9 +509,10 @@ def guard_store_name(path: str, root: str | None, refusal: type[Exception]) -> N
 
 
 def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact: bool = False,
-                    loose_note: bool = False, ref: str = "") -> dict:
+                    loose_note: bool = False, ref: str = "", listed: str = "") -> dict:
     """The refusal of a store sync whose pending writes match the declared denylist, with what
-    takes each kind out: a spec's writes, an artifact of no spec, a note on no spec."""
+    takes each kind out: a spec's writes, an artifact of no spec, a note on no spec. `listed` is
+    what the drop would delete, one line each."""
     first = findings[0]
     spot = f"at line {first.line} of {first.where}" if first.line else \
         f"in the name of {first.where}"
@@ -509,9 +521,9 @@ def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact
         drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
         ways.append(f"`{drop}` discards every unsent write of the spec, its notes included")
     if loose_artifact:
-        listed = shell_line(["cq", "specs", "artifact", "list"])
+        names = shell_line(["cq", "specs", "artifact", "list"])
         remove = shell_line(["cq", "specs", "artifact", "rm"])
-        ways.append(f"`{remove} --name <name>` removes an artifact of no spec (`{listed}` names "
+        ways.append(f"`{remove} --name <name>` removes an artifact of no spec (`{names}` names "
                     "it)")
     if loose_note:
         ways.append("no command discards a note on a milestone, project, objective or step: "
@@ -523,7 +535,8 @@ def pending_refusal(findings: list[Finding], specs: list[int], *, loose_artifact
         "message": f"a pending write matches the denylist ([{first.label}] {spot}"
                    f"{f' and {len(findings) - 1} more' if len(findings) > 1 else ''}); "
                    "nothing was sent and every write stays pending — "
-                   + "; ".join(["take the term out and write again", *ways]),
+                   + "; ".join(["take the term out and write again", *ways])
+                   + (f". Save each text before a drop, which deletes:{listed}" if listed else ""),
     }
 
 

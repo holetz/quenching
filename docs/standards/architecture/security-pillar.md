@@ -109,8 +109,9 @@ guard):
 3. `~/.config/quenching/denylist.txt`, with nothing declared.
 
 A repository that declares the key requires the list in force, the variable's included: missing
-(`leak-denylist-missing`) or unreadable, with a line that is not a valid expression
-(`leak-denylist-unreadable`), it refuses with the path and the remedy. The path is absolute or starts
+(`leak-denylist-missing`), unreadable, with a line that is not a valid expression, with a NUL byte
+(UTF-16 with no mark) or with no term (empty, or comments alone) (`leak-denylist-unreadable`), it
+refuses with the path and the remedy. With no key declared, a file with no term still judges nothing. The path is absolute or starts
 with `~` (`leak-denylist-invalid`), and inside the repository it is taken only when git ignores it
 (`leak-denylist-inside`). In the versioned file the key itself is refused, whatever the variable says
 (`leak-denylist-versioned`), and the message does not repeat the path. No refusal prints a term: a bad

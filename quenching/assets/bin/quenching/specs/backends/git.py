@@ -2321,7 +2321,7 @@ class GitBackend(SpecBackend):
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
             if pending:
-                self._guard_denylist(tip, changes)
+                self._guard_denylist(pending, tip, changes)
                 self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
@@ -2378,7 +2378,7 @@ class GitBackend(SpecBackend):
                        f"branch '{self.branch}' kept moving — {attempts} attempts were "
                        "rejected; nothing was written", attempts=attempts)
 
-    def _guard_denylist(self, tip: str | None, changes: dict) -> None:
+    def _guard_denylist(self, pending: str, tip: str | None, changes: dict) -> None:
         """Judge the pending names and texts about to be sent by the denylist this repository declares: one
         may have been written without it (another worker's environment, a list declared later).
         A name the remote already holds, or a line it holds in the same spec or file, is not
@@ -2420,8 +2420,10 @@ class GitBackend(SpecBackend):
             elif not elements.is_element_path(path):
                 loose["loose_artifact"] |= _is_named(path)
         if findings:
-            raise BackendRefusal(pending_refusal(findings, sorted(specs), **loose,
-                                                 ref=self.pending_ref))
+            gone = self._dropped_writes(pending, tip, tuple(sorted(specs)))
+            raise BackendRefusal({**pending_refusal(
+                findings, sorted(specs), **loose, ref=self.pending_ref,
+                listed=discard_lines((e["spec"], e) for e in gone)), "discards": gone})
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be
