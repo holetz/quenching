@@ -126,6 +126,16 @@ class Writing(Portal):
         rows = {n["id"]: n for n in self.get("notes")["notes"]}
         return rows[data["note"]], rows[note["id"]]
 
+    def test_every_wrong_type_of_a_message_is_400(self):
+        good = {"kind": "spec", "id": "1", "subject": "question", "text": "t"}
+        for name in ("kind", "id", "subject", "text", "reply"):
+            for wrong in (True, 1.5, [], ["spec"], {}, {"a": 1}, *([] if name == "id" else [7])):
+                with self.subTest(field=name, value=wrong):
+                    status, data = self.post("message", {**good, name: wrong})
+                    self.assertEqual((400, "sp-portal-bad-type"), (status, data["code"]), data)
+        status, data = self.post("message", {**good, "tags": {"a": 1}})       # no write reads `tags`
+        self.assertEqual(200, status, data)
+
     def test_a_person_answering_in_the_portal_closes_the_question(self):
         reply, question = self.answer(self.question())
         self.assertFalse(reply["agent"])

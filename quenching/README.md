@@ -609,7 +609,8 @@ override it with `shared.mcp.command` when a machine needs another
 checkout the client cut — it links the declared `sharedPaths` and the declared
 `shared.regenerablePaths` directories from the primary checkout, runs the declared
 `worktreeSetup` once, and tells the agent it is already isolated. The agent adopts that worktree
-and never cuts a second one.
+when `cq git state` reports it as its own (a new branch of no spec is) and never cuts a second one
+for it; on the base, a detached HEAD or another spec's branch it takes a slot.
 
 **Each harness gets what an orchestrated run needs.** Claude Code (and Copilot through the same
 file) gets `quenching` in `enabledMcpjsonServers`, so the registered server starts in a trusted

@@ -4,7 +4,7 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-12-22
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749, 2751 and 2826; protocol, catalog, resources and installed-launcher tests
@@ -46,6 +46,30 @@ CLI and the module of every verb `COVERS` names: each failure goes to stderr and
 repair, in the `initialize` `instructions`, which stay exactly the default text when nothing
 failed. An exception that still escapes to the stdio loop answers `-32603` as
 `internal error: <Class>: <message>`, on one line and never with a traceback.
+
+## A server older than the code on disk
+
+A running server keeps the modules it loaded, so an install made after it started would leave it
+writing by the old rules. `mcp/stale.py` holds the whole answer, for both mounts.
+
+- **One snapshot.** At start the server takes a `stat` of `cq` and of every `.py` of its package,
+  hashes them, and imports the whole package, so no later import reads a changed tree.
+- **The check.** Each `tools/call` repeats the `stat` (about 1 ms over 306 files) and compares
+  content only where it differs: a file rewritten with the same bytes is not stale. A hand-edited
+  module is.
+- **Stale.** The call goes to a fresh server started with the same command line, directory and
+  environment: `initialize`, that one `tools/call`, exit. Its answer comes back with `serverStale`
+  in the payload, asking to reopen the session, which alone shows new tools and arguments in
+  `tools/list`. Its `elicitation/create` is relayed to the client. A call costs one server start
+  more (about 0.3 s).
+- **No child, no write.** While `assets/bin/.deploying` exists (`cq deploy --write` creates it
+  before the first file and removes it after the manifest), when the new server does not start, or
+  when the server is already a child (`QUENCHING_MCP_CHILD`), a write is refused with
+  `mcp-server-stale` and the CLI form in `cli`; a `_read` or `help` is answered by the code in
+  memory, with `serverStale`. A child that ends after receiving the call says the write may have
+  happened.
+- `cq deploy --write` over an earlier install that changes the payload's code warns to reopen the
+  sessions.
 
 ## Closed catalog, parser-derived arguments
 

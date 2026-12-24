@@ -181,6 +181,13 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
     return text
 
 
+def text_fields(body: Mapping[str, Any], *names: str) -> None:
+    """Refuse a field that came with another type than text; an absent or null one passes."""
+    for name in names:
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise Refused(400, "sp-portal-bad-type", f"`{name}` é texto")
+
+
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "spec"
 
@@ -1081,6 +1088,10 @@ class Tarefas(Panel):
     def _write_over_read(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         """A verb that compares what a screen showed with what is stored: fetch first, so another clone's change
         is seen, and send again when another process wrote the document between its read and its write."""
+        self._fetch(ctx)
+        return self._retried(ctx, argv)
+
+    def _fetch(self, ctx: PortalContext) -> None:
         try:
             self.loan().fetch(ctx.root)
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
@@ -1088,6 +1099,8 @@ class Tarefas(Panel):
                 raise
             raise Refused(409, str(payload.get("code")), "o remoto do store não respondeu, e sem ele não dá para "
                           "conferir o que mudou: nada foi gravado") from None
+
+    def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
             code, payload = self.loan().verb(ctx.root, argv)
             if payload.get("code") != "sp-git-stale-write":
@@ -1134,10 +1147,16 @@ class Tarefas(Panel):
         return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Create a spec holding only its title and problem; the problem keeps its indentation (an
-        indented first line is a code block), only the blank lines around it go. A `subject` must be
-        one the store declares; without one the verb takes the declared default, or refuses."""
+        """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
+        argv, stdin = self._new_spec(ctx, body)
+        return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+
+    def _new_spec(self, ctx: PortalContext, body: Mapping[str, Any]) -> tuple[list[str], str]:
+        """The `new` call of a capture. The problem keeps its indentation (an indented first line is a code block),
+        only the blank lines around it go. A `subject` must be one the store declares; without one the verb takes the
+        declared default, or refuses."""
+        text_fields(body, "title", "problem", "subject", "level")
         title = " ".join(_text(body, "title", MAX_TITLE).split())
         _text(body, "problem", MAX_TEXT)
         problem = str(body["problem"]).strip("\r\n").rstrip()
@@ -1157,44 +1176,54 @@ class Tarefas(Panel):
             flags.append(f"--subject={subject}")
         if body.get("level") == "epic":
             flags.append("--level=epic")
-        created = self._verb(ctx, "new", _slug(title), *flags)
-        spec_id = str(created["id"])
-        try:
-            self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
-        except Refused as error:
-            raise unfinished(error, f"a #{spec_id}, sem o problema") from None
-        return {"spec": spec_id}
+        return ["new", _slug(title), *flags], f"## Problem\n\n{problem}\n"
 
     def child_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A new story, or a new feature, listed by `parent`. A feature is a spec that lists members, so it is born
-        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created."""
+        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created,
+        and both specs of a feature pass the checks of `new` before the first one is."""
         self._writable(ctx)
-        parent = spec_ref(body.get("parent"), "parent")
-        feature = body.get("kind") == "feature"
-        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         guard = getattr(self.loan(), "guard", None)
         if guard is not None:
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
                 raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+        text_fields(body, "kind", "title", "story", "problem", "subject")
+        parent = spec_ref(body.get("parent"), "parent")
+        feature = body.get("kind") == "feature"
+        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
-        made = self.capture(ctx, fields)["spec"]
-        written = [f"a #{made}"]
+        calls = [self._new_spec(ctx, fields)]
+        if feature:
+            calls.append(self._new_spec(ctx, {**fields, "title": first}))
+            for argv, stdin in calls:
+                self._verb(ctx, *argv, "--check", stdin=stdin)
+        made, listed, written = [], False, []
         try:
+            for argv, stdin in calls:
+                made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
+                written.append(f"a #{made[-1]}")
             if feature:
-                story = self.capture(ctx, {**fields, "title": first})["spec"]
-                written.append(f"a #{story}")
-                self._verb(ctx, "link", "add", made, story)
-                written.append(f"a #{story} listada na #{made}")
-            self._verb(ctx, "link", "add", parent, made)
+                self._verb(ctx, "link", "add", made[0], made[1])
+                listed = True
+                written.append(f"a #{made[1]} listada na #{made[0]}")
+            self._verb(ctx, "link", "add", parent, made[0])
         except Refused as error:
-            raise unfinished(error, f"{', '.join(written)}; a #{made} não foi ligada à #{parent}") from None
-        return {"spec": made}
+            if not made:
+                raise
+            left = f"a #{made[0]} não foi ligada à #{parent}"
+            if feature and len(made) == 2 and not listed:
+                left = f"a #{made[1]} não foi listada na #{made[0]}, e {left}"
+            failed = unfinished(error, f"{', '.join(written)}; {left}")
+            failed.extra = {**failed.extra, "created": made}
+            raise failed from None
+        return {"spec": made[0]}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Append one discovery line to `spec`."""
         self._writable(ctx)
+        text_fields(body, "text")
         spec_id = spec_ref(body.get("spec"), "spec")
         text = " ".join(_text(body, "text", MAX_TEXT).split())
         self._verb(ctx, "discover", spec_id, "--", text)
@@ -1220,6 +1249,11 @@ class Tarefas(Panel):
             raise Refused(409, "sp-approve-changed", f"a #{spec_id} mudou depois que a tela a leu "
                           f"({', '.join(changed)}), e nada foi aprovado. Leia o texto atual e aprove de novo.",
                           {"changed": payload["changed"]})
+        if payload.get("code") == "sp-record-write-once":
+            held = payload.get("current") if isinstance(payload.get("current"), dict) else {}
+            who = {"human": "uma pessoa", "orchestrator-forced": "o orquestrador"}.get(held.get("by"), held.get("by"))
+            said = (f" por {who}" if who else "") + (f" em {held['date']}" if held.get("date") else "")
+            raise Refused(409, "sp-record-write-once", f"a #{spec_id} já está aprovada{said}; nada foi gravado")
         if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
                           "a spec não está pronta; faltam: " + (", ".join(payload.get("missing") or ()) or "?"))

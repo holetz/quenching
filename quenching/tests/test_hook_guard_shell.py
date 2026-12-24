@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -856,6 +857,14 @@ class WorktreePool(Repository):
                         "git clean -f -- -ff"):
             with self.subTest(command=command):
                 self.assertSilent(command)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder that cannot be listed")
+    def test_a_doubly_forced_clean_is_denied_when_the_slots_cannot_be_listed(self):
+        nested = self.root / ".worktrees"
+        nested.mkdir()
+        nested.chmod(0)
+        self.addCleanup(nested.chmod, 0o755)
+        self.assertDenied("git clean -ffdx", ".worktrees/")
 
     def test_detach_is_denied_even_in_a_slot(self):
         for command in (f"git worktree add --detach {self.slot()}",

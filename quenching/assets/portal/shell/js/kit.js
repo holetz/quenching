@@ -54,7 +54,10 @@ export class ApiError extends Error {
 export const REFUSALS = {
   "sp-email-in-text": "O texto tem um e-mail. O store pode ser público: escreva sem e-mail.",
   "sp-directory-email": "O cadastro de pessoas não aceita e-mail aqui.",
-  "sp-leak": "O texto parece ter um segredo ou um dado pessoal, e nada foi gravado.",
+  "sp-leak": "O texto parece ter um segredo, um dado pessoal ou um caractere invisível, e nada foi gravado.",
+  "sp-write-unclosed-fence": "O texto abre um bloco de código e não fecha: feche o bloco.",
+  "sp-write-mojibake": "O texto tem `?` no meio de palavras, sinal de acento perdido ao colar: confira.",
+  "sp-bad-title": "O título tem um caractere de controle: digite-o de novo.",
   "sp-store-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi gravado.",
   "sp-sync-secret": "O texto parece ter um segredo (senha, chave ou token), e nada foi enviado.",
   "sp-identity-not-allowed": "O e-mail do seu git não está entre os permitidos para este store.",
@@ -72,6 +75,7 @@ export const REFUSALS = {
   "sp-git-read-only": "O store é só leitura aqui.",
   "sp-git-stale-write": "O store mudou depois da leitura: recarregue e tente de novo.",
   "sp-git-cas-exhausted": "O store mudou várias vezes durante a escrita: tente de novo.",
+  "sp-git-pending-unclosed": "O remoto recebeu o envio, mas o git não fechou o registro local das escritas pendentes. Rode `cq specs push` no terminal: ele diz o motivo; um `.lock` antigo se apaga quando nenhum git está rodando.",
   "sp-git-fetch-failed": "O remoto não respondeu.",
   "sp-git-push-failed": "O remoto recusou o envio ou não respondeu; veja o motivo com `cq specs push` no terminal.",
   "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
@@ -121,7 +125,8 @@ async function request(path, method, body, quiet) {
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
-      : refusalText(data && data.code, data && (data.message || data.error)) || `O servidor respondeu ${reply.status}.`;
+      : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
+        || `O servidor respondeu ${reply.status}.`;
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
   const etag = reply.headers.get("etag");

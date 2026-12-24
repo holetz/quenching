@@ -226,6 +226,8 @@ def _add_new(sub) -> None:
                     help="adopt issue / work item N as this spec's card: its text becomes "
                          "`## Problem` when none is supplied, N becomes the spec's ID and the "
                          "item is rewritten to the thin card (the branch store only)")
+    sp.add_argument("--check", action="store_true",
+                    help="run the checks of the capture and write nothing")
 
 
 def _add_contract(sp) -> None:
@@ -380,6 +382,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        if field == "team":
+            sp.add_argument("--expect", metavar="TEAM",
+                            help="write only if the effective team is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")

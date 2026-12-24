@@ -164,6 +164,27 @@ class Sending(SendCase):
         self.settle(["kept here"])
         self.assertNotIn("unsent", self.shell())
 
+    def test_a_ref_the_push_could_not_close_says_why_until_it_is_cleared(self):
+        lock = os.path.join(self.a, ".git", *GitBackend(self.a).pending_ref.split("/")) + ".lock"
+        close = GitBackend._close
+
+        def lock_then_close(backend, *args):
+            open(lock, "w").close()
+            return close(backend, *args)
+
+        with mock.patch.object(GitBackend, "_close", lock_then_close):
+            self.say("sent, not closed")
+            self.settle()
+        self.assertEqual(["sent, not closed"], self.remote_texts())
+        unsent = self.shell()["unsent"]
+        self.assertEqual((False, "sp-git-pending-unclosed"), (unsent["sending"], unsent["code"]))
+        self.assertIn("quenching.lock", unsent["message"])
+        os.remove(lock)
+        status, data = self.call("POST", "/api/send", {})
+        self.assertEqual(200, status, data)
+        self.settle(["sent, not closed"])
+        self.assertNotIn("unsent", self.shell())
+
     def test_a_concurrent_push_of_another_clone_does_not_conflict(self):
         other = self.repo("b", PEOPLE)
         with mock.patch.object(store_loan, "SEND_DELAY", 3):

@@ -25,6 +25,7 @@ from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import _STORES
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
@@ -103,6 +104,122 @@ class StoreCase(unittest.TestCase):
 
     def cards(self, data):
         return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class CaptureRefusals(okr_tests.VerbFixture):
+    """A capture the write would refuse creates nothing: the corrected text then gives one spec."""
+
+    def setUp(self):
+        super().setUp()
+        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
+        person.start()
+        self.addCleanup(person.stop)
+        self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+
+    def count(self):
+        _STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        store_loan._ANSWERS.clear()
+        return self.cli("list")[1]["count"]
+
+    def refused(self, write, body):
+        with self.assertRaises(pm.Refused) as caught:
+            write(self.ctx, body)
+        return caught.exception
+
+    def test_every_refusal_of_the_write_leaves_nothing_and_the_correction_one_spec(self):
+        token = "ghp" + "_" + "A1b2" * 9
+        good = {"title": "Ideia", "problem": "Falta algo."}
+        cases = {"sp-write-unclosed-fence": {"problem": "Antes.\n```\nsem fim"},
+                 "sp-leak": {"problem": "colado\u200baqui"},
+                 "sp-leak ": {"problem": f"o token {token}"},
+                 "sp-leak  ": {"title": f"Token {token}"},
+                 "sp-write-omitted-notice": {"problem": "P.\n(omitted: 300 chars, see `rest`)"},
+                 "sp-write-nested-heading": {"problem": "## Outra"},
+                 "sp-write-mojibake": {"problem": "a descri??o n?o veio"},
+                 "sp-bad-title": {"title": "a\x07b"}}
+        for code, wrong in cases.items():
+            with self.subTest(code=code, field=list(wrong)):
+                before = self.count()
+                error = self.refused(self.panel.capture, {**good, **wrong})
+                self.assertEqual((422, code.strip()), (error.status, error.code))
+                self.assertEqual(before, self.count())
+                done = self.panel.capture(self.ctx, good)
+                self.assertEqual(before + 1, self.count())
+                self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")[1]["sections"][0]["body"])
+
+    def test_every_wrong_type_of_a_text_field_is_400_and_creates_nothing(self):
+        good = {"parent": "1", "kind": "story", "title": "T", "story": "S", "problem": "p", "subject": "", "text": "t"}
+        writes = {self.panel.capture: ("title", "problem", "subject", "level"),
+                  self.panel.child_new: ("kind", "title", "story", "problem", "subject"),
+                  self.panel.note: ("text",)}
+        before = self.count()
+        for write, names in writes.items():
+            for name in names:
+                for wrong in (True, 7, 1.5, [], ["a"], {"a": 1}):
+                    with self.subTest(write=write.__name__, field=name, value=wrong):
+                        error = self.refused(write, {**good, name: wrong})
+                        self.assertEqual((400, "sp-portal-bad-type"), (error.status, error.code))
+        self.assertEqual(before, self.count())
+        self.panel.capture(self.ctx, {**good, "tags": [1]})                 # no write reads `tags`
+        self.assertEqual(before + 1, self.count())
+
+    def test_an_indented_first_line_and_a_fenced_heading_are_kept(self):
+        for problem in ("    code()\n\ndepois", "```\n## Problem\n```"):
+            done = self.panel.capture(self.ctx, {"title": "T", "problem": f"\n{problem}\n\n"})
+            body = self.cli("section", done["spec"], "Problem")[1]["sections"][0]["body"]
+            self.assertEqual(problem, body.strip("\n"))
+
+    def test_a_new_feature_checks_both_specs_before_the_first(self):
+        parent = self.panel.capture(self.ctx, {"title": "Pai", "problem": "p"})["spec"]
+        good = {"parent": parent, "kind": "feature", "title": "Recurso", "story": "Primeira", "problem": "p"}
+        before = self.count()
+        for wrong in ({"story": "a\x07b"}, {"title": "a\x07b"}, {"problem": "```"}):
+            with self.subTest(wrong=wrong):
+                self.assertNotIn("created", self.refused(self.panel.child_new, {**good, **wrong}).extra)
+                self.assertEqual(before, self.count())
+        self.panel.child_new(self.ctx, good)
+        self.assertEqual(before + 2, self.count())
+
+    def test_what_only_the_store_refuses_after_a_write_names_what_was_created(self):
+        parent = self.panel.capture(self.ctx, {"title": "Pai", "problem": "p"})["spec"]
+        body = {"parent": parent, "kind": "feature", "title": "Recurso", "story": "Primeira", "problem": "p"}
+        real, calls = GitBackend.create_spec, []
+
+        def second_fails(backend, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise BackendRefusal({"code": "sp-git-cas-exhausted", "exit": 2, "message": "corrida"})
+            return real(backend, *args, **kwargs)
+
+        before = self.count()
+        with mock.patch.object(GitBackend, "create_spec", second_fails):
+            error = self.refused(self.panel.child_new, body)
+        self.assertEqual(before + 1, self.count())
+        self.assertEqual(1, len(error.extra["created"]))
+        self.assertIn(f"já gravado: a #{error.extra['created'][0]}", error.message)
+
+    def test_a_single_capture_the_store_refuses_leaves_nothing(self):
+        before = self.count()
+        refusal = BackendRefusal({"code": "sp-git-push-failed", "exit": 2, "message": "remoto"})
+        with mock.patch.object(GitBackend, "create_spec", side_effect=refusal):
+            self.refused(self.panel.capture, {"title": "T", "problem": "p"})
+        self.assertEqual(before, self.count())
+
+    def test_two_captures_at_once_give_two_specs(self):
+        before, done = self.count(), []
+        portal_lock = threading.RLock()                 # the server holds its lock around each write
+
+        def capture(title):
+            with portal_lock:
+                done.append(self.panel.capture(self.ctx, {"title": title, "problem": "p"})["spec"])
+
+        threads = [threading.Thread(target=capture, args=(t,)) for t in ("Um", "Dois")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual((2, before + 2), (len(set(done)), self.count()))
 
 
 class SpecOkrs(okr_tests.VerbFixture):
@@ -920,6 +1037,11 @@ class Writes(StoreCase):
         self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
         self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
+        with mock.patch.object(tarefas, "today", return_value="2999-01-01"), self.assertRaises(pm.Refused) as caught:
+            self.panel.approve(self.ctx, self.approval(self.beta))
+        day = self.cli("status", self.beta)["records"]["approved"]["date"]
+        self.assertEqual((409, f"a #{self.beta} já está aprovada por uma pessoa em {day}; nada foi gravado"),
+                         (caught.exception.status, caught.exception.message))
 
     def test_read_only_refuses_every_write(self):
         ctx = pm.PortalContext(self.root, "p", read_only=True)

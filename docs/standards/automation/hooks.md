@@ -502,7 +502,7 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. **The secret rule**: `cp`, `ln`, `rsync`,
+destination the text does not fix (`$`, a backtick) passes. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. For the clean and pool rules the primary is recognised by the path as written or with its links followed, a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
 copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
@@ -766,8 +766,9 @@ bodies read), never by a copy of the values.
 - **The shell hook** (`shell.hook("create.before")`) caps `timeout`. It sets no `GIT_CONFIG_*`: the
   shipped githooks run the open repository's launcher, so only a `core.hooksPath` the clone itself
   declared activates them.
-- **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
-  linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
+- **Session surfaces**: no session permission rule is written — one is read after the agent's and the
+  last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
+  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's

@@ -34,13 +34,12 @@ def grants(rel):
 
 
 class TheRunnerAdopts(unittest.TestCase):
-    def test_the_runner_checks_for_a_linked_worktree_before_cutting(self):
-        # Structure: the commands that tell a linked worktree apart, then the adopt verb.
+    def test_the_runner_asks_whose_checkout_it_is_before_adopting(self):
+        # Structure: the read that says whose checkout this is, then the adopt verb.
         body = text("quenching/agents/spec-runner.md")
-        for command in ("git rev-parse --git-dir", "git rev-parse --git-common-dir",
-                        "cq git worktree adopt --json"):
+        for command in ('git_read(verb="state", spec=<id>)', "cq git worktree adopt --json"):
             self.assertIn(command, body)
-        self.assertLess(body.index("git rev-parse --git-common-dir"),
+        self.assertLess(body.index('git_read(verb="state", spec=<id>)'),
                         body.index("cq git worktree adopt --json"))
 
     def test_a_slot_refusal_is_a_code_the_adopt_verb_emits(self):

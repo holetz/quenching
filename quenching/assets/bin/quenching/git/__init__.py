@@ -240,6 +240,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
                                        "entries and remotes — read with a fixed argv")
+    sp.add_argument("--spec", metavar="ID", help="answer `isolation` for this spec").spec_id = True
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("history", help="read-only: a range's log, one commit's show, or a diff — "

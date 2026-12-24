@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-24
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -188,7 +188,11 @@ verb that writes, on the document it writes, never on an earlier read.
 - **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
   out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
 - **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
-- Approval and effort fetch the store first, so another clone's change is seen; a remote that does not answer
+- **Epic team.** `epic-team` takes `shown`, the team the table showed for each chosen epic (empty: none):
+  `409 sp-team-changed` or `sp-team-shown-missing`. Every choice is compared before the first write, and each write
+  runs `team <id> <team> --expect=<shown>`. A second approval of an approved spec is `409 sp-record-write-once`,
+  saying who approved it and when.
+- Approval, effort and epic team fetch the store first, so another clone's change is seen; a remote that does not answer
   refuses the write. A write that lost to another process in between is judged again, up to three times.
 - The command line without `--expect` compares nothing: there is no screen whose read it could answer for.
 
@@ -221,7 +225,9 @@ only (`sp-serve-host`); the token in the `qtoken` cookie or the `X-Quenching-Tok
 URL (`sp-portal-token`); the printed URL holds a one-use nonce that `GET /?nonce=` trades for the
 cookie; `Host` must name the bound address (`sp-portal-bad-host`); `Origin`, when sent, must be this
 server and every POST sends it (`sp-portal-bad-origin`); writes need `application/json` (415),
-at most `MAX_BODY` bytes (413), a JSON object (400), and are refused `403 sp-read-only` under
+at most `MAX_BODY` bytes (413, and the connection closes: what was not read would be taken for the next request),
+a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a text field of another type being
+`400 sp-portal-bad-type`, and are refused `403 sp-read-only` under
 `--read-only` or a read-only store before the body is read. Every page, asset and screen carries
 `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';
 img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
@@ -267,7 +273,8 @@ level, so a move below unlevelled specs levels them. A move the class of service
 the milestone order or the WSJF would undo is `422 sp-portal-rank-group`, naming which, and writes
 nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
-undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
+undeclared one being 422, the problem on its stdin and keeping its indentation: one write, so a refused text
+creates nothing), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
 `403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
@@ -352,8 +359,10 @@ screen sends `was`, the date it showed), `milestone-link` (`milestone <spec> --a
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
 `child-new` (Tarefas: a story, or a feature with its first story, listed by the parent; `capture`, and the `plan` role
 is checked before anything is created, because it links). A feature is a spec that lists members, so none is created
-empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
-would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
+empty. A write of several verbs is not atomic: what can be checked is checked before the first one (both specs of a
+feature pass `new --check`, the checks of `new` that writes nothing; a chosen spec that is no open epic), and a later
+failure says what was already recorded. Where specs were created, the answer lists them in `created` and the form
+keeps the typed text but does not send it again.
 
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does

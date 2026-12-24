@@ -15,7 +15,7 @@ from pathlib import Path
 from quenching.common import access
 from quenching.common.git import real_git_path
 from quenching.common.links import _linked_part
-from quenching.common.deploy import MANIFEST, dumps_hash_manifest, read_manifest
+from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
@@ -1028,10 +1028,18 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
     owned = set(_owned_hashes(target, previous))
+    # From the first file touched to the manifest, a running MCP server starts no new code; a
+    # write that dies half way leaves the marker for the next one to remove.
+    server_bin = f"{deploy_tree.PAYLOAD}/assets/bin"
+    marker = target / server_bin / DEPLOYING
+    if f"{server_bin}/cq" in tree and _contained(target, marker) and not marker.is_symlink():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
     for rel in sorted(owned - set(tree)):
         _unlink_owned(target, rel)
     for rel in _strays(target, built, owned):
-        _unlink_owned(target, rel)
+        if rel != f"{server_bin}/{DEPLOYING}":
+            _unlink_owned(target, rel)
     _sweep_bytecode_only(target)
     for rel, (data, mode) in sorted(tree.items()):
         if not _safe_relative(rel):
@@ -1077,6 +1085,19 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         record.write_text(json.dumps({rel: hashlib.sha256(data).hexdigest()
                                       for rel, (data, _mode_) in sorted(tree.items())}),
                           encoding="utf-8", newline="\n")
+    if _contained(target, marker):
+        marker.unlink(missing_ok=True)
+
+
+def _reopen_warning(changes: list[dict]) -> str | None:
+    """What to tell whoever wrote over the code a running MCP server may have loaded."""
+    server_bin = f"{deploy_tree.PAYLOAD}/assets/bin/"
+    if any(c["path"].startswith(server_bin) and (c["path"].endswith((".py", "/cq")))
+           for c in changes):
+        return ("the quenching code changed: reopen the agent sessions open on this repository (a "
+                "running MCP server answers through the new code, but lists the old tools and "
+                "arguments)")
+    return None
 
 
 def _precompile(target: Path, python: list[str]) -> str | None:
@@ -1376,6 +1397,9 @@ def main(argv: list[str], before_write=None) -> int:
     if args.write:
         write(target, built, result, args.prune_legacy)
         written = True
+        reopen = _reopen_warning(result["changes"]) if previous else None
+        if reopen:
+            result["warnings"] = [*result["warnings"], reopen]
         result["suggestions"] = [*result.get("suggestions", []),
                                  "per-user setup the deploy cannot do (not run by the deploy): "
                                  "`.quenching/bootstrap/bootstrap.sh --check` "

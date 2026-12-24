@@ -232,6 +232,11 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   Known limit: if a second sync from the same clone, or a fetch followed by a write, rebases a late
   write onto the pushed commit before the first sync's close runs, a late write back to the base
   text reads as remote drift and is lost. It takes three overlapping processes within milliseconds.
+- **A pending ref that does not close.** The push stands: it answers `unclosed`
+  (`sp-git-pending-unclosed`, with the ref and git's reason) and says it on stderr. After five
+  losses the close goes on only while the ref keeps changing, within the push's deadline, and a
+  push that needed that sends again what was written meanwhile. A `.lock` is named for a person to
+  delete, never removed. The next push of writes the remote already holds only clears the ref.
 - **Visibility.** `cq specs status` reports how many specs hold unsent local writes, and since
   when, and names the standalone artifacts among them, which belong to no spec. Other clones and
   the board see a change only at the next sync point. `/handoff` is one: it pushes as its last act,
@@ -314,11 +319,25 @@ and discuss under. The spec on the branch stays the source of truth.
   the destination's own `create_spec` in dependency order over numeric `dependsOn`, so each
   predecessor link is born with its item, then rewrites a composite's `— spec: #<id>` lines with a
   second write. The destination must list no spec before a write (a tracker create is not
-  idempotent) and nothing is created when a spec is unreadable, a reference does not resolve
+  idempotent). Three preconditions refuse the dry run and the write alike, before anything is
+  created: the printed `{"backend": ...}` would have no effect here, because the provider of
+  `origin` wins over the declared backend (`sp-migrate-config-no-effect`); the remote does not
+  answer the fetch every move makes before reading (`sp-git-fetch-failed`); or an unsent write
+  conflicts with the branch (`sp-git-stale-write`, with its `--drop` remedy). Unsent writes with no
+  conflict move and are named in `unsent`. After the creations the remote is read again: a
+  document, element, artifact or configuration that changed meanwhile is named in
+  `changedDuringRun`, and a read that fails in `recheck`; neither is an equal result.
+  Nothing is created either when a spec is unreadable, a reference does not resolve
   (missing id, self, cycle, missing member) or a document passes `AZ_DESCRIPTION_MAX`; the
   dry run reports the same conditions. Azure assigns new ids, so the printed id map is the only
-  record of the old ones, and prose or other keys naming an old id are not scanned. A failure
-  halfway leaves the created items listed in the report; no delete primitive exists. Every spec
+  record of the old ones, and prose or other keys naming an old id are not scanned. Each
+  `old -> new` pair goes to stderr as it is created. A failure, SIGINT or SIGTERM leaves a report
+  that lists every item created (`idMap`, counted in `created`), names the one that may also exist
+  (`uncertain`), and prints no backend change; so does any other unproved result. A create that
+  ended in a timeout, a 5xx, a broken connection or an unreadable answer may have happened:
+  `uncertain` carries the source spec, its title, the command that looks for it and, as
+  candidates only, the items with that exact title created since the run began. A request the
+  tracker turned down is not uncertain. No delete primitive exists and a run is not resumed. Every spec
   is then read back and compared modulo the native-field keys, and the `.agents/quenching.json`
   change is printed, never applied. The git store is left untouched.
   A tracker holds less than the store. The report counts, by kind in `loss`, what would stay
