@@ -170,6 +170,33 @@ class DesignFront(unittest.TestCase):
             (self.root / relative).write_text(content, encoding="utf-8")
         self.assertEqual(set(older), set(write_build(compute_build(self.root))))
 
+    def test_import_of_an_untouched_project_changes_and_writes_nothing(self):
+        path = self.root / ".design" / "tokens.json"
+        before = path.read_bytes()
+        self.assertEqual([], import_design(self.root, write=True)["changed"])
+        self.assertEqual(before, path.read_bytes())
+        for name, token in read_json(path)["colors"].items():
+            if name != "$type":
+                value = token["$value"]
+                self.assertEqual(value["hex"], "#" + "".join(
+                    f"{round(part * 255):02X}" for part in value["components"]), name)
+
+    def test_import_keeps_the_components_design_md_does_not_cite(self):
+        path = self.root / ".design" / "tokens.json"
+        components = lambda: read_json(path)["$extensions"]["org.quenching"]["designMd"]["components"]
+        before = components()
+        design = self.root / "DESIGN.md"
+        design.write_text('---\ncomponents:\n  chip:\n    height: "2px"\n---\n', encoding="utf-8")
+        imported = import_design(self.root)
+        self.assertEqual({**before, "chip": {"height": "2px"}}, components())
+        self.assertEqual({f"components.{name}" for name in before if name != "chip"},
+                         set(imported["retained"]))
+        for empty in ("components:\n", "components: {}\n"):
+            design.write_text(f"---\n{empty}---\n", encoding="utf-8")
+            imported = import_design(self.root)
+            self.assertEqual([], imported["changed"])
+            self.assertEqual(len(before), len(imported["retained"]))
+
     def test_import_folds_portable_changes_back_then_build_restores_identity(self):
         design = self.root / "DESIGN.md"
         text = design.read_text(encoding="utf-8")

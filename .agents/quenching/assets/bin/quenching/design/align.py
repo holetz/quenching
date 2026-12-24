@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from quenching.design.build import PRODUCT_SECTIONS, compute_build, write_build
+from quenching.design.build import (GENERATED_PATHS, PRODUCT_SECTIONS, compute_build,
+                                    unmarked_outputs, write_build)
 from quenching.design.markdown import split_h2
 from quenching.design.model import DesignError
 
@@ -52,6 +53,13 @@ def align_plan(root: Path, product: dict[str, Any] | None = None, *,
         blockers.append(
             "an external PRODUCT.md must be reviewed into OKF before it can be replaced"
         )
+    # DESIGN.md and PRODUCT.md have their own blockers above; the rest is checked here so the
+    # build cannot refuse after the pack is already installed.
+    replaced = _replaced(design_winner, bool(product_reviewed or product))
+    covered = {"DESIGN.md", "PRODUCT.md"} | ({".impeccable/design.json"} if external_design else set())
+    blockers.extend(
+        f"refusing to overwrite {refusal}" for refusal in unmarked_outputs(
+            root, [path for path in GENERATED_PATHS if path not in replaced | covered]))
     return {
         "root": str(root),
         "missing": sorted(missing),
@@ -103,7 +111,8 @@ def align_write(root: Path, product: dict[str, Any] | None = None, *,
         from quenching.design.importer import import_design
 
         imported = import_design(root, write=True)["changed"]
-    generated = write_build(compute_build(root))
+    generated = write_build(compute_build(root),
+                            _replaced(design_winner, before["productReviewed"]))
     return {
         "ok": True,
         "root": str(root),
@@ -114,6 +123,12 @@ def align_write(root: Path, product: dict[str, Any] | None = None, *,
         "productReviewed": before["productReviewed"],
         "preserved": before["preserved"],
     }
+
+
+def _replaced(design_winner: str | None, product_reviewed: bool) -> frozenset[str]:
+    """The unmarked files the person's flags give up to the build."""
+    design = {"DESIGN.md", ".impeccable/design.json"} if design_winner else set()
+    return frozenset(design | ({"PRODUCT.md"} if product_reviewed else set()))
 
 
 def read_product(path: Path | None) -> dict[str, Any] | None:
