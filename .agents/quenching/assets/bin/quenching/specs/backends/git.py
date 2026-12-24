@@ -741,6 +741,20 @@ class GitBackend(SpecBackend):
         self._fetch(resolve=False, timeout=FRESH_FETCH_S)
         self._tip_memo = None          # the next read sees what was fetched
 
+    def fetched_view(self) -> dict:
+        """One fetch whatever the caches say, then what a read sees with it: `{"view": path ->
+        blob, "conflicts": [...]}`. A remote that does not answer refuses; a repository whose
+        branch was never pushed answers with its unsent writes."""
+        self._fetch(resolve=False)
+        self._tip_memo = None
+        tip, pending = self._local_tip(), self._pending()
+        if self.tip_unread:
+            raise _refusal("sp-git-failed", self.tip_unread)
+        if pending is None:
+            return {"view": dict(self._snapshot(tip).blobs), "conflicts": []}
+        replay = self._replay(pending, tip)
+        return {"view": replay["view"], "conflicts": replay["conflicts"]}
+
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
         `read_notice`."""
@@ -2701,6 +2715,32 @@ class _Tree:
         that never asked for it."""
         self._backend._texts([blob for path, blob in self.blobs.items()
                               if _spec_id(path) is not None])
+
+
+def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
+    """What `after` holds differently from `before`, both `path -> blob` of a view:
+    `{"specs": [{"id", "change"}], "files": [path]}`; `conflicted` are spec ids changed on the
+    remote that the view hides behind the unsent local text. The id counter and the activity
+    feed are left out."""
+    old, new = GitBackend._index(before), GitBackend._index(after)
+    specs = []
+    for spec_id in sorted(set(old) | set(new)):
+        if spec_id not in old:
+            change = "added"
+        elif spec_id not in new:
+            change = "removed"
+        elif old[spec_id][0] != new[spec_id][0]:
+            change = "archived" if new[spec_id][0] == "archive" else "reopened"
+        elif before[old[spec_id][1]] != after[new[spec_id][1]] or spec_id in conflicted:
+            change = "edited"
+        else:
+            continue
+        specs.append({"id": spec_id, "change": change})
+    documents = {path for index in (old, new) for _, path in index.values()}
+    files = sorted(path for path in set(before) | set(after)
+                   if before.get(path) != after.get(path) and path not in documents
+                   and path != COUNTER_PATH and not activity.is_event_path(path))
+    return {"specs": specs, "files": files}
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}

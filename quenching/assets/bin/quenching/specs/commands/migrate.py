@@ -19,7 +19,8 @@ import os
 import re
 from typing import NamedTuple
 
-from quenching.common.config import (config_path, find_repo_root, personal_layers,
+from quenching.common.config import (config_path, declared_provider, detect_provider,
+                                     find_repo_root, origin_remote, personal_layers,
                                      repository_document)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.remote import without_credentials
@@ -28,7 +29,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.backends.git import open_git_backend
+from quenching.specs.backends.git import conflict_refusal, open_git_backend, store_delta
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_FILE, load_config
@@ -714,6 +715,82 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
     return report
 
 
+def takes_effect(root: str, backend: str) -> str | None:
+    """Why `{"backend": backend}` in the configuration file would not select it in this
+    repository, or None. The provider of `origin` wins over the declared backend, which only
+    speaks for an SSH alias of its own shape."""
+    chosen, host = detect_provider(root)
+    if chosen is None and host is not None:
+        chosen = declared_provider(origin_remote(root), backend)
+    if chosen == backend:
+        return None
+    if chosen:
+        return (f"the `origin` remote selects `{chosen}`, and the remote's provider wins over "
+                "the declared backend")
+    return ("`origin` names no supported provider, so the next command would refuse "
+            "`sp-provider-unknown`")
+
+
+def _read_store(source, profile: TrackerProfile) -> dict | None:
+    """The preconditions of a tracker move, for the dry run and the write alike: the printed
+    configuration would take effect, the remote was read now and no conflict is open. Returns
+    what the run started from, `{"view", "unsent"}`; None for a source with no remote."""
+    fetched_view = getattr(source, "fetched_view", None)
+    if fetched_view is None:
+        return None
+    why = takes_effect(source.repo_root, profile.backend)
+    if why:
+        raise _refuse("sp-migrate-config-no-effect", f'`{{"backend": "{profile.backend}"}}` '
+                      f"would have no effect in this repository: {why} — nothing was written")
+    try:
+        held = fetched_view()
+    except BackendRefusal as exc:
+        exc.err["message"] += " — a migration reads the remote first, so nothing was written"
+        raise
+    if held["conflicts"]:
+        refusal = conflict_refusal(held["conflicts"])
+        refusal.err["message"] += "\nNothing was migrated."
+        raise refusal
+    unsent = source.pending_state()
+    if unsent:
+        unsent = {k: unsent[k] for k in ("specs", "artifacts", "since")}
+    return {"view": held["view"], "unsent": unsent}
+
+
+def _reread_store(source, started: dict, report: dict) -> None:
+    """Read the remote again after the creations: a store that changed meanwhile, or that cannot
+    be read, leaves the equality unproved."""
+    try:
+        now = source.fetched_view()
+    except BackendRefusal as exc:
+        report["ok"] = False
+        report["recheck"] = {"code": exc.err.get("code"), "message": exc.err.get("message")}
+        return
+    delta = store_delta(started["view"], now["view"], tuple(c["id"] for c in now["conflicts"]))
+    if delta["specs"] or delta["files"]:
+        report["ok"] = False
+        report["changedDuringRun"] = delta
+
+
+def _store_lines(report: dict) -> list[str]:
+    lines = []
+    unsent = report.get("unsent")
+    if unsent:
+        what = [f"spec(s) {', '.join(map(str, unsent['specs']))}"] if unsent["specs"] else []
+        what += [f"artifact(s) {', '.join(unsent['artifacts'])}"] if unsent["artifacts"] else []
+        lines.append("  unsent: this clone holds writes never sent to the remote, read as they "
+                     f"stand here: {'; '.join(what) or 'the configuration'}")
+    changed = report.get("changedDuringRun")
+    if changed:
+        said = [f"spec {c['id']} {c['change']}" for c in changed["specs"]] + changed["files"]
+        lines.append("  the store changed during the run, so what was created is not equal to "
+                     "it: " + "; ".join(said))
+    if report.get("recheck"):
+        lines.append("  the store could not be read again, so the equality is not proved: "
+                     + report["recheck"]["message"])
+    return lines
+
+
 def _loss_lines(report: dict, args) -> list[str]:
     if not report.get("loss"):
         return []
@@ -740,15 +817,21 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     source, err = open_git_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    target, err = open_target(root)
-    if err:
-        return out.emit_err(args.json, err)
     try:
+        started = _read_store(source, profile)
+        target, err = open_target(root)
+        if err:
+            return out.emit_err(args.json, err)
         report = migrate_to_tracker(source, target, profile, write=args.write,
                                     declared=repository_specs(root).get("projects"),
                                     accept_loss=getattr(args, "accept_loss", False))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
+    if started:
+        if started["unsent"]:
+            report["unsent"] = started["unsent"]
+        if args.write:
+            _reread_store(source, started, report)
     report["configChange"]["file"] = _config_file(root)
     if args.json:
         out.emit(True, report, "")
@@ -756,6 +839,7 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
     verb = "migrated" if args.write else "dry run — would migrate"
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from the `quenching` branch to {profile.label}"]
+    lines += _store_lines(report)
     lines += _loss_lines(report, args)
     lines += _personal_lines(report)
     lines += [f"  unreadable: {u['id']} ({u['code']})" for u in report["unreadable"]]
