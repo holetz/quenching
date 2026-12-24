@@ -98,8 +98,23 @@ class Tally:
         return sorted(self.rows.values(), key=lambda r: (-r["reread"], r["harness"], r["origin"], r["agent"]))[:limit]
 
 
+def _compact(calls: list, at: int) -> None:
+    """A compaction drops every result still in context: none of them is re-read past `at`."""
+    for call in reversed(calls):
+        if call[3] is not None:
+            break
+        call[3] = at
+
+
+def _placed(calls: list, total: int, steps: int) -> list:
+    """`[origin, chars, at, end]` as (origin, chars, position), where `steps - position` is the re-reads:
+    the requests between the result and its compaction, else the last of `total`."""
+    return [(origin, chars, steps - ((total if end is None else end) - at)) for origin, chars, at, end in calls]
+
+
 def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> tuple:
-    """(calls, steps) of one transcript; a request is a distinct `message.id`.
+    """(calls, steps) of one transcript; a request is a distinct `message.id`, and a compaction ends the
+    re-reading of the results before it.
 
     Under `since`, a request is judged once, by its first record; an older one is no step and an older tool
     result is left out. What was re-read does not depend on it: positions count every request."""
@@ -126,6 +141,9 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> t
                 except ValueError:
                     anomalies.append({"file": path.name, "line": n, "message": "unparsable record"})
                     continue
+                if isinstance(rec, dict) and rec.get("isCompactSummary"):
+                    _compact(calls, len(seen))
+                    continue
                 msg = rec.get("message") if isinstance(rec, dict) else None
                 content = msg.get("content") if isinstance(msg, dict) else None
                 if not isinstance(content, list):
@@ -143,20 +161,24 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None) -> t
                                 and block.get("tool_use_id") in pending:
                             call = pending.pop(block["tool_use_id"])
                             if counted(rec, n, "tool result"):
-                                calls.append((call, _size(block.get("content")), len(seen)))
+                                calls.append([call, _size(block.get("content")), len(seen), None])
     except OSError:
         pass
     steps = sum(seen.values())
-    skipped = len(seen) - steps     # moves each position with `steps`, so `steps - at` stays the whole file's
-    return [(call, chars, at - skipped) for call, chars, at in calls], steps
+    return _placed(calls, len(seen), steps), steps     # re-reads count every request of the file, in window or not
 
 
 def opencode_calls(db: sqlite3.Connection, keep, since_ms: int | None, anomalies: list) -> dict:
     """session id -> (calls, steps) from the v2 `session_message` assistant rows `keep` accepts."""
     out: dict = {}
-    query = "SELECT session_id, data FROM session_message WHERE type = 'assistant' ORDER BY session_id, seq"
-    for sid, raw in db.execute(query):
+    query = ("SELECT session_id, type, data FROM session_message "
+             "WHERE type IN ('assistant', 'compaction') ORDER BY session_id, seq")
+    for sid, kind, raw in db.execute(query):
         if not keep(sid):
+            continue
+        if kind == "compaction":
+            if sid in out:
+                _compact(*out[sid])
             continue
         try:
             data = json.loads(raw)
@@ -171,6 +193,7 @@ def opencode_calls(db: sqlite3.Connection, keep, since_ms: int | None, anomalies
         for block in (data.get("content") if isinstance(data.get("content"), list) else []):
             state = block.get("state") if isinstance(block, dict) else None
             if isinstance(state, dict) and block.get("type") == "tool":
-                calls.append((origin(block.get("name"), state.get("input")), _size(state.get("content")), steps))
+                calls.append([origin(block.get("name"), state.get("input")), _size(state.get("content")), steps,
+                              None])
         out[sid] = (calls, steps)
-    return out
+    return {sid: (_placed(calls, steps, steps), steps) for sid, (calls, steps) in out.items()}

@@ -581,6 +581,38 @@ class InflowTests(Fixture):
                     if times[i] is None and (kind == "result" or first[key] == i))
                 self.assertEqual([a["line"] for a in anomalies], undated, (seed, since))
 
+    def test_a_compaction_ends_the_rereading(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def use(mid, tool_id=None):
+            content = [{"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": tool_id}}] \
+                if tool_id else []
+            return {"type": "assistant", "message": {"id": mid, "content": content}}
+
+        def result(tool_id):
+            return {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tool_id, "content": "z" * 400}]}}
+        summary = {"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}
+        (project / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in [
+            use("m1", "ls"), result("ls"), use("m2"), use("m3", "rg"), summary, result("rg"),
+            use("m4"), use("m5")]) + "\n")
+        data = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])
+        self.assertEqual({r["origin"]: r["reread"] for r in data["inflow"]},
+                         {"shell:ls": 200, "shell:rg": 200}, "the result that arrived after it stays in context")
+
+    def test_an_opencode_compaction_ends_the_rereading(self):
+        self.opencode_db()
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_message SET seq = seq * 10")
+        db.execute("INSERT INTO session_message VALUES ('c', 'root', 'compaction', 5, '{}')")
+        db.commit()
+        db.close()
+        for extra in ((), ("--since", "2026-01-01T00:00:00Z")):
+            data = json.loads(run("--harness", "opencode", "--opencode-db", str(self.db), "--all",
+                                  "--inflow", "--json", *extra)[1])
+            self.assertEqual((data["inflow"][0]["tokens"], data["inflow"][0]["reread"]), (500, 0), extra)
+
     def test_content_never_reaches_the_output(self):
         self.claude()
         self.assertNotIn("xxxx", run("--harness", "claude", "--all", "--inflow")[1])
