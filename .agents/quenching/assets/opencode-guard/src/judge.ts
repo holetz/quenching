@@ -635,8 +635,12 @@ function hidesClean(text: string): boolean {
  * um shell ou de `eval`, cada um lido no diretório para onde vai. O que não se lê é negado quando o nomeia.
  */
 function judgeWrapped(env: Env, input: string[], start: string | null, found: Found, depth = 0): void {
-  const inner = commandWords(input)
+  let inner = commandWords(input)
   if (!inner.length || (depth === 0 && basename(inner[0]) === "git")) return // esse o `judgeGit` leu
+  while (inner.length && !commandWords([program(inner[0])]).length) { // embrulho chamado por caminho (`/usr/bin/env`)
+    inner = commandWords([program(inner[0]), ...inner.slice(1)])
+  }
+  if (!inner.length) return
   const runs = inner[0].startsWith("-") || RUNNERS.includes(program(inner[0]))
   const words = runs ? input : inner
   const last = runs ? words.length : 1 // sem embrulho, só roda o programa do segmento
