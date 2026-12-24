@@ -13,6 +13,168 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 12.0.0
+
+Release maior: agentes e PO passam a trocar notas, o esforço e os objetivos entram no dia a dia, o projeto ganha
+etapas humanas, e o que só uma pessoa decide (enviar, apagar, aprovar) deixa de passar por um agente sem ela.
+
+**Antes de atualizar.** Atualize todos os clones de um projeto juntos, e reinicie as sessões de
+agente e os servidores MCP abertos. O que muda para quem já usa:
+
+- **`git push` e exclusão de branch** (2872): o `guard-shell` e o `opencode-guard` decidem antes de rodar. Perguntam
+  no terminal interativo do Claude Code e negam onde ninguém responde (bypass, auto, headless,
+  subagente, OpenCode), apontando o fluxo a carregar. `cq git push` recusa a branch principal e a
+  base, salvo com `shared.git.protectBranches: false` ou quando o remoto ainda não tem a branch. O
+  aviso de `git commit -a` sai.
+- **Release por um agente** (2872, 2891): o envio exige o aceite de uma pessoa naquele momento. Sem ele, o
+  agente entrega o comando pronto e retoma depois que a pessoa o rodar.
+- **Aprovação** (2880, 2886): um agente não grava mais a aprovação de uma pessoa, nem pela CLI nem por um
+  portal que ele abriu. Para aprovar no portal, abra-o no seu próprio terminal.
+- **Limpeza de branches** (2872): um pedido em linguagem comum roda o fluxo `cleanup`, que só apaga o que
+  está mesclado e nunca força.
+- **Migração do store para um tracker** (2862): conta o que o GitHub ou o Azure não guarda e recusa sem
+  `--accept-loss`; `--to git` não apaga mais chaves nem entradas do branch.
+- **Composição** (2780, 2844, 2860): um épico ou feature só está completo quando nada abaixo dele está vivo, ausente ou
+  ilegível, em qualquer nível, e um épico sem membros não é concluído. Specs abandonadas saem das
+  contas em toda parte.
+- **`session cost`** (2874, 2877): responde `null` com `overBudgetReason`, em vez de uma lista vazia, quando
+  nenhum pico foi comparado com um orçamento.
+- **MCP** (2766): leituras grandes saem encurtadas, com `rest` listando as chamadas que trazem o que falta.
+  A CLI não encurta nada.
+- **Changelog** (2895): `release tag` e `cq specs release` recusam uma entrada sem corpo.
+
+**Notas entre agentes e PO** (2792, 2793, 2794, 2795, 2873): `cq specs note` e `notes` guardam notas curtas e públicas
+sobre uma spec, um marco ou um projeto. Os agentes escrevem uma só quando ela muda o que a pessoa
+decidiria, e uma gravação que põe um marco com data em risco devolve a chamada pronta. `po news`
+revisa o que é novo de uma vez, e a tela Revisão do portal faz o mesmo. A falta de uma nota não quer
+dizer que o marco está seguro.
+
+**Etapas humanas** (2889): `cq specs step-set` e `steps` registram o que não é desenvolvimento, com responsável, data e o
+que libera. A spec que depende de uma etapa espera por ela em `next`, na reserva e no worktree, e a
+etapa entra no cronograma e no projeto. O agente propõe; confirmar, concluir e dispensar são de uma
+pessoa. Uma construção com reserva viva continua, e um clone em versão anterior não respeita a espera.
+
+**Objetivos** (2797, 2798, 2893): concluir uma spec registra a contribuição dela para cada resultado-chave, medida ou
+estimada, com evidência, e a ferramenta lembra o agente quando ela falta. O painel OKRs mostra as
+specs por trás de cada número.
+
+**Esforço** (2801, 2802, 2803, 2856, 2887): `cq specs effort` estima o tempo do agente pelas specs já medidas, com a faixa
+e a base. A atenção humana ganha um teto automático pelo número de tasks, que não é gravado nem
+somado. Marcos, projetos e épicos mostram os totais em separado, e `cq specs waiting` lista o que
+espera por cada pessoa.
+
+**Previsão** (2791): `cq specs forecast --what-if` simula um marco novo, uma troca de ordem ou de data, ou mais specs, sem
+gravar nada.
+
+**Portal** (2790, 2795, 2798, 2803, 2876): telas Projeto, Revisão e OKRs, a fila como visão inicial do Board, a ordem dos marcos por
+arrasto e a visão Esperando. O que se grava chega ao remoto em segundo plano, sem pedir senha, e um
+envio que falha deixa a gravação no clone com o motivo na tela.
+
+**Conflito no envio** (2888): a recusa lista o documento e os anexos que `cq specs push --drop` apagaria, com o comando
+que recupera cada um. Salve antes: o `git gc` pode apagar o que foi descartado.
+
+**Release** (2765, 2824, 2891, 2895): `cq git release status` pergunta ao `gh` antes de dar o GitHub Release por publicado e
+aponta o passo pendente. A receita de um back-merge em conflito passa pela janela quando se prova, e
+uma tag de outro repositório não trava o fluxo.
+
+**Fechamento pela CI** (2811): onde o repositório nomeia o check que roda o gate, a conclusão de uma spec se apoia nele,
+e só um `pass` conta.
+
+**Pastas de build** (2675): `cq git builds` lista as de `shared.buildDirs` e só apaga as que a pessoa confirmar.
+
+**CLI e MCP** (2842, 2865, 2866, 2867, 2869, 2870, 2871): argumentos e verbos com uma leitura só são aceitos, e as recusas trazem a chamada
+que resolve; `task --add-files` acrescenta arquivos a uma task aberta; e uma reserva recusada por um
+hook diz qual regra a barrou.
+
+**Segredos e e-mails** (2845, 2847, 2854, 2863, 2881, 2885): mais formatos de chave e de senha saem mascarados, e os textos
+que ficam públicos recusam e-mail.
+
+**Gate deste repositório** (2850, 2853, 2858, 2864, 2884): a CI leve roda sem as refs do `origin`, todo arquivo de teste roda
+seus casos quando chamado sozinho, e um comando sugerido sem aspas ou inexistente é recusado nos
+formatos que a checagem lê.
+
+**Limites conhecidos:**
+
+- As proteções do shell evitam engano, não intenção: `find -exec`, `ssh`, aliases e afins passam, um
+  comando de megabytes estoura o prazo do hook, e um agente que apague os próprios marcadores
+  conta como pessoa (2872, 2886).
+- Um arquivo de etapa ilegível não segura nada: a reserva e as leituras avisam, mas as telas do
+  portal não (2889).
+- `cq specs push --drop` numa spec sem conflito descarta o que está pendente e só lista depois (2888).
+- Duas máquinas com specs ainda não enviadas podem receber o mesmo id; o envio recusa, sem
+  sobrescrever (2892).
+- Ligar specs em lote a um marco em risco não sugere a nota ao PO (2873).
+
+### Pull requests
+
+- feat(specs): Registrar no projeto as etapas que não são desenvolvimento, com responsável, data e dependência (#1367, spec 2889)
+- Uma tag de versão local que não é release deste repositório trava o fluxo de release (#1368, spec 2895)
+- O conclude pula a contribuição aos OKRs em parte das execuções, sem avisar (#1366, spec 2893)
+- Depois que uma pessoa envia o release recusado a um agente, o GitHub Release e o back-merge se perdem (#1365, spec 2891)
+- Teste sem unittest.main roda zero casos quando o verify o chama pelo caminho (#1359, spec 2884)
+- fix(specs): Achados da revisão geral, parte 3: a dica de nota perde o root, cita spec abandonada, e status discorda de promote (#1364, spec 2890)
+- 2872: pedir confirmação antes de git push e de apagar branch (#1351, spec 2872)
+- A CLI dentro de um agente grava a aprovação de uma spec como se fosse de uma pessoa (#1361, spec 2886)
+- Mostrar a atenção humana de cada spec sem pedir nada a ninguém (#1363, spec 2887)
+- 2885: sobras dos verifiers da rodada 17, parte 5 (#1360, spec 2885)
+- O caminho sugerido para um conflito no envio (--drop) apaga um anexo pendente sem avisar (#1362, spec 2888)
+- Achados da revisão geral, parte 2: show encurtado perde texto, create guarda o aviso de corte e waiting discorda de notes (#1358, spec 2883)
+- Os agentes não deixam a nota ao PO quando um marco está em risco (#1346, spec 2873)
+- O portal grava no store e a escrita não chega ao remoto até alguém rodar push (#1354, spec 2876)
+- sobras dos verifiers da rodada 17, parte 3 (#1352, spec 2878)
+- Portal rodado por um agente aprova spec como se fosse uma pessoa (#1357, spec 2880)
+- O digest de sessão conta como chamada cq o texto de um heredoc (#1356, spec 2879)
+- Sobras dos verifiers da rodada 17, parte 4: nota do avaliador, tokens na máscara e respostas ok sem efeito (#1355, spec 2881)
+- Portal: esforço do agente e humano, estimado contra real (#1353, spec 2803)
+- Ler uma seção da spec pelo MCP falha quando o agente usa show, read ou section_read (#1350, spec 2866)
+- fix(specs): A reserva recusada pelo hook pre-push diz só failed to push some refs e esconde a causa (#1339, spec 2869)
+- Avaliações: rodar no host quando faltar o contêiner e escolher o avaliador por projeto (#1338, spec 2864)
+- o MCP aceita argumentos de intenção única (#1340, spec 2865)
+- Usar o esforço nos totais, na fila por pessoa e no WSJF (#1332, spec 2802)
+- No Claude Code, agente com orçamento e sem pico medido é lido como dentro do orçamento (#1349, spec 2877)
+- Migrar para GitHub ou Azure perde notas e contribuições sem avisar, e a pergunta de um marco removido nunca fecha (#1333, spec 2862)
+- Verbo add-files para o files: de task aprovada (#1342, spec 2867)
+- Sobras pequenas dos verifiers da rodada 17, parte 2 (#1348, spec 2875)
+- Portal: tela de revisão com notas não lidas e encaixe em lote (#1345, spec 2795)
+- pr_create devolve o erro cru do GitHub quando o branch ainda não está no remoto (#1344, spec 2871)
+- No OpenCode o overBudget vazio do session_cost é lido como BUDGET: within sem nada ter sido medido (#1347, spec 2874)
+- Um épico com story aberta sob feature abandonada aparece completo e pode ser encerrado como entregue (#1336, spec 2860)
+- git audit recusa HEAD e exige o branch que o worktree já informa (#1341, spec 2870)
+- No OpenCode o orquestrador nunca mede o próprio custo: a instrução passa self_marker, que session_cost recusa (#1343, spec 2868)
+- Portal: painel de OKRs com as specs que contribuem (#1331, spec 2798)
+- O teste de tempo da regra de e-mail falha quando o servidor da CI está carregado (#1335, spec 2863)
+- Totais de OKR contam specs abandonadas, e gravações pelo MCP saem no nome de uma pessoa (#1334, spec 2861)
+- O passo da CI que apaga as refs de origin não confere se elas saíram (#1337, spec 2858)
+- Reduzir os retornos do cq acima de 10 mil caracteres e refazer a medição da decisão 0025 (#1322, spec 2766)
+- Revisão do PO: o que é novo desde a última vez (#1327, spec 2794)
+- Sobras pequenas dos verifiers da rodada 17 (#1328, spec 2855)
+- fix(git): Limpeza apaga o clone de um worktree travado e ausente, e pontas soltas das notas ao PO (#1330, spec 2857)
+- agent_time não atribui à spec a sessão do worker que a construiu (#1329, spec 2856)
+- Estimar pelo histórico medido, sem perguntar ao agente quanto demora (#1326, spec 2801)
+- A conclusão da spec registra a contribuição para os OKRs (#1319, spec 2797)
+- feat(git): Cleanup covers builds and other leftovers, not only git (#1318, spec 2675)
+- feat(specs): Agentes deixam ao PO o contexto que já têm da spec (#1325, spec 2793)
+- fix(release): O {id} do release não é trocado em specs.release.run nem nos comandos da janela (#1324, spec 2824)
+- A regra de e-mail em texto livre deixa passar um endereço colado a um número e recusa versões como 18.x (#1323, spec 2854)
+- Gantt, Marcos e status ainda divergem do Portfólio sobre specs abandonadas (#1307, spec 2844)
+- validate não avisa o verify com pipe em `grep -q`, que sai 141 sob pipefail (#1321, spec 2852)
+- test_quenching_mcp_coverage falha de forma intermitente no CI dizendo que git_stale não tem o parâmetro remote (#1320, spec 2853)
+- Canal de notas entre agentes e PO, com leitura por pessoa (#1313, spec 2792)
+- As regras dos fluxos não chegam ao modelo quando o pedido não carrega o skill (#1314, spec 2628)
+- Portal: gestão de marcos pela liderança e tela do projeto (#1312, spec 2790)
+- fix(git): O PR da receita de um back-merge em conflito é retido pela janela do release, que só fecha depois do back-merge (#1316, spec 2765)
+- Tirar do desenvolvimento do quenching o que resta do store em GitHub Issues (#1317, spec 2093)
+- feat(specs): o gate de fechamento da spec roda na CI do PR (#1304, spec 2811)
+- O autopilot encerra qualquer épico com os membros terminados (#1315, spec 2780)
+- A máscara de segredos esconde da varredura uma credencial de URL com password: no usuário (#1306, spec 2847)
+- task --reason e discover --text publicam e-mail sem aviso (#1305, spec 2845)
+- Achados não bloqueadores da revisão da 11.0.0: NO_FETCH pula a política de papéis, e quatro menores (#1310, spec 2848)
+- Chave specs.milestones retirada por outro clone volta com uma leitura antiga (#1308, spec 2846)
+- Simular uma demanda ou mudança de marco antes de gravar (#1311, spec 2791)
+- A cobertura MCP não confere as chamadas de escrita citadas nas skills nem o --remote do worktree (#1309, spec 2842)
+- A CI leve faz checkout completo e não vê teste que depende das refs do checkout, que só quebra no promote (#1303, spec 2850)
+- Isentar changelog.d da checagem de citação de comandos, como o CHANGELOG já é (#1302, spec 2810)
+
 ## 11.0.0
 
 Release maior: marcos, objetivos e projetos passam a viver no store e a ordenar o trabalho, e várias respostas que
