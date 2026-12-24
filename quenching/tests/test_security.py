@@ -228,10 +228,13 @@ class SecurityQuestions(unittest.TestCase):
     def test_agent_grants_warns_on_a_whole_interpreter_without_changing_the_state(self):
         whole = ["Bash(python3:*)", "Bash(python:*)", "Bash(py:*)", "Bash(node:*)", "Bash(bash:*)",
                  "Bash(python3 *)", "Bash(node *)", "Bash(bash *)", "Bash(python3.12:*)",
-                 "Bash(bash -c:*)", "Bash(python3 -c *)"]
+                 "Bash(bash -c:*)", "Bash(python3 -c *)", "Bash(/usr/bin/python3:*)",
+                 "Bash(.venv/bin/python:*)", "Bash(python.exe:*)", "Bash(python3 -:*)",
+                 "Bash(python -I:*)", r"PowerShell(C:\Python\python.exe *)"]
         bounded = ["Bash(python3 .agents/quenching/bin/cq:*)", "Bash(node scripts/build.js:*)",
                    "Bash(bash scripts/verify_repo.sh)", "Bash(python3 -m unittest:*)",
-                   "Bash(shellcheck:*)", "Bash(pytest:*)"]
+                   "Bash(shellcheck:*)", "Bash(pytest:*)", "Bash(python3 scripts/build.py:*)",
+                   "Bash(/usr/bin/python3 -m unittest:*)", "Bash(tools/bash/run.sh:*)"]
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()

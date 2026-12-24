@@ -481,7 +481,7 @@ model read the rule and declined to make the call are not counted.
 
 | Grant for `python3 mark.py` | Auto mode | Manual mode |
 | --- | --- | --- |
-| none | blocked by the classifier | not run |
+| none | blocked by the classifier | refused, requires approval (no deny rule) |
 | settings `Bash(python3:*)` | dropped (`Ignoring dangerous permission`), blocked | not run |
 | settings `Bash(python3 mark.py)` | ran, no classifier | not run |
 | skill `allowed-tools: Bash(python3:*)` | blocked by the classifier (3 of 3 calls) | ran |

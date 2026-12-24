@@ -41,8 +41,9 @@ a secure value.
 package carries no version, or `@latest`), and `network-hook` (a hook command calling `curl`, `wget`
 or `Invoke-WebRequest`). Any of these five makes the state `missing`. The sixth,
 `interpreter-shell-allow` (an allow rule that hands a whole interpreter over, such as
-`Bash(python3:*)`, `Bash(node *)` or `Bash(bash -c:*)`; `Bash(python3 <path>:*)` is bounded and
-silent), carries `severity: warning` and alone leaves the state `present`, so a target already using
+`Bash(python3:*)`, `Bash(node *)`, `Bash(.venv/bin/python:*)` or `Bash(python -I:*)`;
+`Bash(python3 <path>:*)` is bounded and silent, and a launcher such as `env …` or `uv run …` is not
+read), carries `severity: warning` and alone leaves the state `present`, so a target already using
 the broad form is told without being failed; no committed configuration is
 `not-measured`; a file that is not a JSON object is `refused`. A runner without a pinned version
 installs whatever the registry serves on the next session start, which is the supply-chain path an
