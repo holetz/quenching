@@ -56,6 +56,18 @@ def _common_dir(root: str) -> str | None:
     return os.path.realpath(value if os.path.isabs(value) else os.path.join(gitdir, value))
 
 
+def primary_twin(directory: str) -> str | None:
+    """The same directory in the primary checkout, for one inside a linked worktree; else None."""
+    checkout = _checkout_root(directory)
+    if checkout is None or os.path.isdir(os.path.join(checkout, ".git")):
+        return None
+    common = _common_dir(checkout)
+    if common is None or os.path.basename(common) != ".git":    # a submodule, or a bare repository
+        return None
+    return os.path.normpath(os.path.join(
+        os.path.dirname(common), os.path.relpath(os.path.realpath(directory), checkout)))
+
+
 def belongs_to(top: str, outer: str) -> bool:
     """Whether the repository starting at `top` is part of the one holding `outer`: one of its
     linked worktrees, a submodule, or its own git directory. Git keeps the first two inside the

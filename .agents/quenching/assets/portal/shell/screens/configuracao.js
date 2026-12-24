@@ -27,7 +27,7 @@ function LogoPreview({ stamp }) {
 }
 
 function Editor({ panel, row, got, onWritten, onStale }) {
-  const layers = row.scope === "project" ? ["project"] : ["project", "local"];
+  const layers = row.scope === "project" ? ["project"] : row.scope === "private" ? ["local"] : ["project", "local"];
   const [layer, setLayer] = useState(layers[0]);
   const [text, setText] = useState(got && got.value !== undefined && got.value !== null ? fmt(got.value) : "");
   const [flag, setFlag] = useState(Boolean(got && got.value));

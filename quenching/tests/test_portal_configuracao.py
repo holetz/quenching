@@ -131,6 +131,16 @@ class Write(Case):
         status, body = self.set(layer="local", confirm=True)
         self.assertEqual((status, body["code"]), (400, "cq-config-scope-project"))
 
+    def test_a_private_key_goes_to_the_local_layer_alone(self):
+        data = {"key": "shared.denylistFile", "value": "~/terms.txt"}
+        for confirm in (False, True):
+            status, body = self.set(**data, layer="project", confirm=confirm)
+            self.assertEqual((status, body["code"]), (400, "cq-config-scope-private"))
+        self.assertFalse(self.project.exists())
+        self.assertEqual(self.set(**data, layer="local", confirm=True)[0], 200)
+        screen = pathlib.Path(configuracao.__file__).parents[4] / "portal/shell/screens/configuracao.js"
+        self.assertIn('row.scope === "private" ? ["local"]', screen.read_text(encoding="utf-8"))
+
     def test_bad_requests_are_refused_and_touch_no_file(self):
         cases = [({"layer": "user"}, "sp-settings-bad-layer"), ({"value": "nope"}, "cq-config-value-invalid"),
                  ({"key": "no.such.key"}, "cq-config-key-unknown"), ({"key": ""}, "sp-settings-bad-input"),

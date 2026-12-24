@@ -21,6 +21,7 @@ import os
 import re
 import sys
 
+from quenching.common.leak import DenylistRefused
 from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at)
 from quenching.common.version import VERSION
@@ -790,7 +791,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
     sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes before the push (repeatable)")
+                    help="discard this spec's pending local writes, the unsent notes on it "
+                         "included, before the push (repeatable)")
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))
@@ -1238,6 +1240,8 @@ def main(argv: list[str]) -> int:
             # fail in the middle of a primitive that has no error channel, and the contract is
             # a legible refusal and never a traceback — so the failure is raised where it
             # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except DenylistRefused as e:
             return out.emit_err(args.json, e.err)
         except UnclosedFence as e:
             return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
