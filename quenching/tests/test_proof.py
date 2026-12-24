@@ -944,6 +944,18 @@ class BandsMappingCoverage(unittest.TestCase):
             expected = 2 if code == "pf-order-unproven" else 1
             self.assertEqual(expected, sum(f"`{code}`" in row for row in rows), code)
 
+    def test_status_lists_the_same_codes_per_band(self):
+        root = HERE.parent / "references/proof-align"
+        bands = (root / "bands.md").read_text(encoding="utf-8")
+        mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
+        status = (root / "status.md").read_text(encoding="utf-8")
+        for band in ("Mechanical", "Structural", "Judgement"):
+            listed = [set(re.findall(r"`(pf-[a-z-]+)`", line))
+                      for text in (mapping, status) for line in text.splitlines()
+                      if line.startswith(f"| {band} |")]
+            self.assertEqual(2, len(listed), band)
+            self.assertEqual(listed[0], listed[1], band)
+
 
 if __name__ == "__main__":
     unittest.main()
