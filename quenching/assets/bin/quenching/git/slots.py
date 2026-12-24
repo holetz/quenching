@@ -759,12 +759,6 @@ def acquire(args) -> int:
         return refuse({"code": "git-worktree-acquire-args",
                        "message": "`--allow-open-deps` needs a non-empty `--reason`"}, args.json)
     open_deps = open_dependencies(cwd, args.spec) if args.spec else []
-    if open_deps and not allow_open:
-        listed = ", ".join(f"#{d['id']} ({d['phase'] or 'unknown'})" for d in open_deps)
-        return refuse({"code": "git-worktree-open-dependencies", "dependencies": open_deps,
-                       "message": f"spec {args.spec} depends on {listed}, not yet in archive — "
-                                  "wait for the merge, or pass `--allow-open-deps --reason <text>`"},
-                      args.json)
     unread: dict = {}
     steps = open_steps(cwd, args.spec, unread) if args.spec else []
     if unread and not args.json:
@@ -781,7 +775,14 @@ def acquire(args) -> int:
             payload["markerRefusal"] = mark_primary(tree["path"])
             emit(args.json, payload, f"slot: {tree['path']} (already holds {args.branch})")
             return 0
-    # Only now: a slot the branch already holds is a build under way, which no step refuses.
+    # Only now: a slot the branch already holds is a build under way, which no step or open
+    # dependency refuses.
+    if open_deps and not allow_open:
+        listed = ", ".join(f"#{d['id']} ({d['phase'] or 'unknown'})" for d in open_deps)
+        return refuse({"code": "git-worktree-open-dependencies", "dependencies": open_deps,
+                       "message": f"spec {args.spec} depends on {listed}, not yet in archive — "
+                                  "wait for the merge, or pass `--allow-open-deps --reason <text>`"},
+                      args.json)
     if steps and not allow_open:
         from quenching.specs.steps import said
         return refuse({"code": "git-worktree-open-steps", "steps": steps, **unread,
