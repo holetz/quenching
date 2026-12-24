@@ -42,7 +42,8 @@ from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import (DenylistRefused, guard_store_write, normalize_paths, patterns,
+from quenching.common.leak import (DenylistRefused, declared_denylist, guard_store_write,
+                                   normalize_paths, patterns, pending_findings, pending_refusal,
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
@@ -2259,6 +2260,7 @@ class GitBackend(SpecBackend):
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
             if pending:
+                self._guard_denylist(tip, changes)
                 self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
@@ -2312,6 +2314,36 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {attempts} attempts were "
                        "rejected; nothing was written", attempts=attempts)
+
+    def _guard_denylist(self, tip: str | None, changes: dict) -> None:
+        """Judge the pending texts about to be sent by the denylist this repository declares: one
+        may have been written without it (another worker's environment, a list declared later).
+        A line the remote already holds in the same spec or file is not judged again."""
+        try:
+            pats = declared_denylist(self.repo_root)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
+        waiting = {path: text for path, text in changes.items() if text is not None}
+        if not pats or not waiting:
+            return
+        remote = self._snapshot(tip).blobs
+        sent: dict = {}         # the remote's blobs by spec, or by path for a file of no spec
+        for path, blob in remote.items():
+            sent.setdefault(_path_owner(path) or path, []).append(blob)
+        texts = self._log_texts([*(v for v in waiting.values() if isinstance(v, _Blob)), *(
+            blob for path in waiting for blob in sent.get(_path_owner(path) or path, ()))])
+        findings, specs = [], set()
+        for path, value in sorted(waiting.items()):
+            owner = _path_owner(path)
+            held = {line for old in sent.get(owner or path, ()) for line in texts[old].splitlines()}
+            # What the sync itself writes was judged only against the pending text it replaces.
+            found = pending_findings(path, texts[value] if isinstance(value, _Blob) else value,
+                                     held, pats)
+            findings += found
+            if found and owner is not None:
+                specs.add(owner)
+        if findings:
+            raise BackendRefusal(pending_refusal(findings, sorted(specs)))
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be

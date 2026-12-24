@@ -450,6 +450,33 @@ def unwritten(refused: DenylistRefused) -> dict:
     return {**refused.err, "message": f"{refused.err['message']} — nothing was written"}
 
 
+def declared_denylist(root: str) -> dict[str, re.Pattern[str]]:
+    """The list the repository at `root` declares; {} for one that declares none, whose sync judges
+    nothing again."""
+    return denylist_patterns(root) if denylist_declaration(root) else {}
+
+
+def pending_findings(path: str, text: str, held: set[str],
+                     pats: dict[str, re.Pattern[str]]) -> list[Finding]:
+    """The hits of `text`, waiting to be sent to `path`, on lines the remote does not hold yet."""
+    lines = text.splitlines()
+    return [f for f in scan_text(_masked(path, pats), text, pats) if lines[f.line - 1] not in held]
+
+
+def pending_refusal(findings: list[Finding], specs: list[int]) -> dict:
+    """The refusal of a store sync whose pending texts match the declared denylist."""
+    first = findings[0]
+    drop = "".join(f" --drop {spec}" for spec in specs)
+    return {
+        "code": "sp-leak", "exit": 2, "specs": specs,
+        "findings": [f.as_dict() for f in findings],
+        "message": f"a pending write matches the denylist ([{first.label}] at line {first.line} of "
+                   f"{first.where}{f' and {len(findings) - 1} more' if len(findings) > 1 else ''}); "
+                   "nothing was sent and every write stays pending — remove the content and write "
+                   "again" + (f", or discard it with `cq specs push{drop}`" if drop else ""),
+    }
+
+
 def guard_store_write(text: str, root: str | None, previous: str | None,
                       refusal: type[Exception]) -> str:
     """The text a store write may land, or `refusal(store_refusal(...))` raised before anything
