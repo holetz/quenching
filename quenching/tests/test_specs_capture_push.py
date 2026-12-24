@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from types import SimpleNamespace
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -98,8 +99,10 @@ class TheWholeCreation(GitStoreFixture):
                 return subprocess.CompletedProcess(argv, 1, b"! [rejected] (stale info)", b"")
             return real(argv, timeout=30, **kwargs)
 
+        clock = SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=lambda _seconds: None)
         with mock.patch.object(git_mod.common_git, "run_network", slow), \
-                mock.patch("time.monotonic", lambda: now[0]), mock.patch("time.sleep"):
+                mock.patch.object(git_mod, "time", clock), \
+                mock.patch.object(git_mod.common_git, "time", clock):
             answer = self.cli(root, "new", "Slow", stdin="## Problem\n\nkept text\n")
         self.assertEqual([10, 10, 10, 3], limits)
         self.assertLessEqual(now[0] - start, 30.5)

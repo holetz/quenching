@@ -121,12 +121,18 @@ class NetworkProcessTree(unittest.TestCase):
                 time.sleep(0.01)
             raise KeyboardInterrupt
 
-        real = subprocess.Popen.communicate
-        calls = iter([interrupted, real])
-        with unittest.mock.patch.object(subprocess.Popen, "communicate",
-                                        lambda *a, **k: next(calls, real)(*a, **k)), \
+        script, real, raised = self.script(), subprocess.Popen.communicate, []
+
+        def communicate(process, *args, **kwargs):
+            # Only this test's process: threads other tests left running keep the real one.
+            if process.args == script and not raised:
+                raised.append(True)
+                return interrupted(process)
+            return real(process, *args, **kwargs)
+
+        with unittest.mock.patch.object(subprocess.Popen, "communicate", communicate), \
                 self.assertRaises(KeyboardInterrupt):
-            common_git.run_network(self.script(), timeout=20)
+            common_git.run_network(script, timeout=20)
         self.assertTrue(self.gone(self.started()["child"]))
 
 
@@ -138,7 +144,8 @@ class WindowsProcessTree(unittest.TestCase):
                 unittest.mock.patch.object(common_git, "os") as fake:
             fake.name = "nt"
             common_git._kill_tree(process)
-        self.assertEqual(["taskkill", "/T", "/F", "/PID", "41"], run.call_args.args[0])
+        self.assertIn(["taskkill", "/T", "/F", "/PID", "41"],
+                      [call.args[0] for call in run.call_args_list])
         process.kill.assert_called_once_with()
 
 

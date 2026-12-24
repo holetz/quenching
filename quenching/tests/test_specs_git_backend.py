@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -410,7 +411,7 @@ class Reading(GitStoreFixture):
 
     def test_a_race_lost_again_and_again_is_still_repeated(self):
         lock = "error: cannot lock ref 'refs/remotes/origin/quenching': is at 9 but expected 1"
-        with mock.patch.object(git_mod.time, "sleep"):
+        with mock.patch.object(git_mod, "time", self._clock(lambda _seconds: None)):
             _, calls, refusal = self._fetch_with_failures([lock] * 6)
         self.assertIsNone(refusal)
         self.assertEqual(7, len(calls))
@@ -422,6 +423,12 @@ class Reading(GitStoreFixture):
         self.assertEqual(2, len(calls))
         self.assertEqual("sp-git-fetch-failed", refusal.err["code"])
         self.assertIn("File exists", refusal.err["message"])
+
+    @staticmethod
+    def _clock(sleep) -> SimpleNamespace:
+        """The store's `time` with its own `sleep`: patching the module's would also count, and
+        cut short, the sleeps of threads other tests left running."""
+        return SimpleNamespace(monotonic=time.monotonic, time=time.time, sleep=sleep)
 
     def _held_lock(self) -> tuple[GitBackend, str]:
         """A clone behind the remote, with the lock file of its tracking ref taken."""
@@ -444,7 +451,7 @@ class Reading(GitStoreFixture):
             if len(waits) == 4:
                 os.remove(lock)
 
-        with mock.patch.object(git_mod.time, "sleep", wait):
+        with mock.patch.object(git_mod, "time", self._clock(wait)):
             self.assertEqual(self.remote_tip(), backend._fetch())
         self.assertEqual(4, len(waits))
 
