@@ -1142,7 +1142,9 @@ def _replace(path: Path, data: bytes, mode: int | None = None) -> None:
         mode = stat.S_IMODE(path.stat().st_mode)
     temporary = path.parent / f".{path.name}.{secrets.token_hex(4)}{TEMPORARY}"
     try:
-        with open(temporary, "xb") as handle:
+        # Born private when a mode follows: the umask must not expose a private file's bytes first.
+        with open(temporary, "xb", opener=lambda name, flags: os.open(
+                name, flags, 0o666 if mode is None else 0o600)) as handle:
             handle.write(data)
         if mode is not None:
             os.chmod(temporary, mode)
