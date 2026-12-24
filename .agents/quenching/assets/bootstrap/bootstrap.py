@@ -505,7 +505,8 @@ def plan_claude_access() -> list[dict]:
 
 
 def plan_opencode_access() -> list[dict]:
-    """The family's `external_directory` allows in the user's global OpenCode config."""
+    """The family's `external_directory` allows in the user's global OpenCode config. Nothing is
+    written while one of its files cannot be read: that file may hold a refusal."""
     primary = primary_checkout()
     if primary is None:
         return _no_family("opencode-access")
@@ -513,13 +514,16 @@ def plan_opencode_access() -> list[dict]:
     existing = opencode_files()
     target = existing[0] if existing else Path(
         os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")) / "opencode" / "opencode.json"
-    documents = []
+    documents, unread = [], []
+    mine, strict = {}, True
     for path in existing:
-        document = read_document(path)[0]
-        if isinstance(document, dict):
-            documents.append((path == target, document))
-    document, strict, error = read_document(target) if target.is_file() else ({}, True, None)
-    mine = document if isinstance(document, dict) and not error else {}
+        document, plain, error = read_document(path)
+        if error or not isinstance(document, dict):
+            unread.append(f"{path} could not be read ({error or 'the root must be an object'})")
+            continue
+        documents.append((path == target, document))
+        if path == target:
+            mine, strict = document, plain
     missing, lost = external_access(documents, mine, wanted,  # noqa: F821 - embedded
                                     str(home()))
     note = ""
@@ -527,16 +531,18 @@ def plan_opencode_access() -> list[dict]:
         winners = dict.fromkeys(rule for rules in lost.values() for rule in rules)
         note = (f"; without effect, your rule(s) {', '.join(winners)} prevail for paths of: "
                 + ", ".join(lost))
+    if unread and not missing:
+        note += f"; {'; '.join(unread)}: a refusal in it may prevail"
     if not missing:
         detail = (f"{target} allows the slots and the stores" if not lost
                   else f"nothing to add to {target}")
         return [action("opencode-access", "ok", detail + note)]
     snippet = 'add at the start of its "permissions" list:  ' + ", ".join(json.dumps(
         {"action": "external_directory", "resource": p, "effect": "allow"}) for p in missing)
-    if error or not isinstance(document, dict):
-        return [action("opencode-access", "manual", f"{target} could not be read ({error}){note}",
-                       snippet=snippet)]
-    if not extendable(document):  # noqa: F821 - embedded
+    if unread:
+        return [action("opencode-access", "manual", f"{'; '.join(unread)}; a refusal in it may "
+                       f"prevail, so nothing is written: repair it first{note}", snippet=snippet)]
+    if not extendable(mine):  # noqa: F821 - embedded
         return [action("opencode-access", "manual", f"{target} holds a permission shape this script "
                        f"does not extend, so it is not rewritten{note}", snippet=snippet)]
     if not strict:

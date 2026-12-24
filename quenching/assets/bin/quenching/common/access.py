@@ -193,8 +193,10 @@ def _read_text(path: str) -> tuple[str | None, str | None]:
             return handle.read(), None
     except UnicodeDecodeError:
         return None, f"unreadable: {path} {NOT_UTF8}"
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
         return None, "absent"
+    except OSError as error:
+        return None, f"unreadable: {error}"
 
 
 def _read_json(path: str) -> tuple[dict | None, str | None]:
@@ -233,12 +235,19 @@ def _source(path: str, label: str, reader) -> tuple[dict, dict | None]:
     return item, document
 
 
+def _unread_globals(sources: list[dict]) -> list[str]:
+    """The user's global OpenCode files that exist and could not be read; the first source is the
+    project's."""
+    return [item["path"] for item in sources[1:] if item["state"] == "unreadable"]
+
+
 def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     """The project `opencode.json` (the `cq` shell rules) and, with the user's global config, the
     `external_directory` allows: a pattern held in either counts. A pattern that a `deny` or `ask`
     of the user's global config refuses whole is their choice (`userRules`), not a missing one. A
     rule that refuses only part of a missing pattern is named beside it (`partialRules`), and
-    `unwrittenPatterns` are the missing ones the bootstrap leaves unwritten because of it."""
+    `unwrittenPatterns` are the missing ones the bootstrap leaves unwritten because of it, or all of
+    them while a global file is unreadable: a refusal in it would go unseen."""
     from quenching.deploy.opencode_rules import external_access, refused_whole  # noqa: PLC0415
 
     path = os.path.join(root, OPENCODE)
@@ -272,8 +281,9 @@ def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     chosen = {p: rules for p in lost if (rules := refused_whole(documents, p, home, document or {}))}
     missing = [p for p in wanted if p not in held and p not in chosen]
     partial = {p: lost[p] for p in missing if p in lost}
+    unread = _unread_globals(sources)
     out.update(patterns=held, userRules=chosen, partialRules=partial, missingPatterns=missing,
-               unwrittenPatterns=[p for p in partial if p not in writable],
+               unwrittenPatterns=[p for p in missing if unread or (p in partial and p not in writable)],
                stalePatterns=[p for p in held if p not in wanted  # `.worktrees/` may not exist yet
                               and not os.path.isdir(_static_parent(p))])
     if document is not None:
@@ -398,6 +408,7 @@ def human(value: dict) -> str:
     else:
         lines.append(f"family: {family['primary']}")
         lines.extend(f"  {pattern}" for pattern in family["patterns"])
+    unread = _unread_globals(value["opencode"]["sources"])
     for name in ("opencode", "claude", "vscode"):
         item = value[name]
         lines.append(f"{name}: {item['path']} ({item['state']})")
@@ -414,7 +425,8 @@ def human(value: dict) -> str:
                     line += (f" — your rule(s) {', '.join(item['partialRules'][pattern])} "
                              "refuse part of it")
                 if pattern in item["unwrittenPatterns"]:
-                    line += "; the bootstrap does not write it over them"
+                    line += ("; the bootstrap does not write it while a global file is unreadable"
+                             if unread else "; the bootstrap does not write it over them")
                 lines.append(line)
             lines.extend(f"  your choice: {pattern} — your rule(s) {', '.join(rules)} prevail; "
                          "the bootstrap leaves them" for pattern, rules in item["userRules"].items())
@@ -426,6 +438,9 @@ def human(value: dict) -> str:
             lines.extend(f"  missing key: {key}" for key, present in item["keys"].items()
                          if not present)
     unwritten = value["opencode"].get("unwrittenPatterns", [])
+    if unread and unwritten:
+        lines += ["", f"remedy: repair {', '.join(unread)} first: a refusal in it may prevail over "
+                  "the missing patterns"]
     if [p for p in value["opencode"]["missingPatterns"] if p not in unwritten] or [
             rule for rule in value["claude"]["missingRules"] if rule not in CLAUDE_BASH]:
         lines += ["", f"remedy: {BOOTSTRAP_HINT}"]
