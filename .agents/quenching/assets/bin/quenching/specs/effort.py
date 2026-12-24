@@ -14,6 +14,8 @@ history: with nothing fixed, the `effort` read alone shows a default ceiling by 
 from __future__ import annotations
 
 import bisect
+import hashlib
+import json
 import math
 
 from quenching.specs.forecast import departure_of, percentile
@@ -391,6 +393,15 @@ def effort_of(info: dict, history: dict | None = None) -> dict:
     history = history or {}
     return {"agent": agent_view(fm.get(AGENT_RECORD), history.get("agent")),
             "human": human_view(fm.get(HUMAN_RECORD), history.get("human"))}
+
+
+def version_of(view: dict) -> str:
+    """What `{agent, human}` showed as fixed, as a token a later write compares. An estimate moves
+    with the history and fixes nothing, so it is left out."""
+    keys = ("minutes", *PARTS, "origin", "by", "why", "date")
+    fixed_sides = [[side.get(k) for k in keys] if side.get("origin") in ("human", "agent") else None
+                   for side in (view["agent"], view["human"])]
+    return hashlib.sha256(json.dumps(fixed_sides, default=str).encode("utf-8")).hexdigest()[:16]
 
 
 def _measured_minutes(fm: dict) -> float | None:

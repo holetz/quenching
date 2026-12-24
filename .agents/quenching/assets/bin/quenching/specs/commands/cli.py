@@ -453,6 +453,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the fixed values are still the ones that version names")
     sp.add_argument("--only", choices=["agent", "human"], help="withdraw one of the two")
 
     sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "
@@ -616,6 +618,9 @@ def _add_record_promote_task(sub) -> None:
                     help="branch only: move a recorded `work` to a rebuilt branch (with --set "
                          "work=<new>), keeping the previous head in `supersedes` and REASON in "
                          "`reason`")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="approved only: stamp only if the title and sections still have this "
+                         "version")
 
     sp = add_json(sub.add_parser("promote", help="the gated close-out: plans/ → archive/"))
     sp.add_argument("spec")
@@ -851,6 +856,8 @@ def _add_inspection(sub) -> None:
                                                  "task, open question or decision) and its "
                                                  "attention minutes"))
     sp.add_argument("--person", help="a person id, handle or @me")
+    sp.add_argument("--versions", action="store_true",
+                    help="each approval also answers the version of its title and sections")
 
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
