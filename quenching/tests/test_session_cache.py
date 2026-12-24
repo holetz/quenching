@@ -117,6 +117,92 @@ class ClaudeTests(Fixture):
         self.assertEqual([(g["gap"], g["cold"]) for g in main], [("30-60m", 0)])
 
 
+class NestedAgentTests(Fixture):
+    """A workflow keeps its agents in `subagents/workflows/<id>/`; the session above `subagents` owns them."""
+
+    def setUp(self):
+        super().setUp()
+        self.nested = self.projects / "-p" / "s1" / "subagents" / "workflows" / "wf_1"
+        self.nested.mkdir(parents=True)
+        lines = [{"type": "user", "cwd": ELSEWHERE, "message": {"content": "go"}},
+                 assistant("n1", "2026-10-01T10:00:00Z", model="sonnet", write=8000)]
+        (self.nested / "agent-n.jsonl").write_text("\n".join(map(json.dumps, lines)) + "\n")
+        (self.nested / "agent-n.meta.json").write_text('{"agentType":"workflow-subagent"}')
+
+    def main(self, cwd, request="hello"):
+        (self.projects / "-p" / "s1.jsonl").write_text(json.dumps(
+            {"type": "user", "cwd": cwd, "message": {"content": request}}) + "\n")
+
+    def test_it_is_a_subagent_row(self):
+        rows = json.loads(run("--json", "--all", "--harness", "claude")[1])["rows"]
+        self.assertEqual([("subagent", "workflow-subagent", 1)],
+                         [(r["role"], r["agent"], r["requests"]) for r in rows])
+
+    def test_its_scope_and_its_spec_are_the_session_s(self):
+        from quenching.session.commands.cache import claude_files
+        from quenching.session.spec_sessions import claude_spec
+        self.main(REPO, "Spec: 77")
+        agent = self.nested / "agent-n.jsonl"
+        self.assertEqual("77", claude_spec(agent))
+        with mock.patch("quenching.session.commands.cache.resolve_project_dirs",
+                        return_value=([self.projects / "-p"], "test")):
+            self.assertIn(agent, [row[2] for row in claude_files(pathlib.Path(REPO))[0]])
+            self.assertEqual([], [row for row in claude_files(pathlib.Path(OTHER))[0]])
+
+    def test_the_agent_finds_itself_by_marker(self):
+        from quenching.session.commands.context import find_self
+        call = {"type": "assistant", "timestamp": "2026-10-01T10:01:00Z", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "cq components session context --self abc"}}]}}
+        agent = self.nested / "agent-n.jsonl"
+        with agent.open("a") as fh:
+            fh.write(json.dumps(call) + "\n")
+        self.assertEqual(agent, find_self(self.projects / "-p" / "s1.jsonl", "abc")[0])
+
+
+class CopiedRequestTests(Fixture):
+    """A resumed or forked session copies the records of the one before it, ids and timestamps included."""
+
+    def session(self, name, records, mtime):
+        project = self.projects / "-p"
+        project.mkdir(parents=True, exist_ok=True)
+        path = project / f"{name}.jsonl"
+        path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+        os.utime(path, (mtime, mtime))
+
+    def by_session(self):
+        from quenching.session.commands.cache import claude_requests
+        found = {}
+        for r in claude_requests(None, [])[0]:
+            found.setdefault(pathlib.Path(r.session).stem, []).append((r.input, r.output))
+        return found
+
+    def test_a_fork_keeps_only_what_it_added(self):
+        first = assistant("m1", "2026-10-01T10:00:00Z", inp=7000)
+        self.session("a-fork", [first | {"forkedFrom": {"sessionId": "z-original"}},
+                                assistant("m2", "2026-10-01T11:00:00Z", inp=20)], 1)
+        self.session("z-original", [first], 2)
+        self.assertEqual({"a-fork": [(20, 1)], "z-original": [(7000, 1)]}, self.by_session())
+        rows = json.loads(run("--json", "--all", "--harness", "claude")[1])["rows"]
+        self.assertEqual((2, 7020), (rows[0]["requests"], rows[0]["input"]))
+
+    def test_with_no_fork_mark_the_session_the_record_names_made_it(self):
+        first = assistant("m1", "2026-10-01T10:00:00Z", inp=7000) | {"sessionId": "z-original"}
+        self.session("a-resumed", [first], 1)
+        self.session("z-original", [first], 2)
+        self.assertEqual({"z-original": [(7000, 1)]}, self.by_session())
+
+    def test_the_oldest_record_made_it_and_the_final_usage_is_kept(self):
+        self.session("a-later", [assistant("m1", "2026-10-01T12:00:00Z", inp=7000, out=9)], 1)
+        self.session("z-first", [assistant("m1", "2026-10-01T10:00:00Z", inp=7000, out=2)], 2)
+        self.assertEqual({"z-first": [(7000, 9)]}, self.by_session())
+
+    def test_requests_with_no_id_never_merge(self):
+        nameless = assistant(None, "2026-10-01T10:00:00Z", inp=5) | {"requestId": "r1"}
+        self.session("a", [nameless], 1)
+        self.session("b", [nameless], 2)
+        self.assertEqual({"a": [(5, 1)], "b": [(5, 1)]}, self.by_session())
+
+
 class OpenCodeTests(Fixture):
     def setUp(self):
         super().setUp()
