@@ -1,4 +1,4 @@
-"""No shipped text or code message sends anyone to a `cq specs migrate` that only refuses."""
+"""No shipped text, code message or standard sends anyone to a `cq specs migrate` that only refuses."""
 import pathlib
 import re
 import unittest
@@ -19,7 +19,8 @@ def shipped():
 
 class SpecsMigrateCitations(unittest.TestCase):
     def test_every_citation_names_a_destination(self):
-        bare = [str(path.relative_to(ROOT)) for path in shipped()
+        standards = (ROOT.parent / "docs/standards").rglob("*.md")
+        bare = [str(path.relative_to(ROOT.parent)) for path in [*shipped(), *standards]
                 if BARE.search(" ".join(path.read_text(encoding="utf-8").split()))]
         self.assertEqual([], bare)
 
