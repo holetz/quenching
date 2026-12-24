@@ -92,6 +92,15 @@ class NestedRepository(unittest.TestCase):
         (self.real / CONFIG_FILE).unlink()
         self.governs(self.real, self.real)
 
+    def test_a_write_in_the_clone_is_refused_naming_both(self):
+        code, said = self.new(self.clone())
+        self.assertEqual((code, said["code"]), (2, "sp-store-nested-repository"))
+        self.assertEqual((said["repository"], said["enclosing"]),
+                         (self.draft.as_posix(), self.real.as_posix()))
+        for path in (self.draft, self.real):
+            self.assertIn(path.as_posix(), said["message"])
+            self.assertEqual(self.pending(path), "")
+
     def test_a_clone_with_its_configuration_writes_to_its_own_store(self):
         declare(self.clone())
         self.governs(self.draft, self.draft)

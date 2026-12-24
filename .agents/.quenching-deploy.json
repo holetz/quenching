@@ -52,6 +52,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/changelog.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/checkouts.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/config.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/dates.py": "source",
