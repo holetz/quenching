@@ -203,5 +203,27 @@ class Composites(Fixture):
         self.assertEqual({}, self.left("--milestone", "m1"))
 
 
+class Archiving(Fixture):
+    """An open block is not archived away as done (spec 2927)."""
+
+    def setUp(self):
+        super().setUp()
+        archivable(self, self.story)
+        self.block()
+
+    def test_done_is_refused_even_forced_and_status_says_so(self):
+        gates = self.fresh("status", "--spec", self.story)[1]["promote"]
+        self.assertEqual((False, WHY), (gates["ok"], gates.get("openBlock")), gates)
+        for extra in ((), ("--force",), ("--dry-run",)):
+            code, said = self.fresh("promote", self.story, "--outcome", "done", *extra)
+            self.assertEqual((2, "sp-open-block"), (code, said["code"]), said)
+            self.assertIn(f"discover {self.story}", said["message"])
+        self.assertEqual(0, self.cli("discover", self.story, "unblocked: go")[0])
+        self.assertEqual(0, self.fresh("promote", self.story, "--outcome", "done")[0])
+
+    def test_abandoning_stays_free(self):
+        self.assertEqual(0, self.fresh("promote", self.story, "--outcome", "abandoned")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

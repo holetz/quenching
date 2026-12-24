@@ -46,10 +46,11 @@ class Reconcile(unittest.TestCase):
                               text=True, check=True, timeout=30).stdout.strip()
 
     def spec(self, *, merged=True, work="plan/1-x", outcome="Delivered the work.",
-             tasks="- [x] 1.1 Done\n"):
+             tasks="- [x] 1.1 Done\n", discovery="none — fixture"):
         text = _document(tasks, outcome).replace(
             "date: 2026-08-11\n",
-            f"date: 2026-08-11\nbranch:\n  base: main\n  work: {work}\n", 1)
+            f"date: 2026-08-11\nbranch:\n  base: main\n  work: {work}\n", 1).replace(
+                "## Discoveries\n\n- none — fixture", f"## Discoveries\n\n- {discovery}", 1)
         self.backend.create_spec("plans", text)
         if merged:
             self.git("update-ref", "refs/remotes/origin/main", self.work_tip)
@@ -90,6 +91,15 @@ class Reconcile(unittest.TestCase):
                 self.assertEqual(row["action"], "needs-human")
                 self.assertEqual(row["why"], "merged but ## Outcome is not written")
                 self.assertEqual(self.backend.docs[spec_id][0], "plans")
+
+    def test_a_merged_spec_with_an_open_block_needs_a_human(self):
+        spec_id = self.spec(discovery="blocked: a person decides")
+        for write in (False, True):
+            row, = self.run_reconcile(write=write)["specs"]
+            self.assertEqual("needs-human", row["action"], row)
+            self.assertIn("a person decides", row["why"])
+            self.assertIn("unblocked:", row["why"])
+        self.assertEqual("plans", self.backend.read_specs([spec_id])[str(spec_id)]["phase"])
 
     def test_unmerged_and_non_isolated_specs_are_not_listed(self):
         self.spec(merged=False)
