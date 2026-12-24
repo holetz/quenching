@@ -470,6 +470,35 @@ measured, in either direction. So a command that must guarantee it writes nothin
 guarantee in its own numbered steps and its doctrine, never in its `allowed-tools` line.
 
 
+### What auto mode does with `allowed-tools`
+
+Observed on 2026-12-23 with Claude Code 2.1.356, `claude -p`, `--permission-mode auto` (model
+`claude-sonnet-5-6`, `--setting-sources project`), in a throwaway folder. The flow was a throwaway
+skill invoked as `/<name>`, asking for one harmless command, `python3 mark.py`. A test-only
+`autoMode.hard_deny` rule forbade that command, so the outcome told who answered: an allow rule that
+resolves first lets it run, a command that reaches the classifier is blocked. Runs in which the
+model read the rule and declined to make the call are not counted.
+
+| Grant for `python3 mark.py` | Auto mode | Manual mode |
+| --- | --- | --- |
+| none | blocked by the classifier | not run |
+| settings `Bash(python3:*)` | dropped (`Ignoring dangerous permission`), blocked | not run |
+| settings `Bash(python3 mark.py)` | ran, no classifier | not run |
+| skill `allowed-tools: Bash(python3:*)` | blocked by the classifier (3 of 3 calls) | ran |
+| skill `allowed-tools: Bash(python3 mark.py)` | blocked by the classifier (2 of 2 calls) | ran, no classifier |
+
+- **In auto mode a skill's `allowed-tools` did not spare a command from the classifier**, broad or
+  narrow, while the same narrow rule in settings did. Narrowing a skill grant therefore changes
+  nothing there; it still decides what Manual mode runs without asking.
+- Without the test rule, the same command ran in auto mode under all four grant arms tried (none,
+  skill broad, skill narrow, settings broad): the classifier allows a harmless command, so losing a
+  grant costs a classifier call, and blocks only where it judges the command risky.
+- **Not run:** a skill the model invokes through the `Skill` tool (the model refused before calling
+  the command), and the 3-in-a-row or 20-total fallback to manual.
+
+The documented list of dropped rules is at
+<https://code.claude.com/docs/en/permission-modes>. Re-run on a newer version before relying on this.
+
 ### `sk-dangling-citation`, `sk-unused` and the budget on the source
 
 **`sk-dangling-citation`: a cited route that resolves to nothing.** The code is one finding per
