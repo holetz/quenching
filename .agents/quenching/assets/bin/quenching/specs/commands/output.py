@@ -7,6 +7,7 @@ import json
 import sys
 
 from quenching.specs.config import load_config
+from quenching.common.leak import take_masked
 from quenching.common.output import emit as _emit, root_arg
 from quenching.specs.backends.base import SpecBackend
 from quenching.specs.parse.sections import OMITTED_LINE
@@ -51,27 +52,37 @@ class _HeldStdout:
         self.out.flush()
 
     def release(self) -> None:
-        """Pass what was held on, saying a refused store read; from here on nothing is held."""
+        """Pass what was held on, saying a refused store read and local paths replaced in the stored
+        document; from here on nothing is held."""
         from quenching.specs.backends.git import refused_read
         self.released = True
         text, refused = self.held.getvalue(), refused_read(self.root)
+        said = {}
         if refused:
             print(f"warning: {refused['message']}", file=sys.stderr)
+            said["storeRead"] = refused
+        masked = take_masked()
+        if masked:
+            print(f"warning: {masked} local path(s) replaced in the document as stored (may "
+                  "include text already there); read it back to check", file=sys.stderr)
+            said["masked"] = masked
+        if said:
             try:
                 payload = json.loads(text)
             except ValueError:
                 payload = None
             if isinstance(payload, dict):
-                text = json.dumps({**payload, "storeRead": refused}, indent=2,
-                                  ensure_ascii=False) + "\n"
+                text = json.dumps({**payload, **said}, indent=2, ensure_ascii=False) + "\n"
         self.out.write(text)
 
 
 @contextlib.contextmanager
 def said_store_read(root: str, as_json: bool):
-    """Tell whoever asked that a store read was refused, on the ONE path every verb goes through:
-    a warning on stderr, and `storeRead` added to the JSON object the verb printed, however it
-    printed it. With no refusal the output passes byte for byte."""
+    """Tell whoever asked that a store read was refused, or that local paths were replaced in the
+    document as it was stored (text already there included), on the ONE path every verb goes through: a warning on stderr, and `storeRead` or `masked` added
+    to the JSON object the verb printed, however it printed it. With neither, the output passes byte
+    for byte."""
+    take_masked()     # what a long-lived process replaced outside a verb is not this one's
     held = _HeldStdout(sys.stdout, root)
     try:
         with contextlib.redirect_stdout(held) if as_json else contextlib.nullcontext():
@@ -113,6 +124,8 @@ class Emitter:
         _emit(as_json, obj, human)
 
     def emit_err(self, as_json: bool, err: dict) -> int:
+        if err.get("exit") == 2:
+            take_masked()     # a refusal wrote nothing, so it masked nothing
         self.emit(as_json, {"ok": False, **{k: v for k, v in err.items() if k != "exit"}},
                   f"error: {err['message']}")
         return err.get("exit", 1)
