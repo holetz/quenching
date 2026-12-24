@@ -599,6 +599,35 @@ def layer_warnings(repo_root: str) -> list[str]:
     return out
 
 
+# The one key of scope `private`: it names a file that must not be named in a commit.
+DENYLIST_KEY = "shared.denylistFile"
+
+
+def denylist_declaration(root: str) -> dict | None:
+    """The layer that names this repository's private denylist, or None: `{layer, path, value}`.
+
+    The versioned file is answered first and with no `value`, because its reader refuses it. Then
+    the local layer, the primary checkout's (a linked worktree has no copy of it) and the user's.
+    `unparseable` is a layer that cannot be read and cites the key."""
+    space, name = DENYLIST_KEY.split(".")
+    repo = find_repo_root(root)
+    document, info, _refusal = repository_document(root)
+    block = (document or {}).get(space)
+    if isinstance(block, dict) and name in block:
+        return {"layer": "repository", "path": info.get("path")}
+    layers = [("local", _load_local_layer(repo))]
+    from quenching.common.checkouts import primary_twin   # deferred: most commands need no list
+    twin = primary_twin(repo)
+    if twin:
+        layers.append(("local", _load_local_layer(twin)))
+    for layer, read in (*layers, ("user", _load_user_layer())):
+        if name in (read["namespaces"].get(space) or {}):
+            return {"layer": layer, "path": read["path"], "value": read["namespaces"][space][name]}
+        if read["unparseable"] and name in (read_text(read["path"]) or name):
+            return {"layer": layer, "path": read["path"], "unparseable": True}
+    return None
+
+
 def _has_path(document: dict, parts: list[str]) -> bool:
     node = document
     for part in parts:

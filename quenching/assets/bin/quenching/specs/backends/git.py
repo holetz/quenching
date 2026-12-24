@@ -42,7 +42,8 @@ from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal, normalize_paths
+from quenching.common.leak import (DenylistRefused, guard_store_write, normalize_paths, patterns,
+                                   scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
@@ -2674,6 +2675,10 @@ class GitBackend(SpecBackend):
             raise BackendRefusal({"code": "sp-identity-allowlist-invalid", "exit": 2,
                                   "key": identity.KEY,
                                   "message": f"{invalid}; nothing was written"}) from None
+        try:
+            pats = patterns(self.repo_root, require_denylist=False)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
         for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
             # Read once per backend instance; the judgement below still runs on every write.
             if var not in self._idents:
@@ -2681,8 +2686,7 @@ class GitBackend(SpecBackend):
                 self._idents[var] = (code, out.decode("utf-8", "replace"))
             code, text = self._idents[var]
             email = identity.ident_email(text)
-            findings = scan_text(f"git var {var}", email, patterns(require_denylist=False)) \
-                if code == 0 else []
+            findings = scan_text(f"git var {var}", email, pats) if code == 0 else []
             if findings:
                 raise BackendRefusal(store_refusal(findings))
             if code == 0 and allow and not identity.allowed(email, allow):
