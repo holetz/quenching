@@ -24,6 +24,7 @@ interface Case {
   git: Record<string, unknown>
   files?: Record<string, string>
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
+  layout?: { gitStore?: boolean; gitPointer?: boolean; bare?: boolean; alias?: string }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -54,11 +55,33 @@ function linkedWorktree(tmp: string, branch: string, shape: NonNullable<Case["wo
   return { primary, root }
 }
 
+/** The plain checkout of `plain_layout` in the Python runner. */
+function plainLayout(tmp: string, branch: string, shape: NonNullable<Case["layout"]>): string {
+  const root = join(tmp, "primary")
+  const head = `ref: refs/heads/${branch}\n`
+  mkdirSync(root, { recursive: true })
+  if (shape.bare) writeFileSync(join(root, "HEAD"), head)
+  else if (shape.gitStore || shape.gitPointer) {
+    mkdirSync(join(tmp, "store"))
+    writeFileSync(join(tmp, "store", "HEAD"), head)
+    if (shape.gitStore) symlinkSync(join(tmp, "store"), join(root, ".git"), "dir")
+    else writeFileSync(join(root, ".git"), "gitdir: ../store\n")
+  } else {
+    mkdirSync(join(root, ".git"))
+    writeFileSync(join(root, ".git", "HEAD"), head)
+  }
+  if (shape.alias === undefined) return root
+  symlinkSync(root, join(tmp, shape.alias), "dir")
+  return join(tmp, shape.alias)
+}
+
 async function run(item: Case, index: number): Promise<{ decision: string; text: string }> {
   let root = join(scratch, String(index))
   let primary = root
   if (item.worktree) {
     ;({ primary, root } = linkedWorktree(root, item.branch, item.worktree))
+  } else if (item.layout) {
+    root = primary = plainLayout(root, item.branch, item.layout)
   } else {
     mkdirSync(join(root, ".git"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), `ref: refs/heads/${item.branch}\n`)

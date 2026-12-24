@@ -924,12 +924,14 @@ def matches_any(patterns, text: str) -> bool:
         return True
 
 
-def primary_of(directory) -> str | None:
+def primaries_of(directory) -> tuple[str | None, str | None]:
     """The primary checkout of the repository holding `directory`, read from `.git` and its
-    `commondir` without a process; None when the files do not say."""
+    `commondir` without a process, as `(literal, resolved)`: by the path as written and with its
+    links followed, which differ when `.git` or a folder above it is a link. None where that
+    reading does not end in a `.git`."""
     root = repository(directory)
     if root is None:
-        return None
+        return None, None
     git = os.path.join(root, ".git")
     try:
         if os.path.isfile(git):
@@ -938,9 +940,10 @@ def primary_of(directory) -> str | None:
             with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
                 git = os.path.join(git, handle.read().strip())
     except OSError:
-        return None
-    common = os.path.realpath(git)
-    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+        return None, None
+    literal, resolved = (os.path.dirname(common) if os.path.basename(common) == ".git" else None
+                         for common in (os.path.normpath(git), os.path.realpath(git)))
+    return literal, resolved
 
 
 def is_slot_path(primary: str, path: str) -> bool:
@@ -960,15 +963,24 @@ def judge_clean(args: list[str], directory, found: dict) -> None:
     short = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
     if short.count("f") + args.count("--force") < 2 or "n" in short or "--dry-run" in args:
         return
-    primary, root = primary_of(directory), repository(directory)
-    if not (primary and root and os.path.realpath(root) == primary):
+    root = repository(directory)
+    homes = [home for home in primaries_of(directory) if home]
+    if root is None or os.path.realpath(root) not in map(os.path.realpath, homes):
         return
-    nested = os.path.join(primary, ".worktrees")
+    nested = os.path.join(root, ".worktrees")
     try:
         names = os.listdir(nested)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return
-    if any(is_slot_path(primary, os.path.join(nested, name)) for name in names):
+    except OSError:
+        names = None  # it cannot be told that there is no slot
+    # A slot may be named after the link the primary is reached through, or after its own folder.
+    called = "|".join(re.escape(os.path.basename(path))
+                      for home in homes for path in (home, os.path.realpath(home)))
+    if names is None or any(
+            re.match(rf"(?:{called})-slot-\d+$", name)
+            or any(is_slot_path(home, os.path.join(nested, name)) for home in homes)
+            for name in names):
         found["deny"].append("`git clean` with `-f` twice deletes the worktree slots in "
                              "`.worktrees/`, held ones included: use a single `-f`, which skips "
                              "them, or `-n` to see what would go.")
@@ -1001,7 +1013,8 @@ def judge_worktree(args: list[str], directory, found: dict) -> None:
     if detached:
         problems.append("`git worktree add --detach` leaves a worktree with no branch and no "
                         "`branch:` record")
-    primary = primary_of(directory)
+    literal, resolved = primaries_of(directory)
+    primary = resolved or literal
     if primary and target and not is_slot_path(primary, target):
         problems.append(f"`{destination}` is not a `{os.path.basename(primary)}-slot-N` slot "
                         "of this repository")

@@ -3,7 +3,8 @@
 TypeScript engine runs the same file, so the two cannot diverge. A case with a `history` gets a real repository in
 the Python run (`write_history`), so the hook decides by the command and not because git cannot answer; the
 TypeScript engine runs no git and ignores the key. A case with a `worktree` runs both engines in a linked
-worktree made by `git worktree add` (`linked_worktree`): `$ROOT` is it, `$PRIMARY` its primary checkout."""
+worktree made by `git worktree add` (`linked_worktree`): `$ROOT` is it, `$PRIMARY` its primary checkout.
+A case with a `layout` shapes the plain checkout (`plain_layout`)."""
 
 import importlib.util
 import json
@@ -89,6 +90,31 @@ def linked_worktree(tmp: pathlib.Path, branch: str, shape: dict) -> tuple[pathli
     return primary, linked
 
 
+def plain_layout(tmp: pathlib.Path, branch: str, shape: dict) -> pathlib.Path:
+    """A checkout `primary`. `shape`: `gitStore` (`.git` is a symlink to a directory of another name),
+    `gitPointer` (`.git` is a file naming a git directory with no `commondir`, as in a submodule), `bare`
+    (no `.git`) and `alias` (the checkout is reached, and `$ROOT` is, through a symlink of that name)."""
+    root = tmp / "primary"
+    root.mkdir()
+    head = f"ref: refs/heads/{branch}\n"
+    if shape.get("bare"):
+        (root / "HEAD").write_text(head)
+    elif shape.get("gitStore") or shape.get("gitPointer"):
+        (tmp / "store").mkdir()
+        (tmp / "store" / "HEAD").write_text(head)
+        if shape.get("gitStore"):
+            (root / ".git").symlink_to(tmp / "store", target_is_directory=True)
+        else:
+            (root / ".git").write_text("gitdir: ../store\n")
+    else:
+        (root / ".git").mkdir()
+        (root / ".git" / "HEAD").write_text(head)
+    if "alias" in shape:
+        (tmp / shape["alias"]).symlink_to(root, target_is_directory=True)
+        return tmp / shape["alias"]
+    return root
+
+
 def run(case: dict, root: pathlib.Path, primary: pathlib.Path) -> tuple[str, str]:
     raw = json.dumps(case["event"]).replace("$ROOT", root.as_posix()).replace("$PRIMARY", primary.as_posix())
     event, body = json.loads(raw), case["body"]
@@ -139,9 +165,11 @@ class Corpus(unittest.TestCase):
                     root = primary = pathlib.Path(tmp).resolve()
                     if "worktree" in case:
                         primary, root = linked_worktree(root, case["branch"], case["worktree"])
+                    if "layout" in case:
+                        root = primary = plain_layout(root, case["branch"], case["layout"])
                     env = {key: value.replace("$ROOT", str(root))
                            for key, value in case.get("env", {}).items()}
-                    if "worktree" in case:
+                    if "worktree" in case or "layout" in case:
                         pass
                     elif "history" in case:
                         write_history(root, case["branch"], case["history"])

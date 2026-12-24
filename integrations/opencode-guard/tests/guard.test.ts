@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
@@ -315,6 +315,16 @@ describe("a sessão", () => {
     symlinkSync(primary, link)
     const event = evaluation("bash", { resources: ["git clean -ffdx"] })
     await guard(environment(), link).evaluate(event)
+    expect(event.effect).toBe("deny")
+  })
+
+  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("nega o git clean -ff quando não há como listar as vagas", async () => {
+    const primary = repo("clean-unlisted")
+    mkdirSync(join(primary, ".worktrees"))
+    chmodSync(join(primary, ".worktrees"), 0)
+    const event = evaluation("bash", { resources: ["git clean -ffdx"] })
+    await guard(environment(), primary).evaluate(event)
+    chmodSync(join(primary, ".worktrees"), 0o755)
     expect(event.effect).toBe("deny")
   })
 

@@ -209,19 +209,29 @@ export function matchesAny(patterns: unknown, subject: string): boolean {
   }
 }
 
-/** O checkout primário do repositório que contém `directory`, lido de `.git` e `commondir`; null sem resposta. */
-export function primaryOf(env: Env, directory: string | null): string | null {
+/**
+ * O checkout primário do repositório que contém `directory`, lido de `.git` e `commondir`: pelo caminho como
+ * está escrito e com os links seguidos, que diferem quando o `.git` ou uma pasta acima é um link. Null onde
+ * essa leitura não termina num `.git`.
+ */
+function primariesOf(env: Env, directory: string | null): { literal: string | null; real: string | null } {
+  const unknown = { literal: null, real: null }
   const root = repository(env, directory)
-  if (root === null) return null
+  if (root === null) return unknown
   let common = join(root, ".git")
   if (env.probe.isFile(common)) {
     common = gitDir(env, root)
     const shared = firstLine(env, join(common, "commondir"))
-    if (!shared) return null
+    if (!shared) return unknown
     common = resolve(common, shared)
   }
-  const real = realPath(common)
-  return real !== null && basename(real) === ".git" ? dirname(real) : null
+  const home = (path: string | null) => (path !== null && basename(path) === ".git" ? dirname(path) : null)
+  return { literal: home(resolve(common)), real: home(realPath(common)) }
+}
+
+/** O primário com os links seguidos; null sem resposta. */
+export function primaryOf(env: Env, directory: string | null): string | null {
+  return primariesOf(env, directory).real
 }
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -259,7 +269,8 @@ function judgeWorktree(env: Env, args: string[], directory: string | null, found
   if (detached) {
     problems.push("`git worktree add --detach` leaves a worktree with no branch and no `branch:` record")
   }
-  const primary = primaryOf(env, directory)
+  const { literal, real } = primariesOf(env, directory)
+  const primary = real ?? literal
   if (primary && target && !isSlotPath(primary, target)) {
     problems.push(`\`${destination}\` is not a \`${basename(primary)}-slot-N\` slot of this repository`)
   }
@@ -282,11 +293,20 @@ function judgeClean(env: Env, all: string[], directory: string | null, found: Fo
   const short = args.filter((arg) => arg.startsWith("-") && !arg.startsWith("--")).map((arg) => arg.slice(1)).join("")
   const forces = short.split("f").length - 1 + args.filter((arg) => arg === "--force").length
   if (forces < 2 || short.includes("n") || args.includes("--dry-run")) return
-  const primary = primaryOf(env, directory)
   const root = repository(env, directory)
-  if (primary === null || root === null || realPath(root) !== primary) return
-  const nested = join(primary, ".worktrees")
-  if (!(env.probe.list?.(nested) ?? []).some((name) => isSlotPath(primary, join(nested, name)))) return
+  if (root === null || !env.probe.list) return
+  const { literal, real } = primariesOf(env, directory)
+  const homes = [literal, real].filter((home): home is string => home !== null)
+  const here = realPath(root)
+  if (!homes.some((home) => realPath(home) === here)) return
+  const nested = join(root, ".worktrees")
+  const names = env.probe.list(nested)
+  // Uma pasta que existe e não se lista não diz que não há vaga.
+  if (names === null && (!env.probe.exists(nested) || env.probe.isFile(nested))) return
+  // A vaga pode levar o nome do link por onde o primário é alcançado, ou o da própria pasta.
+  const called = homes.flatMap((home) => [home, realPath(home) ?? home]).map((path) => escapeRegExp(basename(path)))
+  const named = new RegExp(`^(?:${called.join("|")})-slot-\\d+$`)
+  if (names !== null && !names.some((name) => named.test(name) || homes.some((home) => isSlotPath(home, join(nested, name))))) return
   found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
 }
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
