@@ -68,8 +68,9 @@ class Base(unittest.TestCase):
                 mock.patch.object(pull, "sync_store", return_value=synced),
                 mock.patch.object(pull, "_provider", return_value="github"),
                 mock.patch.object(pull, "_checks", return_value=("green", GREEN, "")),
-                mock.patch.object(pull.time, "monotonic", side_effect=lambda: self.clock[0]),
-                mock.patch.object(pull.time, "sleep", side_effect=self._sleep),
+                # `pull`'s own `time`: patching the shared module's `sleep` reaches every thread.
+                mock.patch.object(pull, "time", SimpleNamespace(monotonic=lambda: self.clock[0],
+                                                                sleep=self._sleep)),
                 mock.patch("quenching.git.window.merge_refusal", return_value=None)):
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -49,12 +49,12 @@ class FamilyTest(unittest.TestCase):
     def test_patterns_use_the_home_prefix_when_under_it(self):
         home = os.path.join(self.tmp, "home")
         root = os.path.join(home, "src", "proj")
-        self.assertEqual(["~/src/proj-slot-*", "~/src/proj.*"], access.patterns(root, home))
+        self.assertEqual(["~/src/proj-slot-*", "~/src/proj/.worktrees/proj-slot-*", "~/src/proj.*"], access.patterns(root, home))
 
     def test_patterns_stay_absolute_outside_the_home(self):
         home = os.path.join(self.tmp, "home")
         root = os.path.join(self.tmp, "src", "proj")
-        self.assertEqual([root + "-slot-*", root + ".*"], access.patterns(root, home))
+        self.assertEqual([root + "-slot-*", f"{root}/.worktrees/{os.path.basename(root)}-slot-*", root + ".*"], access.patterns(root, home))
 
 
 class DeclarationsTest(unittest.TestCase):
@@ -150,8 +150,8 @@ class ReportTest(unittest.TestCase):
     def test_missing_family_grants_name_the_bootstrap(self):
         self.project_cq_only()
         value = access.report(self.repo)
-        self.assertEqual(2, len(value["opencode"]["missingPatterns"]))
-        self.assertEqual(6, len(value["claude"]["missingRules"]))
+        self.assertEqual(3, len(value["opencode"]["missingPatterns"]))
+        self.assertEqual(9, len(value["claude"]["missingRules"]))
         self.assertIn("bootstrap.sh --write", access.human(value))
 
     def write(self, rel, document):

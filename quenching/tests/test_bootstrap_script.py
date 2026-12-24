@@ -427,7 +427,8 @@ class TheAccessItems(unittest.TestCase):
         self.addCleanup(machine.close)
         subprocess.run(["git", "init", "-q", str(machine.repo)], check=True, capture_output=True)
         primary = os.path.realpath(machine.repo).replace(os.sep, "/")
-        self.patterns = [f"{primary}-slot-*", f"{primary}.*"]
+        self.patterns = [f"{primary}-slot-*",
+                         f"{primary}/.worktrees/{os.path.basename(str(primary))}-slot-*", f"{primary}.*"]
         self.rules = [f"{tool}(//{pattern.lstrip('/')}/**)" for pattern in self.patterns
                       for tool in ("Read", "Edit", "Write")]
         return machine

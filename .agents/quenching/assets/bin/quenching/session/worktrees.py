@@ -6,9 +6,9 @@ repository have, and which transcript folder does each one own" for callers that
 from __future__ import annotations
 
 import os
-import re
 
 from quenching.common.paths import claude_project_name
+from quenching.common.slot_paths import slot_number
 
 
 def _read_path(path: str) -> str | None:
@@ -85,10 +85,9 @@ def removed_slot(where, cwd) -> bool:
     if not main:
         return False
     main = os.path.realpath(main)
-    pattern = re.compile(re.escape(os.path.basename(main)) + r"-slot-\d+$")
     path = os.path.realpath(where)
     while path != os.path.dirname(path):
-        if os.path.dirname(path) == os.path.dirname(main) and pattern.match(os.path.basename(path)):
+        if slot_number(main, path) is not None:
             return not os.path.exists(path)
         path = os.path.dirname(path)
     return False
