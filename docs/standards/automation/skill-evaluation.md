@@ -195,6 +195,13 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
 - **On the host, the `without` arm's `PATH` offers no `cq`.** A directory that holds one is replaced by links to the rest
   of its content (dropped on Windows), so an installed `cq` does not reach that arm by name. It still can by absolute
   path, or from a shell profile that puts the directory back; only the container isolates it.
+- **`outsideFixture` counts who left the fixture; it fails nothing.** A run counts when a tool call names, outside the
+  run's disposable directory, a path holding `quenching` or a `cq`: listing the installed plugins' parent folder does not
+  count, naming a quenching folder does, whether or not content came back. `summary.json` gives it per arm, beside
+  `errors`. It is read from Claude Code's transcripts of a host run; a container run, a profile with no `transcript`, or
+  one run with no transcript make the arm's count `null`, never 0. It is a floor: a `cq` reached by bare name, or a path
+  built in a variable, is not seen. A delta against a `without` arm with a count above 0 measures the skill against a
+  quenching within reach, not against none; which way and how far that moves the number is not measured.
 - **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
   for `opencode`, `--permission-mode bypassPermissions` for `claude`) applies in the container and on
   the host. **On the host the tested agent can read, write and run anything the user can**: the fixture
