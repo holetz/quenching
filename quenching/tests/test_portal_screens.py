@@ -209,5 +209,61 @@ for (const late of [changed, (p) => p.reject({message: "não"})]) {
 """)
 
 
+NOTE = """
+let tree, stale = 0;
+const dones = [];
+const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
+const found = (node, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => n < node.values.length && p.endsWith(name));
+  return i >= 0 ? {value: node.values[i]} : found(node.values, name);
+};
+const text = () => found(tree, "value=").value;
+const alert = () => found(tree, 'role="alert" data-test=');
+const save = async (answer) => {
+  const done = found(tree, "onSubmit=").value({preventDefault() {}});
+  answer(answers.shift());
+  await done;
+  render();
+};
+const refuse = (status) => (p) => p.reject({status, message: "o store recusou"});
+render();
+found(tree, "onInput=").value({target: {value: "digitado"}});
+render();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class RefusedNote(unittest.TestCase):
+    """A refused note keeps what was typed and says why inside the form (spec 2973)."""
+
+    def form(self, body: str) -> None:
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
+        self.form("""
+await save(refuse(403));
+assert.equal(text(), "digitado");
+assert.equal(alert().value, "notice");
+assert.match(JSON.stringify(tree), /o store recusou/);
+assert.deepEqual(dones, []);
+assert.equal(stale, 0);
+await save((p) => p.resolve({}));
+assert.equal(alert(), null);
+assert.equal(text(), "");
+assert.equal(dones.length, 1);
+""")
+
+    def test_a_stale_answer_also_reloads_the_screen(self):
+        self.form("""
+await save(refuse(409));
+assert.equal(stale, 1);
+assert.equal(alert().value, "conflict");
+assert.equal(text(), "digitado");
+assert.deepEqual(dones, []);
+""")
+
+
 if __name__ == "__main__":
     unittest.main()
