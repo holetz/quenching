@@ -35,6 +35,7 @@ SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, t
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import html
@@ -341,6 +342,11 @@ class Portal:
             return {"state": "unknown", "waiting": 0, "text": "", "source": panel.source,
                     "reason": f"o resumo falhou: {type(exc).__name__}"}
 
+    def _one_read(self):
+        """The lender's one state of the store for the page being read, where it offers one."""
+        hold = getattr(self.lender, "one_read", None)
+        return hold(self.root) if hold is not None else contextlib.nullcontext()
+
     def _store_read(self) -> dict:
         """`{"storeRead": …}` while the store's last fetch stands refused, else {}."""
         notice = getattr(self.store, "read_notice", lambda: None)()
@@ -366,7 +372,7 @@ class Portal:
     def shell(self) -> dict:
         ctx = self.context()
         rows, inbox, today = [], [], []
-        with self.lock:
+        with self.lock, self._one_read():
             for panel in self.panels:
                 summary = self._summary(panel, ctx)
                 rows.append({**panel.describe(), "summary": summary})
@@ -398,7 +404,7 @@ class Portal:
         if read is None:
             return _error(404, "sp-portal-not-found", f"no read {name} on panel {panel_id}")
         try:
-            with self.lock:
+            with self.lock, self._one_read():
                 answer = read(self.context(), query)
                 notice = self._store_read()
                 if notice and isinstance(answer, dict):

@@ -746,6 +746,8 @@ class GitBackend(SpecBackend):
     # True while such a reader answers a read: `read_specs` then derives only the documents whose
     # blob changed since it last did. A blob is immutable, so nothing here is ever invalidated.
     keep_derived = False
+    # True while such a reader answers one page: every read of it sees the tip the first one saw.
+    hold_heads = False
     provisional: str | None = None      # why the last capture's id was not published
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
@@ -840,7 +842,7 @@ class GitBackend(SpecBackend):
     def _heads(self) -> tuple[str | None, str | None]:
         """`(tip, pending)` under the same memo window as `_tip`."""
         memo = getattr(self, "_tip_memo", None)
-        if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
+        if memo is not None and (self.hold_heads or time.monotonic() - memo[0] <= TIP_MEMO_S):
             return memo[1], memo[2]
         may_fetch = self.fetch_on_read and os.environ.get(NO_FETCH_ENV, "") in ("", "0")
         own = self._fetched_fresh()
@@ -1754,7 +1756,7 @@ class GitBackend(SpecBackend):
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
         try:
-            return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+            return _specs_namespace(self._config_at(*self._heads()))
         except BackendRefusal as refused:
             if not self._config_warned:             # one command asks several times
                 self._config_warned = True
