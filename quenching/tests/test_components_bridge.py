@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -384,6 +385,179 @@ class Bridge(unittest.TestCase):
                 else:
                     os.replace(self.copy, self.copy.with_name("mlops-mine"))
                 self.assert_settled()
+
+    def tree(self, *roots):
+        """Every entry under `roots`: its kind, bytes, mode or link target."""
+        out = {}
+        for root in roots:
+            for folder, names, files in os.walk(root):
+                for name in (*names, *files):
+                    path = os.path.join(folder, name)
+                    if os.path.islink(path):
+                        out[path] = os.readlink(path)
+                    elif os.path.isdir(path):
+                        out[path] = None
+                    else:
+                        out[path] = (pathlib.Path(path).read_bytes(), os.stat(path).st_mode)
+        return out
+
+    def assert_untouched(self, code, *roots):
+        before = self.tree(self.repo, *roots)
+        for mode in ("--check", "--write"):
+            status, payload = self.run_cli(mode)
+            self.assertEqual((2, code), (status, payload.get("code")), payload)
+            self.assertTrue(payload["remedy"])
+            self.assertEqual(before, self.tree(self.repo, *roots))
+
+    def git(self, cwd, *argv):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv],
+                       cwd=cwd, env=env, check=True, capture_output=True)
+
+    def hook_skill(self, repo, hooks):
+        """The skill whose copy, through a link to git's folder, would be git's hooks."""
+        skill = repo / ".agents" / "skills" / "hooks"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(SKILL)
+        (skill / "post-checkout").write_text("#!/bin/sh\n")
+        (skill / "post-checkout").chmod(0o755)
+        for sample in hooks.glob("*.sample"):
+            shutil.copy(sample, skill / sample.name)
+
+    def test_a_destination_in_the_git_folder_is_refused_whatever_its_hooks_hold(self):
+        for state in ("stock", "empty", "absent"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmp:
+                main, tree = pathlib.Path(tmp, "main"), pathlib.Path(tmp, "tree")
+                main.mkdir()
+                self.git(main, "init", "-q")
+                self.git(main, "commit", "-q", "--allow-empty", "--no-verify", "-m", "x")
+                self.git(main, "worktree", "add", "-q", "--detach", str(tree))
+                hooks = main / ".git" / "hooks"
+                hooks.mkdir(exist_ok=True)
+                (hooks / "pre-commit.sample").write_text("stock\n")
+                self.hook_skill(main, hooks)
+                self.hook_skill(tree, hooks)
+                if state != "stock":
+                    shutil.rmtree(hooks)
+                if state == "empty":
+                    hooks.mkdir()
+                for repo, target in ((main, main / ".git"), (main, main / ".git" / "worktrees" / "tree"),
+                                     (main, main / ".git" / "new"), (tree, tree / ".git"),
+                                     (tree, main / ".git")):
+                    with self.subTest(target=target):
+                        self.repo = repo
+                        link = repo / ".claude" / "skills"
+                        self.link(link, target)
+                        self.assert_untouched("ct-bridge-escape", main)
+                        link.unlink()
+
+    def test_the_git_folder_is_the_one_git_names_and_any_case_of_its_name(self):
+        self.git(self.repo, "init", "-q", "--separate-git-dir", str(self.repo / "store"))
+        link = self.repo / ".claude" / "skills"
+        self.hook_skill(self.repo, self.repo / "store" / "hooks")
+        shutil.rmtree(self.repo / "store" / "hooks", ignore_errors=True)
+        for target in ("store", ".GIT", "vendor/.git"):
+            with self.subTest(target=target):
+                if not (self.repo / target).exists():
+                    (self.repo / target).mkdir(parents=True)
+                self.link(link, self.repo / target)
+                self.assert_untouched("ct-bridge-escape")
+                link.unlink()
+
+    def test_through_a_link_no_existing_folder_or_file_is_adopted(self):
+        mine = self.repo / "mine"
+        mine.mkdir()
+        self.link(self.repo / ".claude", mine)
+        folder = mine / "skills" / "mlops-comum"
+        folder.mkdir(parents=True)
+        self.assert_untouched("ct-bridge-unowned")
+        folder.rmdir()
+        self.assertEqual(0, self.run_cli("--write")[0])
+        (self.repo / ".agents" / "skills" / "mlops-comum" / "new.md").write_text("same\n")
+        (folder / "new.md").write_text("same\n")
+        self.assert_untouched("ct-bridge-unrecorded")
+        (folder / "new.md").unlink()
+        self.assert_settled()
+        (mine / "skills" / bridge.MANIFEST.name).unlink()
+        self.assert_untouched("ct-bridge-unowned")
+
+    def test_nothing_to_bridge_writes_nothing(self):
+        shutil.rmtree(self.repo / ".agents" / "skills" / "mlops-comum")
+        with tempfile.TemporaryDirectory() as away:
+            (pathlib.Path(away) / "skills").mkdir()
+            for link, target in ((".claude/skills", "skills"), (".claude", ".")):
+                manifest = pathlib.Path(away, "skills", bridge.MANIFEST.name)
+                self.link(self.repo / link, pathlib.Path(away, target))
+                for files in ({}, {"theirs/SKILL.md": "0"}):
+                    with self.subTest(link=link, files=files):
+                        manifest.write_text(json.dumps({"files": files}))
+                        if files:  # a record is work: the bridge would delete it, out there
+                            self.assert_untouched("ct-bridge-escape", away)
+                            continue
+                        before = self.tree(self.repo, away)
+                        for mode in ("--check", "--write"):
+                            code, payload = self.run_cli(mode)
+                            self.assertEqual((0, []), (code, payload["changes"]))
+                        self.assertEqual(before, self.tree(self.repo, away))
+                (self.repo / link).unlink()
+                shutil.rmtree(self.repo / ".claude", ignore_errors=True)
+        self.record()
+        before = self.tree(self.repo)
+        self.assertEqual(0, self.run_cli("--write")[0])
+        self.assertEqual(before, self.tree(self.repo))
+
+    def test_every_refusal_leaves_both_sides_identical(self):
+        with tempfile.TemporaryDirectory() as away:
+            away = pathlib.Path(away)
+            (away / "skills").mkdir()
+            (away / "skills" / bridge.MANIFEST.name).write_text('{"files": {}}')
+            home = self.repo / ".claude" / "skills"
+
+            def manifest_folder():
+                (self.repo / bridge.MANIFEST).mkdir(parents=True)
+
+            def blocked():
+                home.parent.mkdir()
+                home.write_text("a file\n")
+
+            def differs():
+                self.record("mlops-comum/SKILL.md")
+                self.copy.joinpath("references").mkdir(parents=True)
+                self.copy.joinpath("references", "notes.md").write_text("hand\n")
+
+            def unowned():
+                self.copy.mkdir(parents=True)
+                self.copy.joinpath("mine.md").write_text("hand\n")
+
+            cases = {
+                "away": (lambda: self.link(home, away / "skills"), "ct-bridge-escape"),
+                "away by .claude": (lambda: self.link(home.parent, away), "ct-bridge-escape"),
+                "loop": (lambda: self.link(home, home), "ct-bridge-escape"),
+                "dangling": (lambda: self.link(home, self.repo / "none"), "ct-bridge-escape"),
+                "dangling .claude": (lambda: self.link(home.parent, self.repo / "none"), "ct-bridge-escape"),
+                "file": (blocked, "ct-bridge-escape"),
+                "manifest folder": (manifest_folder, "ct-bridge-escape"),
+                "surrogate": (lambda: self.record("mlops-comum/\ud800.md"), "ct-bridge-escape"),
+                "climbs": (lambda: self.record("../../x"), "ct-bridge-escape"),
+                "differs": (differs, "ct-bridge-unrecorded"),
+                "unowned": (unowned, "ct-bridge-unowned"),
+            }
+            for name, (arrange, code) in cases.items():
+                with self.subTest(name=name):
+                    arrange()
+                    self.assert_untouched(code, away)
+                    claude = self.repo / ".claude"
+                    claude.unlink() if claude.is_symlink() else shutil.rmtree(claude)
+        self.assert_settled()
+
+    def test_a_recorded_folder_that_became_a_file_is_replaced(self):
+        source = self.repo / ".agents" / "skills" / "mlops-comum" / "references"
+        self.run_cli("--write")
+        (self.copy / "references" / "empty").mkdir()
+        shutil.rmtree(source)
+        source.write_text("now a file\n")
+        self.assert_settled()
+        self.assertEqual("now a file\n", (self.copy / "references").read_text())
 
 
 if __name__ == "__main__":
