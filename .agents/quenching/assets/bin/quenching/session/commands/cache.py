@@ -3,7 +3,8 @@
 Claude Code keeps JSONL transcripts; OpenCode keeps one SQLite database, opened read-only here.
 Both reduce to the same request record, so a cold request means the same thing on both: at least
 `COLD_FLOOR` tokens of context with more than `COLD_SHARE` of them missed. Claude reports a miss as
-a cache write and DeepSeek as plain input, so `missed` is their sum.
+a cache write and DeepSeek as plain input, so `missed` is their sum. A request that a resumed or
+forked Claude session copied into its own transcript counts once, for the session that made it.
 
 The output is token counts only unless `--usd` asks: no price is applied by default, because the
 gateway's rate is not in either store, and tokens are never summed across models. `--usd` adds each
@@ -21,8 +22,8 @@ from typing import NamedTuple
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
-from quenching.session.commands.cost import _agent_type, _n, _requests, parse_instant
-from quenching.session.transcript import projects_root, ran_here, resolve_project_dirs
+from quenching.session.commands.cost import _agent_type, _n, _requests, add_usd, money, parse_instant
+from quenching.session.transcript import agent_files, projects_root, ran_here, resolve_project_dirs, session_folder
 
 COLD_FLOOR = 5000
 COLD_SHARE = 0.5
@@ -38,6 +39,7 @@ EQ_READ = 0.1
 EQ_WRITE = 1.25
 # Claude Code records its own local notices as assistant turns; no model answered them.
 SYNTHETIC = "<synthetic>"
+NEVER = datetime.max.replace(tzinfo=timezone.utc)
 
 
 class Req(NamedTuple):
@@ -83,21 +85,53 @@ def bucket(minutes: float) -> str:
     return next(label for limit, label in GAPS if limit is None or minutes < limit)
 
 
-def _claude_file(path: Path, role: str, agent: str, anomalies: list, attributed: bool = True) -> list:
-    out = []
-    host = _host(path)
-    from quenching.session.spec_sessions import claude_spec    # keep it off the import path
-    spec = claude_spec(path) if attributed else ""
-    for model, usage, when, _ in _requests(path, anomalies).values():
-        if model == SYNTHETIC:
-            continue
+def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = ""):
+    """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares."""
+    requests = _requests(path, anomalies)
+    session = (session_folder(path) or path.with_suffix("")).name
+    written = path.stat().st_mtime if requests else 0.0
+    for model, usage, when, line, (mid, forked, made_by) in requests.values():
         created = usage.get("cache_creation")
         created = created if isinstance(created, dict) else {}
-        out.append(Req("claude", str(path), role, agent, model, when, _n(usage, "input_tokens"),
-                       _n(usage, "cache_read_input_tokens"), _n(usage, "cache_creation_input_tokens"),
-                       _n(created, "ephemeral_5m_input_tokens"), _n(created, "ephemeral_1h_input_tokens"),
-                       _n(usage, "output_tokens"), host, spec))
-    return out
+        req = Req("claude", str(path), role, agent, model, when, _n(usage, "input_tokens"),
+                  _n(usage, "cache_read_input_tokens"), _n(usage, "cache_creation_input_tokens"),
+                  _n(created, "ephemeral_5m_input_tokens"), _n(created, "ephemeral_1h_input_tokens"),
+                  _n(usage, "output_tokens"), host, spec)
+        yield req, (mid, (forked, when or NEVER, made_by != session, written, str(path))), line
+
+
+def unique(rows) -> list:
+    """The `(Req, origin)` rows with each `message.id` kept once, for the session that made the request.
+
+    That is the record with no `forkedFrom`, else the oldest. A copy keeps its timestamp, so a tie goes
+    to the transcript the record's own `sessionId` names, then to the one that stopped being written
+    first. The usage is the final one, whichever copy holds it. A request with no id merges with none."""
+    kept: list = []
+    first: dict = {}
+    for req, (mid, rank) in rows:
+        if not mid or mid not in first:
+            if mid:
+                first[mid] = (len(kept), rank)
+            kept.append(req)
+            continue
+        n, best = first[mid]
+        owner, copy = kept[n], req
+        if rank < best:
+            owner, copy, first[mid] = req, kept[n], (n, rank)
+        if copy.output > owner.output:
+            owner = owner._replace(input=copy.input, read=copy.read, write=copy.write, write5m=copy.write5m,
+                                   write1h=copy.write1h, output=copy.output)
+        kept[n] = owner
+    return kept
+
+
+def _claude_file(path: Path, role: str, agent: str, anomalies: list, attributed: bool = True):
+    """`(Req, origin)` for each request a model answered in one transcript, with its host and spec."""
+    from quenching.session.spec_sessions import claude_spec    # keep it off the import path
+    spec = claude_spec(path) if attributed else ""
+    for req, origin, _ in claude_rows(path, role, agent, anomalies, _host(path), spec):
+        if req.model != SYNTHETIC:
+            yield req, origin
 
 
 def claude_files(directory: Path | None, named: bool = False) -> tuple:
@@ -118,18 +152,20 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
     files: list = []
     for project in dirs:
         files += [("main", "main", main) for main in project.glob("*.jsonl")]
-        files += [("subagent", bare(_agent_type(sub)), sub) for sub in project.glob("*/subagents/agent-*.jsonl")]
+        files += [("subagent", bare(_agent_type(sub)), sub)
+                  for folder in project.glob("*/subagents") for sub in agent_files(folder)]
     if directory is not None and not named:
         own = {path.with_suffix(""): ran_here(path, directory) for role, _, path in files if role == "main"}
         # A subagent whose main transcript is gone answers for itself.
         files = [row for row in files if own.get(row[2].with_suffix("") if row[0] == "main" else
-                                                 row[2].parent.parent) or
-                 (row[0] != "main" and row[2].parent.parent not in own and ran_here(row[2], directory))]
+                                                 session_folder(row[2])) or
+                 (row[0] != "main" and session_folder(row[2]) not in own and ran_here(row[2], directory))]
     if directory is not None and len(dirs) > 1:
         once: dict = {}
         for row in files:
             path = row[2]
-            key = path.name if row[0] == "main" else (path.parent.parent.name, path.name)
+            folder = session_folder(path)
+            key = path.name if row[0] == "main" else (folder.name, path.relative_to(folder))
             if key not in once or path.stat().st_mtime > once[key][2].stat().st_mtime:
                 once[key] = row
         files = list(once.values())
@@ -139,9 +175,7 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
 def claude_requests(directory: Path | None, anomalies: list, named: bool = False) -> tuple:
     """Every request under the project directories in scope; `directory` None means all of them."""
     files, source, why = claude_files(directory, named)
-    reqs: list = []
-    for role, agent, path in files:
-        reqs += _claude_file(path, role, agent, anomalies)
+    reqs = unique(row for role, agent, path in files for row in _claude_file(path, role, agent, anomalies))
     return reqs, source, why
 
 
@@ -605,10 +639,18 @@ def cmd_cache(args) -> int:
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return FINDINGS if anomalies else OK
     print(f"{'harness':<10}{'host':<15}{'role':<10}{'agent':<18}{'model':<26}{'sess':>6}{'req':>8}{'hit':>7}"
-          f"{'first':>8}{'peak':>9}{'prefix':>9}")
+          f"{'first':>8}{'peak':>9}{'prefix':>9}" + (f"{'usd':>12}" if priced else ""))
     for r in rows:
         print(f"{r['harness']:<10}{r['host'][:14]:<15}{r['role']:<10}{r['agent'][:17]:<18}{r['model'][-25:]:<26}{r['sessions']:>6}"
-              f"{r['requests']:>8}{(r['hitRate'] or 0):>7.1%}{r['firstRequestMedian']:>8}{r['peakMedian']:>9}{r['prefixMedian']:>9}")
+              f"{r['requests']:>8}{(r['hitRate'] or 0):>7.1%}{r['firstRequestMedian']:>8}{r['peakMedian']:>9}{r['prefixMedian']:>9}"
+              + (f"{money(r['usd']):>12}" if priced else ""))
+    if priced:
+        models: dict = {}
+        for r in rows:
+            add_usd(models.setdefault(r["model"], {}), r["usd"])
+        print(f"\nusd per model ({out['pricing']['basis']}; prices of {out['pricing']['sourceDate']}):")
+        for model in sorted(models):
+            print(f"  {model}: {money(models[model]['usd'])}")
     print("\ncold requests by the gap before them (a model never sums into another):")
     for g in gaps:
         print(f"  {g['harness']:<10}{g['role']:<10}{g['model'][-25:]:<26}{g['gap']:<8}"
