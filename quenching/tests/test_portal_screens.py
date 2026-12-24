@@ -135,6 +135,13 @@ assert.equal(groups[0].sub, "3 stories · 33%");
 assert.equal(groups[0].rows.find((r) => r.item.id === "1").item.state, "dropped");
 """)
 
+    def test_the_gantt_says_a_milestone_without_specs_has_none(self):
+        run("portfolio/gantt.js", """
+const empty = {id: "m", name: "M", due: "", stories: [], totals: {total: 0, done: 0, remaining: 0}};
+const [group] = groupsOf({items: {}, epics: [], milestones: [empty]}, "marcos", {});
+assert.equal(group.sub, "sem specs");
+""")
+
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
         run("tarefas/epic.js", """
 const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];
