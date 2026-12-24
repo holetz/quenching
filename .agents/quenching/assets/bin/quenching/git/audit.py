@@ -930,13 +930,14 @@ def _local_plugins(path: str, text: str | None) -> list[str]:
 
 
 def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
-                     errors: list[dict], cache: dict) -> tuple[list[str], list[str]]:
-    """`(surface paths, skill folders)` of what OpenCode loads from outside its own folders: every
+                     errors: list[dict], cache: dict) -> tuple[list[str], list[str], set[str]]:
+    """`(surface paths, skill folders, links whose target is not resolved)` of what OpenCode loads from outside its own folders: every
     local path a config's `plugins` names or `{file:…}` reads, the target of every tracked symlink
     on the way to what it loads, and every file the plugins and tools import by a relative path,
     transitively. A path built at run time or an import alias is not followed."""
     found: list[str] = []
     skills: list[str] = []
+    unsure: set[str] = set()
     for rev in revs:
         code, out, _err = _read(cwd, env, cache, "ls-tree", "-r", "-z", rev)
         if code != 0:
@@ -946,7 +947,8 @@ def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
             head, tab, path = entry.partition("\t")
             if tab:
                 tree[path] = head.split(" ")[0]
-        links = {}
+        links, vague = {}, set()
+        linked = {p for p, mode in tree.items() if mode == SYMLINK}
         _prefetch(cwd, env, cache, [f"{rev}:{p}" for p, mode in tree.items() if mode == SYMLINK])
         for path, mode in tree.items():
             if mode != SYMLINK:
@@ -955,6 +957,8 @@ def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
             if code != 0:
                 errors.append(_error(("show", path), code, err))
                 continue
+            if _through_link(path, text, linked):
+                vague.add(path)
             target = posixpath.normpath(posixpath.join(posixpath.dirname(path), text))
             if not (target.startswith(("/", "../")) or target == ".."):
                 links[path] = target
@@ -1007,14 +1011,34 @@ def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
                             found.append(hit)
                             if hit.endswith(MODULE_EXT):
                                 queue.append(hit)
-    return found, skills
+        unsure |= {p for p in vague if OPENCODE_ENTRY.search(p) or p in seen
+                   or any(_under(p, q) or q.startswith(p + "/") for q in declared)}
+    return found, skills, unsure
 
 
 def _odd_fence(text: str | None) -> str | None:
     """The first line when it looks like a frontmatter fence and is not exactly `---`: gray-matter,
-    which OpenCode reads with, takes what follows as a language, and `_block` does not."""
-    first = (text or "").removeprefix("\ufeff").split("\n", 1)[0].removesuffix("\r")
+    which OpenCode reads with, takes what follows as a language, and `_block` does not. More than one
+    leading BOM is odd by itself: the reader and `gray-matter` each drop one."""
+    body = (text or "").lstrip("\ufeff")
+    first = body.split("\n", 1)[0].removesuffix("\r")
+    if len(text or "") - len(body) > 1:
+        return first or "(two BOMs)"
     return first if first != "---" and first.lstrip().startswith("---") else None
+
+
+def _through_link(path: str, target: str, linked: set[str]) -> bool:
+    """Whether the link at `path` takes a `..` right after another tracked symlink: the filesystem
+    follows that link first, so the target read as text may not be the one that runs."""
+    parts = posixpath.dirname(path).split("/")
+    for part in target.split("/"):
+        if part == "..":
+            if "/".join(parts) in linked:
+                return True
+            parts = parts[:-1]
+        elif part not in ("", "."):
+            parts.append(part)
+    return False
 
 
 def _fence_entry(path: str, old: str | None, new: str) -> list[dict]:
@@ -1344,7 +1368,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     roots = _plugin_roots(cwd, (fork, tip), env, errors, cache) + _ci_includes(cwd, (fork, tip), env, errors, cache)
     azure, doubtful = _azure_by_content(cwd, (fork, tip), changed, env, errors, cache)
     roots += azure
-    loaded, skill_dirs = _opencode_loaded(cwd, (fork, tip), env, errors, cache)
+    loaded, skill_dirs, unsure = _opencode_loaded(cwd, (fork, tip), env, errors, cache)
     # the copies that add nothing of their own: every proven one but what OpenCode itself runs
     inert = {path for path in generated or {} if not path.startswith(OPENCODE_PLUGIN + "/")
              and not any(_under(path, p) for p in loaded)}
@@ -1355,7 +1379,9 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             ((FRONTMATTER_GRANT.search(p) or _component(p, roots)[0]) and not DOCS.match(p))
             or SURFACE.search(p) or any(kind == "surface" and _under(p, q) for kind, q in roots))
         for rev in (tip, fork)])   # the blobs the loop below reads, in one read
-    found = []
+    # any changed path could be what such a link runs, so any change lists it
+    found = [{"path": p, "kind": "unknown", "added": ["(symlink target not resolved)"]}
+             for p in sorted(unsure) if changed]
     for path in changed:
         if path in symlinks:   # its target is never read: a link into the tree or a directory fails closed
             found.append({"path": path, "kind": "unknown", "added": ["(symlink)"]})

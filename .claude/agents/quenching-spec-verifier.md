@@ -102,8 +102,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    (GitLab `include`/`local:`, top level or under a job's `trigger: include:`, only the list's first
    level a path; Azure `template:`, `@self` included; GitHub `uses: ./`, `./` the whole repository), a
    `.claude-plugin/*.json` or `.codex-plugin/*.json` manifest, `.mcp.json`, `.lsp.json`, and any path
-   a manifest declares under `hooks`, `mcpServers` or `lspServers`, and OpenCode's
-   files; an agent without a `tools:` key
+   a manifest declares under `hooks`, `mcpServers` or `lspServers`, OpenCode's
+   config/code/agents/commands; an agent without a `tools:` key
    counts as `added: ["*"]`, and a removed `permissions.deny` or `disallowedTools` entry appears as
    `kind: deny` with the removed entries in `added`. What the audit does not understand fails closed
    as `kind: unknown`. A plugin or marketplace manifest is read as JSON, so an edit of prose values alone adds no entry; a key added or removed, a reordered `plugins[]` or JSON that does not parse is read by line. `.mcp.json`,

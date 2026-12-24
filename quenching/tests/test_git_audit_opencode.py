@@ -217,6 +217,19 @@ class OpenCodeGrants(unittest.TestCase):
             _write(self.wt, rel, "2\n")
         self.assertEqual({"shared/plug/i.ts", "shared/one.ts", "shared/agents/b.md"}, self._paths())
 
+    def test_two_leading_boms_are_an_odd_fence(self):
+        _write(self.wt, OC + "commands/b.md", "\ufeff\ufeff---js\n{}\n---\n")
+        _write(self.wt, ".claude/skills/b/SKILL.md", "\ufeff\ufeff\ntext\n")
+        fences = {(p, k) for p, k, a in self._grants() if "fence" in a[0]}
+        self.assertEqual({(OC + "commands/b.md", "surface"), (".claude/skills/b/SKILL.md", "unknown")}, fences)
+
+    @unittest.skipIf(os.name == "nt", "no symlink to set")
+    def test_a_link_that_climbs_out_of_another_link_lists_on_any_change(self):
+        self._base({"s/real/x": "1\n", "lib/c.ts": "1\n", "free.txt": "1\n"},
+                   {"s/d": "../lib", OC + "plugins/p2.ts": "../../s/d/../c.ts"})
+        _write(self.wt, "free.txt", "2\n")
+        self.assertEqual([(OC + "plugins/p2.ts", "unknown", ["(symlink target not resolved)"])], self._grants())
+
     def test_a_megabyte_config_is_read_in_bounded_time(self):
         for text in ('{"a": [' + "1,   " * 200_000 + "]}", '{"a": "' + "{file:" * 170_000 + '"}',
                      '{"a": "' + ",}" * 500_000 + '"}', "{/*" + "*" * 1_000_000):
