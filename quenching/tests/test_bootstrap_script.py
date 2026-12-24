@@ -457,9 +457,12 @@ class TheAccessItems(unittest.TestCase):
         done = machine.run("--write")
         self.assertIn("done   opencode-access", done.stdout, done.stdout + done.stderr)
         rules = json.loads(config.read_text(encoding="utf-8"))["permissions"]
-        self.assertEqual([mine, *({"action": "external_directory", "resource": p, "effect": "allow"}
-                                  for p in self.patterns)], rules)
-        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
+        self.assertEqual([*({"action": "external_directory", "resource": p, "effect": "allow"}
+                            for p in self.patterns), mine], rules)
+        self.assertIn("`*`: ask prevail", done.stdout)
+        again = machine.run("--check")
+        self.assertIn("ok     opencode-access", again.stdout)
+        self.assertIn("`*`: ask prevail", again.stdout)
 
     def test_no_global_opencode_config_gets_the_v1_object(self):
         machine = self.machine(["opencode"])
@@ -483,6 +486,57 @@ class TheAccessItems(unittest.TestCase):
         self.assertIn('"external_directory"', done.stdout)
         for path in (config, settings):
             self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', path.read_text(encoding="utf-8"))
+
+    def access(self, document, other=None):
+        """`--write` over `document` as the global config (and `other` as a second file)."""
+        machine = self.machine(["opencode"])
+        folder = machine.home / ".config" / "opencode"
+        folder.mkdir(parents=True)
+        config = folder / "opencode.json"
+        config.write_text(json.dumps(document(self.patterns)), encoding="utf-8")
+        if other is not None:
+            (folder / "config.json").write_text(json.dumps(other(self.patterns)), encoding="utf-8")
+        done = machine.run("--write")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return machine, json.loads(config.read_text(encoding="utf-8")), done.stdout
+
+    def test_a_deny_or_ask_on_the_pattern_is_never_replaced(self):
+        machine, document, out = self.access(lambda p: {"permission": {"external_directory": {
+            p[0]: "deny", p[2]: "ask"}}})
+        held = document["permission"]["external_directory"]
+        self.assertEqual([self.patterns[1], self.patterns[0], self.patterns[2]], list(held))
+        self.assertEqual(["allow", "deny", "ask"], list(held.values()))
+        self.assertIn(f"`{self.patterns[0]}`: deny, `{self.patterns[2]}`: ask prevail", out)
+        again = machine.run("--check")
+        self.assertIn("ok     opencode-access", again.stdout)
+        self.assertIn("without effect", again.stdout)
+
+    def test_a_v2_deny_on_the_pattern_gets_no_allow_after_it(self):
+        _machine, document, out = self.access(lambda p: {"permissions": [
+            {"action": "external_directory", "resource": p[0], "effect": "deny"}]})
+        rules = document["permissions"]
+        self.assertEqual([(self.patterns[1], "allow"), (self.patterns[2], "allow"),
+                          (self.patterns[0], "deny")],
+                         [(rule["resource"], rule["effect"]) for rule in rules])
+        self.assertIn(f"without effect, your rule(s) `{self.patterns[0]}`: deny", out)
+
+    def test_a_broader_rule_read_after_the_new_allow_prevails_and_is_named(self):
+        _machine, document, out = self.access(
+            lambda p: {"permission": {"external_directory": {"*": "deny"}}})
+        held = document["permission"]["external_directory"]
+        self.assertEqual([*self.patterns, "*"], list(held))
+        self.assertIn("`*`: deny prevail for paths of: " + ", ".join(self.patterns), out)
+
+    def test_an_allow_that_would_be_read_after_a_refusal_is_not_written(self):
+        for before, other in (
+                (lambda p: {"permission": {"*": "ask", "external_directory": {}}}, None),
+                (lambda p: {"permission": {"*": "deny"}, "permissions": []}, None),
+                (lambda p: {"permission": {"external_directory": "deny"}}, None),
+                (lambda p: {}, lambda p: {"permission": {"external_directory": {"*": "deny"}}})):
+            with self.subTest(document=before([]), other=other and other([])):
+                _machine, document, out = self.access(before, other)
+                self.assertEqual(before(self.patterns), document)
+                self.assertIn("without effect", out)
 
     def test_outside_git_there_is_nothing_to_grant(self):
         machine = Machine(["claude", "opencode"])
