@@ -204,6 +204,235 @@ class CopiedRequestTests(Fixture):
         self.assertEqual({"a": [(5, 1)], "b": [(5, 1)]}, self.by_session())
 
 
+class CopiedInflowTests(Fixture):
+    """`--inflow` over resumed and forked sessions, against a count made straight from the generator."""
+
+    def write(self, name, records):
+        project = self.projects / "-p"
+        project.mkdir(parents=True, exist_ok=True)
+        (project / f"{name}.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    def sessions(self, rng):
+        """name -> records; a later session may open with a copy of an earlier one, cut anywhere but
+        inside a streamed message."""
+        sessions: dict = {}
+        clock, serial = 0, 0
+
+        def stamp():
+            nonlocal clock
+            clock += rng.randint(1, 3)
+            return datetime.fromtimestamp(START / 1000 + clock, timezone.utc).isoformat()
+
+        def result(name, tool, sizes):
+            return {"type": "user", "sessionId": name, "timestamp": stamp(), "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tool, "content": "z" * 4 * sizes[tool]}]}}
+
+        sizes: dict = {}
+        for s in range(rng.randint(1, 4)):
+            name, records, open_calls = f"s{s}", [], []
+            if sessions and rng.random() < 0.8:
+                source = sessions[rng.choice(list(sessions))]
+                cuts = [i for i in range(1, len(source) + 1)
+                        if i == len(source) or source[i].get("message", {}).get("id") is None
+                        or source[i]["message"]["id"] != source[i - 1].get("message", {}).get("id")]
+                records = source[:rng.choice(cuts)]
+                if rng.random() < 0.5:
+                    records = [r | {"forkedFrom": {"sessionId": r["sessionId"]}} for r in records]
+                for r in records:
+                    for b in r["message"]["content"] if isinstance(r["message"]["content"], list) else []:
+                        if b["type"] == "tool_use":
+                            open_calls.append(b["id"])
+                        elif b["tool_use_id"] in open_calls:
+                            open_calls.remove(b["tool_use_id"])
+            for _ in range(rng.randint(0, 5)):
+                if rng.random() < 0.15:
+                    records.append({"type": "user", "isCompactSummary": True, "sessionId": name,
+                                    "timestamp": stamp(), "message": {"content": "summary"}})
+                serial += 1
+                for block in range(rng.randint(1, 3)):     # one record per block, as a streamed message is
+                    tool = f"t{serial}_{block}"
+                    sizes[tool] = rng.randint(1, 50)
+                    records.append({"type": "assistant", "sessionId": name, "timestamp": stamp(), "message": {
+                        "id": f"m{serial}", "model": "opus", "usage": {"output_tokens": block},
+                        "content": [{"type": "tool_use", "id": tool, "name": "Bash",
+                                     "input": {"command": f"c{tool}"}}]}})
+                    open_calls.append(tool)
+                    while open_calls and rng.random() < 0.4:
+                        records.append(result(name, open_calls.pop(rng.randrange(len(open_calls))), sizes))
+            records += [result(name, tool, sizes) for tool in open_calls if rng.random() < 0.7]
+            if records:
+                sessions[name] = records
+        return sessions
+
+    @staticmethod
+    def expected(sessions, since):
+        """origin -> (calls, tokens, reread): a request is made by the session its first record names."""
+        out: dict = {}
+        for records in sessions.values():
+            for i, rec in enumerate(records):
+                content = rec["message"]["content"]
+                if rec["type"] != "user" or not isinstance(content, list):
+                    continue
+                if since is not None and datetime.fromisoformat(rec["timestamp"]) < since:
+                    continue
+                tool, size = content[0]["tool_use_id"], len(content[0]["content"]) // 4
+                begun = {r["message"].get("id") for r in records[:i]}   # a streamed request began earlier
+                later = set()
+                for after in records[i + 1:]:
+                    if after.get("isCompactSummary"):
+                        break
+                    if after["type"] == "assistant" and sessions[after["sessionId"]] is records:
+                        later.add(after["message"]["id"])
+                later -= begun
+                row = out.setdefault(f"shell:c{tool}", [1, size, 0])
+                row[2] += size * len(later)
+        return {key: tuple(row) for key, row in out.items()}
+
+    def test_a_copy_counts_once_and_adds_only_what_it_reread(self):
+        seen = {"copy": 0, "compaction": 0}
+        for seed in range(150):
+            rng = random.Random(seed)
+            sessions = self.sessions(rng)
+            if not sessions:
+                continue
+            for old in (self.projects / "-p").glob("*.jsonl"):
+                old.unlink()
+            for name, records in sessions.items():
+                self.write(name, records)
+                last = datetime.fromisoformat(records[-1]["timestamp"]).timestamp()
+                os.utime(self.projects / "-p" / f"{name}.jsonl", (last, last))     # `--since` skips by mtime
+            every = [r for records in sessions.values() for r in records]
+            seen["copy"] += len(every) != len({(r["sessionId"], r["timestamp"]) for r in every})
+            seen["compaction"] += any(r.get("isCompactSummary") for r in every)
+            instants = sorted({datetime.fromisoformat(r["timestamp"]) for r in every})
+            for since in (None, rng.choice(instants), rng.choice(instants)):
+                extra = () if since is None else ("--since", since.isoformat())
+                out = run("--harness", "claude", "--all", "--inflow", "--top", "1000", "--json", *extra)[1]
+                got = {r["origin"]: (r["calls"], r["tokens"], r["reread"])
+                       for r in json.loads(out).get("inflow", [])}
+                self.assertEqual(got, self.expected(sessions, since), (seed, since))
+        self.assertTrue(seen["copy"] > 40 and seen["compaction"] > 40, seen)
+
+    def test_a_result_only_the_copy_holds_counts_once_for_the_maker(self):
+        ask = {"type": "assistant", "sessionId": "a", "timestamp": "2026-10-01T10:00:00Z", "message": {
+            "id": "m1", "model": "opus", "usage": {}, "content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}}
+        answer = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "z" * 400}]}}
+        then = {"type": "assistant", "sessionId": "b", "message": {"id": "m2", "usage": {}, "content": []}}
+        self.write("a", [ask])
+        self.write("b", [ask, answer, then])
+        self.write("c", [ask, answer])
+        rows = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])["inflow"]
+        self.assertEqual([("main", 1, 100, 100)], [(r["agent"], r["calls"], r["tokens"], r["reread"]) for r in rows])
+
+
+class InflowWithoutCopiesTests(Fixture):
+    """Records that miss an id or carry a broken usage: with nothing copied or compacted, every call
+    of every transcript counts, as a plain walk over each one counts it."""
+
+    USAGE = ({}, {"output_tokens": 1}, {"output_tokens": "5"}, {"output_tokens": None}, "broken", [1], None)
+
+    def test_unrelated_results_never_merge_and_usage_is_not_needed(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for seed in range(150):
+            rng = random.Random(seed)
+            for old in project.glob("*.jsonl"):
+                old.unlink()
+            expected: dict = {}
+            for s in range(rng.randint(2, 4)):
+                lines, waiting, begun, results = [], [], [], []
+                for n in range(rng.randint(1, 5)):
+                    kind = rng.choice(["mid", "requestId", "uuid", "none"])
+                    key = None if kind == "none" else f"{kind}-{s}-{n}"
+                    if key not in begun:
+                        begun.append(key)
+                    for block in range(rng.randint(1, 3)):
+                        # the same short ids in every transcript, or none at all
+                        tool = None if rng.random() < 0.15 else f"call_{n}_{block}"
+                        msg = {"content": [{"type": "tool_use", "name": "Bash",
+                                            "input": {"command": f"c{n}"}} | ({"id": tool} if tool else {})]}
+                        usage = rng.choice(self.USAGE)
+                        if usage is not None:
+                            msg["usage"] = usage
+                        rec = {"type": "assistant", "message": msg}
+                        if kind == "mid":
+                            msg["id"] = key
+                        elif kind != "none":
+                            rec[kind] = key
+                        lines.append(rec)
+                        waiting.append((tool, f"shell:c{n}"))
+                        if rng.random() < 0.6:
+                            tool, origin = waiting.pop()
+                            size = rng.randint(1, 50)
+                            lines.append({"type": "user", "message": {"content": [
+                                {"type": "tool_result", "content": "z" * 4 * size}
+                                | ({"tool_use_id": tool} if tool else {})]}})
+                            results.append((origin, size, len(begun)))
+                (project / f"s{s}.jsonl").write_text("\n".join(map(json.dumps, lines)) + "\n")
+                for origin, size, at in results:
+                    row = expected.setdefault(origin, [0, 0, 0])
+                    row[0] += 1
+                    row[1] += size
+                    row[2] += size * (len(begun) - at)
+            out = run("--harness", "claude", "--all", "--inflow", "--top", "1000", "--json")[1]
+            got = {r["origin"]: [r["calls"], r["tokens"], r["reread"]] for r in json.loads(out).get("inflow", [])}
+            self.assertEqual(got, expected, seed)
+
+    def test_no_json_type_in_a_field_the_maker_is_read_from_stops_it(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def session(name, field=None, value=None, listed=True):
+            ask = {"type": "assistant", "message": {"id": f"ask-{name}", "content": [
+                {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {"command": name}}]
+                if listed else "text"}}
+            if field:
+                (ask["message"] if field == "id" else ask)[field] = value
+            return [ask, {"type": "user", "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "call_1", "content": "z" * 400}]}},
+                    {"type": "assistant", "message": {"id": f"next-{name}", "content": []}}]
+
+        def write(name, *odd):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, session(name, *odd))) + "\n")
+
+        for field in ("id", "forkedFrom", "timestamp", "sessionId"):
+            for value in (None, True, 0, 5, 1.5, "", "x", [], [1], {}, {"a": 1}):
+                for listed in (True, False):
+                    write("a", field, value, listed)
+                    write("b")
+                    code, out = run("--harness", "claude", "--all", "--inflow", "--json")
+                    rows = {r["origin"]: (r["calls"], r["tokens"], r["reread"]) for r in json.loads(out)["inflow"]}
+                    expected = {f"shell:{name}": (1, 100, 100) for name in ("ab" if listed else "b")}
+                    self.assertEqual((code, rows), (0, expected), (field, value, listed))
+
+    def test_requests_with_no_message_id_keep_their_results_apart(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for name, size, identity in (("a", 400, {"uuid": "u1"}), ("b", 800, {"requestId": "r2"})):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, [
+                identity | {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {"command": "ls"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "call_1", "content": "z" * size}]}}])) + "\n")
+        rows = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])["inflow"]
+        self.assertEqual([(2, 300)], [(r["calls"], r["tokens"]) for r in rows])
+
+    def test_a_streamed_request_with_a_text_usage_still_ranks_its_maker(self):
+        def ask(output):
+            return {"type": "assistant", "message": {"id": "m1", "usage": {"output_tokens": output}, "content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}}
+        answer = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "z" * 400}]}}
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for name in ("a", "b"):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, [ask(1), ask("5"), answer])) + "\n")
+        rows = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])["inflow"]
+        self.assertEqual([(1, 100)], [(r["calls"], r["tokens"]) for r in rows])
+
+
 class OpenCodeTests(Fixture):
     def setUp(self):
         super().setUp()
@@ -580,6 +809,38 @@ class InflowTests(Fixture):
                     i + 1 for i, (kind, key, _) in enumerate(records)
                     if times[i] is None and (kind == "result" or first[key] == i))
                 self.assertEqual([a["line"] for a in anomalies], undated, (seed, since))
+
+    def test_a_compaction_ends_the_rereading(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def use(mid, tool_id=None):
+            content = [{"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": tool_id}}] \
+                if tool_id else []
+            return {"type": "assistant", "message": {"id": mid, "content": content}}
+
+        def result(tool_id):
+            return {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tool_id, "content": "z" * 400}]}}
+        summary = {"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}
+        (project / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in [
+            use("m1", "ls"), result("ls"), use("m2"), use("m3", "rg"), summary, result("rg"),
+            use("m4"), use("m5")]) + "\n")
+        data = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])
+        self.assertEqual({r["origin"]: r["reread"] for r in data["inflow"]},
+                         {"shell:ls": 200, "shell:rg": 200}, "the result that arrived after it stays in context")
+
+    def test_an_opencode_compaction_ends_the_rereading(self):
+        self.opencode_db()
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_message SET seq = seq * 10")
+        db.execute("INSERT INTO session_message VALUES ('c', 'root', 'compaction', 5, '{}')")
+        db.commit()
+        db.close()
+        for extra in ((), ("--since", "2026-01-01T00:00:00Z")):
+            data = json.loads(run("--harness", "opencode", "--opencode-db", str(self.db), "--all",
+                                  "--inflow", "--json", *extra)[1])
+            self.assertEqual((data["inflow"][0]["tokens"], data["inflow"][0]["reread"]), (500, 0), extra)
 
     def test_content_never_reaches_the_output(self):
         self.claude()
