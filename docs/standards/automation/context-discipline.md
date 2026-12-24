@@ -423,7 +423,7 @@ the captured totals. Preserve the captured evidence; do not relabel it as the ne
 | --- | --- | --- | --- | --- | --- |
 | Main | 58 | 106752.5 | 292503 | 510539 | 14 |
 | Worker | 364 | 63721.5 | 97126 | 244482 | 32 |
-| Conductor | 49 | 46959 | 127383 | 180379 | 3 |
+| Conductor (read 2026-12-23, below) | 58 | 73386 | 136399 | 208703 | 4 |
 | All subagents | 1327 | 20081 | 84976 | 244482 | Not one shared budget |
 
 Median is the statistical median; p90 is nearest rank. All 3209 main requests have exactly
@@ -438,11 +438,24 @@ explains aggregation across executor iterations.
 Main exposure is 602003067 tokens; the 14 sessions above 200000 account for 517451010
 (85.954879%). A 150000 cut would affect 23/58 sessions. Choose 200000 to address the
 concentrated long tail with less fragmentation. Worker 100000 rounds above p90 97126;
-conductor 150000 rounds above p90 127383. These choices price different role distributions
-rather than copying the old unmeasured 150k/200k prose. On 2026-11-17 the maintainer raised the
+conductor 150000 rounded above the p90 of its 2026-10-13 sample (127383, 49 sessions, 3 above).
+These choices price different role distributions rather than copying the old unmeasured 150k/200k
+prose. On 2026-11-17 the maintainer raised the
 worker default to 200000 by decision, not by a new measurement: with the execute body counted again,
 ordinary sections passed 100000 while the worker runs on a far larger context; the paragraphs here
 record where the original 100000 came from.
+
+**Conductor stop, read 2026-12-23** (local OpenCode database and Claude Code transcripts,
+2026-11-24 to 2026-12-23, every repository on the machine; no committed artifact): 55 OpenCode and 3
+Claude Code orchestrators, 4 above 150000, **one budget stop**, one spec hit (never started). The
+relaunched orchestrator spent 109736 input tokens before its first launch (window 37485) and closed
+that spec and another one blocked on red CI; no lost decision was observed. The stop was late: the
+session passed 150000 at request 81 (152850), went on launching, reported 188894 and ended at
+208703. The other three crossed in their closing requests, with nothing left to launch. A reading
+limited to this repository's 25 sessions peaks at 150080 and misses that stop. Five autopilot
+sessions ran rounds with no orchestrator, so no between-wave stop applied: peaks 153034, 285786
+(still running), 343764, 367263 and 368599; the last two, 65 runners each, compacted 3 and 4 times.
+The stops are rare, so 150000 stays and no higher value was compared.
 
 Four identified opus-only worker resumes (specs 1368, 1419, 1386 and 1457), paired with an
 earlier task-check invocation for the same spec, each took three requests through the first

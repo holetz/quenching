@@ -708,6 +708,7 @@ class GitBackend(SpecBackend):
     # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
     # read ever waits on the network.
     fetch_on_read = True
+    provisional: str | None = None      # why the last capture's id was not published
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
     # kept apart and only a new read of the elements clears it.
@@ -1096,7 +1097,7 @@ class GitBackend(SpecBackend):
                     info["_git_blob"] = blob
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
-                    card: int | None = None, push: bool = True) -> str:
+                    card: int | None = None, push: bool | str = True) -> str:
         """Store a new spec.
 
         With a card provider and no explicit ID, the card is created FIRST (one request) and
@@ -1105,10 +1106,12 @@ class GitBackend(SpecBackend):
         thin card. `spec_id` alone is the hook for an ID the caller already owns; with none of
         them the branch counter allocates one under the same compare-and-swap.
 
-        `push=False` is the capture path: the document lands in the clone's local pending commit
-        and the sync (`cq specs push`, `cq git push`, `cq git pr create`) sends it, so a creation
-        costs no push. The default keeps the write-through contract the migration and the tests'
-        fixtures rely on."""
+        `push=False` leaves the document in the clone's local pending commit for the sync
+        (`cq specs push`, `cq git push`, `cq git pr create`) to send. `push="alone"` is the
+        capture path: an id the counter allocates is published at once, with that document only,
+        and every other pending write stays pending; when the remote cannot take it, the capture
+        is local and `provisional` says why the id may still collide. The default keeps the
+        write-through contract the migration and the tests' fixtures rely on."""
         from quenching.specs import cards
         text = guard_store_write(text, self.repo_root, None, BackendRefusal)
         client = self.card()
@@ -1171,16 +1174,26 @@ class GitBackend(SpecBackend):
                 raise cards.card_refusal(spec_id, "rewritten as a thin card", exc.err)
         return locator
 
-    def _create(self, phase: str, text: str, spec_id: int | str | None, push: bool = True) -> str:
+    def _create(self, phase: str, text: str, spec_id: int | str | None,
+                push: bool | str = True) -> str:
         allocated: dict[str, int] = {}
 
+        # A card's number is already unique, and with no remote there is nobody to collide with.
+        alone = push == "alone" and spec_id is None \
+            and not self._git("remote", "get-url", self.remote)[0]
+
         def apply(snapshot):
-            ids = set(self._index(snapshot))
+            views = [snapshot]
+            if alone and (pending := self._pending()):  # its ids are taken too, though unsent
+                views.append(self._snapshot(pending))
+            ids = {i for view in views for i in self._index(view)}
             highest = max(ids, default=0)
-            try:
-                counter = int(snapshot.get(COUNTER_PATH, ("", ""))[1].strip())
-            except ValueError:
-                counter = highest + 1
+            counter = 0
+            for view in views:
+                held = view.get(COUNTER_PATH, ("", ""))[1].strip()
+                if held.isdigit():
+                    counter = max(counter, int(held))
+            counter = counter or highest + 1
             if spec_id is None:
                 new_id = max(counter, highest + 1)
             else:
@@ -1192,7 +1205,17 @@ class GitBackend(SpecBackend):
             return {self._path(phase, new_id): text,
                     COUNTER_PATH: f"{max(counter, new_id + 1)}\n"}, None
 
-        if push:
+        if alone:
+            try:
+                self._store(apply, lambda: f"create {allocated['id']}", alone=True)
+            except BackendRefusal as exc:
+                self.provisional = exc.err.get("message") or exc.err.get("code")
+                held, self.fetch_on_read = self.fetch_on_read, False    # no second wait
+                try:
+                    self._store(apply, lambda: f"create {allocated['id']}", sync=False)
+                finally:
+                    self.fetch_on_read = held
+        elif push is True:
             self._store(apply, lambda: f"create {allocated['id']}")
         else:
             # A local pending write, like `write_specs`. `_store_local` never fetches, so the tip
@@ -1697,7 +1720,7 @@ class GitBackend(SpecBackend):
 
     # -- the one write path ---------------------------------------------------- #
     def _store(self, apply, message, sync: bool = True, drop: tuple = (),
-               collapse: bool = False) -> dict[str, str]:
+               collapse: bool = False, alone: bool = False) -> dict[str, str]:
         """The one write path: `sync=False` moves only the local pending ref, `sync=True`
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
@@ -1720,7 +1743,7 @@ class GitBackend(SpecBackend):
                     self._keep_memo = True
                     self._memo_own = True
                 return blobs
-            return self._store_sync(apply, message, drop, collapse)
+            return self._store_sync(apply, message, drop, collapse, alone)
         finally:
             if self._keep_memo:
                 self._keep_memo = False
@@ -2097,7 +2120,7 @@ class GitBackend(SpecBackend):
             raise refusal
 
     def _store_sync(self, apply, message, drop: tuple = (),
-                    collapse: bool = False) -> dict[str, str]:
+                    collapse: bool = False, alone: bool = False) -> dict[str, str]:
         """Send the store: replay the pending commit onto the remote tip T, run `apply` (the
         sync operation, or None for a bare push) on that view, and push ONE parentless commit
         with `--force-with-lease=<branch>:<T>`, so the branch always holds a single commit.
@@ -2108,28 +2131,30 @@ class GitBackend(SpecBackend):
         would leave the remote tree as it is pushes nothing, except a collapse `collapse` asks
         for. A spec changed on both sides refuses with both blobs and keeps the pending ref.
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
-        push, with `cardFailures` when a card could not follow it."""
+        push, with `cardFailures` when a card could not follow it. `alone` sends only what
+        `apply` writes: the pending commit is neither replayed nor retired."""
         if self.read_only:
             raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
         self._element_conflicts = []
-        tip, fetched = self._sync_tip()
+        tip, fetched = (self._fetch(timeout=FRESH_FETCH_S), True) if alone else self._sync_tip()
         for attempt in range(MAX_ATTEMPTS):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
                 time.sleep(random.uniform(0, 0.1 * 2 ** attempt))
                 tip, fetched = self._fetch(), True
-            tip, pending, replay = self._sync_replay(tip, fetched, drop)
+            tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
+                (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
             if replay["conflicts"]:
                 raise conflict_refusal(replay["conflicts"])
             changes = apply(_Tree(self, replay["view"]))[0] if apply else {}
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
-            if pending:
-                self._guard_milestones(tip, changes, replay["changes"])
+            if pending or alone:
+                self._guard_milestones(tip, changes, changes if alone else replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
                 self._close(pending, tip, tip)
@@ -2163,6 +2188,11 @@ class GitBackend(SpecBackend):
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
                 self._close(pending, commit, tip)
+                if alone:
+                    try:
+                        self._hold_published(tip, commit)
+                    except BackendRefusal as exc:       # the push landed: never create it again
+                        print(f"warning: {exc.err.get('message')}", file=sys.stderr)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
                 self._report_element_conflicts(replay.get("elements") or [])
@@ -2181,6 +2211,26 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _hold_published(self, before: str | None, after: str) -> None:
+        """A pending commit held on an old base by a conflict would read the spec just published
+        as a remote change and refuse every later write to it: the document joins both the
+        pending commit and its base. Without a conflict the replay already carries it."""
+        for _ in range(MAX_ATTEMPTS):
+            pending = self._pending()
+            if pending is None or not self._replay(pending, after)["conflicts"]:
+                return
+            old, new = self._snapshot(before).blobs, self._snapshot(after).blobs
+            added = {p: _Blob(b) for p, b in new.items() if p not in old and _spec_id(p) is not None}
+            parent = self._parent(pending)
+            base, _ = self._commit(parent, added, f"{COMMIT_PREFIX} published base",
+                                   [parent] if parent else [])
+            said = self._show("reading the pending message", "%B", pending).decode().strip()
+            since = self._show("reading the pending date", "%aI", pending).decode().strip()
+            commit, _ = self._commit(pending, added, said, [base], author_date=since)
+            if not self._git("update-ref", "-m", "quenching: published", self.pending_ref,
+                             commit, pending)[0]:
+                return
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be
