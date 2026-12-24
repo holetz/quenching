@@ -164,12 +164,14 @@ describe("a shell", () => {
   })
 })
 
-function recorder(): { host: Host; permissions: any[]; entries: Map<string, string> } {
+/** `directory` é o diretório da sessão que o host responde; `sessions` troca a resposta por sessão. */
+function recorder(directory?: string, sessions?: Host["session"]): { host: Host; permissions: any[]; entries: Map<string, string> } {
   const permissions: any[] = []
   const entries = new Map<string, string>()
   return {
     permissions, entries,
     host: {
+      session: sessions ?? (async () => ({ directory })),
       permissions: async (sessionID, rules) => void permissions.push({ sessionID, rules }),
       instruction: async (_sessionID, key, value) => void (value === null ? entries.delete(key) : entries.set(key, value)),
     },
@@ -328,7 +330,7 @@ describe("a sessão", () => {
 
   it("grava o ponteiro da spec pela branch de trabalho e o regrava na compactação", async () => {
     const root = repo("pointer")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     const wired = guard(environment(), root, undefined, host)
     await wired.evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 7")
@@ -340,7 +342,7 @@ describe("a sessão", () => {
   it("lê a spec de uma branch tipada", async () => {
     const root = repo("typed-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feat/12-x\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 12 (branch feat/12-…)")
   })
@@ -348,9 +350,45 @@ describe("a sessão", () => {
   it("não grava ponteiro fora de uma branch de spec", async () => {
     const root = repo("no-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.has(POINTER_KEY)).toBe(false)
+  })
+
+  it("tira o ponteiro do diretório da sessão e não o grava numa sessão filha nem numa desconhecida", async () => {
+    // O primário está na branch de outra spec; a worktree ligada é a do próprio worker.
+    const primary = repo("two-primary")
+    writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/perf/2919-other\n")
+    const linked = join(scratch, "two-linked")
+    const gitdir = join(primary, ".git", "worktrees", "two-linked")
+    mkdirSync(gitdir, { recursive: true })
+    mkdirSync(linked)
+    writeFileSync(join(gitdir, "HEAD"), "ref: refs/heads/fix/2915-own\n")
+    writeFileSync(join(linked, ".git"), `gitdir: ${gitdir}\n`)
+    const sessions: Record<string, { parentID?: string; directory?: string }> = {
+      ses_main: { directory: primary },
+      ses_linked: { directory: linked },
+      ses_child: { directory: primary, parentID: "ses_main" },
+      ses_child_linked: { directory: linked, parentID: "ses_main" },
+      ses_nowhere: {},
+    }
+    const written = new Map<string, string>()
+    const { host } = recorder(undefined, async (id) => {
+      if (id === "ses_broken") throw new Error("session.get")
+      return sessions[id] ?? null
+    })
+    const wired = guard(environment(), primary, undefined, {
+      ...host, instruction: async (id, key, value) => void (key === POINTER_KEY && value && written.set(id, value)),
+    })
+    for (const sessionID of [...Object.keys(sessions), "ses_unknown", "ses_broken"]) {
+      const event = evaluation("bash", { sessionID, metadata: { command: "git status", cwd: primary } })
+      await wired.evaluate(event)
+      expect(event.effect, sessionID).toBe("allow")
+      await wired.pointer(sessionID)
+    }
+    expect([...written.keys()]).toEqual(["ses_main", "ses_linked"])
+    expect(written.get("ses_main")).toContain("spec 2919")
+    expect(written.get("ses_linked")).toContain("spec 2915")
   })
 
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
@@ -442,6 +480,7 @@ describe("o registro", () => {
       shell: { hook: hook("shell") },
       tool: { hook: hook("tool") },
       session: {
+        get: async () => ({}),
         update: async () => undefined,
         instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
         hook: hook("session"),

@@ -5,7 +5,7 @@
 import { hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
-  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
+  changesOf, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
@@ -41,8 +41,15 @@ export interface ShellCreate {
   env: Record<string, string | undefined>
 }
 
-/** O que o guard escreve na sessão: permissões e entradas de instrução. */
+/** O que o guard lê de uma sessão: onde ela trabalha e, numa sessão filha, quem a lançou. */
+export interface SessionFacts {
+  readonly parentID?: string
+  readonly directory?: string
+}
+
+/** O que o guard lê e escreve na sessão: os fatos dela, permissões e entradas de instrução. */
 export interface Host {
+  session(sessionID: string): Promise<SessionFacts | null>
   permissions(sessionID: string, rules: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>): Promise<void>
   /** Grava a entrada; `null` a remove. */
   instruction(sessionID: string, key: string, value: string | null): Promise<void>
@@ -228,10 +235,23 @@ export function guard(
     return holdsSlot(sessionID, root) && !inWorkArea(root, full)
   }
 
-  const pointerText = (): string | null => {
+  /**
+   * A branch do checkout que contém o diretório de uma sessão. Resolve o `gitdir:` absoluto que o git
+   * grava numa worktree ligada; `gitDir` fica como está porque as decisões do guard passam por ele.
+   */
+  const sessionBranch = (directory: string): string | null => {
+    const root = repository(env, directory)
+    if (root === null) return null
+    const dot = join(root, ".git")
+    const link = env.probe.isFile(dot) ? /^gitdir:(.*)/.exec(env.probe.read(dot) ?? "") : null
+    const head = env.probe.read(join(link ? resolve(root, link[1].trim()) : dot, "HEAD"))?.trim()
+    return head?.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null
+  }
+
+  const pointerText = (directory: string): string | null => {
     // Os prefixos de `quenching/common/workref.py`; um nome que começa por data não é de spec.
     const found = /^((?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)\/(?!\d{4}-\d{2}-\d{2})(\d+))(?:-.*)?$/
-      .exec(currentBranch(env, base) ?? "")
+      .exec(sessionBranch(directory) ?? "")
     return found
       ? `quenching: this session is building spec ${found[2]} (branch ${found[1]}-…). ` +
         `Run \`cq specs status ${found[2]}\` to see its stage and next task before continuing.`
@@ -240,7 +260,11 @@ export function guard(
 
   const writePointer = async (sessionID: string): Promise<void> => {
     if (!host) return
-    const text = pointerText()
+    // O diretório é o da sessão, nunca o da instância do plugin. Uma filha já recebeu a tarefa de
+    // quem a lançou; sem saber a sessão, nenhum ponteiro.
+    const session = await host.session(sessionID).catch(() => null)
+    if (!session?.directory || session.parentID) return
+    const text = pointerText(session.directory)
     if (text) await host.instruction(sessionID, POINTER_KEY, text)
   }
 
@@ -339,12 +363,17 @@ export function guard(
 
 /** A superfície de sessão que o `register` usa além dos hooks de permissão e de shell. */
 export interface SessionSurface {
+  get(input: { sessionID: string }): Promise<{ readonly parentID?: string; readonly location?: { readonly directory?: string } }>
   update(input: { sessionID: string; permissions: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }> }): Promise<unknown>
   instructions: { entry: { put(input: { sessionID: string; key: string; value: string }): Promise<unknown>; remove(input: { sessionID: string; key: string }): Promise<unknown> } }
   hook: HookRegistrar<{ compaction: { readonly sessionID: string } }>
 }
 
 const hostOf = (session: SessionSurface): Host => ({
+  session: async (sessionID) => {
+    const info = await session.get({ sessionID })
+    return { parentID: info.parentID, directory: info.location?.directory }
+  },
   permissions: async (sessionID, permissions) => void (await session.update({ sessionID, permissions })),
   instruction: async (sessionID, key, value) =>
     void (await (value === null
