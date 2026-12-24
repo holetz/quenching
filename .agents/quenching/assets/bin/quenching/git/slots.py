@@ -417,11 +417,13 @@ def _unreferenced_head(path: str) -> str | None:
     return None
 
 
-def _retire_slot(cwd: str, path: str, primary: str, write: bool = True) -> str | None:
+def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
+                 failed: list | None = None) -> str | None:
     """Remove the FREE slot at `path`; the caller holds the pool mutex. None when it is gone (or,
     with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
     with no undeclared ignored content and no process in it, goes, through `git worktree remove`
-    without `--force`. A check that cannot be made keeps the slot."""
+    without `--force`. A check that cannot be made keeps the slot; `failed` receives `path` when
+    every check passed and git refused the removal."""
     if _dirty(path) is not False:
         return "uncommitted changes, or git status failed"
     left = _ignored_left(path, primary)
@@ -440,13 +442,16 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True) -> str |
         return None
     _move_handoffs(path, primary)
     _move_workarea(path, primary, None)
-    _clear_bootstrap(path)
+    cleared = _clear_bootstrap(path)
     _unlink_shared(path, primary)
     _unlock(cwd, path)
     code, _out, err = _git_run(cwd, *SAFE, "worktree", "remove", "--", path)
     if code != 0:
         _lock(cwd, path, FREE_REASON)
-        _regenerate_bootstrap(path)
+        if cleared:
+            _regenerate_bootstrap(path)
+        if failed is not None:
+            failed.append(path)
         return err.strip() or "git worktree remove failed"
     return None
 
@@ -976,17 +981,27 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
     return moved
 
 
+def _tracked_bootstrap(path: str) -> set[str]:
+    """The bootstrap files git tracks in the slot, which are the branch's own content: neither
+    removed nor rewritten. All of them when git cannot say."""
+    from quenching.deploy.bootstrap import DIR, FILES
+
+    code, out, _err = _git_run(path, *SAFE, "ls-files", "-z", "--", DIR)
+    return set(FILES) if code != 0 else set(FILES) & set(out.split("\0"))
+
+
 def _clear_bootstrap(path: str) -> list[str]:
     """Delete the per-user bootstrap files `cq deploy` generated in the slot's ignored
     `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
-    an absent one does not, and `cq deploy --write` regenerates it. Only those regular files, and
-    the folder only once empty."""
+    an absent one does not, and `cq deploy --write` regenerates it. Only those regular files git
+    does not track, and the folder only once empty."""
     from quenching.deploy.bootstrap import DIR, FILES
 
     cleared = []
+    tracked = _tracked_bootstrap(path)
     for rel in FILES:
         target = os.path.join(path, *rel.split("/"))
-        if os.path.isfile(target) and not _linked_part(path, rel):
+        if rel not in tracked and os.path.isfile(target) and not _linked_part(path, rel):
             os.remove(target)
             cleared.append(rel)
     folder = os.path.join(path, *DIR.split("/"))
@@ -997,7 +1012,7 @@ def _clear_bootstrap(path: str) -> list[str]:
 
 def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
     """`(written, error)`: a fresh bootstrap for the branch now checked out in the slot, in place
-    of the one `_clear_bootstrap` removed. Runs nothing the branch declares, and any failure is
+    of the one `_clear_bootstrap` removed, leaving out what the branch tracks. Runs nothing the branch declares, and any failure is
     returned, never raised: the slot is already locked and switched."""
     from pathlib import Path
 
@@ -1005,7 +1020,7 @@ def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
 
     written: list[str] = []
     try:
-        write_bootstrap(Path(path), written)
+        write_bootstrap(Path(path), written, skip=_tracked_bootstrap(path))
     except Exception as exc:  # whatever the branch's files hold, the payload is still printed
         return written, f"{type(exc).__name__}: {exc}"
     return written, None
@@ -1353,7 +1368,8 @@ def release(args) -> int:
 
 def migrate(args) -> int:
     """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
-    unless `--write`; a held slot is never touched, and nothing is ever moved."""
+    unless `--write`; a held slot is never touched, and nothing is ever moved. Exit 1 when git
+    refused the removal of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
     view = survey(os.getcwd())
     where = location(view["primary"])
     write = bool(getattr(args, "write", False))
@@ -1367,20 +1383,23 @@ def migrate(args) -> int:
                 kept.append({"slot": slot["n"], "path": path,
                              "reason": "held; it is retired when released"})
                 continue
+            failed: list = []
             try:
                 with _creation_lock(view["primary"]):
                     # Read again under the mutex: a taker may have claimed it since the survey.
                     if free_slot(view["primary"], path) is None:
                         reason = "no longer free"
                     else:
-                        reason = _retire_slot(view["primary"], path, view["primary"], write)
+                        reason = _retire_slot(view["primary"], path, view["primary"], write, failed)
             except TimeoutError as exc:
                 reason = str(exc)
             if reason:
-                kept.append({"slot": slot["n"], "path": path, "reason": reason})
+                kept.append({"slot": slot["n"], "path": path, "reason": reason,
+                             **({"failed": True} if failed else {})})
             else:
                 retired.append({"slot": slot["n"], "path": path})
-    payload = {"ok": True, "location": where, "written": write, "retired": retired, "kept": kept}
+    ok = not any(k.get("failed") for k in kept)
+    payload = {"ok": ok, "location": where, "written": write, "retired": retired, "kept": kept}
     if where != "inside":
         human = ["shared.worktreeSlots.location is sibling: there is nothing to migrate"]
     else:
@@ -1392,7 +1411,7 @@ def migrate(args) -> int:
         if retired and not write:
             human.append("dry run: rerun with --write")
     emit(args.json, payload, "\n".join(human))
-    return 0
+    return 0 if ok else FINDINGS
 
 
 def workspace_document(view: dict, include_all: bool = False) -> dict:
