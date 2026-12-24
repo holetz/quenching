@@ -550,8 +550,9 @@ def _made_here(path: Path):
                 except ValueError:      # `claude_file` reports it
                     continue
                 msg = rec.get("message") if isinstance(rec, dict) and rec.get("type") == "assistant" else None
-                if isinstance(msg, dict) and msg.get("id"):
-                    last[msg["id"]] = (bool(rec.get("forkedFrom")), rec.get("timestamp"), rec.get("sessionId"))
+                mid = msg.get("id") if isinstance(msg, dict) and isinstance(msg.get("content"), list) else None
+                if isinstance(mid, str) and mid:     # only what `claude_file` counts can be a copy
+                    last[mid] = (bool(rec.get("forkedFrom")), rec.get("timestamp"), rec.get("sessionId"))
         written = path.stat().st_mtime
     except OSError:
         return

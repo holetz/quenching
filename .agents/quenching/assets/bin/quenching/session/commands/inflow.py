@@ -175,7 +175,10 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None,
                     continue
                 if rec.get("type") == "assistant":
                     mid = msg.get("id")
-                    home, maker = makers.get(mid, (name, None))
+                    if isinstance(mid, (dict, list)):
+                        mid = None
+                    made = mid if isinstance(mid, str) else None     # what a copy can be told by
+                    home, maker = makers.get(made, (name, None))
                     copied = home != name
                     request = mid or rec.get("requestId") or rec.get("uuid")
                     if not copied and request not in seen:
@@ -184,7 +187,7 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None,
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             tool = block.get("id")
                             pending[tool] = (origin(block.get("name"), block.get("input")),
-                                             (mid, tool) if mid and tool is not None else None,
+                                             (made, tool) if made and tool is not None else None,
                                              maker if copied else None)
                 elif rec.get("type") == "user":
                     for block in content:

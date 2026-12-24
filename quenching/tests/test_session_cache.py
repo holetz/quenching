@@ -380,6 +380,33 @@ class InflowWithoutCopiesTests(Fixture):
             got = {r["origin"]: [r["calls"], r["tokens"], r["reread"]] for r in json.loads(out).get("inflow", [])}
             self.assertEqual(got, expected, seed)
 
+    def test_no_json_type_in_a_field_the_maker_is_read_from_stops_it(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+
+        def session(name, field=None, value=None, listed=True):
+            ask = {"type": "assistant", "message": {"id": f"ask-{name}", "content": [
+                {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {"command": name}}]
+                if listed else "text"}}
+            if field:
+                (ask["message"] if field == "id" else ask)[field] = value
+            return [ask, {"type": "user", "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "call_1", "content": "z" * 400}]}},
+                    {"type": "assistant", "message": {"id": f"next-{name}", "content": []}}]
+
+        def write(name, *odd):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, session(name, *odd))) + "\n")
+
+        for field in ("id", "forkedFrom", "timestamp", "sessionId"):
+            for value in (None, True, 0, 5, 1.5, "", "x", [], [1], {}, {"a": 1}):
+                for listed in (True, False):
+                    write("a", field, value, listed)
+                    write("b")
+                    code, out = run("--harness", "claude", "--all", "--inflow", "--json")
+                    rows = {r["origin"]: (r["calls"], r["tokens"], r["reread"]) for r in json.loads(out)["inflow"]}
+                    expected = {f"shell:{name}": (1, 100, 100) for name in ("ab" if listed else "b")}
+                    self.assertEqual((code, rows), (0, expected), (field, value, listed))
+
     def test_requests_with_no_message_id_keep_their_results_apart(self):
         project = self.projects / "-p"
         project.mkdir(parents=True)
