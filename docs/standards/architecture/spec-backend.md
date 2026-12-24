@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-23
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2892 — capture publishes its id; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
 maintainer: quenching
 ---
 
@@ -105,6 +105,11 @@ The guard uses the denylist when it exists and the generic patterns always; unli
 [`security-pillar.md`](security-pillar.md) §The leak gate, it never requires the denylist. In the
 git store the `user.email` that signs the store commit is judged too. The guard runs before the
 commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
+
+**A `cq specs` write in which the guard replaced local paths says so.** Its JSON carries `masked`, the
+number of excerpts replaced in the document as it was stored, which may include text already there
+and its copies in the history, and stderr one `warning:` line; neither repeats what was replaced. A
+write with nothing replaced prints neither.
 
 `cq specs scrub` applies the same patterns to the documents already stored. It writes nothing by
 default; `--apply` writes only the path normalization and never removes a denylist or generic hit,
@@ -252,11 +257,14 @@ and discuss under. The spec on the branch stays the source of truth.
   and the card is rewritten at once to point at that spec; every later transition updates the
   number the record names. A pending spec that conflicts with the remote refuses the creation before the
   card exists; any other refusal after the card was created names it as an orphan to close by hand.
-  **Capturing is a local write, sending is the sync:** `cq specs new` on the `git` backend lands the
-  document and the counter in the clone's pending commit, with no push, so a creation costs no
-  network beyond the card request and a fetch when the cache expired. The id is allocated over the
-  remote tip and the pending commit; two clones that create the same id inside the fetch cache
-  window collide at the push, which refuses with both blobs and overwrites nothing. `cq specs new --card <n>` adopts an existing issue or work item instead: its
+  **A capture publishes its own document only:** an id the counter allocates is handed out once, so
+  `cq specs new` on the `git` backend fetches the tip and pushes the new spec and the counter in the
+  same leased commit, allocating above every id the tip and the clone's pending commit hold. The
+  other pending writes are not sent, and a pending conflict does not block the capture. When the
+  remote cannot take it, the spec lands in the pending commit and the answer says the id is
+  provisional (`idProvisional`): two clones offline can still take the same id, which the push
+  refuses with both blobs, overwriting nothing. A creation whose card gave the id, or a repository
+  with no remote, is a local write. `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
 - **Body.** A `<!-- quenching-card -->` marker (never the tracker backends' spec marker), the
