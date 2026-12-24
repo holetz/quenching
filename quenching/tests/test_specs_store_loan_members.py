@@ -1,9 +1,8 @@
 """The portal's kept answer about a member of another repository (spec 2774): it follows that
-repository's store once the background renewal ran, without any fetch on a request."""
+repository's store once a refresh renewed it, without any fetch on a request."""
 
 import os
 import shutil
-import threading
 import time
 import unittest
 from unittest import mock
@@ -51,27 +50,10 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def renew(self, after=30.0):
-        """What the background thread does `after` seconds later."""
+    def renew(self, after=0.0):
+        """What a refresh does `after` seconds later, on this thread."""
         self.later += after
-        renew_due = getattr(members, "renew_due", None)
-        if renew_due is None:
-            return members.refresh_foreign()
-        return renew_due(spawn=lambda work: work())
-
-    def sleep_until(self, at):
-        """The scheduler thread up to `at` on its clock: it laps when woken or when its timer ends."""
-        while True:
-            if members._WAKE.is_set():
-                members._WAKE.clear()
-                wait = members.renew_due(spawn=lambda work: work())
-                self.timer = None if wait is None else members._clock() + wait
-            elif self.timer is not None and self.timer <= at:
-                self.later += max(0.0, self.timer - members._clock())
-                members._WAKE.set()
-            else:
-                self.later += max(0.0, at - members._clock())
-                return
+        members.renew(spawn=lambda work: work())
 
     def member(self):
         code, got = store_loan.verb(self.root, ["status", "2"])
@@ -116,62 +98,29 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         self.assertNotEqual("unreadable", self.member())
 
 
-    def test_a_push_right_after_the_first_load_shows_by_the_second_poll(self):
-        self.timer = None
-        members._WAKE.set()     # the thread starts, finds nothing in use and sleeps
-        loaded = members._clock()
-        self.sleep_until(loaded)
+    def test_a_renewal_still_running_answers_what_is_held(self):
         before = self.member()
-        self.sleep_until(loaded + 1)
-        self.drop_the_member()
-        seen = []
-        for poll in (1, 2):     # each a moment before the renewal's own 30 s are up
-            self.sleep_until(loaded + 30 * poll - 0.1)
-            seen.append(self.member())
-        self.assertEqual([before, "dropped"], seen)
-
-    def test_a_slow_remote_in_steady_renewal_is_not_unread(self):
-        before = self.member()
-        self.renew()
-        self.later += 30
-        members.used(list(members._FOREIGN))
-        members.renew_due(spawn=lambda work: None)      # the next one, still running
-        self.later += 27
+        self.later += 3600
+        members.renew(spawn=lambda work: None)
+        self.later += 20
         self.assertEqual(before, self.member())
 
-    def test_it_is_renewed_while_answers_need_it_and_left_alone_when_idle(self):
+    def test_nothing_is_fetched_until_somebody_asks(self):
         self.member()
         del self.fetches[:]
-        for _ in range(5):
-            self.renew()
-            self.member()
-        self.assertEqual(5, len(self.fetches), "one per 30 s in use")
-        del self.fetches[:]
-        for _ in range(120):    # an hour with no request
-            self.renew()
-        self.assertLessEqual(len(self.fetches), 2)
-        del self.fetches[:]
-        self.assertIsNone(self.renew())
+        self.later += 3600
+        self.member()
         self.assertEqual([], self.fetches)
+        self.renew()
+        self.assertEqual(1, len(self.fetches))
 
-    def test_the_first_request_after_idle_answers_at_once_and_renews(self):
-        before = self.member()
-        self.renew(3600)
-        self.drop_the_member()
-        del self.fetches[:]
-        self.assertEqual(before, self.member())
-        self.assertEqual([], self.fetches, "a request fetched")
-        self.assertTrue(members._WAKE.is_set())
-        self.renew(0)
-        self.assertEqual("dropped", self.member())
-
-    def test_a_renewal_that_hangs_reads_unread_before_the_next_poll(self):
+    def test_a_renewal_that_hangs_reads_unread_until_it_ends(self):
         self.member()
         held = []
         self.later += 3600
-        members.used(list(members._FOREIGN))
-        members.renew_due(spawn=held.append)
-        members.renew_due(spawn=held.append)
+        members.renew(spawn=held.append)
+        self.member()
+        members.renew(spawn=held.append)
         self.assertEqual(1, len(held), "one renewal at a time per store")
         self.later += 25
         self.assertEqual("unreadable", self.member())
@@ -182,9 +131,7 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
         self.member()
         info, _ = self.local.read_spec(2)
         self.local.write_spec(info, info["text"].split("## Tasks")[0])
-        self.renew()
-        store_loan.verb(self.root, ["status", "2"])
-        self.renew(60)
+        self.renew()        # the last answer that named it asked for this one
         del self.fetches[:]
         store_loan.verb(self.root, ["status", "2"])
         self.renew()
@@ -200,13 +147,13 @@ class KeptAnswerOfAForeignMember(unittest.TestCase):
             self.assertEqual([], self.fetches)
             own = mock.Mock(spec=["fetch_on_read", "has_local_ref", "refresh_remote"])
             own.has_local_ref.return_value = False
-            laps = []
             with mock.patch.object(store_loan.claims, "keep"), \
-                    mock.patch.object(store_loan.claims, "refresh", lambda root: laps[0].set()), \
-                    mock.patch.object(threading.Thread, "start", autospec=True) as start:
-                laps.append(store_loan.keep_fresh(self.root, own))
-                start.call_args.args[0]._target()      # one lap of the thread, here
+                    mock.patch.object(store_loan.claims, "refresh") as reservations, \
+                    mock.patch.object(store_loan, "open_backend", return_value=(own, {})):
+                store_loan.hold(self.root, own)
+                store_loan.refresh(self.root)
             own.refresh_remote.assert_not_called()
+            reservations.assert_called_once_with(self.root)
 
 
 if __name__ == "__main__":

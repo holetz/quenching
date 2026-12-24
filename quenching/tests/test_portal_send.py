@@ -78,10 +78,12 @@ class Sending(SendCase):
         with mock.patch.object(GitBackend, "push", held):
             self.say("waiting")
             self.assertTrue(self.shell()["unsent"]["sending"])
+            self.assertTrue(self.call("GET", "/api/send")[1]["unsent"]["sending"])
             self.assertEqual([], self.remote_texts())
             gate.set()
             self.settle()
         self.assertEqual(["waiting"], self.remote_texts())
+        self.assertEqual((200, {"unsent": None}), self.call("GET", "/api/send"))
 
     def test_a_refused_push_keeps_the_write_says_why_and_is_tried_again(self):
         hook = self.refuse_pushes()

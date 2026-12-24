@@ -22,7 +22,7 @@ from quenching.portal import server as srv
 from quenching.portal.panels import portfolio
 from quenching.common import git as common_git
 from quenching.common.remote import without_credentials
-from quenching.specs import store_loan
+from quenching.specs import claims, store_loan
 from quenching.specs.backends.git import GitBackend
 
 
@@ -106,16 +106,14 @@ class Unattended(SendCase):
         self.assertFalse(os.path.exists(self.mark))
         self.assertEqual(["sent with the helper"], self.remote_texts())
 
-    def test_the_background_fetch_asks_nobody_either(self):
+    def test_the_fetch_of_a_refresh_asks_nobody_either(self):
         self.over_http("git-upload-pack", "git-receive-pack")
         backend, err = store_loan.open_store(self.a)
         self.assertFalse(err)
         backend.read_refusal = None
-        stop = store_loan.keep_fresh(self.a, backend, every=3600)
-        self.addCleanup(stop.set)
-        limit = time.monotonic() + 20
-        while backend.read_refusal is None and time.monotonic() < limit:
-            time.sleep(0.05)
+        store_loan.hold(self.a, backend)
+        self.addCleanup(claims.release, self.a)
+        store_loan.refresh(self.a)
         self.assertIsNotNone(backend.read_refusal)
         self.assertFalse(os.path.exists(self.mark), "the background fetch ran the askpass")
 

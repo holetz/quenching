@@ -34,7 +34,6 @@ _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestone
                     "schedule", "section", "show", "status", "steps", "waiting"})
 _ANSWERS: dict = {}    # (root, argv, reader) -> (signature, foreign stores read, payload as JSON)
 MAX_ANSWERS = 512
-REFRESH_SECONDS = 30.0
 
 
 def _signature(root: str) -> tuple | None:
@@ -91,9 +90,12 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                     and all(members.foreign_signature(url) == was for url, was in kept[1].items()):
                 members.used(kept[1])
                 return 0, json.loads(kept[2])
+        store = open_backend(root)[0] if reading else None
         held = sys.stdin
         sys.stdin = io.StringIO(stdin or "")
         try:
+            if hasattr(store, "keep_derived"):      # a write derives every document it judges
+                store.keep_derived = True
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                     muted(), members.recording() as foreign:
                 try:
@@ -104,6 +106,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
             sys.stdin = held
+            if hasattr(store, "keep_derived"):
+                store.keep_derived = False
         # an answer built on a read that failed is asked again, never reused as good
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
             if len(_ANSWERS) >= MAX_ANSWERS:
@@ -137,32 +141,62 @@ def open_store(root: str):
     return open_backend(root)
 
 
-def keep_fresh(root: str, backend, every: float = REFRESH_SECONDS) -> threading.Event:
-    """Fetch the store and the reservations every `every` seconds on a daemon thread, so that no
-    read waits on the network; setting the returned event stops it. A clone with no local copy of
-    the store fetches once first, or the first page would be empty."""
+def hold(root: str, backend) -> None:
+    """From now on no read of this store waits on the network: `refresh` is what fetches. A clone
+    with no local copy of the store fetches once first, or the first page would be empty."""
     if hasattr(backend, "fetch_on_read"):
         if not (backend.has_local_ref() or members.fetching_off()):
             with unattended():
                 backend.refresh_remote()
         backend.fetch_on_read = False
     claims.keep(root)
-    stop = threading.Event()
 
-    def renew() -> None:
-        while not stop.is_set():
-            try:
-                with unattended():
-                    if hasattr(backend, "refresh_remote") and not members.fetching_off():
-                        backend.refresh_remote()
-                    claims.refresh(root)
-            except Exception as exc:  # noqa: BLE001 — a network failure keeps what is held
-                print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}",
-                      file=sys.__stderr__)
-            stop.wait(every)
 
-    threading.Thread(target=renew, daemon=True, name="quenching-store-refresh").start()
-    return stop
+# -- bringing the store up to date, when a person asks ------------------------ #
+_REFRESHES: dict = {}       # root -> the thread of its refresh, running or the last one
+_REFRESHED: dict = {}       # root -> epoch in ms of the last refresh whose store answered
+_REFRESHES_LOCK = threading.Lock()
+
+
+def _start_refresh(root: str) -> threading.Thread:
+    with _REFRESHES_LOCK:
+        running = _REFRESHES.get(root)
+        if running is None or not running.is_alive():
+            running = _REFRESHES[root] = threading.Thread(target=_refresh, args=(root,), daemon=True,
+                                                          name="quenching-store-refresh")
+            running.start()
+    return running
+
+
+def refresh(root: str) -> None:
+    """Fetch the store, the reservations and the foreign stores in use, and wait for them. One runs
+    at a time: who asks meanwhile waits for the one running. It holds no lock a read needs, so the
+    pages go on answering from what is held, and a failure keeps it."""
+    _start_refresh(root).join()
+
+
+def _refresh(root: str) -> None:
+    def store() -> None:
+        backend, err = open_backend(root)
+        if err:
+            return
+        if hasattr(backend, "refresh_remote") and not members.fetching_off():
+            backend.refresh_remote()
+        if not getattr(backend, "read_notice", lambda: None)():
+            _REFRESHED[root] = int(time.time() * 1000)
+
+    for step in (store, lambda: claims.refresh(root), members.renew):
+        try:
+            with unattended():
+                step()
+        except Exception as exc:  # noqa: BLE001 — a network failure keeps what is held
+            print(f"cq portal serve: refresh failed: {type(exc).__name__}: {exc}", file=sys.__stderr__)
+
+
+def refresh_state(root: str) -> dict:
+    """`{refreshing, refreshedAt}`: whether one is running, and when the store last answered (ms)."""
+    running = _REFRESHES.get(root)
+    return {"refreshing": bool(running and running.is_alive()), "refreshedAt": _REFRESHED.get(root)}
 
 
 # -- sending what the portal wrote ------------------------------------------- #
@@ -285,10 +319,20 @@ def pending_lookups() -> int:
 
 
 def serve_in_background(root: str, backend) -> None:
-    """What a long-lived server turns on so no read waits on the network."""
+    """What a long-lived server turns on so no read waits on the network, plus one refresh: after
+    it, only a person asks for another."""
     defer_lookups()
-    members.renew_in_background()
-    keep_fresh(root, backend)
+    members.hold()
+    hold(root, backend)
+    _start_refresh(root)
+
+
+def warm(root: str, backend) -> None:
+    """Derive the whole store on a thread, ahead of the first page. It redirects the process's
+    stdout, as every verb does, so a server calls it after printing what it has to print."""
+    if hasattr(backend, "keep_derived"):
+        threading.Thread(target=verb, args=(root, ["list", "--full", "--phase", "all"]), daemon=True,
+                         name="quenching-store-warm").start()
 
 
 def nested_heading(text: str) -> str | None:

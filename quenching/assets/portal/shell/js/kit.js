@@ -18,6 +18,7 @@ export const ICONS = {
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
   okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  refresh: "M20 11a8 8 0 1 0-.7 5M20 4v7h-7",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
   panel: "M4 5h16v14H4zM4 10h16",
@@ -79,13 +80,24 @@ export const REFUSALS = {
 };
 export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
 
-// O último ETag e o dado de cada GET: um 304 do servidor devolve o dado guardado, e o polling não transfere nada
-// quando nada mudou.
+// O último ETag e o dado de cada GET: uma tela já vista aparece na hora com ele, e um 304 do servidor o confirma sem
+// transferir nada.
 const validated = new Map();
+// Os GET em curso: duas partes da página que pedem o mesmo caminho dividem um pedido.
+const asked = new Map();
 
 // GET (ou POST com corpo JSON) de um caminho da API; uma recusa lança a sua mensagem, um servidor inalcançável lança
-// offline.
-export async function api(path, { method = "GET", body } = {}) {
+// offline. `quiet` é um POST que não grava nada no store.
+export function api(path, { method = "GET", body, quiet = false } = {}) {
+  if (method !== "GET") return request(path, method, body, quiet);
+  if (!asked.has(path)) {
+    const mine = request(path, method).finally(() => { if (asked.get(path) === mine) asked.delete(path); });
+    asked.set(path, mine);
+  }
+  return asked.get(path);
+}
+
+async function request(path, method, body, quiet) {
   const headers = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   const held = method === "GET" ? validated.get(path) : undefined;
@@ -100,7 +112,10 @@ export async function api(path, { method = "GET", body } = {}) {
     throw new ApiError("O servidor do portal não responde.", 0, true);
   }
   if (reply.status === 304 && held) return held.data;
-  if (method !== "GET") changed();   // uma escrita muda o que o shell conta e o que falta enviar
+  if (method !== "GET") {
+    asked.clear();            // uma leitura pedida antes da escrita não responde por quem pede depois dela
+    if (!quiet) changed();    // uma escrita muda o que o shell conta e o que falta enviar
+  }
   const text = await reply.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
@@ -115,23 +130,31 @@ export async function api(path, { method = "GET", body } = {}) {
 }
 
 // Um recurso: carrega quando `path` muda, recarrega em silêncio quando `tick` anda e mantém o dado na tela enquanto isso.
-// `stamp` é a hora da última resposta: anda também quando um 304 devolve o mesmo dado.
+// Um caminho já lido começa pelo dado guardado, sem esqueleto, e uma resposta igual não redesenha a tela.
+const opened = (path) => {
+  const held = validated.get(path);
+  return { data: held ? held.data : null, error: null, loading: Boolean(path) && !held };
+};
 export function useResource(path, tick) {
-  const [state, setState] = useState({ data: null, error: null, loading: Boolean(path), stamp: 0 });
+  const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
   const load = useCallback(async (silent) => {
     if (!path) return;
     const mine = ++seq.current;
-    if (!silent) setState({ data: null, error: null, loading: true, stamp: 0 });
+    const settle = (next) => { if (mine === seq.current) setState(next); };
     try {
       const data = await api(path);
-      if (mine === seq.current) setState({ data, error: null, loading: false, stamp: Date.now() });
+      settle((old) => (old.data === data && !old.error && !old.loading ? old : { data, error: null, loading: false }));
     } catch (error) {
-      if (mine === seq.current) setState((old) => ({ data: silent ? old.data : null, error, loading: false, stamp: old.stamp }));
+      settle((old) => ({ data: silent ? old.data : null, error, loading: false }));   // ao abrir, o guardado não esconde a recusa
     }
   }, [path]);
-  useEffect(() => { load(false); }, [path]);
-  useEffect(() => { if (tick) load(true); }, [tick]);
+  useEffect(() => {
+    setState((old) => { const next = opened(path); return next.data === old.data && next.loading === old.loading ? old : next; });
+    load(false);
+  }, [path]);
+  const seen = useRef(tick);      // o `tick` de quando a tela abriu já foi atendido pela abertura
+  useEffect(() => { if (tick !== seen.current) { seen.current = tick; load(true); } }, [tick]);
   return { ...state, reload: () => load(true) };
 }
 

@@ -14,6 +14,7 @@ survives is task 6.3's to decide, and re-adding it is one subparser and one `DIS
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import os
 import re
@@ -1158,9 +1159,16 @@ def _force_utf8_output() -> None:
             pass
 
 
+@functools.lru_cache(maxsize=1)
+def _parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
+    """The parser `main` reads every argv with: parsing leaves it as it was, and a server that runs
+    many verbs in one process (the portal, the MCP) builds it once."""
+    return build_parser()
+
+
 def main(argv: list[str]) -> int:
     _force_utf8_output()
-    parser, sub = build_parser()
+    parser, sub = _parser()
     argv = _read_aliases(argv, parser)
     argv = _second_positional(_record_pairs(argv, parser), parser)
     args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
