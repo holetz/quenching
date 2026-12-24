@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import importlib
 import os
 import re
@@ -1011,7 +1012,11 @@ def _claim_parser(sub, add_json) -> None:
             cp.add_argument("--label", help="an optional label the user declares; never inferred")
 
 
+@functools.cache
 def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
+    """The whole verb tree, built once per process and shared by every call: parsing never
+    changes it, and a caller must not either. Building it costs tens of milliseconds, which the
+    MCP server paid twice on every call."""
     p = CQArgumentParser(prog="cq specs",
                          description="deterministic trail for the specs front")
     p.add_argument("--root", help="the repository directory (default: current repository)")

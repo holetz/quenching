@@ -40,13 +40,23 @@ def _once(function, key):
     return cached
 
 
+_PATCHERS: list = []
+
+
 def setUpModule() -> None:
     for name, key in (("_Tests", lambda root: root),  # the parsed tests
                       ("_edges_of", lambda module, path, known: (module, path)),  # the import graph
                       ("_source_citations", lambda tree: tree)):
         patcher = mock.patch.object(affected, name, _once(getattr(affected, name), key))
         patcher.start()
-        unittest.addModuleCleanup(patcher.stop)
+        _PATCHERS.append(patcher)
+
+
+def tearDownModule() -> None:
+    # Not `addModuleCleanup`: pytest never runs it, and the memoized `_Tests` then reached every
+    # later test of the worker, which read a changed file as it was before.
+    while _PATCHERS:
+        _PATCHERS.pop().stop()
 
 
 class Selection(unittest.TestCase):

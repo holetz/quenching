@@ -332,6 +332,7 @@ class SourceCitations(unittest.TestCase):
             "test_plain.py": "X = 'plain'\n",
         }
         root = self._with(bodies)
+        affected._FACTS.clear()
         parse = affected.ast.parse
         seen: list[str] = []
 
@@ -345,6 +346,20 @@ class SourceCitations(unittest.TestCase):
         self.assertIn(f"{TESTS}/test_imports.py", got.tests)
         for name, body in bodies.items():
             self.assertEqual(1, seen.count(body), name)
+
+    def test_a_file_changed_between_two_calls_in_one_process_is_read_again(self):
+        test = f"{TESTS}/test_reader.py"
+        root = self._with({"test_reader.py": "import quenching.git.slots\n"})
+        changed = f"{self.PKG}/git/slots.py"
+        self.assertIn(test, self.select(root, changed).tests)
+        (root / test).write_text("X = 1\n", encoding="utf-8")
+        self.assertNotIn(test, self.select(root, changed).tests)
+        (root / test).write_text("import quenching.git.audit\n", encoding="utf-8")
+        self.assertNotIn(test, self.select(root, changed).tests)
+        # A shipped module is re-read too: the new import is a new edge of the graph.
+        (root / self.PKG / "git" / "audit.py").write_text("from quenching.git import slots\n",
+                                                          encoding="utf-8")
+        self.assertIn(test, self.select(root, changed).tests)
 
     def test_the_text_filter_never_drops_a_real_citation(self):
         for path in sorted((REPO_ROOT / TESTS).glob("test_*.py")):
