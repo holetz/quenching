@@ -44,11 +44,17 @@ class MergeStamp(unittest.TestCase):
         self.backend.create_spec("plans", SPEC)
 
     def merge(self, *, spec="1", already_merged=False, merge_code=0):
+        merged = [already_merged]
+
         def gh(*argv):
             if argv[:2] == ("pr", "merge"):
+                merged[0] = not merge_code
                 return merge_code, "", ""
+            state = "MERGED" if merged[0] else "OPEN"
+            if argv[-1] == "state,url":
+                return 0, json.dumps({"state": state, "url": URL}), ""
             if "state" in argv:
-                return 0, json.dumps({"state": "MERGED" if already_merged else "OPEN"}), ""
+                return 0, json.dumps({"state": state}), ""
             if "headRefName,number" in argv:
                 return 0, json.dumps({"number": 7, "headRefName": "plan/1-x"}), ""
             return 0, json.dumps(CLEAN), ""
@@ -97,9 +103,9 @@ class MergeStamp(unittest.TestCase):
         self.assertEqual((code, payload["reason"]), (1, "merge-refused"))
         self.assertIsNone(self.stored())
 
-    def test_an_unknown_spec_is_reported_as_a_failed_stamp(self):
+    def test_an_unknown_spec_is_refused_before_the_merge(self):
         code, payload = self.merge(spec="99")
-        self.assertEqual((code, payload["reason"]), (1, "stamp-failed"))
+        self.assertEqual((code, payload["code"]), (2, "git-pr-spec-unknown"))
 
 
 if __name__ == "__main__":

@@ -209,7 +209,7 @@ A `GATE: ci` claim left `inconclusive` takes one more spec-verifier run at most,
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return
-declares no clean merge. A PASS with `probes: not-run` is stamped `run.verifier=not-run`, never `pass`, and holds the merge until this session has run those probes under `agents/spec-verifier.md` §Behavior probes. A `release-window` from `pr_merge` is a wait: the PR stays open, the member and its
+declares no clean merge. A PASS with `probes: not-run` is stamped `run.verifier=not-run`, never `pass`, and holds the merge until this session has run those probes under `agents/spec-verifier.md` §Behavior probes. `queued` or `unknown` from `pr_merge` means not confirmed merged: call it again. A `release-window` from `pr_merge` is a wait: the PR stays open, the member and its
 dependents are reported as `waiting release-window: release <window.spec>`, and the run goes on with
 the rest; it never abandons or closes the window.
 Each prompt is ≤ 1,500 characters, and it OPENS with the fixed text every prompt of that type

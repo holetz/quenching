@@ -21,7 +21,9 @@ no policy bypass). On GitHub it reads `gh pr checks`
 first and merges only with every check green — a `skipping` check the gate requires is not
 green — and the PR's `mergeStateStatus` clean, pinning the head it read with
 `--match-head-commit`, always with `--merge` — never `--squash`,
-`--rebase`, `--delete-branch`, `--admin` or `--auto`. On both providers a PR into the integration
+`--rebase`, `--delete-branch`, `--admin` or `--auto`. A URL must be a PR of this repository, with
+`--spec` a PR of that spec, and it is merged only once read as `MERGED` (`queued` and `unknown`
+are waits). On both providers a PR into the integration
 branch that touches what an open release window holds is refused before its checks are read
 (`reason: release-window`, `git/window.py`), and the PR stays open.
 
@@ -59,6 +61,7 @@ from quenching.specs.commands.output import Emitter, read_one
 from quenching.git.pr import normalize_azure_pull_request
 from quenching.git.push import _specs_note, boards_gate, boards_note, stops_publication
 from quenching.specs.commands.push import sync_store
+from quenching.specs.parse.epics import has_links
 from quenching.specs.parse.records import record_of, sweep_owed, unreadable_reason
 from quenching.specs.config import find_repo_root, load_config
 
@@ -79,6 +82,10 @@ AZURE_BODY_NOTE = "Corpo completo no primeiro comentário deste PR."
 HEAD_UNSEEN = re.compile(r"Head sha can't be blank, Base sha can't be blank, No commits between "
                          r"[^\n]+? and [^\n]+?, Head ref must be a branch")
 RETRY_PAUSE_S = 5
+PERMISSION_ERRORS = ("http 401", "http 403", "bad credentials", "gh auth login", "authentication",
+                     "permission", "not accessible", "forbidden")
+LOGIN_ERRORS = ("gh auth login", "az login", "az devops login", "not logged in", "authentication",
+                "http 401", "bad credentials", "not authorized", "unauthorized")
 
 
 def _tool(tool: str, *argv: str, stdin: str | None = None) -> tuple[int, str, str]:
@@ -148,7 +155,11 @@ NONE_MESSAGES = {
 def explain_none(err: str) -> tuple[str, str]:
     """`reason` and `message` for a PR with no readable check, from gh's stderr."""
     lowered = err.lower()
-    if any(w in lowered for w in ("403", "permission", "not accessible", "auth", "forbidden")):
+    # gh quotes the branch name in "no checks reported", so that answer is read first and the
+    # login errors are matched as whole phrases.
+    if "no checks reported" in lowered:
+        reason = "no-workflow"
+    elif any(w in lowered for w in PERMISSION_ERRORS):
         reason = "permission"
     elif any(w in lowered for w in ("connect", "timeout", "timed out", "resolve", "network")):
         reason = "unreachable"
@@ -181,7 +192,12 @@ def _checks_read(args) -> int:
                        "message": f"not a pull-request URL: {args.url}"}, args.json)
     if azure:
         return checks_azure(args, azure)
-    state, checks, err = _checks(args.url)
+    own, unread = args.url, ""
+    if number is None:
+        _, own, unread = _local_pr(int(PR_URL.fullmatch(args.url).group(1)))
+        if own and _pr_key(args.url) != _pr_key(own):
+            return refuse(_foreign(args.url, own), args.json)
+    state, checks, err = _checks(args.url) if own else ("error", [], unread)
     names = sorted(str(c.get("name")) for c in checks if isinstance(c, dict))
     results = sorted(({"name": str(c.get("name")),
                        "result": RESULT.get(c.get("bucket"), "unknown")}
@@ -241,13 +257,64 @@ def _base_ref(url: str) -> str | None:
         return None
 
 
-def _is_merged(url: str) -> bool:
-    """True only when gh reports the PR `MERGED`; anything unreadable is not merged."""
+def _state(url: str) -> str:
+    """The PR's state as gh reports it; empty when gh cannot say."""
     _, out, _ = _gh("pr", "view", url, "--json", "state")
     try:
-        return json.loads(out).get("state") == "MERGED"
+        return str(json.loads(out).get("state") or "")
     except (json.JSONDecodeError, AttributeError, TypeError):
+        return ""
+
+
+def _is_merged(url: str) -> bool:
+    """True only when gh reports the PR `MERGED`; anything unreadable is not merged."""
+    return _state(url) == "MERGED"
+
+
+def _local_pr(number: int) -> tuple[str, str, str]:
+    """`(state, url, message)` of PR `number` of THIS repository; an empty url when gh cannot
+    say, and `message` then carries what it answered."""
+    code, out, err = _gh("pr", "view", str(number), "--json", "state,url")
+    try:
+        data = json.loads(out) if code == 0 else None
+        return str(data["state"]), str(data["url"]), ""
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return "", "", (err or out).strip() or "the provider returned no pull request"
+
+
+def _foreign(url: str, own: str) -> dict:
+    """The refusal of a URL that names a pull request of another repository."""
+    return {"code": "git-pr-url-invalid",
+            "message": f"not a pull request of this repository: {url} (the same number here is "
+                       f"{own})"}
+
+
+def _into_primary(base: str) -> bool:
+    """Whether `base` is the primary of a declared integration flow: a release PR's base."""
+    from quenching.git.base import GitFlowRefusal, branch_flow
+
+    try:
+        flow = branch_flow(os.getcwd())
+    except GitFlowRefusal:
         return False
+    return flow["flow"] == "integration" and base == flow["releaseBranch"]
+
+
+def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> dict | None:
+    """`_spec_vs_head` for a merge, which also accepts what is the spec's by another proof: the
+    PR its `pr` record names, a renamed branch still carrying its id, and a composite's release
+    PR into the primary. A head carrying another spec's id stays refused."""
+    bad = _spec_vs_head(spec, head)
+    if not bad or bad["code"] != "git-pr-spec-head-mismatch":
+        return bad
+    backend, _ = open_backend(find_repo_root(os.getcwd()))
+    info, _ = read_one(backend, spec, _Quiet())
+    if str(record_of(info, "pr").get("number")) == str(number):
+        return None
+    carried = re.match(r"(?:.+/)?(\d+)-", head)
+    if carried:
+        return None if carried.group(1) == str(info["id"]) else bad
+    return None if not fork and has_links(info) and _into_primary(base) else bad
 
 
 def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -> dict:
@@ -350,17 +417,49 @@ def _merge(args) -> int:
                        "message": f"--wait must be between 0 and {WAIT_MAX_S} seconds"}, args.json)
     if azure:
         return merge_azure(args, azure)
+    number, spec = int(match.group(1)), getattr(args, "spec", None)
+
+    def unmerged(reason: str, message: str) -> int:
+        emit(args.json, {"ok": False, "url": args.url, "number": number, "reason": reason,
+                         "message": message}, f"not merged: {message}")
+        return FINDINGS
+
+    state, own, unread = _local_pr(number)
+    if not own:
+        return unmerged("unreadable", f"PR #{number} unreadable: {unread}")
+    if _pr_key(args.url) != _pr_key(own):
+        return refuse(_foreign(args.url, own), args.json)
+
     def already_merged(proof: dict | None = None) -> int:
+        if spec:
+            _, _, *found = _view(args.url)
+            base, source, fork = found or ("", "", True)
+            if not source:
+                real = _real_head(number, args.url)
+                if isinstance(real, str):
+                    return unmerged("unreadable", f"head unreadable: {real}")
+                source = real[1]
+            if bad := _spec_vs_merge(spec, number, base, source, fork):
+                return refuse(bad, args.json)
         return _merged(args, {"ok": True, "url": args.url, "number": int(match.group(1)),
                               "alreadyMerged": True,
                               **({"provenBackMerge": proof} if proof else {})},
                        f"already merged {args.url}")
 
-    if _is_merged(args.url):
+    if state == "MERGED":
         return already_merged()
     deadline = time.monotonic() + args.wait
     head, _, *refs = _view(args.url)
     pr_base, source, fork = refs or ("", "", True)
+    if spec and head and source:   # before the checks: another spec's PR spends no CI wait
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
+            return refuse(bad, args.json)
+    elif spec and head:
+        real = _real_head(number, args.url)
+        if isinstance(real, str):
+            return unmerged("unreadable", f"head unreadable: {real}")
+        if bad := _spec_vs_merge(spec, number, pr_base, real[1], fork):
+            return refuse(bad, args.json)
     from quenching.git.window import merge_refusal
 
     held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
@@ -394,10 +493,18 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {payload['reason']} {' '.join(names)}".rstrip())
         return FINDINGS
     now, merge_state, *refs = _view(args.url)
+    # UNKNOWN is GitHub still computing: read again within `--wait`, only while the head stands.
+    while (head and now == head and merge_state == "UNKNOWN"
+           and time.monotonic() + POLL_S <= deadline):
+        print(f"mergeStateStatus UNKNOWN; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
+        time.sleep(POLL_S)
+        now, merge_state, *refs = _view(args.url)
     if not head or now != head or merge_state not in MERGEABLE:
         if _is_merged(args.url):
             return already_merged()
-        payload.update(reason="merge-state", message=f"head {head or '?'} -> {now or '?'}, "
+        computing = head and now == head and merge_state == "UNKNOWN"
+        payload.update(reason="unknown" if computing else "merge-state",
+                       message=f"head {head or '?'} -> {now or '?'}, "
                        f"mergeStateStatus {merge_state or 'unreadable'}")
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
@@ -420,6 +527,18 @@ def _merge(args) -> int:
             return already_merged(payload.get("provenBackMerge"))
         payload.update(reason="merge-refused", message=(err or out).strip())
         emit(args.json, payload, f"not merged: {payload['message']}")
+        return FINDINGS
+    # Exit 0 also enqueues on a base with a merge queue: only a PR read as merged is merged.
+    read = _state(args.url)
+    if read != "MERGED":
+        said = (err or out).strip()
+        payload.update(
+            reason="queued" if read else "unknown",
+            message=(f"gh pr merge exited 0 and the PR reads {read}: not merged yet (a merge "
+                     "queue); call pr merge again later" if read else
+                     "gh pr merge exited 0 and the PR state could not be read: merged or not is "
+                     "unknown; call pr merge again") + (f" — gh: {said}" if said else ""))
+        emit(args.json, payload, f"not confirmed: {payload['message']}")
         return FINDINGS
     payload["ok"] = True
     return _merged(args, payload, f"merged {args.url} (--merge)")
@@ -893,8 +1012,8 @@ def _probe(args) -> int:
     if code != 0:
         message = (err or out).strip()
         lowered = message.lower()
-        payload.update(reason="unauthenticated" if provider and ("login" in lowered
-                       or "auth" in lowered) else "no-route", message=message)
+        payload.update(reason="unauthenticated" if provider and any(
+            w in lowered for w in LOGIN_ERRORS) else "no-route", message=message)
         emit(args.json, payload, f"no PR route: {payload['reason']} {message}".rstrip())
         return FINDINGS
     emit(args.json, payload, f"PR route: {provider}")
