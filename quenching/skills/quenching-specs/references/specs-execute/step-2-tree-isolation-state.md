@@ -11,7 +11,7 @@ components_read(verb="read", path=".agents/quenching/references/specs-execute/ex
 The rest of this step is read in one call — the post-merge close, the tree, the isolation ref, the spec's state and the environment probe:
 
 ```text
-specs_write(verb="reconcile", write=true)   # archives merged specs carrying ## Outcome
+specs_write(verb="reconcile", write=true)   # archives merged specs that pass promote's gate
 specs_read(verb="status", spec=<id>)
 specs_read(verb="config")
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve

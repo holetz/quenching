@@ -68,8 +68,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    a declared exit other than 0, and a claimed failure is FAIL.
    A `GATE: ci <sha> <conclusion>` claim (`specs-conclude/step-7-gate.md` §The CI as the closing gate) is accepted only by reading the check yourself, and its `GATE_EXIT: not-run` decides nothing. The check is the one the harness or the spec's `## Validation` names. `ok`: `git_read(verb="pr_view", number=<n>)` has `headSha` equal to `<sha>`, and every entry of that check in the `results` of `git_read(verb="pr_checks", number=<n>)` is `pass`, whatever `state` says. `fail`: no check named, another head, another result but `pending`, or a readable list without the check. `inconclusive`, evidence `no gate proof, the merge waits`: pending or unreadable (`state: none` for `permission` included); without the MCP tools, say the check was not read.
 4. Scope: `n/a` only when `changed` is empty. Otherwise, first remove the payload's `generated`:
-   paths the audit proved a byte-for-byte copy of their source in a module the base manifest
-   declares. Then remove what the deploy regenerates, when `changed` holds a path under
+   paths the audit proved a byte-for-byte copy of the source the deploy declares. Then remove what the deploy regenerates, when `changed` holds a path under
    `quenching/`: `.agents/.quenching-deploy.json` itself and each changed path that is a key of the
    `files` of the branch's `.agents/.quenching-deploy.json` (`Read` it); any other path stays listed.
    Then remove the payload's `concluded`: paths only commits titled `<branch>: conclude …` touched,
@@ -127,7 +126,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    branch adds or repoints at any path (`(symlink)`, its target unread), a changed surface path with no
    `+`/`-` line read (a mode flip, an empty file, a diff `.gitattributes` marks binary: `(no line read)`), a changed file that may be an Azure pipeline or template (`(pipeline not ruled out)`), any other frontmatter key added, removed or changed (its name in `added`), a
    changed frontmatter it cannot read whole (`(unparsed frontmatter)`), and a deleted settings file,
-   hook, workflow, agent, command or skill (`(deleted)`). Unchanged entries, a narrowing that removes no surface line and a relocation the audit proved do not appear: a file that is a byte-for-byte copy of its source (the payload's `generated`) and a `tools:` entry that is exactly the namespace rewrite (`quenching:<head>` to `<module>:<head>`) of an entry the source had, by the map of the BASE manifest (the branch's own manifest proves no equivalence). In an autonomous
+   hook, workflow, agent, command or skill (`(deleted)`). Unchanged entries, a narrowing that removes no surface line and a relocation the audit proved do not appear: a `generated` copy (a plugin's still lists when its source changed) and a `tools:` entry that is exactly the namespace rewrite (`quenching:<head>` to `<module>:<head>`) of an entry the source had, by the map of the BASE manifest (the branch's own manifest proves no equivalence). In an autonomous
    run a non-empty `grants` is FAIL with `needs-human: alargamento`, quoting each `path` and its
    `added` entries, except the entries an epic authorization covers (§Epic authorization): the
    `spec-orchestrator` takes the rest to the human epic, and whether a

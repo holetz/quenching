@@ -628,7 +628,8 @@ def _add_record_promote_task(sub) -> None:
                          "a merged PR the git does not back")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run")
 
-    sp = add_json(sub.add_parser("reconcile", help="close every merged spec: archive it after the merge"))
+    sp = add_json(sub.add_parser("reconcile", help="archive each merged spec that passes the `promote` checks; "
+                                            "the others stay, with the reason (--write applies)"))
     sp.add_argument("--write", action="store_true")
     sp.add_argument("--remote", default="origin")
 
