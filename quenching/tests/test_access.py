@@ -191,6 +191,77 @@ class ReportTest(unittest.TestCase):
                 self.assertEqual(3, len(value["opencode"]["missingPatterns"]))
                 self.assertEqual({}, value["opencode"]["userRules"])
 
+    def opencode_under(self, user_rules, project_rules=None):
+        """The report and its text over the user's `external_directory` rules (and the project's)."""
+        self.project_cq_only()
+        if project_rules is not None:
+            self.write(access.OPENCODE, {"permission": {"external_directory": project_rules}})
+        self.write_user(os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json"),
+                        {"permission": user_rules})
+        value = access.report(self.repo)
+        return value["opencode"], access.human(value)
+
+    def family(self):
+        return access.patterns(self.repo, os.path.expanduser("~"))
+
+    def test_a_partial_deny_keeps_the_pattern_missing_and_is_named_beside_it(self):
+        slots, inside, store = self.family()
+        part = slots.replace("*", "x/*")
+        item, text = self.opencode_under(
+            {"external_directory": {inside: "allow", store: "allow", part: "deny"}})
+        self.assertEqual([slots], item["missingPatterns"])
+        self.assertEqual({}, item["userRules"])
+        self.assertEqual([slots], list(item["partialRules"]))
+        self.assertEqual([], item["unwrittenPatterns"])
+        self.assertIn(f"missing pattern: {slots} — your rule(s)", text)
+        self.assertNotIn("your choice", text)
+        self.assertIn("bootstrap.sh --write", text)
+
+    def test_a_partial_deny_the_bootstrap_will_not_write_over_names_no_remedy_for_it(self):
+        slots, inside, store = self.family()
+        self.write(access.CLAUDE_LOCAL, {"permissions": {"allow": access.family_rules(
+            self.repo, os.path.expanduser("~"))}})
+        item, text = self.opencode_under(
+            {"external_*": {slots.replace("*", "x"): "deny"},
+             "external_directory": {inside: "allow", store: "allow"}})
+        self.assertEqual([slots], item["missingPatterns"])
+        self.assertEqual([slots], item["unwrittenPatterns"])
+        self.assertIn("the bootstrap does not write it over them", text)
+        self.assertNotIn("remedy:", text)
+
+    def test_a_whole_deny_given_back_in_part_by_a_later_allow_is_missing(self):
+        slots, _inside, _store = self.family()
+        item, text = self.opencode_under(
+            {"external_directory": {"*": "deny", slots.replace("*", "1"): "allow"}})
+        self.assertIn(slots, item["missingPatterns"])
+        self.assertNotIn(slots, item["userRules"])
+
+    def test_a_deny_for_another_tool_leaves_every_pattern_missing(self):
+        item, text = self.opencode_under({"read": "deny", "bash": {"*": "deny"}})
+        self.assertEqual(self.family(), item["missingPatterns"])
+        self.assertEqual(({}, {}), (item["userRules"], item["partialRules"]))
+
+    def test_no_deny_leaves_every_pattern_missing(self):
+        item, text = self.opencode_under({})
+        self.assertEqual(self.family(), item["missingPatterns"])
+        self.assertEqual(({}, {}), (item["userRules"], item["partialRules"]))
+        self.assertNotIn("refuse part", text)
+
+    def test_a_deny_in_the_project_or_in_the_local_settings_is_not_their_choice(self):
+        slots, _inside, _store = self.family()
+        self.write(access.CLAUDE_LOCAL, {"permissions": {"deny": [f"Read({slots}/**)"]}})
+        item, text = self.opencode_under({}, project_rules={"*": "deny"})
+        self.assertEqual(self.family(), item["missingPatterns"])
+        self.assertEqual({}, item["userRules"])
+        self.assertNotIn("your choice", text)
+        self.assertIn("bootstrap.sh --write", text)
+        # Nor does it turn a partial deny of the global config into a whole one.
+        item, _text = self.opencode_under(
+            {"external_directory": {slots.replace("*", "x/*"): "deny"}},
+            project_rules={"*": "deny"})
+        self.assertIn(slots, item["missingPatterns"])
+        self.assertEqual({}, item["userRules"])
+
     def write(self, rel, document):
         path = os.path.join(self.repo, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)

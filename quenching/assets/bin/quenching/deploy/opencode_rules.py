@@ -173,6 +173,44 @@ def _overriding(document: dict, pattern: str, home: str) -> list[str]:
     return _refusing(rules[at[-1] + 1:], pattern, home) if at else []
 
 
+def _covers(resource: str, pattern: str) -> bool:
+    """Every path `pattern` matches is matched by `resource`: a `*` of the pattern is taken only
+    by a `*` of the resource."""
+    resource, pattern = _forms(resource)[0], _forms(pattern)[0]
+
+    @lru_cache(maxsize=None)
+    def at(i: int, j: int) -> bool:
+        if i == len(resource):
+            return j == len(pattern)
+        if resource[i] == "*":
+            return at(i + 1, j) or (j < len(pattern) and at(i, j + 1))
+        return (j < len(pattern) and pattern[j] != "*" and resource[i] in (pattern[j], "?")
+                and at(i + 1, j + 1))
+    return at(0, 0)
+
+
+def refused_whole(documents: list[dict], pattern: str, home: str,
+                  allowed: list[str]) -> list[str]:
+    """The `deny` and `ask` of `documents` that refuse every path of `pattern`, with no `allow`
+    that may give part of it back: none read later in the same file, none in another file or in
+    `allowed` (their merge order is not relied on). Anything less is not whole."""
+    wanted = _absolute(pattern, home)
+    if any(_overlap(_absolute(resource, home), wanted) for resource in allowed):
+        return []
+    read = [[rule for rule in _external(document, home) if _meet(rule[1], "external_directory")]
+            for document in documents]
+    allows = [[rule for rule in rules if rule[3] == "allow" and _overlap(rule[2], wanted)]
+              for rules in read]
+    found = []
+    for at, rules in enumerate(read):
+        elsewhere = any(each for other, each in enumerate(allows) if other != at)
+        for index, rule in enumerate(rules):
+            if (rule[3] in ("deny", "ask") and _covers(rule[2], wanted) and not elsewhere
+                    and not any(later in allows[at] for later in rules[index + 1:])):
+                found.append(f"`{rule[2]}`: {rule[3]}")
+    return list(dict.fromkeys(found))
+
+
 def external_access(configs: list[tuple[bool, dict]], target: dict, wanted: list[str],
                     home: str) -> tuple[list[str], dict[str, list[str]]]:
     """`(missing, lost)` for the `external_directory` allows of `wanted` in the user's global

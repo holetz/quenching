@@ -553,7 +553,9 @@ class TheAccessItems(unittest.TestCase):
         for before in (lambda p: {}, lambda p: {"permission": None},
                        lambda p: {"permission": {"external_directory": {p[0]: "deny"}}},
                        lambda p: {"permission": {"external_directory": {p[1]: "allow"}}},
-                       lambda p: {"permission": {"external_directory": "ask"}}):
+                       lambda p: {"permission": {"external_directory": "ask"}},
+                       lambda p: {"permission": {"external_directory": {
+                           p[0].replace("-*", "-x/*"): "deny"}}}):
             machine = self.machine(["opencode"])
             config = machine.home / ".config" / "opencode" / "opencode.json"
             config.parent.mkdir(parents=True)
