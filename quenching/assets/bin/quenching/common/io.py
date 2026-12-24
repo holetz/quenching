@@ -27,6 +27,21 @@ def read_text(path: str) -> str | None:
         return None
 
 
+class NotUtf8(ValueError):
+    """A file that must be read as text and is not UTF-8; the message names it."""
+
+    def __init__(self, path):
+        super().__init__(f"{printable(str(path))} is not UTF-8")
+        self.path = str(path)
+
+
+def read_utf8(path) -> str:
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise NotUtf8(path) from exc
+
+
 def keep_eol(path: str | pathlib.Path, text: str) -> str:
     """`text` (LF) with the line endings the file at `path` has now; write it with `newline=""`.
 

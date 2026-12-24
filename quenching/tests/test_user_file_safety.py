@@ -16,6 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401
 from quenching.common.io import write_text
 from quenching.config import main as config_main
+from quenching.knowledge.cli import main as knowledge_main
 from quenching.portal.settings_data import write_payload
 
 
@@ -83,6 +84,36 @@ class FileMode(Sandbox):
             write_text(str(self.path), "new")
         self.assertEqual("new", self.path.read_text(encoding="utf-8"))
         self.assertEqual([self.path], list(self.path.parent.iterdir()))
+
+
+class NotUtf8(Sandbox):
+    def assert_refused(self, entry, *args, name):
+        code, out, err = self.run_cli(entry, *args)
+        self.assertEqual(2, code, out + err)
+        self.assertIn(name, out + err)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_config_set_and_unset(self):
+        self.path.write_bytes(b'{"shared": "\xe9"}')
+        for args in (("set", "shared.components.usageWindowDays", "3"),
+                     ("unset", "shared.components.usageWindowDays")):
+            self.assert_refused(config_main, "--root", str(self.repo), *args, "--layer", "project",
+                                "--json", name="quenching.json")
+        self.assertEqual(b'{"shared": "\xe9"}', self.path.read_bytes())
+
+    def test_knowledge_project_write(self):
+        (self.repo / "glossary.md").write_bytes(b"## Terms\n\n- caf\xe9 \xe2\x80\x94 x\n")
+        self.assert_refused(knowledge_main, "project", str(self.repo), "--write", name="glossary.md")
+
+    def test_knowledge_listing_names_the_listing_or_the_doc(self):
+        standards = self.repo / "standards"
+        standards.mkdir()
+        index = standards / "index.md"
+        index.write_bytes(b"\xe9")
+        self.assert_refused(knowledge_main, "listing", str(self.repo), "--json", name="index.md")
+        index.write_text("<!-- BEGIN GENERATED -->\n<!-- END GENERATED -->\n", encoding="utf-8")
+        (standards / "latin.md").write_bytes(b"\xe9")
+        self.assert_refused(knowledge_main, "listing", str(self.repo), "--write", name="latin.md")
 
 
 if __name__ == "__main__":

@@ -215,8 +215,8 @@ def _layer_document(path: str) -> tuple[dict | None, str | None, list[str]]:
     try:
         with open(path, encoding="utf-8") as fh:
             document, duplicates = loads_noting_duplicates(fh.read())
-    except (OSError, json.JSONDecodeError) as exc:
-        return None, str(exc), []
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return None, "not UTF-8" if isinstance(exc, UnicodeDecodeError) else str(exc), []
     if not isinstance(document, dict):
         return None, "not a JSON object", []
     return document, None, duplicates
