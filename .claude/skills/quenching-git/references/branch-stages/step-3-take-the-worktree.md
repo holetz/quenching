@@ -3,7 +3,7 @@
 `git_read(verb="state", spec=<id>)` (no `spec=` without an ID): `isolation.own` → report the
 checkout as isolated and carry on here. Otherwise the form is **Worktree**, unasked, cut from
 `origin/<base>`, leaving this checkout as it stands; the worktree is a **slot**: a reusable
-`../<repo>-slot-<n>`
+`<repo>-slot-<n>`
 that outlives the spec, so its `.venv` and caches are not rebuilt — or rescanned by an on-access
 antivirus — for every spec. State the base branch (from step 1, or the primary for a hotfix, below), the branch name that will be
 cut — `config.branchName` from step 1 governs it where declared, else the target's docs, else

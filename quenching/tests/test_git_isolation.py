@@ -33,11 +33,14 @@ TABLE = (
     ("another spec's branch, linked", "linked", "perf/2-b", {}, None, OWN, False, "other-spec"),
     ("own slot resumed", "slot", "fix/1-a", {OWN: "fix/1-a"}, None, OWN, True, "record"),
     ("another spec's slot", "slot", "perf/2-b", {OTHER: "perf/2-b"}, None, OWN, False, "other-spec"),
+    ("own inside slot resumed", "inside", "fix/1-a", {OWN: "fix/1-a"}, None, OWN, True, "record"),
+    ("another spec's inside slot", "inside", "perf/2-b", {}, None, OWN, False, "other-spec"),
     ("detached", "primary", None, {}, None, OWN, False, "detached"),
     ("detached, linked", "linked", None, {}, None, OWN, False, "detached"),
     ("own hotfix", "primary", "hotfix/1-a", {}, None, OWN, True, "name"),
     ("no spec, primary", "primary", "feature/x", {}, None, OWN, False, "no-spec"),
     ("no spec, slot", "slot", "feature/x", {}, None, OWN, False, "no-spec"),
+    ("no spec, inside slot", "inside", "feature/x", {}, None, OWN, False, "no-spec"),
     ("no spec, hand or harness worktree", "linked", "feature/x", {}, None, OWN, True, "linked"),
     ("no spec, no id asked", "primary", "feature/x", {}, None, None, True, "work-branch"),
     ("dated name", "primary", "chore/2026-12-17-note", {}, None, None, True, "work-branch"),
@@ -88,7 +91,9 @@ class Isolation(unittest.TestCase):
         if kind == "primary":
             _git(repo, "checkout", "-q", *(["--detach"] if branch is None else ["-B", branch]))
             return repo
-        path = f"{repo}-slot-1" if kind == "slot" else os.path.join(os.path.dirname(repo), "hand")
+        path = {"slot": f"{repo}-slot-1",
+                "inside": os.path.join(repo, ".worktrees", "repo-slot-1"),
+                "linked": os.path.join(os.path.dirname(repo), "hand")}[kind]
         if branch == "main":
             _git(repo, "checkout", "-q", "--detach")
             _git(repo, "worktree", "add", "-q", path, branch)
