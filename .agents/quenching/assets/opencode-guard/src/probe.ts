@@ -1,33 +1,52 @@
-import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs"
+import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path"
+
+/** O teto de links de um caminho: o kernel para em 40; o Python segue até o fim. */
+export const MAX_LINKS = 1000
+const PARTS = sep === "\\" ? /[\\/]/ : "/"
 
 /**
- * O caminho real, como o `os.path.realpath` do motor Python: o do ancestral mais fundo que existe, com
- * o resto acrescentado; um link para o que ainda não existe é seguido.
+ * O caminho real, pelo mesmo percurso do `os.path.realpath` do motor Python, componente a componente:
+ * o alvo de um link volta à pilha, `..` vale sobre a pasta já resolvida (nunca sobre o texto), e o que
+ * não existe fica como está. Um ciclo deixa o link sem resolver. Null além de `MAX_LINKS`: quem chama
+ * nega. `realpathSync` não serve: a do Node colapsa `..` antes de seguir o link.
  */
-export function realPath(path: string, followed = 0): string {
-  let head = resolve(path)
-  const tail: string[] = []
-  for (;;) {
-    try {
-      return join(realpathSync(head), ...tail.reverse())
-    } catch {
-      // não existe: ou é um link quebrado, ou quem responde é o pai
-    }
-    const parent = dirname(head)
-    if (parent === head) return resolve(path)
-    // o teto corta um ciclo de links
-    if (followed < 40) {
+export function realPath(path: string): string | null {
+  const absolute = isAbsolute(path) ? path : process.cwd() + sep + path
+  let resolved = parse(absolute).root
+  // Um `{ link }` na pilha marca que o alvo dele acabou de ser resolvido.
+  const rest: Array<string | { link: string }> = absolute.slice(resolved.length).split(PARTS).reverse()
+  const seen = new Map<string, string | null>()
+  let followed = 0
+  while (rest.length) {
+    const part = rest.pop()!
+    if (typeof part !== "string") seen.set(part.link, resolved)
+    else if (part === "..") resolved = dirname(resolved)
+    else if (part && part !== ".") {
+      const next = join(resolved, part)
+      let target: string
       try {
-        const target = readlinkSync(head)
-        return realPath(join(resolve(realPath(parent, followed + 1), target), ...tail.reverse()), followed + 1)
+        if (!lstatSync(next).isSymbolicLink()) {
+          resolved = next
+          continue
+        }
+        if (seen.has(next)) {
+          resolved = seen.get(next) ?? next
+          continue
+        }
+        if (++followed > MAX_LINKS) return null
+        target = readlinkSync(next)
       } catch {
-        // não é um link
+        resolved = next
+        continue
       }
+      seen.set(next, null)
+      const root = parse(target).root
+      if (root) resolved = resolve(resolved, root)
+      rest.push({ link: next }, ...target.slice(root.length).split(PARTS).reverse())
     }
-    tail.push(basename(head))
-    head = parent
   }
+  return resolved
 }
 
 /**

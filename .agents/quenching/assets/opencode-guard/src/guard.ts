@@ -209,7 +209,7 @@ export function guard(
   const inWorkArea = (main: string, full: string): boolean => {
     const area = realPath(join(main, workArea(main)))
     const target = realPath(full)
-    if (inside(area, target) === null) return false
+    if (area === null || target === null || inside(area, target) === null) return false
     const nested = repository(env, dirname(target))
     return nested === null || inside(area, nested) === null
   }
@@ -266,8 +266,10 @@ export function guard(
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
     // Os três pelo caminho real, como no `guard-edits.py`: um link não leva para dentro do primário nem
     // tira de lá um checkout alcançado por link.
-    const target = realPath(full)
-    return inside(realPath(main), target) !== null && inside(realPath(sessionRoot()), target) === null && !inWorkArea(main, full)
+    const [primary, home, target] = [main, sessionRoot(), full].map(realPath)
+    // Um caminho que passa do teto de links não se resolve: nega.
+    if (primary === null || home === null || target === null) return true
+    return inside(primary, target) !== null && inside(home, target) === null && !inWorkArea(main, full)
   }
 
   const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {
