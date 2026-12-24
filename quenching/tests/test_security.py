@@ -225,6 +225,29 @@ class SecurityQuestions(unittest.TestCase):
             (root / ".mcp.json").write_text("{not json")
             self.assertEqual("refused", agent_grants(root).state)
 
+    def test_agent_grants_warns_on_a_whole_interpreter_without_changing_the_state(self):
+        whole = ["Bash(python3:*)", "Bash(python:*)", "Bash(py:*)", "Bash(node:*)", "Bash(bash:*)",
+                 "Bash(python3 *)", "Bash(node *)", "Bash(bash *)", "Bash(python3.12:*)",
+                 "Bash(bash -c:*)", "Bash(python3 -c *)", "Bash(/usr/bin/python3:*)",
+                 "Bash(.venv/bin/python:*)", "Bash(python.exe:*)", "Bash(python3 -:*)",
+                 "Bash(python -I:*)", r"PowerShell(C:\Python\python.exe *)"]
+        bounded = ["Bash(python3 .agents/quenching/bin/cq:*)", "Bash(node scripts/build.js:*)",
+                   "Bash(bash scripts/verify_repo.sh)", "Bash(python3 -m unittest:*)",
+                   "Bash(shellcheck:*)", "Bash(pytest:*)", "Bash(python3 scripts/build.py:*)",
+                   "Bash(/usr/bin/python3 -m unittest:*)", "Bash(tools/bash/run.sh:*)"]
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            (root / ".claude").mkdir()
+            settings = root / ".claude/settings.json"
+            settings.write_text(json.dumps({"permissions": {"allow": whole + bounded}}))
+            result = agent_grants(root)
+            self.assertEqual("present", result.state)
+            self.assertEqual(
+                [("interpreter-shell-allow", rule, "warning") for rule in whole],
+                [(f["code"], f["value"], f["severity"]) for f in result.details["findings"]])
+            settings.write_text(json.dumps({"permissions": {"allow": ["Bash(py:*)", "Bash"]}}))
+            self.assertEqual("missing", agent_grants(root).state)
+
     def test_cli_reports_version_json_and_missing_root(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
