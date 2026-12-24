@@ -91,6 +91,14 @@ A plain name takes no space after its colon (`title:x` is a key), so an unindent
 `name:x` ends the list it stands in, reported as `unterminated-list`. A bare `...` line after a value
 is reported as `unread-text`.
 
+**A quoted key has the name YAML gives it.** `"allowed-tools":`, `'allowed-tools':`, `"on" :`,
+`'it''s':` and `"a\"b":` are `allowed-tools`, `allowed-tools`, `on`, `it's` and `a"b`. A double-quoted
+key with any other escape keeps its text, quotes included. `split_key` and `key_name` answer "which key
+is this line" for the parse, the anomalies and every reader or writer that finds a key by name, so
+`duplicate-key` compares names (`name` and `"name"` are one key). A sub-key of a block record or a flow
+map takes the same name. A writer that replaces a quoted key writes it plain, and setting or removing a
+key leaves no later copy of it.
+
 A `[` that never closes is reported as `unterminated-list`: the value stays the text of its line, and
 a `[` alone reads as empty.
 
