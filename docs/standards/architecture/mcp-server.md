@@ -89,8 +89,14 @@ to 8 tools and 11,276 bytes. The published schema carries `verb` (an enum of the
 `help`), `of` and `root`, and admits the verb's own arguments flat beside `verb`; each verb keeps
 its own `inputSchema` and validation in the inner tables. `verb="help"` answers the group's verbs
 and their schemas (`of=<verb>` narrows it to one), a bad argument is refused with that verb's
-`inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs. The description
-names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
+`inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs.
+
+**The description repeats no verb that explains itself.** The `enum` and the signature already name
+every verb, so the description carries one line, whole, only for a verb whose name and signature do
+not say when to pick it: a sibling answers to a near name, the name points elsewhere, or the effect
+is not in it. The lines are written by hand in `grouped.WHEN`; a verb left out keeps its full text in
+`verb="help"`. On 2026-12-24 this took the `core` mount's `tools/list` from 21,662 to 15,612
+characters, and the whole server's to 26,323. The `core` mount stays at or below 17,200.
 
 **A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
 an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
@@ -116,7 +122,7 @@ reads it off the schema that validates the call and nothing is written by hand; 
 descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
 `as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
 `gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
-37,000 characters and below a third of the one-tool-per-verb list.
+30,000 characters and below a third of the one-tool-per-verb list.
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,

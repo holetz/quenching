@@ -275,6 +275,8 @@ class TheAzureMerge(Repo):
 
         args = SimpleNamespace(action="merge", url=AZ_URL, wait=0, json=True, **flags)
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote",
+                                  return_value=AZ_URL.partition("/pullrequest/")[0]), \
                 mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}), \
                 contextlib.redirect_stdout(io.StringIO()) as out:

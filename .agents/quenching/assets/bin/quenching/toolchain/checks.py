@@ -6,6 +6,8 @@ from itertools import combinations
 from pathlib import Path
 
 from quenching.common.front import register_checks
+from quenching.git.slots import location
+from quenching.toolchain.inventory import _read_text, _read_toml
 from quenching.toolchain.model import Artifact, Finding, ToolchainInventory
 
 
@@ -193,6 +195,69 @@ def check_key_unarbitered(inventory: ToolchainInventory) -> list[Finding]:
     return findings
 
 
+_SDIST_RULES = {"/.worktrees/**", ".worktrees/**"}
+_DOCKER_RULES = {".worktrees", ".worktrees/**", "**/.worktrees", "**/.worktrees/**", "*", "**"}
+
+
+def _table(data: object, *keys: str) -> dict:
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _strings(value: object) -> list[str]:
+    """The string items of a TOML list; any other shape reads as absent."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def _sdist_carries_slots(root: Path) -> bool:
+    """Whether the root's hatch sdist has nothing keeping `.worktrees/` out."""
+    project, error = _read_toml(root / "pyproject.toml")
+    if error or _table(project, "build-system").get("build-backend") != "hatchling.build":
+        return False
+    hatch = _table(project, "tool", "hatch")
+    if (root / "hatch.toml").is_file():  # replaces `[tool.hatch]`
+        hatch = _read_toml(root / "hatch.toml")[0] or {}
+    build = _table(hatch, "build")
+    options = {**build, **_table(build, "targets", "sdist")}
+    if options.get("only-include") or options.get("packages"):
+        return False
+    include = _strings(options.get("include"))
+    if include and all(item.startswith("/") and not item.startswith("/.worktrees")
+                       for item in include):
+        return False
+    return not _SDIST_RULES & set(_strings(options.get("exclude")))
+
+
+def _context_carries_slots(root: Path) -> str | None:
+    """The ignore file a root `Dockerfile` builds under when it lets `.worktrees/` in."""
+    if not (root / "Dockerfile").is_file():
+        return None
+    name = "Dockerfile.dockerignore"
+    if not (root / name).is_file():
+        name = ".dockerignore"
+    rules = {line.strip().strip("/") for line in (_read_text(root / name) or "").splitlines()}
+    return None if _DOCKER_RULES & rules else name
+
+
+def check_slots_packaged(inventory: ToolchainInventory) -> list[Finding]:
+    """Advisory: slots inside the checkout are hidden from git, not from a packer."""
+    if location(inventory.repo_root) != "inside":
+        return []
+    root = Path(inventory.repo_root)
+    carriers = []
+    if _sdist_carries_slots(root):
+        carriers.append(("pyproject.toml",
+                         "the hatch sdist packs `.worktrees/`; add `\"/.worktrees/**\"` to its "
+                         "`exclude`, anchored: unanchored, a build inside a slot packs its `.env`"))
+    ignore = _context_carries_slots(root)
+    if ignore:
+        carriers.append((ignore, "the root Docker context carries `.worktrees/`; "
+                                 "add `/.worktrees/` to this file"))
+    return [Finding("tc-slots-packaged", "warn", message, path=path, band="Judgement")
+            for path, message in carriers]
+
+
 def run_checks(inventory: ToolchainInventory) -> list[Finding]:
     return CHECK_REGISTRY.run(inventory)
 
@@ -205,4 +270,5 @@ CHECK_REGISTRY = register_checks(
     ("tool-unpinned", check_tool_unpinned),
     ("build-backend", check_build_backend),
     ("key-unarbitered", check_key_unarbitered),
+    ("slots-packaged", check_slots_packaged),
 )
