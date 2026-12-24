@@ -55,6 +55,7 @@ def top_level_imports(source: str) -> set[str]:
 
 MODULE_CLEANUP_PROBE = {
     "pytest.ini": "[pytest]\n",
+    "_paths.py": "",  # conftest imports it; the probe needs none of the isolation
     "test_a.py": """
 import builtins, unittest
 def boom():
