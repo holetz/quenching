@@ -4,7 +4,7 @@ Take a slot; a failure is reported verbatim and nothing is stamped. **The branch
 remote base**, because a PR merged through `gh` moves no local ref and the local `<base>` may miss
 the dependency the run waited on:
 ```text
-git_write(verb="worktree_acquire", branch=<branch>, base=<base>, spec=<id>, session=<session>)   # spec= only with an ID from step 2
+git_write(verb="worktree_acquire", branch=<branch>, base=<base>, spec=<id>, session=<session>)   # spec= only with an ID and no `branch` record yet
 ```
 The MCP server does not inherit the session id: pass `session=` with `$OPENCODE_SESSION_ID` or `$CLAUDE_CODE_SESSION_ID` read from the shell, or the lock names `-` and the payload carries `sessionWarning` (the primary-checkout guard is inert for that slot).
 `acquire` locks a free clean slot (`git worktree lock` is the mutex, its reason naming spec,
