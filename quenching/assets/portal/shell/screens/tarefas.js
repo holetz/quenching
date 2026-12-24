@@ -60,13 +60,14 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
   const [subject, setSubject] = useState(defaultSubject);
   const [title, setTitle] = useState("");
   const [problem, setProblem] = useState("");
+  const [key] = useState(() => crypto.randomUUID());   // reenviar este formulário não cria outra spec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      const done = await write("capture", { title, problem, subject });
+      const done = await write("capture", { title, problem, subject, key });
       onDone({ kind: "ok", text: `Criada a #${done.spec}.`, href: viewHref("spec:" + done.spec) });
       onClose();
     } catch (e) {

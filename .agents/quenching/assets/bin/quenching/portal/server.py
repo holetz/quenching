@@ -61,6 +61,8 @@ STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
+#: The creation forms whose answer the server remembers.
+MAX_KEYS = 256
 MAX_DEPTH = 32                  # no write sends a body nested deeper
 MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
 MAX_TODAY = 7  # the newest events of the day the home screen lists
@@ -146,6 +148,7 @@ class Portal:
                 raise ValueError(broken)
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
+        self._answered: dict = {}       # (route, key) -> (body sent, answer)
 
     # ── gates ────────────────────────────────────────────────────────────────────────────
     def allowed_hosts(self) -> set[str]:
@@ -404,6 +407,35 @@ class Portal:
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
 
+    def _once(self, route: tuple[str, str], action, data: dict):
+        """`action` run once per `key`, the one a creation form carries: the same key with the same body answers
+        what the first write answered, so sending again after a lost response creates nothing. Kept in memory and
+        called under the lock. A refusal that wrote nothing is not kept."""
+        key = data.get("key")
+        if not isinstance(key, str) or not 0 < len(key) <= 100:
+            return action.run(self.context(), data)
+        if (held := self._answered.get((route, key))) is not None:
+            sent, answer = held
+            if sent != data:
+                made = answer.extra["created"] if isinstance(answer, Refused) else [answer.get("spec")]
+                raise Refused(409, "sp-portal-key-reused",
+                              f"este formulário já criou a #{', #'.join(map(str, made))} com outro texto, e nada "
+                              "mais foi gravado: abra-a para editar, ou feche o formulário e abra de novo para "
+                              "criar outra", {"created": made})
+            if isinstance(answer, Refused):
+                raise answer
+            return answer
+        try:
+            answer = action.run(self.context(), data)
+        except Refused as refused:
+            if refused.extra.get("created"):
+                self._answered[(route, key)] = (data, refused)
+            raise
+        self._answered[(route, key)] = (data, answer)
+        if len(self._answered) > MAX_KEYS:
+            del self._answered[next(iter(self._answered))]
+        return answer
+
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
         action = None if panel is None else panel.writes().get(name)
@@ -416,7 +448,7 @@ class Portal:
                 return _json(403, {"ok": False, **{k: v for k, v in refusal.items() if k != "exit"}})
         try:
             with self.lock:
-                result = action.run(self.context(), data)
+                result = self._once((panel_id, name), action, data)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
         finally:

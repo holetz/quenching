@@ -1098,6 +1098,33 @@ class Routes(StoreCase):
         self.assertEqual(shell["panels"][0]["summary"]["waiting"], 2)
         self.assertIn(f"approval-{self.beta}", [i["id"] for i in shell["inbox"]])
 
+    def test_a_form_sent_again_answers_the_spec_it_already_created(self):
+        def send(**body):
+            return self.call("POST", "/api/panels/tarefas/capture", {"title": "Ideia", "problem": "p", **body})
+
+        def count():
+            return len(self.backend.list_specs("plans"))
+
+        before, done = count(), []
+        threads = [threading.Thread(target=lambda: done.append(send(key="um"))) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        first = done[0][1]["spec"]
+        self.assertEqual([(200, first), (200, first)], [(status, data["spec"]) for status, data in done])
+        self.assertEqual(first, send(key="um")[1]["spec"])
+        status, data = send(key="um", problem="outro texto")
+        self.assertEqual((409, "sp-portal-key-reused", [first]), (status, data["code"], data["created"]))
+        self.assertEqual(before + 1, count())
+        self.assertNotEqual(first, send(key="dois")[1]["spec"])        # the same text, a second form
+        self.assertEqual(before + 2, count())
+
+    def test_a_refusal_that_wrote_nothing_is_not_kept_with_the_key(self):
+        body = {"title": "Ideia", "problem": "## Outra", "key": "um"}
+        self.assertEqual(422, self.call("POST", "/api/panels/tarefas/capture", body)[0])
+        self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
+
     def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
         self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})
         self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})

@@ -118,6 +118,7 @@ function Teams({ teams }) {
 function NewChild({ ask, epic, onClose, onDone }) {
   const feature = ask.kind === "feature";
   const [values, setValues] = useState({ title: "", story: "", problem: "", subject: epic.default_subject });
+  const [key] = useState(() => crypto.randomUUID());   // reenviar este formulário não cria outra spec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [written, setWritten] = useState(false);   // parte já gravada: reenviar criaria outra
@@ -126,7 +127,7 @@ function NewChild({ ask, epic, onClose, onDone }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const made = await write("child-new", { parent: ask.parent, kind: ask.kind, ...values });
+      const made = await write("child-new", { parent: ask.parent, kind: ask.kind, ...values, key });
       onDone({ kind: "ok", text: `Criada a #${made.spec}.`, href: viewHref("spec:" + made.spec) });
       onClose();
     } catch (e) {

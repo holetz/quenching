@@ -166,13 +166,13 @@ function PortfolioView({ tick }) {
   const [held, setHeld] = useState(null);   // a última leitura, para trocar de projeto sem apagar a tabela
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState("");   // a chave do formulário aberto; reenviar não cria outro
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: "Portfólio" }]} title="Portfólio"
       lead="Épicos em ordem de prioridade, por time ou marco. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página."
       actions=${html`<a class="btn" href="#/portfolio/gantt">Ver no Gantt</a>
-        ${res.data && res.data.writable ? html`<button type="button" class="btn primary" onClick=${() => setCreating(true)}>Novo épico</button>` : null}`}>
-    ${creating && res.data ? html`<${FormDialog} title="Novo épico" action="Criar" onClose=${() => setCreating(false)}
-      onSubmit=${async (v) => { await write("epic-new", v); res.reload(); }}
+        ${res.data && res.data.writable ? html`<button type="button" class="btn primary" onClick=${() => setCreating(crypto.randomUUID())}>Novo épico</button>` : null}`}>
+    ${creating && res.data ? html`<${FormDialog} title="Novo épico" action="Criar" onClose=${() => setCreating("")}
+      onSubmit=${async (v) => { await write("epic-new", { ...v, key: creating }); res.reload(); }}
       fields=${[{ name: "title", label: "Nome" }, { name: "problem", label: "Problema", type: "textarea" },
         ...(res.data.subjects.length ? [{ name: "subject", label: "Assunto", value: res.data.default_subject, options: res.data.subjects.map((s) => [s.id, s.name]) }] : [])]} />` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
