@@ -1311,6 +1311,17 @@ class GitBackend(SpecBackend):
                 self.provisional = unreserved
         return LOCATOR_PREFIX + self._path(phase, allocated["id"])
 
+    def _taken(self, snapshot: "_Tree", items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids of `items` under which `snapshot` holds another document or phase."""
+        index = self._index(snapshot)
+        self._texts([snapshot.blobs[index[i][1]] for i, _, _ in items if i in index])
+        return [i for i, phase, text in items if i in index
+                and (index[i][1] != self._path(phase, i) or snapshot[index[i][1]][1] != text)]
+
+    def import_conflicts(self, items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids `import_specs` would refuse, without writing."""
+        return self._taken(self._view(), items)
+
     def import_specs(self, items: list[tuple[int, str, str]],
                      config: dict | None = None) -> list[str]:
         """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
@@ -1324,22 +1335,15 @@ class GitBackend(SpecBackend):
                  for spec_id, phase, text in items]
 
         def apply(snapshot):
-            index = self._index(snapshot)
-            changes: dict[str, str | None] = {}
-            conflicts = []
-            for spec_id, phase, text in items:
-                dest = self._path(phase, spec_id)
-                if spec_id in index:
-                    held = index[spec_id][1]
-                    if held == dest and snapshot[held][1] == text:
-                        continue
-                    conflicts.append(spec_id)
-                    continue
-                changes[dest] = text
+            conflicts = self._taken(snapshot, items)
             if conflicts:
                 raise _refusal("sp-git-id-taken", "the branch already holds different "
                                f"documents for spec(s) {', '.join(map(str, conflicts))}; "
                                "nothing was written", ids=conflicts)
+            index = self._index(snapshot)
+            changes: dict[str, str | None] = {self._path(phase, spec_id): text
+                                              for spec_id, phase, text in items
+                                              if spec_id not in index}
             if config is not None:
                 held_text = self._config_text(snapshot)
                 rendered = json.dumps({**self._config_document(snapshot), "specs": config},
