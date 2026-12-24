@@ -709,6 +709,14 @@ class AgentGrantGap(unittest.TestCase):
         self.assertEqual([(f["code"], f["path"]) for f in found],
                          [("sk-agent-grant-gap", "../.claude/agents/a.md")])
 
+    def test_doctor_reports_a_settings_file_that_is_not_utf8(self):
+        from quenching.components.commands.doctor import _wider_findings
+        with tempfile.TemporaryDirectory() as root:
+            pathlib.Path(root, "settings.json").write_bytes(b'{"hooks": {}, "x": "\xe9"}')
+            found = _wider_findings(root)
+        self.assertEqual([(f["code"], f["path"]) for f in found],
+                         [("sk-unreadable", "settings.json")])
+
     def test_lint_without_commands_still_checks_the_agents(self):
         from quenching.components.commands.lint import cmd_lint
         with tempfile.TemporaryDirectory() as root:
