@@ -405,6 +405,25 @@ def filter_overrides(workspace: Path, env: dict) -> dict[str, str]:
     return overrides
 
 
+def path_without_tool(path: str, parent: Path) -> str:
+    """`PATH` offering no `cq`. A directory that holds one often holds the harness too (`~/.local/bin`), so
+    it is replaced by links to everything else in it; on Windows, where links need a privilege, it is dropped."""
+    names = ("cq", "cq.cmd")
+    kept = []
+    for index, entry in enumerate(path.split(os.pathsep)):
+        directory = Path(entry)
+        if not entry or not any((directory / name).exists() for name in names):
+            kept.append(entry)
+        elif not WINDOWS:
+            shadow = parent / f"path-{index}"
+            shadow.mkdir()
+            for item in directory.iterdir():
+                if item.name not in names:
+                    (shadow / item.name).symlink_to(item.absolute())
+            kept.append(str(shadow))
+    return os.pathsep.join(kept)
+
+
 def snapshot(suite: Path, workspace: Path, env: dict) -> str:
     overrides = filter_overrides(workspace, env)
 
@@ -581,6 +600,8 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
         arm_env = dict(env)
         if profile_arm(arm) != "with":
             arm_env.pop("CQ", None)  # the without arm gets no path to the tool or the skill bodies
+            if args.host:  # a `cq` installed on this machine would be one
+                arm_env["PATH"] = path_without_tool(arm_env.get("PATH", ""), Path(temporary))
         values = arm_values(args, case, str(workspace))
         record = invoke(arm_argv(args, profile, arm, values, temporary), workspace, arm_env, args.timeout)
         if not args.host and (record["error"] or "").startswith("timeout"):

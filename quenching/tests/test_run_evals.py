@@ -19,13 +19,14 @@ spec = importlib.util.spec_from_file_location("run_evals", REPO / "scripts/run_e
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
-AGENT = """import os, pathlib, subprocess, sys
+AGENT = """import os, pathlib, shutil, subprocess, sys
 pathlib.Path("made.txt").write_text("hello\\n")
 pathlib.Path("kept.txt").write_text("COMMITTED CONTENT\\n")
 subprocess.run(["git", "add", "kept.txt"], check=True)
 subprocess.run(["git", "commit", "-q", "-m", "keep"], check=True)
 print("AGENT DONE for: " + sys.argv[-1][:20])
 print("FLAGS=" + " ".join(sys.argv[1:-1]))
+print(f"ON-PATH={shutil.which('cq')} NEIGHBOUR={shutil.which('neighbour')}")
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
 SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
@@ -183,6 +184,20 @@ class Runner(unittest.TestCase):
         self.assertIn("without", json.loads((out / "suite/grading.json").read_text())[0]["arms"])
         self.assertIn("CQ=<absent>", (out / "suite/c1.without.output.txt").read_text())
         self.assertNotIn("CQ=<absent>", (out / "suite/c1.with.output.txt").read_text())
+
+    @unittest.skipIf(runner.WINDOWS, "the installed tools are POSIX scripts")
+    def test_a_without_arm_finds_no_installed_cq_and_keeps_its_neighbours(self):
+        installed = self.tmp / "bin"
+        installed.mkdir()
+        for name in ("cq", "neighbour"):
+            script(installed / name, "#!/bin/sh\n")
+            (installed / name).chmod(0o755)
+        with mock.patch.dict(runner.os.environ, {"PATH": f"{installed}{runner.os.pathsep}{runner.os.environ['PATH']}"}):
+            out = self.full_run("fake", "--arms", "with,without")
+        self.assertIn(f"ON-PATH={installed / 'cq'} ", (out / "suite/c1.with.output.txt").read_text())
+        without = (out / "suite/c1.without.output.txt").read_text()
+        self.assertIn("ON-PATH=None ", without)
+        self.assertNotIn("NEIGHBOUR=None", without)
 
     def test_the_baseline_arm_runs_the_surface_of_its_ref_and_reports_a_delta_against_it(self):
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
