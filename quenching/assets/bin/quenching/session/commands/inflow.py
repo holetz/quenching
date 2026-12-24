@@ -184,12 +184,13 @@ def claude_file(path: Path, anomalies: list, since: datetime | None = None,
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             tool = block.get("id")
                             pending[tool] = (origin(block.get("name"), block.get("input")),
-                                             None if tool is None else (mid, tool), maker if copied else None)
+                                             (mid, tool) if mid and tool is not None else None,
+                                             maker if copied else None)
                 elif rec.get("type") == "user":
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_result" \
                                 and block.get("tool_use_id") in pending:
-                            call, result, maker = pending.pop(block["tool_use_id"])
+                            call, result, maker = pending.pop(block.get("tool_use_id"))
                             if counted(rec, n, "tool result"):
                                 calls.append([call, _size(block.get("content")), len(seen), None])
                                 if ids is not None:

@@ -327,6 +327,85 @@ class CopiedInflowTests(Fixture):
         self.assertEqual([("main", 1, 100, 100)], [(r["agent"], r["calls"], r["tokens"], r["reread"]) for r in rows])
 
 
+class InflowWithoutCopiesTests(Fixture):
+    """Records that miss an id or carry a broken usage: with nothing copied or compacted, every call
+    of every transcript counts, as a plain walk over each one counts it."""
+
+    USAGE = ({}, {"output_tokens": 1}, {"output_tokens": "5"}, {"output_tokens": None}, "broken", [1], None)
+
+    def test_unrelated_results_never_merge_and_usage_is_not_needed(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for seed in range(150):
+            rng = random.Random(seed)
+            for old in project.glob("*.jsonl"):
+                old.unlink()
+            expected: dict = {}
+            for s in range(rng.randint(2, 4)):
+                lines, waiting, begun, results = [], [], [], []
+                for n in range(rng.randint(1, 5)):
+                    kind = rng.choice(["mid", "requestId", "uuid", "none"])
+                    key = None if kind == "none" else f"{kind}-{s}-{n}"
+                    if key not in begun:
+                        begun.append(key)
+                    for block in range(rng.randint(1, 3)):
+                        # the same short ids in every transcript, or none at all
+                        tool = None if rng.random() < 0.15 else f"call_{n}_{block}"
+                        msg = {"content": [{"type": "tool_use", "name": "Bash",
+                                            "input": {"command": f"c{n}"}} | ({"id": tool} if tool else {})]}
+                        usage = rng.choice(self.USAGE)
+                        if usage is not None:
+                            msg["usage"] = usage
+                        rec = {"type": "assistant", "message": msg}
+                        if kind == "mid":
+                            msg["id"] = key
+                        elif kind != "none":
+                            rec[kind] = key
+                        lines.append(rec)
+                        waiting.append((tool, f"shell:c{n}"))
+                        if rng.random() < 0.6:
+                            tool, origin = waiting.pop()
+                            size = rng.randint(1, 50)
+                            lines.append({"type": "user", "message": {"content": [
+                                {"type": "tool_result", "content": "z" * 4 * size}
+                                | ({"tool_use_id": tool} if tool else {})]}})
+                            results.append((origin, size, len(begun)))
+                (project / f"s{s}.jsonl").write_text("\n".join(map(json.dumps, lines)) + "\n")
+                for origin, size, at in results:
+                    row = expected.setdefault(origin, [0, 0, 0])
+                    row[0] += 1
+                    row[1] += size
+                    row[2] += size * (len(begun) - at)
+            out = run("--harness", "claude", "--all", "--inflow", "--top", "1000", "--json")[1]
+            got = {r["origin"]: [r["calls"], r["tokens"], r["reread"]] for r in json.loads(out).get("inflow", [])}
+            self.assertEqual(got, expected, seed)
+
+    def test_requests_with_no_message_id_keep_their_results_apart(self):
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for name, size, identity in (("a", 400, {"uuid": "u1"}), ("b", 800, {"requestId": "r2"})):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, [
+                identity | {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "call_1", "name": "Bash", "input": {"command": "ls"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "call_1", "content": "z" * size}]}}])) + "\n")
+        rows = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])["inflow"]
+        self.assertEqual([(2, 300)], [(r["calls"], r["tokens"]) for r in rows])
+
+    def test_a_streamed_request_with_a_text_usage_still_ranks_its_maker(self):
+        def ask(output):
+            return {"type": "assistant", "message": {"id": "m1", "usage": {"output_tokens": output}, "content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}}
+        answer = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "z" * 400}]}}
+        project = self.projects / "-p"
+        project.mkdir(parents=True)
+        for name in ("a", "b"):
+            (project / f"{name}.jsonl").write_text("\n".join(map(json.dumps, [ask(1), ask("5"), answer])) + "\n")
+        rows = json.loads(run("--harness", "claude", "--all", "--inflow", "--json")[1])["inflow"]
+        self.assertEqual([(1, 100)], [(r["calls"], r["tokens"]) for r in rows])
+
+
 class OpenCodeTests(Fixture):
     def setUp(self):
         super().setUp()

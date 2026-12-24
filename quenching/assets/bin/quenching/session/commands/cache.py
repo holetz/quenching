@@ -85,11 +85,17 @@ def bucket(minutes: float) -> str:
     return next(label for limit, label in GAPS if limit is None or minutes < limit)
 
 
+def _ranker(path: Path, written: float):
+    """The rank `unique` compares for one record of this transcript: the lowest made the request."""
+    session = (session_folder(path) or path.with_suffix("")).name
+    name = str(path)
+    return lambda forked, when, made_by: (forked, when or NEVER, made_by != session, written, name)
+
+
 def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = ""):
     """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares."""
     requests = _requests(path, anomalies)
-    session = (session_folder(path) or path.with_suffix("")).name
-    written = path.stat().st_mtime if requests else 0.0
+    rank = _ranker(path, path.stat().st_mtime if requests else 0.0)
     for model, usage, when, line, (mid, forked, made_by) in requests.values():
         created = usage.get("cache_creation")
         created = created if isinstance(created, dict) else {}
@@ -97,7 +103,7 @@ def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = 
                   _n(usage, "cache_read_input_tokens"), _n(usage, "cache_creation_input_tokens"),
                   _n(created, "ephemeral_5m_input_tokens"), _n(created, "ephemeral_1h_input_tokens"),
                   _n(usage, "output_tokens"), host, spec)
-        yield req, (mid, (forked, when or NEVER, made_by != session, written, str(path))), line
+        yield req, (mid, rank(forked, when, made_by)), line
 
 
 def unique(rows) -> list:
@@ -530,22 +536,38 @@ class Made(NamedTuple):
     output: int = 0
 
 
+def _made_here(path: Path):
+    """(message.id, rank) of each request of one transcript, ranked by its last record. Unlike
+    `claude_rows` it reads no usage, which `--inflow` does not need and must not fail on."""
+    last: dict = {}
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"assistant"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:      # `claude_file` reports it
+                    continue
+                msg = rec.get("message") if isinstance(rec, dict) and rec.get("type") == "assistant" else None
+                if isinstance(msg, dict) and msg.get("id"):
+                    last[msg["id"]] = (bool(rec.get("forkedFrom")), rec.get("timestamp"), rec.get("sessionId"))
+        written = path.stat().st_mtime
+    except OSError:
+        return
+    rank = _ranker(path, written)
+    for mid, (forked, stamp, made_by) in last.items():
+        yield mid, rank(forked, parse_instant(stamp), made_by)
+
+
 def request_makers(files: list) -> dict:
     """message.id -> (transcript, agent) of the session that made it, by `unique`'s rule, for the ids
     more than one transcript holds; only those transcripts are read a second time to rank them."""
-    def rows(role: str, agent: str, path: Path):
-        try:
-            for _, (mid, rank), _ in claude_rows(path, role, agent, []):   # `claude_file` reports them
-                if mid:
-                    yield mid, rank
-        except OSError:
-            return
-
     held: dict = {}     # message.id -> index of the first file holding it
     shared: set = set()
     copies: set = set()
     for n, row in enumerate(files):
-        for mid, _ in rows(*row):
+        for mid, _ in _made_here(row[2]):
             first = held.setdefault(mid, n)
             if first != n:
                 shared.add(mid)
@@ -556,9 +578,9 @@ def request_makers(files: list) -> dict:
         for n in sorted(copies):
             _, agent, path = files[n]
             name = str(path)
-            for mid, rank in rows(*files[n]):
+            for mid, rank in _made_here(path):
                 if mid in shared:
-                    yield Made(mid, name, agent), (mid, (*rank[:-1], name))     # one string per file
+                    yield Made(mid, name, agent), (mid, rank)
 
     return {made.mid: (made.path, made.agent) for made in unique(contested())}
 
