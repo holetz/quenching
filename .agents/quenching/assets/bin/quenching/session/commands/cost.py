@@ -183,7 +183,7 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
         if descendants_of is None:
             return {"groups": [], "byModel": [], "anomalies": [], "noOrchestrator": True}
     transcripts = scoped(agent_files(directory), descendants_of, nested)
-    from quenching.session.commands.cache import _context, claude_rows, once, request_usd  # cache imports this module
+    from quenching.session.commands.cache import _context, claude_rows, request_usd, unique  # cache imports this module
 
     def in_window():
         for tr in transcripts:
@@ -194,7 +194,7 @@ def aggregate(directory: Path, descendants_of: str | None = None, nested: bool =
                 elif since is None or req.at >= since:
                     yield req, origin
 
-    for r in once(in_window()):
+    for r in unique(in_window()):
         g = groups.setdefault((r.agent, r.model), {
             "agentType": r.agent, "model": r.model, "requests": 0, "input": 0,
             "cacheRead": 0, "cacheWrite": 0, "output": 0, "maxWindow": 0})

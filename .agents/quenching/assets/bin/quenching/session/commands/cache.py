@@ -86,7 +86,7 @@ def bucket(minutes: float) -> str:
 
 
 def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = ""):
-    """`(Req, origin, line)` for each request of one transcript; `origin` is what `once` compares."""
+    """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares."""
     requests = _requests(path, anomalies)
     session = (session_folder(path) or path.with_suffix("")).name
     written = path.stat().st_mtime if requests else 0.0
@@ -100,7 +100,7 @@ def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = 
         yield req, (mid, (forked, when or NEVER, made_by != session, written, str(path))), line
 
 
-def once(rows) -> list:
+def unique(rows) -> list:
     """The `(Req, origin)` rows with each `message.id` kept once, for the session that made the request.
 
     That is the record with no `forkedFrom`, else the oldest. A copy keeps its timestamp, so a tie goes
@@ -175,7 +175,7 @@ def claude_files(directory: Path | None, named: bool = False) -> tuple:
 def claude_requests(directory: Path | None, anomalies: list, named: bool = False) -> tuple:
     """Every request under the project directories in scope; `directory` None means all of them."""
     files, source, why = claude_files(directory, named)
-    reqs = once(row for role, agent, path in files for row in _claude_file(path, role, agent, anomalies))
+    reqs = unique(row for role, agent, path in files for row in _claude_file(path, role, agent, anomalies))
     return reqs, source, why
 
 
