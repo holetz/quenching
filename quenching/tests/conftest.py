@@ -1,16 +1,13 @@
-"""Keep the person's user layer out of the suite, and run `unittest.addModuleCleanup` callbacks
-under pytest, which by itself never calls them.
+"""Load `_paths` before any test, and run `unittest.addModuleCleanup` callbacks under pytest, which
+by itself never calls them.
 
-A hook and a module-level assignment, not a fixture: a fixture in the root conftest is
-`pf-fat-conftest`, and the suite imports no third-party module.
+A hook and an import, not a fixture: a fixture in the root conftest is `pf-fat-conftest`, and the
+suite imports no third-party module.
 """
 
-import os
 import unittest.case
 
-# A path under the null device cannot exist: no test reads `~/.config/quenching/config.json`, and
-# child processes inherit it. A test that needs a user layer patches its own.
-os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
+import _paths  # noqa: F401 — the suite's isolation, before any test imports `quenching`
 
 
 def pytest_collectstart(collector):

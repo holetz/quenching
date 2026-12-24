@@ -1,6 +1,7 @@
 """Contract: the gate semaphore counts running gates and suites, one number each, whatever wrapped them."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import os
 import pathlib
 import subprocess

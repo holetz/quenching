@@ -1,5 +1,6 @@
 """The pure merge of quenching's hooks and `attribution` into `.claude/settings.json`."""
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

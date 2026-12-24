@@ -1,6 +1,7 @@
 """The shipped prose names the bundle `/docs/` and its homes by their current names."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import pathlib
 import re
 import unittest

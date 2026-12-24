@@ -1,5 +1,6 @@
 """`scripts/hooks/pending.py` — deploy and gate markers, and the single `Stop` block."""
 
+import _paths  # noqa: F401
 import fnmatch
 import importlib.util
 import json

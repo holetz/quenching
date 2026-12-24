@@ -2,6 +2,7 @@
 warning: the three hook bodies run as the deployment runs them (a process, stdin JSON, stdout JSON)."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import socket

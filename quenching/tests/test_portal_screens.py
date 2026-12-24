@@ -1,5 +1,6 @@
 """What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
 answers plain text, so a component is read as the words it would show."""
+import _paths  # noqa: F401
 import shutil
 import subprocess
 import unittest

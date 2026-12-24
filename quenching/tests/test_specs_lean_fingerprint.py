@@ -1,4 +1,5 @@
 """A process started on old code never gets its lean rows accepted by new code."""
+import _paths  # noqa: F401
 import pathlib
 import shutil
 import subprocess
