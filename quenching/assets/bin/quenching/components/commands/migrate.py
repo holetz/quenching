@@ -44,7 +44,7 @@ from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse, shell_line
 from quenching.common.prose import mask_code, opens_label, rewrite_prose
 from quenching.common.remote import without_credentials
-from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.frontmatter import frontmatter_anomalies, parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
 from quenching.components.families import compute_families
@@ -276,17 +276,14 @@ def _grant_union(tool_lists: list[list[str]]) -> list[str]:
     return out
 
 
-EMPTY_KEY_WITH_BLOCK_RE = re.compile(
-    r"^allowed-tools:[ \t]*(?:#.*)?\n(?:[ \t]*(?:#.*)?\n)*(?:[ \t]+[^\s#]|-\s)", re.MULTILINE)
-
-
 def _unreadable_grant(text: str, value: object) -> bool:
     """Whether a member's `allowed-tools` would reach the router as less than it says: a record,
-    a block the parser read as empty, or an entry that is the inside of a list it did not read."""
-    head = text.replace("\r\n", "\n").split("\n---", 1)[0]
-    if isinstance(value, dict) or (value == "" and EMPTY_KEY_WITH_BLOCK_RE.search(head + "\n")):
-        return True
-    return any(tool.startswith(("[", "{")) for tool in _split_tools(value))
+    lines the parser names as unread, or an entry that is the inside of a list it did not read."""
+    return (isinstance(value, dict)
+            or any(a["key"] == "allowed-tools"
+                   and a["kind"] in ("unterminated-list", "indented-continuation")
+                   for a in frontmatter_anomalies(text))
+            or any(tool.startswith(("[", "{")) for tool in _split_tools(value)))
 
 
 def _reads_back(grant: list[str]) -> bool:

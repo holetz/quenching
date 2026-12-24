@@ -352,6 +352,15 @@ class Migrate(unittest.TestCase):
                          [ln for ln in router.splitlines() if ln.startswith("allowed-tools:")])
         self.assertNotIn("sk-router-grant", self.lint_codes())
 
+    def test_a_bash_in_any_list_yaml_accepts_reaches_the_router(self):
+        for head in ("allowed-tools:\n- Read\n- Bash\n", "allowed-tools: [\n  Read,\n  Bash\n]\n",
+                     "allowed-tools:\n  - Read\n  -\n  - Bash # shell\n", "allowed-tools: Read Bash\n",
+                     "allowed-tools: |\n  Read\n  Bash\n"):
+            with self.subTest(head=head):
+                self.add_grants(head, "allowed-tools:\n  # none yet\n", "allowed-tools: Read\n")
+                (router,) = self.run_cli()[1]["routers"]
+                self.assertEqual((["Read", "Bash"], []), (router["grant"], router["conflicts"]))
+
     def test_members_without_a_grant_add_nothing(self):
         self.add_grants("allowed-tools: null\n", "allowed-tools: []\n", "allowed-tools:\n")
         (router,) = self.run_cli()[1]["routers"]
@@ -359,8 +368,8 @@ class Migrate(unittest.TestCase):
 
     def test_a_grant_that_cannot_be_written_as_it_is_read_is_a_conflict(self):
         bad = ("allowed-tools:\n  Bash: x\n", "allowed-tools: {Bash: x}\n",
-               "allowed-tools: [[Bash], Read]\n", "allowed-tools:\n- Bash\n",
-               "allowed-tools: [\n  Bash,\n  Read\n]\n", "allowed-tools: |\n  Bash\n  Read\n",
+               "allowed-tools: [[Bash], Read]\n", "allowed-tools:\n  Bash\n  Read\n",
+               "allowed-tools: [\n  Bash,\n  Read\n", "allowed-tools: [Bash, Read\n",
                "allowed-tools:\n  - Bash(x\n", "allowed-tools:\n  - \"Bash(grep ' #':*)\"\n")
         for head in bad:
             with self.subTest(head=head):

@@ -49,6 +49,7 @@ from quenching.components.commands.lint import (
     UNSCOPED_TOOLS,
     _frontmatter_strict_issues,
     _numbered_steps,
+    _split_tools,
     _agent_grant_findings,
     _cq_call_findings,
     _step_criteria,
@@ -410,7 +411,12 @@ class AllowedToolsForms(unittest.TestCase):
         return {"line": f"{key}: {', '.join(tools)}\n",
                 "flow": f"{key}: [{', '.join(tools)}]\n",
                 "quoted flow": f"{key}: [{', '.join(json.dumps(t) for t in tools)}]\n",
-                "block": f"{key}:\n" + "".join(f"  - {t}\n" for t in tools)}
+                "block": f"{key}:\n" + "".join(f"  - {t}\n" for t in tools),
+                "spaces": f"{key}: {' '.join(tools)}\n",
+                "unindented": f"{key}:\n" + "".join(f"- {t}\n" for t in tools),
+                "several lines": f"{key}: [\n" + "".join(f"  {t},\n" for t in tools) + "]\n",
+                "comments": f"{key}:\n" + "".join(f"  - {t} # why\n" for t in tools),
+                "empty items": f"{key}:\n" + "".join(f"  -\n  - {t}\n" for t in tools)}
 
     def _lint(self, head: str, body: str) -> list[tuple]:
         item = command(body)
@@ -461,6 +467,19 @@ class AllowedToolsForms(unittest.TestCase):
             found = self._lint(head, self.BODY)
             self.assertIn(("sk-grant-gap", "git status"), found, head)
             self.assertNotIn(("sk-unscoped-bash", "Bash"), found, head)
+
+
+class SplitTools(unittest.TestCase):
+    def test_spaces_split_only_outside_parentheses_and_quotes(self):
+        for spec, want in (
+                ("Read Bash", ["Read", "Bash"]),
+                ("Read,Bash  Grep\nGlob", ["Read", "Bash", "Grep", "Glob"]),
+                ("Bash(git log:*) Read", ["Bash(git log:*)", "Read"]),
+                ("Bash(git add:*, git commit:*) Read", ["Bash(git add:*, git commit:*)", "Read"]),
+                ("Bash (git log:*), Read", ["Bash (git log:*)", "Read"]),
+                ("'my tool' Read", ["'my tool'", "Read"]),
+                (["Read Bash", "Grep"], ["Read", "Bash", "Grep"])):
+            self.assertEqual(_split_tools(spec), want, spec)
 
 
 class MarkerPredicate(unittest.TestCase):
