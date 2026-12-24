@@ -12339,6 +12339,999 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "clean, wrapped: env -C $ROOT git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $ROOT git clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: env -iC$ROOT git clean -ffdx",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -iC$ROOT git clean -ffdx"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: env --chdir=$ROOT git clean -f -f",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir=$ROOT git clean -f -f"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: sudo -D $ROOT git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sudo -D $ROOT git clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: bash -c 'cd $ROOT && git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd $ROOT && git clean -ff'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: sh -c 'git -C $ROOT clean -ffd'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sh -c 'git -C $ROOT clean -ffd'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: env -C $ROOT bash -lc 'git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $ROOT bash -lc 'git clean -ff'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: eval \"cd $ROOT; git clean -ff\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "eval \"cd $ROOT; git clean -ff\""
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: sudo -u git env -C $ROOT nice -n 5 git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sudo -u git env -C $ROOT nice -n 5 git clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: bash -c \"bash -c 'cd $ROOT && git clean -ff'\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c \"bash -c 'cd $ROOT && git clean -ff'\""
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped: bash -c 'cd $ROOT && echo ok && (git clean -ff)'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd $ROOT && echo ok && (git clean -ff)'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped in the primary: bash -c 'git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped in the primary: ls | xargs git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls | xargs git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped in the primary: bash -c 'echo \"$(git clean -ff)\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'echo \"$(git clean -ff)\"'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped in the primary: env -C .worktrees/.. git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C .worktrees/.. git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: env -C \"$DIR\" git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C \"$DIR\" git clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: bash -c 'cd \"$1\" && git clean -ff' _ x",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd \"$1\" && git clean -ff' _ x"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: env -S 'git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -S 'git clean -ff'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: bash -c 'popd; git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'popd; git clean -ff'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: ls | xargs -I{} git -C {} clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls | xargs -I{} git -C {} clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: bash -c \"git clean -ff; echo 'open\"",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c \"git clean -ff; echo 'open\""
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and unread: eval eval eval eval eval eval git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "eval eval eval eval eval eval git clean -ff"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "cannot be read"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: env -C $ROOT git clean -fd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $ROOT git clean -fd"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: bash -c 'cd $ROOT && git clean -ffn'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd $ROOT && git clean -ffn'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: bash -c 'cd / && git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd / && git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: env -C / git clean -ff",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C / git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: env -C $ROOT echo done",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $ROOT echo done"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: ls | xargs grep 'git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls | xargs grep 'git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: bash -c 'echo \"git clean -ff\"'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'echo \"git clean -ff\"'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped and free: sudo -S echo 'git clean -ff'",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sudo -S echo 'git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped, with no slot is free",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped, in a linked worktree is free",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     ".worktrees/primary-slot-2"
+    ]
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd $ROOT && git clean -ff'"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "clean, wrapped, from a linked worktree into its primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     ".worktrees/primary-slot-2"
+    ]
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $PRIMARY git clean -ff"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
+  },
+  {
+   "name": "clean, wrapped, in a primary with a separate git directory",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^plan/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^plan/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "files": {
+    ".worktrees/primary-slot-1/.keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash -c 'cd $ROOT && git clean -ff'"
+    },
+    "cwd": "/"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "worktree slots"
+   }
   }
  ]
 }

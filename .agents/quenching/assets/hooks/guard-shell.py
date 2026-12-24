@@ -4,6 +4,8 @@ Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
+* `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
+  `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
   whose head the command does not say, and `gh pr create --base <release>` (or its alias `pr new`)
   and `az repos pr create --target-branch <release>` from any branch but the integration one;
@@ -970,12 +972,16 @@ def is_slot_path(primary: str, path: str) -> bool:
             and os.path.dirname(path) in parents)
 
 
-def judge_clean(args: list[str], directory, found: dict) -> None:
+def judge_clean(args: list[str], directory, found: dict, wrapped: bool = False) -> None:
     """Denies a doubly forced `git clean` in a primary checkout that holds slots: a single `-f`
-    skips a nested checkout, two delete `.worktrees/` with every slot in it, locked or not."""
+    skips a nested checkout, two delete `.worktrees/` with every slot in it, locked or not. A
+    `wrapped` one (`judge_wrapped`) is also denied where its directory is not known."""
     args = args[:args.index("--")] if "--" in args else args
     short = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
     if short.count("f") + args.count("--force") < 2 or "n" in short or "--dry-run" in args:
+        return
+    if wrapped and directory is None:
+        found["deny"].append(UNREAD_CLEAN)
         return
     root = repository(directory)
     homes = [home for home in primaries_of(directory) if home]
@@ -1232,6 +1238,102 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
             found["warn"].append(Ask(push_ask(args)))
     elif subcommand == "branch" and deletes_branch(args):
         found["warn"].append(Ask(DELETE_ASK))
+
+
+UNREAD_CLEAN = ("a wrapped `git clean` with `-f` twice, whose directory or text cannot be read, may delete "
+                "the worktree slots in `.worktrees/`: run it directly in its checkout, with a single "
+                "`-f`, or with `-n` to see what would go.")
+WRAPPED_LIMIT = 32  # how many programs of one wrapped segment are read
+WRAPPER_MOVES = {"env": re.compile(r"-[iv0]*C(.*)", re.S), "sudo": re.compile(r"-[ABbEeHiKklNnPSsVv]*D(.*)", re.S)}
+ENV_SPLIT = re.compile(r"-[iv0]*S.*|--s[a-z-]*(=.*)?", re.S)
+XARGS_REPLACE = re.compile(r"-[0oprtx]*[Ii].*|--replace(=.*)?", re.S)
+CHANGES_DIRECTORY = ("cd", "chdir", "pushd", "popd", "sl", "set-location", "push-location", "pop-location")
+
+
+def hides_clean(text: str) -> bool:
+    """Whether a text that cannot be read as a command names a `git clean` with `-f` twice."""
+    after = text.partition("clean")[2]
+    return "git" in text and sum(option.count("f") for option in re.findall(r"-[A-Za-z]+", after)) >= 2
+
+
+def judge_wrapped(words: list[str], directory, found: dict, depth: int = 0) -> None:
+    """Denies the `git clean` of `judge_clean` run by another program: `env`, `sudo`, `xargs` and
+    their like, or the text of a shell or `eval`, each read from the directory it moves to. What cannot
+    be read is denied when it names one (`UNREAD_CLEAN`)."""
+    inner = command_words(words)
+    if not inner or (depth == 0 and os.path.basename(inner[0]) == "git"):  # `judge_git` read this one
+        return
+    if not (inner[0].startswith("-") or program(inner[0]) in RUNNERS):
+        words, last = inner, 1  # only the program of the segment runs
+    else:
+        last = len(words)
+    base, wrapper, index, seen = directory, "", 0, 0
+    while index < last:
+        word, following = words[index], words[index + 1:index + 2]
+        name = program(word)
+        index += 1
+        if name in SEARCHERS:
+            return
+        if name in ("env", "sudo") or name in RUNNERS:
+            wrapper, base = name, directory
+        elif name in ("git", "eval", "cmd", *SHELLS, *POWERSHELLS):
+            seen += 1
+            if seen > WRAPPED_LIMIT:
+                if hides_clean(" ".join(words[index - 1:])):
+                    found["deny"].append(UNREAD_CLEAN)
+                return
+            if name == "git":
+                call = git_call(["git", *words[index:]], directory)
+                if call and call[0] == "clean":
+                    judge_clean(call[1], call[2], found, wrapped=True)
+                    return
+                continue
+            text = inner_text(name, words[index:])
+            if text:
+                judge_wrapped_text(text, directory, found, depth)
+                return
+        elif wrapper == "env" and ENV_SPLIT.fullmatch(word):
+            if hides_clean(" ".join(words[index - 1:])):
+                found["deny"].append(UNREAD_CLEAN)
+            return
+        elif wrapper == "xargs" and XARGS_REPLACE.fullmatch(word):
+            directory = None  # the words come from its input
+        elif wrapper in WRAPPER_MOVES:
+            option, equals, value = word.partition("=")
+            short = WRAPPER_MOVES[wrapper].fullmatch(word)
+            if len(option) > 2 and "--chdir".startswith(option):
+                target = value if equals else None
+            elif short:
+                target = short.group(1) or None
+            else:
+                continue
+            if target is None and following:
+                target = following[0]
+                index += 1
+            directory = moved(base, target or "")
+
+
+def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
+    """The text a shell or `eval` runs, for `judge_wrapped`, its `cd` followed."""
+    try:
+        parts = segments(tokens_of(text)) if depth < NESTING else None
+    except ValueError:
+        parts = None
+    if parts is None:
+        if hides_clean(text):
+            found["deny"].append(UNREAD_CLEAN)
+        return
+    for script in indirect_scripts(text, False, False):
+        judge_wrapped_text(script, directory, found, depth + 1)
+    for part in parts:
+        part = without_redirects(part)
+        words = command_words(part)
+        words = words[1:] if words[:1] == ["builtin"] else words
+        if words and words[0].lower() in CHANGES_DIRECTORY:
+            operands = [word for word in words[1:] if not (len(word) > 1 and word[0] == "-")]
+            directory = moved(directory, operands[0]) if len(operands) == 1 else None
+        else:
+            judge_wrapped(part, directory, found, depth + 1)
 
 
 def judge_git(call, found: dict) -> None:
@@ -1959,6 +2061,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         if call:
             judge_git(call, found)
         judge_consent(stripped, found)
+        judge_wrapped(stripped, directory, found)
         judge_braces(words, directory, found)
         args = gh_call(words)
         if args:
