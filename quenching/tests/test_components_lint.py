@@ -43,6 +43,7 @@ from unittest import mock
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands import lint as lint_module
 from quenching.components.commands.lint import (
     UNSCOPED_TOOLS,
@@ -394,6 +395,72 @@ class GateAndGrantLint(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertNotIn("sk-prose-gate",
                                  {f["code"] for f in self._findings(body, "Read")})
+
+
+class AllowedToolsForms(unittest.TestCase):
+    """One grant written in line, as `[a, b]` and as `- item` is one grant to every rule."""
+
+    TOOLS = ("Bash", "Read", "Bash(git add:*, git commit:*)")
+    SCOPED = ("Read", "Bash(git add:*, git commit:*)")
+    BODY = ("Wait for the user's confirmation before writing.\n"
+            "```bash\ngit status\n```\n")
+
+    @staticmethod
+    def _forms(key: str, tools: tuple[str, ...]) -> dict[str, str]:
+        return {"line": f"{key}: {', '.join(tools)}\n",
+                "flow": f"{key}: [{', '.join(tools)}]\n",
+                "quoted flow": f"{key}: [{', '.join(json.dumps(t) for t in tools)}]\n",
+                "block": f"{key}:\n" + "".join(f"  - {t}\n" for t in tools)}
+
+    def _lint(self, head: str, body: str) -> list[tuple]:
+        item = command(body)
+        item["frontmatter"] = {**item["frontmatter"], **parse_frontmatter(f"---\n{head}---\n")}
+        return sorted((f["code"], f.get("tool", "")) for f in lint_command(item, BASE))
+
+    def test_every_form_gets_the_same_command_findings(self):
+        for tools, expected in ((self.TOOLS, ("sk-unscoped-bash", "Bash")),
+                                (self.SCOPED, ("sk-grant-gap", "git status")),
+                                (("AskUserQuestion",), ("sk-fork-gate", ""))):
+            seen = {name: self._lint("context: fork\n" + head, self.BODY)
+                    for name, head in self._forms("allowed-tools", tools).items()}
+            self.assertIn(expected, seen["line"])
+            for name, found in seen.items():
+                self.assertEqual(found, seen["line"], (name, tools))
+
+    def test_every_form_covers_the_same_router_union(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = pathlib.Path(tmp, "go.md")
+            flows = {"go": str(ref)}
+            for flow_name, flow in self._forms("allowed-tools", self.SCOPED).items():
+                ref.write_text(f"---\n{flow}---\n", encoding="utf-8")
+                for name, router in self._forms("allowed-tools", self.SCOPED).items():
+                    cmd = {"frontmatter": parse_frontmatter(f"---\n{router}---\n")}
+                    self.assertEqual(router_grant_findings(cmd, flows, {}), [], (flow_name, name))
+
+    def test_every_form_gets_the_same_agent_findings(self):
+        tools = self._forms("tools", ("Skill",) + self.SCOPED)
+        deny = self._forms("disallowedTools", ("Bash(x:*)",))
+        seen = {}
+        for name in tools:
+            with tempfile.TemporaryDirectory() as root:
+                agents = pathlib.Path(root, "agents")
+                agents.mkdir()
+                (agents / "a.md").write_text(
+                    f"---\nname: a\n{tools[name]}{deny[name]}---\n`git status`\n",
+                    encoding="utf-8")
+                seen[name] = [(f["code"], f["tool"]) for f in lint_agents(root, root)]
+        self.assertEqual({code for code, _ in seen["line"]},
+                         {"sk-agent-disallowed-bash", "sk-agent-skill-widens", "sk-agent-grant-gap"})
+        for name, found in seen.items():
+            self.assertEqual(found, seen["line"], name)
+
+    def test_a_value_that_is_no_list_of_tools_grants_nothing(self):
+        for head in ("allowed-tools:\n", "allowed-tools: []\n", "allowed-tools: null\n",
+                     "allowed-tools: ~\n", "allowed-tools: 5\n", "allowed-tools: [[Bash], Read]\n",
+                     "allowed-tools:\n  Bash: x\n", "allowed-tools: {Bash: x}\n"):
+            found = self._lint(head, self.BODY)
+            self.assertIn(("sk-grant-gap", "git status"), found, head)
+            self.assertNotIn(("sk-unscoped-bash", "Bash"), found, head)
 
 
 class MarkerPredicate(unittest.TestCase):
