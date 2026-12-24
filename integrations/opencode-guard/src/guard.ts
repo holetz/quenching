@@ -13,6 +13,8 @@ import { realpathSync } from "node:fs"
 
 /** O teto de uma shell sem limite declarado: 10 minutos, em ms. */
 export const MAX_TIMEOUT_MS = 600_000
+/** O teto de cada espera do ponteiro (ler a sessão, gravar a entrada), em ms. */
+export const POINTER_WAIT_MS = 500
 
 type Callback<T> = (input: T) => Promise<void> | void
 type HookRegistrar<Spec> = <Name extends keyof Spec>(name: Name, callback: Callback<Spec[Name]>) => Promise<unknown>
@@ -258,14 +260,25 @@ export function guard(
       : null
   }
 
+  /** A resposta de `work`, ou null se ela falhar ou passar de `POINTER_WAIT_MS`: nunca rejeita. */
+  const within = <T>(work: Promise<T>): Promise<T | null> =>
+    new Promise((done) => {
+      const timer = setTimeout(() => done(null), POINTER_WAIT_MS)
+      void work.catch(() => null).then((value) => {
+        clearTimeout(timer)
+        done(value)
+      })
+    })
+
+  // O ponteiro é cortesia: roda dentro da avaliação de permissão, então não a segura nem a derruba.
   const writePointer = async (sessionID: string): Promise<void> => {
     if (!host) return
     // O diretório é o da sessão, nunca o da instância do plugin. Uma filha já recebeu a tarefa de
     // quem a lançou; sem saber a sessão, nenhum ponteiro.
-    const session = await host.session(sessionID).catch(() => null)
-    if (!session?.directory || session.parentID) return
-    const text = pointerText(session.directory)
-    if (text) await host.instruction(sessionID, POINTER_KEY, text)
+    const session = await within(host.session(sessionID))
+    if (typeof session?.directory !== "string" || !session.directory || session.parentID) return
+    // Sem branch de spec, `null` remove o ponteiro que a sessão tenha de antes.
+    await within(host.instruction(sessionID, POINTER_KEY, pointerText(session.directory)))
   }
 
   const begin = async (sessionID: string): Promise<void> => {

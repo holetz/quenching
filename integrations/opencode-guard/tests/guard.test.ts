@@ -391,6 +391,55 @@ describe("a sessão", () => {
     expect(written.get("ses_linked")).toContain("spec 2915")
   })
 
+  describe("o ponteiro não segura uma decisão", () => {
+    const status = (root: string) => evaluation("bash", { metadata: { command: "git status", cwd: root } })
+
+    it("desiste em até um segundo de uma sessão que não responde, sem gravar quando ela chega tarde", async () => {
+      vi.useFakeTimers()
+      try {
+        const root = repo("slow-session")
+        let answer: (facts: { directory: string }) => void = () => {}
+        const { host, entries } = recorder(undefined, () => new Promise((done) => (answer = done)))
+        const wired = guard(environment(), root, undefined, host)
+        const settled: string[] = []
+        void Promise.resolve(wired.evaluate(status(root))).then(() => settled.push("evaluate"))
+        void wired.pointer("ses_2").then(() => settled.push("compaction"))
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(settled.sort()).toEqual(["compaction", "evaluate"])
+        answer({ directory: root })
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(entries.has(POINTER_KEY)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("trata um diretório que não é texto como desconhecido", async () => {
+      const root = repo("odd-directory")
+      const { host, entries } = recorder(undefined, async () => ({ directory: 7 as unknown as string }))
+      const wired = guard(environment(), root, undefined, host)
+      const event = status(root)
+      await wired.evaluate(event)
+      await wired.pointer("ses_1")
+      expect(event.effect).toBe("allow")
+      expect(entries.has(POINTER_KEY)).toBe(false)
+    })
+
+    it("remove o ponteiro de uma sessão que saiu da branch da spec", async () => {
+      const root = repo("moved-on")
+      const { host, entries } = recorder(root)
+      const wired = guard(environment(), root, undefined, host)
+      for (const head of ["0123456789012345678901234567890123456789", "ref: refs/heads/develop"]) {
+        writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY)).toBe(true)
+        writeFileSync(join(root, ".git", "HEAD"), head + "\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY), head).toBe(false)
+      }
+    })
+  })
+
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
     const root = repo("pending")
     const { host, entries } = recorder()
