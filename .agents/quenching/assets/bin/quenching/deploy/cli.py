@@ -416,15 +416,15 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
     checkout, so they live in that machine's global config, written by the per-user bootstrap;
     one a past deploy recorded is stripped before this merge and not written again.
 
-    `recorded` (`--check`) hands back what the last deploy decided instead of deriving it: the
-    depth names that machine's global config, so another clone of a committed `opencode.json` is
-    not drift."""
+    `recorded` (`--check`) hands back the depth the last deploy decided instead of deriving it: it
+    names that machine's global config, so another clone of a committed `opencode.json` is not
+    drift. The shell rules are the source's on every machine, so one it no longer ships leaves."""
     # No permission key refuses `worktree_create` (OpenCode v2.4.4), so nothing is denied; a
     # recorded deny of an earlier deploy is stripped before this merge and not written again.
     deny: list[str] = []
     if recorded is not None:
         return {"subagentDepth": recorded.get("subagentDepth"), "externalDirectory": [],
-                "bash": list(recorded.get("bash") or []), "denyTools": deny}, []
+                "bash": list(access.OPENCODE_BASH), "denyTools": deny}, []
     warnings: list[str] = []
     depth: int | None = mcpfiles.SUBAGENT_DEPTH
     try:
@@ -463,7 +463,8 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
     `wanted` maps each file to the argv its entry carries; a file the last deploy wrote and that is
     no longer wanted loses only that entry. Nothing is touched that cannot be read safely.
     `opencode.json` also carries the extras of `_opencode_wanted`; what a past deploy recorded
-    there (`opencodeConfig`) is taken out first, so a changed pattern never lingers.
+    there (`opencodeConfig`) and this one no longer wants is taken out, and the rest stays where it
+    is, because OpenCode applies the last rule that matches.
     `keep_patterns` (`--check`) reuses the recorded depth: it names the deploying machine's
     global config, so another clone of a committed `opencode.json` is not drift. A write does the
     same when the file already carries every recorded value, so it never swaps a checkout's own
@@ -492,25 +493,24 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
             extras, why = _opencode_wanted(target, base, os.environ if env is None else env,
                                            recorded=recorded if reuse else None)
             warnings.extend(why)
+            gone = mcpfiles.retired(recorded, extras) if recorded else None
+            kept = (mcpfiles.opencode_strip(current, gone)
+                    if current and gone and any(v not in (None, []) for v in gone.values()) else current)
             new = (None if current is not None and base is None
-                   else mcpfiles.merged(rel, base, wanted[rel], extras))
-            # Record only what this merge writes: a depth or an allow the user already had is
+                   else mcpfiles.merged(rel, kept, wanted[rel], extras))
+            # Record only what the deploy writes: a depth or an allow the user already had is
             # theirs, and the removal must not take it out.
-            written = mcpfiles.written_extras(base, extras)
-            opencode = written if new is not None and (
-                written["subagentDepth"] is not None or written["externalDirectory"]
-                or written["bash"] or written["denyTools"]) else None
-            if (opencode is None and recorded is None and not keep_patterns and new is not None
-                    and current is not None and mcpfiles.NAME in current
-                    and (extras["subagentDepth"] is not None or extras["externalDirectory"]
-                         or extras["bash"] or extras["denyTools"])):
+            written = mcpfiles.written_extras(kept, extras, recorded)
+            if (recorded is None and not keep_patterns and current is not None
+                    and mcpfiles.NAME in current and not any(written.values())):
                 # A merge dropped the record of an `opencode.json` that already carries this
                 # machine's extras: write nothing there, but record them again, so another
                 # machine's `--check` reuses them instead of deriving its own.
-                opencode = {"subagentDepth": extras["subagentDepth"],
-                            "externalDirectory": list(extras["externalDirectory"]),
-                            "bash": list(extras["bash"]),
-                            "denyTools": list(extras["denyTools"])}
+                written = mcpfiles.written_extras(kept, extras, recorded=extras)
+            opencode = written if new is not None and any(
+                v not in (None, []) for v in written.values()) else None
+            if new is not None:
+                warnings.extend(mcpfiles.overridden_warnings(new, extras))
         elif rel in wanted:
             new = mcpfiles.merged(rel, current, wanted[rel])
         elif current is not None and mcpfiles.NAME in current:
