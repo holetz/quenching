@@ -163,8 +163,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("worktree", help="take or give back a reusable worktree slot, adopt a "
                                           "linked worktree, materialise declared shared paths, or "
                                           "cut and retire a worktree")
-    sp.add_argument("action", choices=("acquire", "release", "slots", "workspace", "link",
-                                       "adopt", "add", "retire"),
+    sp.add_argument("action", choices=("acquire", "release", "slots", "workspace", "migrate",
+                                       "link", "adopt", "add", "retire"),
                     help="acquire: lock a free slot (or a new one under shared.worktreeSlots.max), "
                          "switch it to --branch, link and run `worktreeSetup`; release: detach a "
                          "clean slot at the remote base and re-lock it as free; slots: list "
@@ -174,7 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "and run the declared `worktreeSetup` in a one-off worktree; retire: "
                          "remove a merged spec's worktree and `branch -d` its branch; "
                          "workspace: project the active slots into a machine-local "
-                         "`.code-workspace`")
+                         "`.code-workspace`; migrate: under shared.worktreeSlots.location "
+                         "inside, retire the free sibling slots (a dry run without --write)")
     sp.add_argument("--path", metavar="PATH", help="adopt: the checkout to prepare (default: the "
                                                     "current directory); add: the new worktree's "
                                                     "directory; retire/release: the worktree to "
@@ -212,7 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="retire: remove the worktree despite ignored files that are not "
                          "symlinks")
     sp.add_argument("--write", action="store_true",
-                    help="workspace: write the `.code-workspace` file (default: print it)")
+                    help="workspace: write the `.code-workspace` file (default: print it); "
+                         "migrate: remove the slots it lists (default: a dry run)")
     sp.add_argument("--all", action="store_true",
                     help="workspace: include the free slots and every other registered worktree")
     sp.add_argument("--output", metavar="PATH",

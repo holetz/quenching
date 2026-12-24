@@ -1,6 +1,7 @@
 """`cq git worktree acquire | release | slots` — reusable worktrees, bounded by two limits.
 
-A slot is a registered worktree at `../<repo>-slot-<n>` that outlives its spec. Acquiring one
+A slot is a registered worktree named `<repo>-slot-<n>`, beside the primary checkout or in
+`<primary>/.worktrees/` (`shared.worktreeSlots.location`), that outlives its spec. Acquiring one
 switches it to the spec's branch and locks it; releasing it detaches it at the remote base and
 re-locks it as free, keeping `.venv` and every other regenerable cache. A fresh worktree costs a scan of
 every file an on-access antivirus sees (tens of thousands with a venv); a branch switch rewrites
@@ -28,7 +29,8 @@ from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
-from quenching.common.links import _linked_part
+from quenching.common.links import _is_link as _is_dir_link, _linked_part
+from quenching.common.slot_paths import INSIDE, inside_dir, is_inside, slot_number
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
 from quenching.git import liveness
@@ -75,17 +77,16 @@ def setup_idempotent(repo: str) -> bool:
     return isinstance(raw, dict) and raw.get("setupIdempotent") is True
 
 
-def _slot_pattern(primary: str) -> re.Pattern:
-    return re.compile(re.escape(os.path.basename(os.path.realpath(primary))) + r"-slot-(\d+)$")
+def location(repo: str) -> str:
+    """`shared.worktreeSlots.location`: where a NEW slot is cut; anything else is `sibling`."""
+    raw = namespace(load_config(repo), "shared").get("worktreeSlots")
+    value = raw.get("location") if isinstance(raw, dict) else None
+    return "inside" if value == "inside" else "sibling"
 
 
 def is_slot_path(primary: str, path: str) -> bool:
-    """Whether `path` is a pool slot of `primary`: a sibling named `<primary>-slot-N`. The one rule
-    `survey`, `adopt` and `stale` share; `hooks/guard-shell.py` carries a copy of it that
-    `test_hook_guard_shell.py` ties to this."""
-    real = os.path.realpath(path)
-    return (_slot_pattern(primary).match(os.path.basename(real)) is not None
-            and os.path.dirname(real) == os.path.dirname(os.path.realpath(primary)))
+    """Whether `path` is a pool slot of `primary`, in either place (`common/slot_paths`)."""
+    return slot_number(primary, path) is not None
 
 
 def is_outside_pool(primary: str, path: str) -> bool:
@@ -159,14 +160,13 @@ def survey(cwd: str) -> dict:
     """The slots and the other worktrees, as `slots` reports them."""
     trees = worktree_list(cwd)
     primary = trees[0]["path"] if trees else cwd
-    pattern = _slot_pattern(primary)
     parent = os.path.dirname(os.path.realpath(primary))
     slots, others = [], []
     for tree in trees[1:]:
-        match = pattern.match(os.path.basename(tree["path"]))
-        if match and os.path.dirname(os.path.realpath(tree["path"])) == parent:
+        number = slot_number(primary, tree["path"])
+        if number is not None:
             free = tree["locked"] is None or is_free_lock(tree["locked"])
-            slots.append({**tree, "n": int(match.group(1)),
+            slots.append({**tree, "n": number,
                           "state": "free" if free else "held",
                           "holder": None if free else parse_reason(tree["locked"])})
         else:
@@ -375,6 +375,101 @@ BOOTSTRAP_WARNING = ("the reused slot lost `.quenching/bootstrap/*` and it could
                      "run `cq deploy --write` in the slot before anything that needs the bootstrap")
 
 
+def _exclude_inside(cwd: str) -> str | None:
+    """Ignore `.worktrees/` in the common git dir's `info/exclude`, once: git does not ignore a
+    worktree on its own, and `git add .` would stage a slot as a gitlink. None on success, else
+    why it could not be written. The target's `.gitignore` is never touched."""
+    code, out, err = _git_run(cwd, *SAFE, "rev-parse", "--git-common-dir")
+    if code != 0:
+        return err.strip() or "git did not name its common directory"
+    path = os.path.join(real_git_path(cwd, out.strip()), "info", "exclude")
+    line = f"/{INSIDE}/"
+    try:
+        try:
+            with open(path, "rb") as fh:
+                current = fh.read()
+        except FileNotFoundError:
+            current = b""
+        if {line.encode(), f"{INSIDE}/".encode()} & set(current.splitlines()):
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "ab") as fh:
+            fh.write((b"\n" if current and not current.endswith(b"\n") else b"")
+                     + f"# quenching: the worktree slots\n{line}\n".encode())
+    except OSError as exc:
+        return str(exc)
+    return None
+
+
+def _unreferenced_head(path: str) -> str | None:
+    """None when the slot's HEAD is reachable from a branch, a remote-tracking branch or a tag,
+    so removing the slot loses no commit; else why it must stay, naming the commit."""
+    head = _commit(path, "HEAD")
+    if head is None:
+        return "HEAD could not be read"
+    code, out, _err = _git_run(path, *SAFE, "for-each-ref", "--count=1", "--format=%(refname)",
+                               f"--contains={head}", "refs/heads", "refs/remotes", "refs/tags")
+    if code != 0:
+        return f"whether a ref reaches HEAD {head[:12]} could not be checked"
+    if not out.strip():
+        return (f"HEAD {head[:12]} is on no branch, remote-tracking branch or tag; name it with "
+                "`git branch` before the slot can go")
+    return None
+
+
+def _retire_slot(cwd: str, path: str, primary: str, write: bool = True,
+                 failed: list | None = None) -> str | None:
+    """Remove the FREE slot at `path`; the caller holds the pool mutex. None when it is gone (or,
+    with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
+    with no undeclared ignored content and no process in it, goes, through `git worktree remove`
+    without `--force`. A check that cannot be made keeps the slot; `failed` receives `path` when
+    every check passed and git refused the removal."""
+    if _dirty(path) is not False:
+        return "uncommitted changes, or git status failed"
+    left = _ignored_left(path, primary)
+    if left is None:
+        return "git status failed"
+    if left:
+        return f"ignored content no shared.regenerablePaths entry covers: {', '.join(left)}"
+    if orphan := _unreferenced_head(path):
+        return orphan
+    running = processes_in(path)
+    if running is None:
+        return "live processes could not be checked (no readable /proc)"
+    if running:
+        return "a process is running inside it"
+    if not write:
+        return None
+    _move_handoffs(path, primary)
+    _move_workarea(path, primary, None)
+    cleared = _clear_bootstrap(path)
+    _unlink_shared(path, primary)
+    _unlock(cwd, path)
+    code, _out, err = _git_run(cwd, *SAFE, "worktree", "remove", "--", path)
+    if code != 0:
+        _lock(cwd, path, FREE_REASON)
+        if cleared:
+            _regenerate_bootstrap(path)
+        if failed is not None:
+            failed.append(path)
+        return err.strip() or "git worktree remove failed"
+    return None
+
+
+def _unlink_shared(path: str, primary: str) -> None:
+    """Drop the slot's links to the shared stores before the removal, so nothing walks into them."""
+    from quenching.git.worktree import _declared_paths
+
+    for relative in _declared_paths(load_config(primary)):
+        full = os.path.join(path, *relative.replace(os.sep, "/").split("/"))
+        if _is_dir_link(full) and not _linked_part(path, os.path.dirname(relative) or "."):
+            try:
+                os.unlink(full)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.rmdir(full)  # a Windows junction
+
+
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller: a free clean one, else a new one under the cap, else a held
@@ -384,14 +479,25 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
     (`slot["handoff"]`). `(slot, created, failure)`: `failure` is the refusal of a cut that
     failed for a reason other than the cap (`git worktree add` itself, or the creation lock), kept
     only when no merged holder could be reused either."""
-    for slot in view["slots"]:
-        if slot["state"] == "free" and _claim(cwd, slot["path"], slot["locked"], reason):
-            if _dirty(slot["path"]) is False:
-                slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
-                slot["bootstrap"] = _clear_bootstrap(slot["path"])
-                return slot, False, None
-            # Dirty: give it back to the pool still locked, so no cleanup can remove it.
-            _claim(cwd, slot["path"], reason, FREE_REASON)
+    inside = location(view["primary"]) == "inside"
+    free = [s for s in view["slots"] if s["state"] == "free"]
+    # Under `inside` a free sibling is taken only when nothing else can be: it is waiting for
+    # `migrate`, and taking it beats telling the human the pool is full.
+    later = [s for s in free if inside and not is_inside(view["primary"], s["path"])]
+
+    def reuse(candidates: list) -> dict | None:
+        for slot in candidates:
+            if _claim(cwd, slot["path"], slot["locked"], reason):
+                if _dirty(slot["path"]) is False:
+                    slot["handoff"] = _move_handoffs(slot["path"], view["primary"])
+                    slot["bootstrap"] = _clear_bootstrap(slot["path"])
+                    return slot
+                # Dirty: give it back to the pool still locked, so no cleanup can remove it.
+                _claim(cwd, slot["path"], reason, FREE_REASON)
+        return None
+
+    if slot := reuse([s for s in free if s not in later]):
+        return slot, False, None
     failure = None
     try:
         with _creation_lock(cwd):
@@ -399,30 +505,39 @@ def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
             current = survey(cwd)["slots"]
             if len(current) < cap:
                 used = {s["n"] for s in current}
+                nested = inside_dir(view["primary"])
                 n = next(i for i in range(1, cap + 2) if i not in used
-                         and not os.path.lexists(os.path.join(view["parent"],
-                                                              f"{view['name']}-slot-{i}")))
-                path = os.path.join(view["parent"], f"{view['name']}-slot-{n}")
-                code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--lock",
-                                           "--reason", reason, "--", path, base_sha)
-                if code == 129:
-                    # git's usage exit: before 2.33 `add` takes no `--reason`, and nothing was cut.
-                    # The lock follows the cut; every taker claims under the mutex held here.
-                    code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--",
-                                               path, base_sha)
-                    if code == 0 and not _lock(cwd, path, reason):
-                        code, err = 1, "the new slot could not be locked; it stays in the pool, free"
-                if code == 0:
-                    return {"path": path, "n": n, "branch": None}, True, None
-                # Room was there and git refused the cut (a long path, an antivirus holding a
-                # file): the pool is not full, so the caller must not hear `slots-full`.
-                failure = {"code": "git-worktree-add-failed", "path": path, "max": cap,
-                           "message": f"git worktree add failed for slot {path}: "
-                                      f"{err.strip()}"}
+                         and not any(os.path.lexists(os.path.join(folder, f"{view['name']}-slot-{i}"))
+                                     for folder in (view["parent"], nested)))
+                path = os.path.join(nested if inside else view["parent"], f"{view['name']}-slot-{n}")
+                unwritable = _exclude_inside(cwd) if inside else None
+                if unwritable:
+                    failure = {"code": "git-worktree-exclude-failed", "path": path, "max": cap,
+                               "message": f"`{INSIDE}/` could not be added to info/exclude, so no "
+                                          f"slot was cut: {unwritable}"}
+                else:
+                    code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--lock",
+                                               "--reason", reason, "--", path, base_sha)
+                    if code == 129:
+                        # git's usage exit: before 2.33 `add` takes no `--reason`, and nothing was cut.
+                        # The lock follows the cut; every taker claims under the mutex held here.
+                        code, _out, err = _git_run(cwd, *SAFE, "worktree", "add", "--detach", "--",
+                                                   path, base_sha)
+                        if code == 0 and not _lock(cwd, path, reason):
+                            code, err = 1, "the new slot could not be locked; it stays in the pool, free"
+                    if code == 0:
+                        return {"path": path, "n": n, "branch": None}, True, None
+                    # Room was there and git refused the cut (a long path, an antivirus holding a
+                    # file): the pool is not full, so the caller must not hear `slots-full`.
+                    failure = {"code": "git-worktree-add-failed", "path": path, "max": cap,
+                               "message": f"git worktree add failed for slot {path}: "
+                                          f"{err.strip()}"}
     except TimeoutError as exc:
         failure = {"code": "git-worktree-slots-lock-timeout", "max": cap,
                    "message": f"{exc} — another taker held it past the timeout; retry, or remove "
                               "the lock file if no `cq git worktree acquire` is running"}
+    if slot := reuse(later):
+        return slot, False, None
     for slot in view["slots"]:
         if slot["state"] == "held" and slot["holder"] and _merged_holder(cwd, slot, base_sha) \
                 and _dirty(slot["path"]) is False \
@@ -803,7 +918,27 @@ def _ignored_left(path: str, primary: str) -> list[str] | None:
         return None
     rules = declared_regenerable(load_config(primary))
     areas = _area_names(primary)
-    return [e for e in undeclared(path, ignored, rules) if not _collected(e, areas)]
+    return [e for e in undeclared(path, ignored, rules)
+            if not _collected(e, areas) and not _holds_no_file(path, e)]
+
+
+def _holds_no_file(path: str, entry: str) -> bool:
+    """Whether the ignored directory `entry` is only empty directories: nothing to lose. A file,
+    a link or a folder that cannot be listed says no."""
+    full = os.path.join(path, entry.rstrip("/"))
+    if not entry.endswith("/") or _is_link(full):
+        return False
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    try:
+        for root, dirs, names in os.walk(full, onerror=unreadable):
+            if names or any(_is_link(os.path.join(root, d)) for d in dirs):
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
@@ -832,8 +967,8 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
         area = next(a for a in areas if norm == a or norm.startswith(a + "/"))
         inside = norm[len(area):].lstrip("/") or "."
         source = os.path.join(path, *norm.split("/"))
-        if os.path.isdir(source) and not _is_link(source) and not os.listdir(source):
-            continue  # an empty directory carries nothing worth keeping
+        if os.path.isdir(source) and _holds_no_file(path, norm + "/"):
+            continue  # empty directories carry nothing worth keeping
         target = os.path.join(folder, *inside.split("/"))
         stem, ext = os.path.splitext(target)
         n = 1
@@ -846,17 +981,27 @@ def _move_workarea(path: str, primary: str, spec: str | None) -> list[dict]:
     return moved
 
 
+def _tracked_bootstrap(path: str) -> set[str]:
+    """The bootstrap files git tracks in the slot, which are the branch's own content: neither
+    removed nor rewritten. All of them when git cannot say."""
+    from quenching.deploy.bootstrap import DIR, FILES
+
+    code, out, _err = _git_run(path, *SAFE, "ls-files", "-z", "--", DIR)
+    return set(FILES) if code != 0 else set(FILES) & set(out.split("\0"))
+
+
 def _clear_bootstrap(path: str) -> list[str]:
     """Delete the per-user bootstrap files `cq deploy` generated in the slot's ignored
     `.quenching/bootstrap/`: a previous branch's copy reads as drift to `cq deploy --check`, while
-    an absent one does not, and `cq deploy --write` regenerates it. Only those regular files, and
-    the folder only once empty."""
+    an absent one does not, and `cq deploy --write` regenerates it. Only those regular files git
+    does not track, and the folder only once empty."""
     from quenching.deploy.bootstrap import DIR, FILES
 
     cleared = []
+    tracked = _tracked_bootstrap(path)
     for rel in FILES:
         target = os.path.join(path, *rel.split("/"))
-        if os.path.isfile(target) and not _linked_part(path, rel):
+        if rel not in tracked and os.path.isfile(target) and not _linked_part(path, rel):
             os.remove(target)
             cleared.append(rel)
     folder = os.path.join(path, *DIR.split("/"))
@@ -867,7 +1012,7 @@ def _clear_bootstrap(path: str) -> list[str]:
 
 def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
     """`(written, error)`: a fresh bootstrap for the branch now checked out in the slot, in place
-    of the one `_clear_bootstrap` removed. Runs nothing the branch declares, and any failure is
+    of the one `_clear_bootstrap` removed, leaving out what the branch tracks. Runs nothing the branch declares, and any failure is
     returned, never raised: the slot is already locked and switched."""
     from pathlib import Path
 
@@ -875,7 +1020,7 @@ def _regenerate_bootstrap(path: str) -> tuple[list[str], str | None]:
 
     written: list[str] = []
     try:
-        write_bootstrap(Path(path), written)
+        write_bootstrap(Path(path), written, skip=_tracked_bootstrap(path))
     except Exception as exc:  # whatever the branch's files hold, the payload is still printed
         return written, f"{type(exc).__name__}: {exc}"
     return written, None
@@ -911,9 +1056,13 @@ def processes_in(path: str) -> list[int] | None:
     `/proc` to read. A pid this user may not inspect, or one gone mid-read, is skipped."""
     if not os.path.isdir("/proc/self"):
         return None
+    try:
+        pids = os.listdir("/proc")
+    except OSError:
+        return None
     real = os.path.realpath(path)
     found = []
-    for pid in os.listdir("/proc"):
+    for pid in pids:
         if not pid.isdigit():
             continue
         try:
@@ -1170,13 +1319,24 @@ def release(args) -> int:
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))
-            code, _out, err = _git_run(path, *SAFE, "switch", "--detach", base_sha)
+            # Under `inside` a sibling slot is retired instead of going back to the pool. Its HEAD
+            # is read before the switch: a commit no ref reaches stays checked out there.
+            retiring = location(view["primary"]) == "inside" \
+                and not is_inside(view["primary"], path)
+            orphan = _unreferenced_head(path) if retiring else None
+            code, _out, err = (0, "", "") if orphan else \
+                _git_run(path, *SAFE, "switch", "--detach", base_sha)
             if code != 0:
                 payload["message"] = f"git switch --detach failed in {path}: {err.strip()}"
                 emit(args.json, payload, payload["message"])
                 return FINDINGS
             _unlock(cwd, path)
             payload["freeLock"] = _lock(cwd, path, FREE_REASON)
+            if retiring:
+                kept_back = orphan or _retire_slot(cwd, path, view["primary"])
+                payload["retired"] = kept_back is None
+                if kept_back:
+                    payload["retireKept"] = kept_back
     except TimeoutError as exc:
         return refuse({"code": "git-worktree-slots-lock-timeout", "path": path,
                        "message": f"{exc} — retry the release"}, args.json)
@@ -1196,9 +1356,62 @@ def release(args) -> int:
             f"; branch {branch} kept, {count} commit(s) not on {where}: its "
             "holder was judged dead by silence" if kept else
             f"; branch {branch} kept (not merged)" if branch else "")
-    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}" + fate
+    if payload.get("retired"):
+        fate += "; the sibling slot was removed (shared.worktreeSlots.location is inside)"
+    elif payload.get("retireKept"):
+        fate += f"; the sibling slot stays for `worktree migrate`: {payload['retireKept']}"
+    where_left = "left on its HEAD" if orphan else f"detached at {start}"
+    emit(args.json, payload, f"released slot {slot['n']}: {path} {where_left}" + fate
          + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
     return 0
+
+
+def migrate(args) -> int:
+    """Retire the free sibling slots of a repository whose slots now go inside it. A dry run
+    unless `--write`; a held slot is never touched, and nothing is ever moved. Exit 1 when git
+    refused the removal of a slot the dry run gives as retirable (`failed` on its `kept` entry)."""
+    view = survey(os.getcwd())
+    where = location(view["primary"])
+    write = bool(getattr(args, "write", False))
+    retired, kept = [], []
+    if where == "inside":
+        for slot in view["slots"]:
+            path = slot["path"]
+            if is_inside(view["primary"], path):
+                continue
+            if slot["state"] != "free":
+                kept.append({"slot": slot["n"], "path": path,
+                             "reason": "held; it is retired when released"})
+                continue
+            failed: list = []
+            try:
+                with _creation_lock(view["primary"]):
+                    # Read again under the mutex: a taker may have claimed it since the survey.
+                    if free_slot(view["primary"], path) is None:
+                        reason = "no longer free"
+                    else:
+                        reason = _retire_slot(view["primary"], path, view["primary"], write, failed)
+            except TimeoutError as exc:
+                reason = str(exc)
+            if reason:
+                kept.append({"slot": slot["n"], "path": path, "reason": reason,
+                             **({"failed": True} if failed else {})})
+            else:
+                retired.append({"slot": slot["n"], "path": path})
+    ok = not any(k.get("failed") for k in kept)
+    payload = {"ok": ok, "location": where, "written": write, "retired": retired, "kept": kept}
+    if where != "inside":
+        human = ["shared.worktreeSlots.location is sibling: there is nothing to migrate"]
+    else:
+        verb = "retired" if write else "would retire"
+        human = [f"{verb}: {r['path']}" for r in retired]
+        human += [f"kept: {k['path']} ({k['reason']})" for k in kept]
+        if not human:
+            human = ["no sibling slot left"]
+        if retired and not write:
+            human.append("dry run: rerun with --write")
+    emit(args.json, payload, "\n".join(human))
+    return 0 if ok else FINDINGS
 
 
 def workspace_document(view: dict, include_all: bool = False) -> dict:
