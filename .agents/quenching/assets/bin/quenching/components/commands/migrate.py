@@ -276,6 +276,25 @@ def _grant_union(tool_lists: list[list[str]]) -> list[str]:
     return out
 
 
+EMPTY_KEY_WITH_BLOCK_RE = re.compile(
+    r"^allowed-tools:[ \t]*(?:#.*)?\n(?:[ \t]*(?:#.*)?\n)*(?:[ \t]+[^\s#]|-\s)", re.MULTILINE)
+
+
+def _unreadable_grant(text: str, value: object) -> bool:
+    """Whether a member's `allowed-tools` would reach the router as less than it says: a record,
+    a block the parser read as empty, or an entry that is the inside of a list it did not read."""
+    head = text.replace("\r\n", "\n").split("\n---", 1)[0]
+    if isinstance(value, dict) or (value == "" and EMPTY_KEY_WITH_BLOCK_RE.search(head + "\n")):
+        return True
+    return any(tool.startswith(("[", "{")) for tool in _split_tools(value))
+
+
+def _reads_back(grant: list[str]) -> bool:
+    """Whether the router's one `allowed-tools:` line is read as exactly `grant`."""
+    line = parse_frontmatter(f"---\nallowed-tools: {', '.join(grant)}\n---\n")
+    return _split_tools(line.get("allowed-tools", "")) == grant
+
+
 def _final_files(plan: Plan) -> dict[str, str]:
     """`{path after the layout plan: path today}` for every tracked file that survives it."""
     moved = {op["from"]: op["to"] for op in plan.ops if op["op"] == "move"}
@@ -321,13 +340,20 @@ def build_routers(plan: Plan) -> list[dict]:
                                   "why": f"its `allowed-tools` cannot be read: {by_name[member]['unread']}"})
             target = f"{skills}{family}/references/{flow}.md"
             if item["kind"] == "new":
+                if _unreadable_grant(by_name[member]["text"],
+                                     by_name[member]["frontmatter"].get("allowed-tools", "")):
+                    conflicts.append({"path": by_name[member]["path"], "with": family,
+                                      "why": "its `allowed-tools` cannot be read as a list of tools"})
                 if target in final or any(path.startswith(target[:-3] + "/") for path in final):
                     conflicts.append({"path": target, "with": member, "why": "two editable copies"})
             elif flow not in table or target not in refs:
                 conflicts.append({"path": f"{skills}{member}", "with": family,
                                   "why": "shortcut without a reference in the router"})
-        grant = _grant_union([_split_tools(str(by_name[m]["frontmatter"].get("allowed-tools", "")))
+        grant = _grant_union([_split_tools(by_name[m]["frontmatter"].get("allowed-tools", ""))
                               for m in members])
+        if item["kind"] == "new" and not _reads_back(grant):
+            conflicts.append({"path": router, "with": family,
+                              "why": "the members' `allowed-tools` do not fit one line read back the same"})
         routers.append({"family": family, "kind": item["kind"], "router": family,
                         "members": members, "flows": item["flows"], "grant": grant,
                         "conflicts": conflicts})
