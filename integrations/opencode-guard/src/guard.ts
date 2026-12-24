@@ -5,7 +5,7 @@
 import { hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
-  changesOf, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
+  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
 import { isAbsolute, resolve } from "node:path"
@@ -167,6 +167,9 @@ export function guard(
       return text?.trim() || null
     })
 
+  /** A raiz do checkout da sessão, que um diretório de instância abaixo dela não muda. */
+  const sessionRoot = (): string => repository(env, base) ?? base
+
   /** Se a sessão é nomeada pela trava de uma vaga deste host no checkout primário `root`. */
   const holdsSlot = (sessionID: string, root: string): boolean =>
     fresh(holders, `${sessionID}\0${root}`, () => {
@@ -237,23 +240,10 @@ export function guard(
     return holdsSlot(sessionID, root) && !inWorkArea(root, full)
   }
 
-  /**
-   * A branch do checkout que contém o diretório de uma sessão. Resolve o `gitdir:` absoluto que o git
-   * grava numa worktree ligada; `gitDir` fica como está porque as decisões do guard passam por ele.
-   */
-  const sessionBranch = (directory: string): string | null => {
-    const root = repository(env, directory)
-    if (root === null) return null
-    const dot = join(root, ".git")
-    const link = env.probe.isFile(dot) ? /^gitdir:(.*)/.exec(env.probe.read(dot) ?? "") : null
-    const head = env.probe.read(join(link ? resolve(root, link[1].trim()) : dot, "HEAD"))?.trim()
-    return head?.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null
-  }
-
   const pointerText = (directory: string): string | null => {
     // Os prefixos de `quenching/common/workref.py`; um nome que começa por data não é de spec.
     const found = /^((?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)\/(?!\d{4}-\d{2}-\d{2})(\d+))(?:-.*)?$/
-      .exec(sessionBranch(directory) ?? "")
+      .exec(currentBranch(env, directory) ?? "")
     return found
       ? `quenching: this session is building spec ${found[2]} (branch ${found[1]}-…). ` +
         `Run \`cq specs status ${found[2]}\` to see its stage and next task before continuing.`
@@ -286,10 +276,13 @@ export function guard(
     begun.add(sessionID)
     const main = primaryOf(sessionID)
     if (main) {
+      // A worktree só precisa de `allow` quando fica dentro do primário, onde o `deny` a cobriria; fora
+      // dele, a permissão que vale é a que o usuário declarou.
+      const home = sessionRoot()
       await host.permissions(sessionID, [
         { action: "edit", resource: join(main, "**"), effect: "deny" },
         { action: "edit", resource: join(main, workArea(main), "**"), effect: "allow" },
-        { action: "edit", resource: join(base, "**"), effect: "allow" },
+        ...(inside(main, home) === null ? [] : [{ action: "edit" as const, resource: join(home, "**"), effect: "allow" as const }]),
       ])
     }
     await writePointer(sessionID)
@@ -299,7 +292,7 @@ export function guard(
     const main = primaryOf(sessionID)
     if (!main) return false
     const full = isAbsolute(path) ? resolve(path) : resolve(base, path)
-    return inside(main, full) !== null && inside(base, full) === null && !inWorkArea(main, full)
+    return inside(main, full) !== null && inside(sessionRoot(), full) === null && !inWorkArea(main, full)
   }
 
   const track = async (sessionID: string, paths: string[], command: string | null): Promise<void> => {

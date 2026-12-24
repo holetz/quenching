@@ -2,7 +2,8 @@
 `rules.json` it runs under, the files it finds already written, then the expected decision) runs through the Python hook body. The
 TypeScript engine runs the same file, so the two cannot diverge. A case with a `history` gets a real repository in
 the Python run (`write_history`), so the hook decides by the command and not because git cannot answer; the
-TypeScript engine runs no git and ignores the key."""
+TypeScript engine runs no git and ignores the key. A case with a `worktree` runs both engines in a linked
+worktree made by `git worktree add` (`linked_worktree`): `$ROOT` is it, `$PRIMARY` its primary checkout."""
 
 import importlib.util
 import json
@@ -51,8 +52,34 @@ def of_refusals(found: list[str]) -> tuple[str, str]:
     return ("deny", " ".join(found)) if found else ("allow", "")
 
 
-def run(case: dict, root: pathlib.Path) -> tuple[str, str]:
-    event, body = json.loads(json.dumps(case["event"]).replace("$ROOT", str(root))), case["body"]
+def linked_worktree(tmp: pathlib.Path, branch: str, shape: dict) -> tuple[pathlib.Path, pathlib.Path]:
+    """`(primary, worktree)`. `shape`: `pointer` (`relative` or `crlf`, else as git writes it), `dir` (the
+    worktree's name), `marker` (the `quenching-primary` file), `originHead` (where `origin/HEAD` points)."""
+    primary, linked = tmp / "primary", tmp / shape.get("dir", "linked")
+    primary.mkdir()
+
+    def git(where, *args):
+        return subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    git(primary, "init", "-q", "-b", "primary-checkout")
+    git(primary, "commit", "-q", "--allow-empty", "-m", "init")
+    git(primary, "worktree", "add", "-q", "-b", branch, str(linked))
+    gitdir = pathlib.Path(git(linked, "rev-parse", "--absolute-git-dir"))
+    if shape.get("pointer") == "relative":
+        (linked / ".git").write_bytes(f"gitdir: {os.path.relpath(gitdir, linked)}\n".encode())
+    elif shape.get("pointer") == "crlf":
+        (linked / ".git").write_bytes(f"gitdir: {gitdir}\r\n".encode())
+    if shape.get("marker"):
+        (gitdir / "quenching-primary").write_text(f"{primary}\n", encoding="utf-8")
+    if "originHead" in shape:
+        git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{shape['originHead']}")
+    return primary, linked
+
+
+def run(case: dict, root: pathlib.Path, primary: pathlib.Path) -> tuple[str, str]:
+    raw = json.dumps(case["event"]).replace("$ROOT", root.as_posix()).replace("$PRIMARY", primary.as_posix())
+    event, body = json.loads(raw), case["body"]
     if body == "commit-msg":
         return of_refusals(load(body).judge(str(root), event["message"]))
     if body == "protect-branches":
@@ -97,10 +124,14 @@ class Corpus(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case["name"]):
                 with tempfile.TemporaryDirectory() as tmp:
-                    root = pathlib.Path(tmp)
+                    root = primary = pathlib.Path(tmp).resolve()
+                    if "worktree" in case:
+                        primary, root = linked_worktree(root, case["branch"], case["worktree"])
                     env = {key: value.replace("$ROOT", str(root))
                            for key, value in case.get("env", {}).items()}
-                    if "history" in case:
+                    if "worktree" in case:
+                        pass
+                    elif "history" in case:
                         write_history(root, case["branch"], case["history"])
                     else:
                         (root / ".git").mkdir()
@@ -112,7 +143,7 @@ class Corpus(unittest.TestCase):
                     for rel in case.get("executable", []):
                         (root / rel).chmod(0o755)
                     with mock.patch.dict(os.environ, {**OPT_OUTS, **ANSWERED, **env}):
-                        decision, text = run(case, root)
+                        decision, text = run(case, root, primary)
                 expected = case["expect"]
                 self.assertEqual(expected["decision"], decision, text)
                 self.assertIn(expected.get("contains", ""), text)

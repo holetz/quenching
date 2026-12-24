@@ -69,7 +69,13 @@ export function gitDir(env: Env, root: string): string {
   if (!env.probe.isFile(git)) return git
   const pointer = (env.probe.read(git) ?? "").split("\n")[0]
   const at = pointer.indexOf("gitdir:")
-  return at < 0 ? git : join(root, pointer.slice(at + 7).trim())
+  return at < 0 ? git : resolve(root, pointer.slice(at + 7).trim())
+}
+
+/** O diretório git comum a um `gitdir` e suas worktrees: o que o `commondir` nomeia, ou ele mesmo. */
+function commonDir(env: Env, git: string): string {
+  const shared = firstLine(env, join(git, "commondir"))
+  return shared ? resolve(git, shared) : git
 }
 
 const HEADS = "refs/heads/"
@@ -211,7 +217,7 @@ export function primaryOf(env: Env, directory: string | null): string | null {
     common = gitDir(env, root)
     const shared = firstLine(env, join(common, "commondir"))
     if (!shared) return null
-    common = join(common, shared)
+    common = resolve(common, shared)
   }
   common = resolve(common)
   return basename(common) === ".git" ? dirname(common) : null
@@ -685,9 +691,7 @@ function unreadableKeys(settings: Section): string[] {
 
 /** A branch para a qual `origin/HEAD` aponta, lida dos arquivos; null quando o clone não diz. */
 function remoteDefault(env: Env, root: string): string | null {
-  let common = gitDir(env, root)
-  const shared = firstLine(env, join(common, "commondir"))
-  if (shared) common = resolve(common, shared)
+  const common = commonDir(env, gitDir(env, root))
   const head = firstLine(env, join(common, "refs", "remotes", "origin", "HEAD"))
   const prefix = "ref: refs/remotes/origin/"
   return head.startsWith(prefix) ? head.slice(prefix.length) : null
@@ -1143,9 +1147,7 @@ function firstLine(env: Env, path: string): string {
 function releaseBranch(env: Env, root: string, block: Section): string {
   const declared = text(block.releaseBranch)?.trim()
   if (declared) return declared
-  let common = gitDir(env, root)
-  const shared = firstLine(env, join(common, "commondir"))
-  if (shared) common = join(common, shared)
+  const common = commonDir(env, gitDir(env, root))
   const head = firstLine(env, join(common, "refs", "remotes", "origin", "HEAD"))
   const prefix = "ref: refs/remotes/origin/"
   return head.startsWith(prefix) ? head.slice(prefix.length) : "main"

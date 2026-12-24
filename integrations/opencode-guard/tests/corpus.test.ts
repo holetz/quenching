@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
+import { guard } from "../src/guard.ts"
 import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import {
@@ -12,7 +14,7 @@ const HERE = new URL(".", import.meta.url).pathname
 const REPO = join(HERE, "..", "..", "..")
 const corpus = JSON.parse(readFileSync(join(REPO, "quenching/tests/fixtures/hooks/cases.json"), "utf-8"))
 const shipped = JSON.parse(readFileSync(join(REPO, RELATIVE), "utf-8"))
-const scratch = mkdtempSync(join(tmpdir(), "guard-corpus-"))
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "guard-corpus-")))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
 interface Case {
@@ -21,14 +23,38 @@ interface Case {
   branch: string
   git: Record<string, unknown>
   files?: Record<string, string>
+  worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
 
-function run(item: Case, index: number): { decision: string; text: string } {
-  const root = join(scratch, String(index))
-  mkdirSync(join(root, ".git"), { recursive: true })
-  writeFileSync(join(root, ".git", "HEAD"), `ref: refs/heads/${item.branch}\n`)
+/** A linked worktree made by `git worktree add`, in the shape `linked_worktree` of the Python runner gives it. */
+function linkedWorktree(tmp: string, branch: string, shape: NonNullable<Case["worktree"]>): { primary: string; root: string } {
+  const primary = join(tmp, "primary")
+  const root = join(tmp, shape.dir ?? "linked")
+  mkdirSync(primary, { recursive: true })
+  const git = (where: string, ...args: string[]) =>
+    execFileSync("git", ["-C", where, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" }).trim()
+  git(primary, "init", "-q", "-b", "primary-checkout")
+  git(primary, "commit", "-q", "--allow-empty", "-m", "init")
+  git(primary, "worktree", "add", "-q", "-b", branch, root)
+  const gitdir = git(root, "rev-parse", "--absolute-git-dir")
+  if (shape.pointer === "relative") writeFileSync(join(root, ".git"), `gitdir: ${relative(root, gitdir)}\n`)
+  if (shape.pointer === "crlf") writeFileSync(join(root, ".git"), `gitdir: ${gitdir}\r\n`)
+  if (shape.marker) writeFileSync(join(gitdir, "quenching-primary"), `${primary}\n`)
+  if (shape.originHead) git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${shape.originHead}`)
+  return { primary, root }
+}
+
+async function run(item: Case, index: number): Promise<{ decision: string; text: string }> {
+  let root = join(scratch, String(index))
+  let primary = root
+  if (item.worktree) {
+    ;({ primary, root } = linkedWorktree(root, item.branch, item.worktree))
+  } else {
+    mkdirSync(join(root, ".git"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), `ref: refs/heads/${item.branch}\n`)
+  }
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
     version: 1, constants: shipped.constants, edits: shipped.edits, git: item.git, generated: { prefixes: [], files: [] },
@@ -39,7 +65,9 @@ function run(item: Case, index: number): { decision: string; text: string } {
   }
   // Sem nenhuma opt-out herdada do ambiente de quem roda o teste.
   const env = { probe: disk, rules: new RulesReader(disk), env: {} }
-  const event = JSON.parse(JSON.stringify(item.event).replaceAll("$ROOT", root.replaceAll("\\", "\\\\")))
+  const event = JSON.parse(JSON.stringify(item.event)
+    .replaceAll("$ROOT", root.replaceAll("\\", "\\\\"))
+    .replaceAll("$PRIMARY", primary.replaceAll("\\", "\\\\")))
   switch (item.body) {
     case "commit-msg":
       return verdictOf(judgeCommitMessage(env, root, event.message))
@@ -50,6 +78,12 @@ function run(item: Case, index: number): { decision: string; text: string } {
     case "guard-edits": {
       const changes = changesOf(event.tool_input)
       const paths = changes.map(([path]) => path)
+      // A proteção do primário vive no plugin, não no motor das regras.
+      if (item.worktree) {
+        const asked = { sessionID: "ses_1", action: "edit", resources: paths, effect: "allow" as const, message: undefined as string | undefined }
+        await guard(env, root).evaluate(asked as never)
+        if (asked.effect !== "allow") return { decision: asked.effect, text: asked.message ?? "" }
+      }
       const edit = judgeEdit(env, paths, event.cwd)
       return verdict(edit.deny.length ? edit : judgeEditContent(env, changes, event.cwd))
     }
@@ -72,8 +106,8 @@ describe("o corpus de conformidade dos hooks", () => {
   })
   corpus.cases.forEach((item: Case, index: number) => {
     if (PYTHON_ONLY.has(item.body)) return
-    it(item.name, () => {
-      const got = run(item, index)
+    it(item.name, async () => {
+      const got = await run(item, index)
       expect(got.decision).toBe(item.expect.decision)
       expect(got.text).toContain(item.expect.contains ?? "")
     })

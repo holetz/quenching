@@ -6,7 +6,7 @@ import {
   MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
-import { judgeParts, judgeShell, verdict } from "../src/judge.ts"
+import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
 import { disk, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { parts } from "../src/shell.ts"
@@ -196,8 +196,20 @@ describe("a sessão", () => {
     expect(permissions[0].rules).toEqual([
       { action: "edit", resource: join(primary, "**"), effect: "deny" },
       { action: "edit", resource: join(primary, ".quenching", "**"), effect: "allow" },
-      { action: "edit", resource: join(worktree, "**"), effect: "allow" },
-    ])
+    ]) // fora do primário, a própria worktree não ganha `allow`
+  })
+
+  it("dentro do primário, a worktree ganha o `allow` da raiz dela, mesmo com a instância num subdiretório", async () => {
+    const primary = repo("nest-primary")
+    const worktree = repo(join("nest-primary", ".claude", "worktrees", "w"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    mkdirSync(join(worktree, "sub"))
+    const { host, permissions } = recorder()
+    const wired = guard(environment(), join(worktree, "sub"), undefined, host)
+    const own = evaluation("edit", { resources: [join(worktree, "a.ts")] })
+    await wired.evaluate(own)
+    expect(own.effect).toBe("allow")
+    expect(permissions[0].rules[2]).toEqual({ action: "edit", resource: join(worktree, "**"), effect: "allow" })
   })
 
   describe("a área de trabalho do principal", () => {
@@ -451,6 +463,51 @@ describe("a sessão", () => {
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
     await wired.evaluate(evaluation("bash", { metadata: { command: "bash scripts/verify_repo.sh", cwd: root } }))
     expect(entries.has(PENDING_KEY)).toBe(false)
+  })
+})
+
+describe("o ponteiro `gitdir:`", () => {
+  /** Um checkout cujo `.git` é um arquivo com `pointer`; `files` escreve o que ele aponta. */
+  const pointed = (name: string, pointer: (gitdir: string) => string, files: Record<string, string> = {}) => {
+    const root = join(scratch, `ptr-${name}`)
+    const gitdir = join(scratch, `ptr-${name} git`)
+    mkdirSync(root, { recursive: true })
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(join(gitdir, rel, ".."), { recursive: true })
+      writeFileSync(join(gitdir, rel), content)
+    }
+    writeFileSync(join(root, ".git"), pointer(gitdir))
+    return root
+  }
+  const head = { HEAD: "ref: refs/heads/fix/2926-own\n" }
+
+  it("lê a branch do caminho absoluto ou relativo, com LF, CRLF, sem quebra e com espaço", () => {
+    for (const [name, pointer] of [
+      ["lf", (dir: string) => `gitdir: ${dir}\n`], ["crlf", (dir: string) => `gitdir: ${dir}\r\n`],
+      ["bare", (dir: string) => `gitdir: ${dir}`], ["rel", () => "gitdir: ../ptr-rel git\n"],
+    ] as const) {
+      expect(currentBranch(environment(), pointed(name, pointer, head)), name).toBe("fix/2926-own")
+    }
+  })
+
+  it("não lê branch nem primário de um gitdir removido", () => {
+    const root = pointed("gone", (dir) => `gitdir: ${dir}\n`)
+    expect(currentBranch(environment(), root)).toBeNull()
+    expect(primaryOf(environment(), root)).toBeNull()
+  })
+
+  it("um submódulo lê a própria branch e não é worktree ligada", () => {
+    const root = pointed("submodule", (dir) => `gitdir: ${dir}\n`, head)
+    expect(currentBranch(environment(), root)).toBe("fix/2926-own")
+    expect(primaryOf(environment(), root)).toBeNull()
+  })
+
+  it("segue um `commondir` absoluto ou relativo até o primário", () => {
+    const primary = repo("ptr-common")
+    for (const [name, shared] of [["abs", join(primary, ".git")], ["rel-common", "../ptr-common/.git"]]) {
+      const root = pointed(name, (dir) => `gitdir: ${dir}\n`, { ...head, commondir: shared + "\n" })
+      expect(primaryOf(environment(), root), name).toBe(primary)
+    }
   })
 })
 
