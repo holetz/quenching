@@ -375,6 +375,7 @@ def antivirus_report(root: str, *, which: Callable[[str], str | None] | None = N
     if proven:
         parent, name = os.path.split(primary)
         paths = [{"path": primary, "what": "repository (its .git holds the spec store)"}]
+        # The slots inside the primary are already covered by its own exclusion.
         pattern = os.path.join(parent, f"{name}-slot-*")
         paths.append({"path": pattern, "what": "worktree slots (wildcard)"})
         paths += [{"path": slot, "what": "worktree slot"}
