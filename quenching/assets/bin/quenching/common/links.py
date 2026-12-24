@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from quenching.common.git import _git, _git_run, real_git_path
 from quenching.common.paths import native_path
@@ -35,6 +36,27 @@ def _linked_part(root: str, relative: str) -> str | None:
         if _is_link(os.path.join(root, *parts[:n])):
             return "/".join(parts[:n])
     return None
+
+
+def _safe_relative(rel: str) -> bool:
+    """A manifest key or generated path that cannot name anything outside the folder it is joined
+    to, on any system, spelled the one way its writer spells it (`./x` is a second name of `x`)."""
+    path = PurePosixPath(rel)
+    return (path.as_posix() == rel != "." and not path.is_absolute() and ".." not in path.parts
+            and not PureWindowsPath(rel).drive and "\\" not in rel and "\0" not in rel)
+
+
+def _outside(target: Path, rel: str) -> str | None:
+    """Why a generated file at `rel` is refused: a symlink, at the file or above it, takes the path
+    out of the target. `realpath` follows a chain, and a dangling link to where a write would land."""
+    root = os.path.realpath(target) + os.sep
+    real = os.path.realpath(target / rel)
+    if real.startswith(root):
+        return None
+    parts = rel.split("/")
+    link = next(way for way in ("/".join(parts[:n + 1]) for n in range(len(parts)))
+                if not os.path.realpath(target / way).startswith(root))
+    return f"{link} is a symlink that resolves it outside the target, to {real}"
 
 
 def _store_names(repo: str, relative: str) -> tuple[str, str] | None:

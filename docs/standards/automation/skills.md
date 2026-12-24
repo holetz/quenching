@@ -206,7 +206,9 @@ The bridge is generated, and verified by code:
 - `cq components bridge --check` exits 1 on drift — an edited copy, a source with no copy, an orphan
   copy whose source is gone — and 0 when the copy matches. A file the manifest does not record is
   never deleted: it is reported as `unrecorded`, which is not drift. A `.claude/skills/<name>/` the manifest
-  does not list is refused (exit 2, `ct-bridge-unowned`), never overwritten.
+  does not list is refused (exit 2, `ct-bridge-unowned`), never overwritten, and so is an unrecorded file whose content differs from
+  the source's at that path (`ct-bridge-unrecorded`); an identical one is adopted. A path or a link that
+  leaves `.claude/skills/` is refused too (`ct-bridge-escape`), and nothing is touched.
 - `cq components migrate --target <repo>` plans the move from the legacy `.claude/commands/` layout;
   `/quenching-align`, `/quenching-align components` and `/quenching-align status components`
   run it with `bridge --check`, and apply a non-empty plan on one confirmation. It trusts no
