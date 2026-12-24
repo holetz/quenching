@@ -856,7 +856,7 @@ class OutsideFixture(unittest.TestCase):
                         "cat $HOME/.claude/plugins/cache/quenching/x.md",
                         "Q=/home/u/Projects/quenching; $Q/bin/cq specs status",
                         "~/.local/bin/cq specs config",
-                        "cd ~/.claude/plugins; cat cache/quenching/a/b.md"):
+                        "git clone file:///home/u/quenching"):
             with self.subTest(command=command):
                 self.assertTrue(self.leaves(command))
         self.assertTrue(self.leaves("/home/u/quenching/SKILL.md", "Read", "file_path"))
@@ -871,6 +871,44 @@ class OutsideFixture(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(self.leaves(command))
         self.assertFalse(runner.leaves_fixture("Grep", {"pattern": "/x/quenching/y"}, ["/tmp/eval-x"], "/home/u"))
+
+    def test_a_url_is_not_a_path(self):
+        self.assertFalse(self.leaves("echo see https://github.com/x/quenching"))
+
+    def test_a_relative_path_after_a_cd_is_below_the_floor(self):
+        self.assertFalse(self.leaves("cd ~/.claude/plugins/cache && cat quenching/a.md"))
+        self.assertFalse(self.leaves("cd ~ && cat Projects/quenching/x.md"))
+
+    def test_a_transcript_that_cannot_tell_is_null_never_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            env = {"CLAUDE_CONFIG_DIR": str(workspace / "config"), "HOME": "/home/u"}
+            sessions = workspace / "config/projects" / \
+                re.sub(r"[^A-Za-z0-9]", "-", runner.os.path.realpath(workspace))
+            sessions.mkdir(parents=True)
+
+            def count(text):
+                (sessions / "s.jsonl").write_text(text)
+                return runner.outside_fixture("claude", workspace, workspace, env)
+
+            def answer(*content):
+                return json.dumps({"type": "assistant", "message": {"content": list(content)}}) + "\n"
+
+            call = {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/quenching/a.md"}}
+            self.assertIs(count(answer({"type": "text", "text": "done"})), False)
+            for text in ("", "garbage\n", json.dumps({"type": "user", "message": {"content": "hi"}}) + "\n",
+                         answer() + '{"type": "assis'):
+                with self.subTest(text=text):
+                    self.assertIsNone(count(text))
+            self.assertIs(count(answer(call) + '{"type": "assis'), True)
+
+    def test_an_unprovisioned_arm_is_null_where_the_mode_could_not_have_told(self):
+        case = {"id": "c", "assertions": ["a"]}
+        for host, expected in ((True, False), (False, None)):
+            args = mock.Mock(host=host, harness="claude")
+            with mock.patch.object(runner, "provision", side_effect=OSError("no")):
+                entry = runner.run_arm(args, {"claude": {"transcript": "claude"}}, Path("."), case, "with")
+            self.assertIs(entry["outsideFixture"], expected)
 
     def test_the_count_reads_every_session_of_the_fixture_and_is_null_with_none(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -888,7 +926,7 @@ class OutsideFixture(unittest.TestCase):
 
             def call(command: str) -> str:
                 block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
-                return json.dumps({"message": {"content": [block]}}) + "\nnot json\n"
+                return json.dumps({"type": "assistant", "message": {"content": [block]}}) + "\n"
 
             (sessions / "s1.jsonl").write_text(call("ls"))
             self.assertFalse(count())

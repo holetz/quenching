@@ -65,8 +65,9 @@ SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c"
             "-c", "gpg.program=/bin/false", "-c", "log.showSignature=false"]
 MATERIAL_LIMIT = 60000
 WINDOWS = os.name == "nt"
-# A path written from a root: `/…`, `~/…` or `$HOME/…`, never the tail of a ref such as `origin/quenching`.
-ROOTED = re.compile(r"""(?<![^\s"'=(:<>;|&`])(?:~|\$HOME|\$\{HOME\})?/[^\s"';|&()<>`\\]*""")
+# A path written from a root: `/…`, `~/…` or `$HOME/…`, never the tail of a ref such as `origin/quenching`
+# nor the `//host` of a URL.
+ROOTED = re.compile(r"""(?<![^\s"'=(:<>;|&`])(?:~|\$HOME|\$\{HOME\})?/(?!/[^/])[^\s"';|&()<>`\\]*""")
 PATH_KEYS = ("command", "file_path", "path", "pattern", "notebook_path")
 
 
@@ -433,11 +434,10 @@ def path_without_tool(path: str, parent: Path) -> str:
 
 
 def leaves_fixture(tool: str, data: dict, run_dirs: list[str], home: str) -> bool:
-    """Whether one tool call names quenching outside the run directory: a path holding `quenching`, or a `cq`.
-    After a `cd` out of the run directory, a relative path holding `quenching` counts too."""
+    """Whether one tool call names quenching from a root outside the run directory: a path holding
+    `quenching`, or a `cq`."""
     keys = [k for k in PATH_KEYS if k != "pattern" or tool == "Glob"]
     text = "\n".join(str(data[k]) for k in keys if isinstance(data.get(k), str))
-    away = False
     for found in ROOTED.finditer(text):
         path = re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/)", lambda _: home, found.group())
         if any(path == d or path.startswith(d + "/") for d in run_dirs):
@@ -446,13 +446,12 @@ def leaves_fixture(tool: str, data: dict, run_dirs: list[str], home: str) -> boo
             continue
         if "quenching" in path.lower() or path.rsplit("/", 1)[-1] in ("cq", "cq.cmd"):
             return True
-        away = away or (path != "/dev/null" and text[:found.start()].rstrip(" \"'").endswith("cd"))
-    return away and bool(re.search(r"""(?<![\w/.~$-])(?!origin/|refs/)[\w.*-]+(?:/[\w.*-]+)*quenching[\w.*-]*/|"""
-                                   r"""(?<![\w/.~$-])(?!origin/|refs/)[\w.*-]+/quenching\b""", text))
+    return False
 
 
 def outside_fixture(kind: str | None, workspace: Path, run_dir: Path, env: dict) -> bool | None:
-    """Whether the run's tool calls left the fixture for quenching, or None when nothing shows its calls.
+    """Whether the run's tool calls left the fixture for quenching. None when nothing shows all its calls:
+    no transcript, or, with no counted call, one with a line that does not parse or with no assistant message.
 
     `claude` writes each session of a directory, sub-agents included, under `projects/<the path, every
     other character as `-`>/` of its config directory; the fixture's path is this run's alone."""
@@ -465,18 +464,26 @@ def outside_fixture(kind: str | None, workspace: Path, run_dir: Path, env: dict)
     if not files:
         return None
     run_dirs = [str(run_dir), os.path.realpath(run_dir)]
+    whole = True
     for file in files:
+        answered = False
         for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
-                content = json.loads(line)["message"]["content"]
-            except (ValueError, KeyError, TypeError):
+                record = json.loads(line)
+                answered = answered or record.get("type") == "assistant"
+                content = record["message"]["content"]
+            except (KeyError, TypeError):  # a record with no message
+                continue
+            except (ValueError, AttributeError):  # half-written or not a record
+                whole = False
                 continue
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use" and \
                         isinstance(block.get("input"), dict) and \
                         leaves_fixture(str(block.get("name")), block["input"], run_dirs, home):
                     return True
-    return False
+        whole = whole and answered
+    return False if whole else None
 
 
 def snapshot(suite: Path, workspace: Path, env: dict) -> str:
@@ -650,7 +657,8 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             detail = detail.decode(errors="replace") if isinstance(detail, bytes) else detail
             error = f"the fixture could not be provisioned: {exc}"
             return {"tokens": None, "durationMs": 0, "output": detail, "snapshot": "(not provisioned)",
-                    "outsideFixture": False,  # nothing ran
+                    # nothing ran; still unknown where a run could not have been read
+                    "outsideFixture": False if args.host and profile.get("transcript") else None,
                     "error": error, "assertions": [{"assertion": a, "result": "unknown", "evidence": "",
                                                     "reason": error} for a in case["assertions"]]}
         arm_env = dict(env)

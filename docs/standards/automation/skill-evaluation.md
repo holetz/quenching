@@ -199,8 +199,9 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   run's disposable directory, a path holding `quenching` or a `cq`: listing the installed plugins' parent folder does not
   count, naming a quenching folder does, whether or not content came back. `summary.json` gives it per arm, beside
   `errors`. It is read from Claude Code's transcripts of a host run; a container run, a profile with no `transcript`, or
-  one run with no transcript make the arm's count `null`, never 0. It is a floor: a `cq` reached by bare name, or a path
-  built in a variable, is not seen. A delta against a `without` arm with a count above 0 measures the skill against a
+  one run whose transcript is missing, broken or has no answer (and no counted call) make the arm's count `null`, never
+  0. It is a floor: anything whose text does not name quenching or `cq` from a root (glob, symlink, `../`, bare name,
+  variable) is not seen. A delta against a `without` arm with a count above 0 measures the skill against a
   quenching within reach, not against none; which way and how far that moves the number is not measured.
 - **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
   for `opencode`, `--permission-mode bypassPermissions` for `claude`) applies in the container and on
