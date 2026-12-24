@@ -34,12 +34,16 @@ a secure value.
 | Who may touch the relevant security surface? | Access-ownership declarations such as CODEOWNERS or an equivalent provider artifact | The provider and target owner own access policy; the pillar does not grant or revoke access. |
 | Are the agent harness grants committed to the repository bounded? (`agent-grants`) | The shared `.claude/settings.json` and `.mcp.json` — never `settings.local.json`, which is one person's machine | The target owner decides which grants it means; the pillar names each risky one and edits nothing. |
 
-`agent-grants` names five findings, each with its file and value: `bypass-permissions-default`
+`agent-grants` names six findings, each with its file and value: `bypass-permissions-default`
 (`permissions.defaultMode: bypassPermissions`), `unbounded-shell-allow` (an allow rule of `Bash`,
 `Bash(*)` or the PowerShell equivalent), `all-project-mcp-enabled` (`enableAllProjectMcpServers`),
 `unpinned-mcp-server` (a server launched through `npx`, `bunx`, `pnpm dlx`, `uvx` or `pipx` whose
 package carries no version, or `@latest`), and `network-hook` (a hook command calling `curl`, `wget`
-or `Invoke-WebRequest`). Any finding makes the state `missing`; no committed configuration is
+or `Invoke-WebRequest`). Any of these five makes the state `missing`. The sixth,
+`interpreter-shell-allow` (an allow rule that hands a whole interpreter over, such as
+`Bash(python3:*)`, `Bash(node *)` or `Bash(bash -c:*)`; `Bash(python3 <path>:*)` is bounded and
+silent), carries `severity: warning` and alone leaves the state `present`, so a target already using
+the broad form is told without being failed; no committed configuration is
 `not-measured`; a file that is not a JSON object is `refused`. A runner without a pinned version
 installs whatever the registry serves on the next session start, which is the supply-chain path an
 agent configuration opens that no lock file records.
