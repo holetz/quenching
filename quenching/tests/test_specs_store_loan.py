@@ -17,7 +17,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from test_specs_git_backend import GitStoreFixture
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, store_loan
+from quenching.specs import claims, forecast, milestone_scope, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
@@ -313,6 +313,43 @@ class DerivedOnce(GitStoreFixture):
         self.derived.reset_mock()
         self.backend.read_specs(["1", "2"])
         self.assertEqual(2, self.derived.call_count)
+
+    def test_the_scope_and_the_departures_are_made_once_per_content(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        self.backend.write_config({"milestones": [{"id": "m1", "due": "2099-01-01"},
+                                                  {"id": "m2", "due": "2099-02-01"}]})
+        asks = [["milestones", "m1"], ["milestones", "m2"], ["forecast", "--milestone", "m1", "--seed", "1"],
+                ["forecast", "--milestone", "m2", "--seed", "1"]]
+
+        def ask():
+            store_loan._ANSWERS.clear()
+            return [store_loan.verb(self.root, argv) for argv in asks]
+
+        with mock.patch.object(milestone_scope, "ScopeIndex", side_effect=milestone_scope.ScopeIndex) as scope, \
+                mock.patch.object(forecast, "departures", side_effect=forecast.departures) as left, \
+                mock.patch.object(forecast, "events_by_spec", side_effect=forecast.events_by_spec) as feed:
+            first = ask()
+            self.assertEqual([0] * 4, [code for code, _ in first], first)
+            self.assertEqual(first, ask())
+            self.assertEqual((1, 1, 1), (scope.call_count, left.call_count, feed.call_count))
+            info, _ = self.backend.read_spec(1)
+            self.backend.write_spec(info, info["text"].replace("title: S0", "title: S0\nmilestones: m1"))
+            changed = ask()
+            self.assertEqual(["1"], [str(r["id"]) for r in changed[0][1]["specs"]])
+            self.assertEqual(2, scope.call_count)
+
+    def test_nothing_is_kept_for_a_write_or_the_cli(self):
+        made = []
+        for _ in range(2):
+            self.backend.kept("x", "same", lambda: made.append(1))
+        self.assertEqual(2, len(made))
+        self.backend.keep_derived = True
+        self.addCleanup(setattr, self.backend, "keep_derived", False)
+        for key in ("same", "same", "other", None, None):
+            self.backend.kept("x", key, lambda: made.append(1))
+        self.assertEqual(6, len(made))
 
     def test_the_pending_writes_are_replayed_once_per_change(self):
         self.backend.create_spec("plans", SPEC.format(title="Pending"), push=False)

@@ -265,6 +265,8 @@ class GitBackend(SpecBackend):
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
         self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((blob, path), info)
+        self._kept: dict[str, tuple] = {}       # name -> (key, what was made from it), `kept`
+        self._indexed: tuple[dict, dict] | None = None      # (blobs of a snapshot, its `_index`)
         self._replayed: tuple[tuple[str, str | None], dict[str, str]] | None = None   # what `_view` last laid over
         self._parents: dict[str, str | None] = {}
         self._trees: dict[str, str] = {}
@@ -1009,6 +1011,13 @@ class GitBackend(SpecBackend):
     def _path(phase: str, spec_id: int) -> str:
         return f"{PHASE_DIRS[phase]}/{spec_id}.md"
 
+    def _read_index(self, snapshot: "_Tree") -> dict[int, tuple[str, str]]:
+        """`_index` of a snapshot being read, made once while the same one is read again."""
+        held = self._indexed
+        if held is None or held[0] is not snapshot.blobs:
+            held = self._indexed = (snapshot.blobs, self._index(snapshot))
+        return held[1]
+
     @staticmethod
     def _index(snapshot: "_Tree") -> dict[int, tuple[str, str]]:
         """`id -> (phase, path)`; an open copy wins over an archived one of the same ID."""
@@ -1030,7 +1039,7 @@ class GitBackend(SpecBackend):
     # -- the five primitives --------------------------------------------------- #
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
         snapshot = self._view()
-        index = self._index(snapshot)
+        index = self._read_index(snapshot)
         cache = None
         if lean:
             cache = LeanCache(self._lean_cache_dir())
@@ -1087,7 +1096,7 @@ class GitBackend(SpecBackend):
     def read_specs(self, spec_ids: list) -> dict[str, dict | None]:
         """N reads from ONE snapshot: one index, one batched blob load, no per-spec listing."""
         snapshot = self._view()
-        index = self._index(snapshot)
+        index = self._read_index(snapshot)
         wanted = {str(s): index.get(int(s)) if str(s).isdigit() else None for s in spec_ids}
         snapshot._backend._texts([snapshot.blobs[p[1]] for p in wanted.values() if p])
         out: dict[str, dict | None] = {}
@@ -1110,6 +1119,15 @@ class GitBackend(SpecBackend):
                 return info
             held = self._derived[spec_id] = (seen, info)
         return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
+
+    def kept(self, name: str, key, make):
+        """One value per `name`, only under `keep_derived`: a write and the CLI make their own."""
+        if key is None or not self.keep_derived:
+            return make()
+        held = self._kept.get(name)
+        if held is None or held[0] != key:
+            held = self._kept[name] = (key, make())
+        return held[1]
 
     def read_archived_marked(self, marker: str) -> list[dict]:
         """One snapshot and one blob load; a document without `marker` is never parsed."""
@@ -2057,6 +2075,12 @@ class GitBackend(SpecBackend):
             elif kept != text:
                 out[path] = kept
         return out
+
+    def events_key(self) -> tuple[str, ...] | None:
+        """The blobs of the feed, in path order: what every event of the store is read from."""
+        snapshot = self._view()
+        return tuple(snapshot.blobs[p] for p in sorted(snapshot)
+                     if activity.path_day(p) is not None)
 
     def list_events(self, since: str | None = None,
                     until: str | None = None) -> tuple[list[dict], int]:
