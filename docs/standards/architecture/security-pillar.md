@@ -4,7 +4,7 @@ title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
 resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-12-17
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: specs 1071, 2097, 2164, 2251, 2268, 2586; spec 211 — an integration never runs the repository's launcher
@@ -97,9 +97,24 @@ guard):
 - **Path patterns**, built at run time from `$HOME`: the home directory and the slug Claude Code
   derives from it. No user name is written into the repository, so a machine with another `$HOME`
   finds nothing that only exists on this one.
-- **A private denylist** outside the repository, one case-insensitive regex per line, read from
-  `$QUENCHING_DENYLIST_FILE` or `~/.config/quenching/denylist.txt`. The hooks fail closed without
-  it (exit 2); `--generic-only` skips it, for CI, which never sees it.
+- **A private denylist** outside the repository, one case-insensitive regex per line. The hooks fail
+  closed without it (exit 2); `--generic-only` skips it, for CI, which never sees it.
+
+**One resolver finds the denylist**, for `cq security leak`, the store write and the store sync
+(`denylist_source`). The first that answers wins:
+
+1. `$QUENCHING_DENYLIST_FILE`, which a test or a one-off run sets.
+2. `shared.denylistFile` in the local layer, then in the primary checkout's local layer (a linked
+   worktree or slot has no copy of its own), then in the user layer.
+3. `~/.config/quenching/denylist.txt`, with nothing declared.
+
+A repository that declares the key requires the list in force, the variable's included: missing
+(`leak-denylist-missing`) or unreadable, with a line that is not a valid expression
+(`leak-denylist-unreadable`), it refuses with the path and the remedy. The path is absolute or starts
+with `~` (`leak-denylist-invalid`), and inside the repository it is taken only when git ignores it
+(`leak-denylist-inside`). In the versioned file the key itself is refused, whatever the variable says
+(`leak-denylist-versioned`), and the message does not repeat the path. No refusal prints a term: a bad
+line is named by its number.
 
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
 `leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:

@@ -102,9 +102,17 @@ the shared guard (`quenching/common/leak.py`) before the first byte is stored:
    still refused.
 
 The guard uses the denylist when it exists and the generic patterns always; unlike the hooks of
-[`security-pillar.md`](security-pillar.md) §The leak gate, it never requires the denylist. In the
-git store the `user.email` that signs the store commit is judged too. The guard runs before the
-commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
+[`security-pillar.md`](security-pillar.md) §The leak gate, it requires the denylist only in a
+repository that declares one (`shared.denylistFile`): there a list that cannot be read refuses the
+write. In the git store the `user.email` that signs the store commit is judged too. The guard runs
+before the commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
+
+**With `shared.denylistFile` declared, the sync judges the pending texts again before it sends them**
+(`cq specs push`, and the sync at the end of `cq git push`, `pr create` and `pr merge`). A pending
+write is the whole clone's: another worker may have made it without the list. Lines the remote
+already holds in the same spec are not judged. A hit refuses with `sp-leak`, naming the spec, the label
+and the line, sends nothing and keeps every write pending. Without the key the sync judges nothing
+again.
 
 **A `cq specs` write in which the guard replaced local paths says so.** Its JSON carries `masked`, the
 number of excerpts replaced in the document as it was stored, which may include text already there
