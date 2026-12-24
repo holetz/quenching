@@ -9,6 +9,7 @@ import re
 import sys
 
 from quenching.common.dates import today
+from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
 from quenching.specs.commands.granular import refuse_mojibake
@@ -27,7 +28,8 @@ from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, spli
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
 from quenching.specs.parse.sections import section_state
-from quenching.specs.parse.tasks import malformed_tasks_error
+from quenching.specs.parse.tasks import (malformed_tasks_error, parse_tasks,
+                                         verify_pipe_write_error)
 from quenching.specs.parse.text import section_text
 from quenching.specs.schema import (DEFAULT_VERIFICATION, canonical_headings, capture_form,
                                     load_schema, section_guidance)
@@ -229,6 +231,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     parent = subject.get("parent") if subject and hasattr(backend, "parent_id") else None
     if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
         return out.emit_err(args.json, malformed)
+    if masked := verify_pipe_write_error([], parse_tasks(body), "nothing was written"):
+        return out.emit_err(args.json, masked)
     card_args = {}
     if getattr(args, "card", None) is not None:
         if not hasattr(backend, "read_card"):
@@ -252,8 +256,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if code := refuse_omitted(args, out, body):
         return code
     if backend.name == "git":
-        # Only the new document is sent, so its id is not handed out twice; every other
-        # pending write stays for the sync point.
+        # Only the id is reserved on the remote, so it is not handed out twice; the text stays
+        # pending for the sync point.
         card_args["push"] = "alone"
         backend.provisional = None
     if parent:
@@ -281,8 +285,14 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
     unsent = getattr(backend, "provisional", None)
-    provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
-                   f"machine may take it until `cq specs push`: {unsent}") if unsent else None
+    provisional = (f"spec {spec_id} is saved on this machine; its number is still to be "
+                   "confirmed — another machine may take it until `cq specs push`. If that push "
+                   "is refused because "
+                   f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
+                   "command the refusal lists, run "
+                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}` and capture "
+                   f"it again. Why the number is not reserved yet: {unsent}") \
+        if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}

@@ -283,7 +283,11 @@ class TheMerge(WindowRepo):
                 return 0, json.dumps([{"name": "gate", "bucket": bucket}]), ""
             view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": bases[0],
                     "headRefName": branch, "isCrossRepository": fork}
-            return 0, json.dumps({"state": "OPEN"} if "state" in argv else view), ""
+            if argv[-1] == "state,url":
+                return 0, json.dumps({"state": "OPEN", "url": self.URL}), ""
+            merged = any(c[:2] == ("pr", "merge") for c in self.calls)
+            state = {"state": "MERGED" if merged else "OPEN"}
+            return 0, json.dumps(state if "state" in argv else view), ""
 
         with mock.patch.object(pull, "_gh", side_effect=gh), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}):
@@ -446,7 +450,7 @@ class TheMerge(WindowRepo):
         head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         self.assertEqual(0, self.github("plan/20-x", head)[0])
         self.assertEqual([("pr", "view"), ("pr", "view"), ("pr", "checks"), ("pr", "view"),
-                          ("pr", "merge")], [c[:2] for c in self.calls])
+                          ("pr", "merge"), ("pr", "view")], [c[:2] for c in self.calls])
 
     def truncate_config(self) -> None:
         pathlib.Path(self.repo, ".agents", "quenching.json").write_text('{"backend": ',
@@ -702,7 +706,8 @@ class TheBackMerge(WindowRepo):
     def test_a_merge_someone_else_completed_still_names_the_conflicted_files(self):
         head = self.resolve()
         view = {"headRefOid": head, "mergeStateStatus": "CLEAN", "baseRefName": "develop",
-                "headRefName": self.BRANCH, "isCrossRepository": False}
+                "headRefName": self.BRANCH, "isCrossRepository": False,
+                "state": "OPEN", "url": self.URL}
 
         def gh(*argv, **_kwargs):
             if argv[:2] == ("pr", "merge"):
@@ -712,7 +717,7 @@ class TheBackMerge(WindowRepo):
             return 0, json.dumps(view), ""
 
         with mock.patch.object(pull, "_gh", side_effect=gh), \
-                mock.patch.object(pull, "_is_merged", side_effect=[False, True]), \
+                mock.patch.object(pull, "_is_merged", side_effect=[True]), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}):
             code, result = self.cq("pr", "merge", "--url", self.URL)
         self.assertEqual((0, True, {"conflicted": [self.HELD]}),

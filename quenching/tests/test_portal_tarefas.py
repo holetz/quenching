@@ -95,6 +95,9 @@ class StoreCase(unittest.TestCase):
             main(["--root", self.root, *argv, "--json"])
         return json.loads(out.getvalue())
 
+    def approval(self, spec_id):
+        return {"spec": spec_id, "version": self.panel.spec(self.ctx, {"id": spec_id})["version"]}
+
     def board(self, **query):
         return self.panel.board(self.ctx, query)
 
@@ -140,6 +143,27 @@ class Levels(StoreCase):
         self.assertEqual((cards[feature]["level"], cards[feature]["epics"]), ("feature", [epic]))
         self.assertNotIn(epic, cards)
         self.assertEqual(set(self.cards(self.board(epic=epic))), {only_epic, feature, kept})
+
+
+class OpenBlock(StoreCase):
+    def test_an_open_block_puts_the_card_in_blocked_and_the_epic_agrees(self):
+        info = self.backend.read_spec(self.beta)[0]
+        self.backend.write_spec(info, info["text"]
+                                .replace("date: 2026-01-01", "date: 2026-01-01\napproved: {date: 2026-01-01, by: human}")
+                                .replace("Discoveries text.", "- blocked: a person decides"))
+        data = self.board()
+        card = self.cards(data)[self.beta]
+        self.assertEqual(("blocked", True, "a person decides"),
+                         (card["stage"], card["blocked"], card["block_reason"]))
+        column = next(c for c in data["columns"] if c["stage"] == "blocked")
+        self.assertIn(self.beta, [c["id"] for c in column["cards"]])
+        self.assertNotIn("block_reason", self.cards(data)[self.alfa])
+        view = self.panel.epic(self.ctx, {"id": self.epic})
+        (member,) = [m for m in [*view["loose_stories"], *view["members"]] if m["spec"] == self.beta][:1]
+        self.assertEqual(("blocked", True, "blocked"),
+                         (member["status"], member["blocked"], member["lane"]), member)
+        (wait,) = [w for w in view["waiting"] if w["spec"] == self.beta]
+        self.assertIn("a person decides", wait["reason"])
 
 
 class Contract(StoreCase):
@@ -273,7 +297,7 @@ class Reads(StoreCase):
         self.assertLessEqual(abs(cards[self.alfa]["age_days"] - age), 1)
 
     def test_an_approved_spec_is_in_execution_and_one_with_a_review_in_review(self):
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "build")
         store_loan.verb(self.root, ["record", self.beta, "reviewed", "--set=date=2026-01-03"])
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "review")
@@ -543,6 +567,7 @@ class Effort(StoreCase):
         return self.panel.reads()["effort"](self.ctx, {"id": spec_id})
 
     def fix(self, **body):
+        body.setdefault("version", self.read(body["spec"])["version"])
         return self.panel.writes()["effort"].run(self.ctx, body)
 
     def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
@@ -569,6 +594,29 @@ class Effort(StoreCase):
         self.assertEqual((45, "human", "seen it"),
                          (got["agent"]["minutes"], got["agent"]["origin"], got["agent"]["why"]))
         self.assertEqual((20, "human"), (got["human"]["total"], got["human"]["origin"]))
+
+    def test_a_page_older_than_the_fixed_value_does_not_overwrite_it(self):
+        stale = self.read(self.alfa)["version"]
+        self.fix(spec=self.alfa, agent="10", why="Ana mediu")
+        for version, status, code in ((stale, 409, "sp-effort-changed"), (None, 409, "sp-effort-version-missing"),
+                                      (7, 422, "sp-portal-bad-input"),
+                                      (self.read(self.beta)["version"], 409, "sp-effort-changed")):
+            with self.assertRaises(pm.Refused) as caught:
+                self.fix(spec=self.alfa, agent="99", why="página velha", version=version)
+            self.assertEqual((status, code), (caught.exception.status, caught.exception.code), version)
+        self.assertEqual((10, "Ana mediu"), tuple(self.read(self.alfa)["effort"]["agent"][k] for k in ("minutes", "why")))
+        self.fix(spec=self.alfa, agent="99", why="depois de ler")
+        self.assertEqual(99, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
+    def test_the_version_of_a_value_stored_with_any_text_is_the_one_the_write_takes(self):
+        self.cli("effort", self.alfa, "--agent=10", "--why=  Ação — «medida» em 中文, com  espaços  ")
+        self.fix(spec=self.alfa, agent="11", why="depois de ler")
+        self.assertEqual(11, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
+    def test_an_estimate_that_moved_is_not_a_changed_value(self):
+        read = self.read(self.alfa)["version"]
+        self.cli("record", self.alfa, "priority", "--set=complexity=low")
+        self.fix(spec=self.alfa, agent="45", why="seen it", version=read)
 
     def test_the_epic_totals_are_the_ones_the_verb_answers(self):
         self.fix(spec=self.alfa, decide="5", review="15", act="0", why="seen it")
@@ -630,6 +678,7 @@ class EffortOverHttp(OverHttp):
     """"Fixar valor" through a bound server: a person's write, unless an agent runs the portal."""
 
     def post(self, **body):
+        body.setdefault("version", self.call("GET", f"effort?id={body['spec']}")[1]["version"])
         return self.call("POST", "effort", body)
 
     def records(self, spec_id):
@@ -712,7 +761,8 @@ class ApproveOverHttp(OverHttp):
 
     def test_a_person_running_the_server_approves_as_before(self):
         self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
-        status, got = self.call("POST", "approve", {"spec": self.beta})
+        version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
+        status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
 
     def test_the_role_check_of_a_write_stays_a_persons_where_an_agent_runs_the_server(self):
@@ -865,10 +915,10 @@ class Writes(StoreCase):
 
     def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
         with self.assertRaises(pm.Refused) as caught:
-            self.panel.approve(self.ctx, {"spec": self.alfa})
+            self.panel.approve(self.ctx, self.approval(self.alfa))
         self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-not-ready"))
         self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
 
     def test_read_only_refuses_every_write(self):

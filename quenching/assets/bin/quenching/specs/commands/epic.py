@@ -27,8 +27,8 @@ from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (closed_past, composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
-                                         is_declared_epic, presentation_level, pr_number,
-                                         render_item, split_ref)
+                                         is_declared_epic, open_block, presentation_level, pr_number,
+                                         render_item, split_ref, unblock_command)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
@@ -623,6 +623,7 @@ def composition_view(info: dict, derived: dict) -> dict:
     done = sum(1 for i in counted if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
                                        if t["blocked"]] + malformed_lines(i["member"])
+                + [f"blocked: {why}" for why in [open_block(i["member"])] if why is not None]
                 if i["member"] else [i["why"]] if "why" in i else []}
                for i in counted if i["status"] in HELD]
     for b, i in zip(blocked, [i for i in counted if i["status"] in HELD]):
@@ -752,12 +753,28 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     from quenching.specs.commands.steps import holding_waits, unread_note, waits_by_spec
     named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
     waits = holding_waits(root, named)
-    ready = sorted((i for i in d["ready"] + develop if str(i["spec"]) not in waits), key=lambda i: (
+    # Its own open block holds every member; else the one of a composite that reaches the member.
+    from quenching.specs.commands import runset
+    from quenching.specs.milestone_scope import ScopeIndex, read_infos
+    index = ScopeIndex(read_infos(backend), load_config(root))
+    above = runset.block_holders(index)
+    own = str(info["id"]) if open_block(info) is not None else None
+    asked = {}     # label -> (the composite that asks, its reason)
+    for i in d["items"]:
+        holder = own or above.get(str(i["spec"]))
+        if holder is not None:
+            asked[i["label"]] = (holder, open_block(info if own else index.infos[holder]))
+    ready = sorted((i for i in d["ready"] + develop
+                    if i["label"] not in asked and str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
     taken = {i["label"] for i in ready}
     left_out = [{"spec": i["spec"], "label": i["label"], "title": i["title"],
                  "reason": "waiting" if str(i["spec"]) in waits
+                 else "blocked" if i["label"] in asked
                  else LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"],
+                 **({"why": f"blocked: {asked[i['label']][1]} — once answered: "
+                            f"`{unblock_command(asked[i['label']][0])}`"}
+                    if i["label"] in asked else {}),
                  **({"waitsFor": waits[str(i["spec"])]} if str(i["spec"]) in waits else {})}
                 for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}
@@ -785,6 +802,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     for row in left_out:
         print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}"
               + "".join(f" for {s['name']}" for s in row.get("waitsFor", ()))
+              + (f" — {row['why'].removeprefix(row['reason'] + ': ')}" if "why" in row else "")
               + (f" — {row['exit']}" if "exit" in row else ""))
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"

@@ -73,7 +73,7 @@ if argv[:2] == ["pr", "view"]:
     head = git(bare, "rev-parse", "main").strip()
     done(json.dumps({{"state": "MERGED" if state.get("merged") else "OPEN", "headRefOid": head,
                      "baseRefName": "develop", "headRefName": "main", "isCrossRepository": False,
-                     "mergeStateStatus": "CLEAN", "number": 7}}))
+                     "mergeStateStatus": "CLEAN", "number": 7, "url": URL}}))
 done(err="unexpected: " + " ".join(argv) + "\\n", code=1)
 """
 

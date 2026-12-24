@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -153,9 +153,10 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 
 - `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
   --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
-  layer, action, value, confirm}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
+  layer, action, value, confirm, expected}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
-  (`dryRun`, `previous`, `value`, `path`) and writes nothing, with it the key is written. Registry
+  (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
+  showed) the key is written, and a layer holding another value by then is `409 cq-config-changed` (below). Registry
   refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`
   are 400, the rest 409) and their `remedy`. The summary is `ok` with the key count.
 - `deploy` (`#/deploy`): the read `modules` lists the registry's owning modules, the installed set and
@@ -170,6 +171,26 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   `critical` when the installed major differs, `ok` otherwise.
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
+
+**A write names what the screen showed** (spec 2941; first promised by 2578, lost when spec 2695 removed the old
+portal and its test). A write that states what a person read, or replaces a value they saw, sends that value back
+and is refused with `409`, nothing written, when the store says something else. The comparison is made inside the
+verb that writes, on the document it writes, never on an earlier read.
+
+- **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
+  without `## Discoveries`. One function (`approval_version`) makes it on every side, from the STORED bodies the
+  answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
+  of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
+  `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
+  `409 sp-approve-version-missing` is a call without one, `422` a wrong shape. A record, event or note alone refuses
+  nothing. The spec screen reloads and the person approves the current text; a queue shows no text, so the refused
+  row offers "Ler a spec" in place of the button.
+- **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
+  out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
+- **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
+- Approval and effort fetch the store first, so another clone's change is seen; a remote that does not answer
+  refuses the write. A write that lost to another process in between is judged again, up to three times.
+- The command line without `--expect` compares nothing: there is no screen whose read it could answer for.
 
 **Routes.**
 
@@ -248,7 +269,7 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`). Where the server runs inside an agent, `approve` answers
+holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
 `403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
 home queue offers no action and the screen says how a person approves: the portal they open themselves, or
 `cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that

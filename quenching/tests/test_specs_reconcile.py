@@ -15,7 +15,9 @@ import _paths  # noqa: F401
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic, promote, reconcile
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.output import Emitter
+from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_promote_gate import _document
 
 
@@ -46,10 +48,11 @@ class Reconcile(unittest.TestCase):
                               text=True, check=True, timeout=30).stdout.strip()
 
     def spec(self, *, merged=True, work="plan/1-x", outcome="Delivered the work.",
-             tasks="- [x] 1.1 Done\n"):
+             tasks="- [x] 1.1 Done\n", discovery="none — fixture"):
         text = _document(tasks, outcome).replace(
             "date: 2026-08-11\n",
-            f"date: 2026-08-11\nbranch:\n  base: main\n  work: {work}\n", 1)
+            f"date: 2026-08-11\nbranch:\n  base: main\n  work: {work}\n", 1).replace(
+                "## Discoveries\n\n- none — fixture", f"## Discoveries\n\n- {discovery}", 1)
         self.backend.create_spec("plans", text)
         if merged:
             self.git("update-ref", "refs/remotes/origin/main", self.work_tip)
@@ -91,6 +94,15 @@ class Reconcile(unittest.TestCase):
                 self.assertEqual(row["why"], "merged but ## Outcome is not written")
                 self.assertEqual(self.backend.docs[spec_id][0], "plans")
 
+    def test_a_merged_spec_with_an_open_block_needs_a_human(self):
+        spec_id = self.spec(discovery="blocked: a person decides")
+        for write in (False, True):
+            row, = self.run_reconcile(write=write)["specs"]
+            self.assertEqual("needs-human", row["action"], row)
+            self.assertIn("a person decides", row["why"])
+            self.assertIn("unblocked:", row["why"])
+        self.assertEqual("plans", self.backend.read_specs([spec_id])[str(spec_id)]["phase"])
+
     def test_unmerged_and_non_isolated_specs_are_not_listed(self):
         self.spec(merged=False)
         self.spec(merged=False, work="main")
@@ -129,7 +141,8 @@ class Reconcile(unittest.TestCase):
                                             cwd=self.root, capture_output=True, text=True,
                                             encoding="utf-8", errors="replace", timeout=30),
                          fetches[0])
-        self.assertEqual(evidence.call_count, 2)
+        # Each spec twice: the merged ones are told apart, then `promote`'s gate judges each.
+        self.assertEqual(evidence.call_count, 4)
         for call in evidence.call_args_list:
             self.assertEqual(call.args[2], "upstream")
             self.assertEqual(call.kwargs, {"fetch": False})
@@ -312,6 +325,140 @@ class ReconcileDeletesTerminalClaims(Reconcile):
         for write in (False, True, True):
             self.run_reconcile(write=write)
             self.assertEqual(before, snapshot())
+
+
+class DryRunAnswersAsWrite(Reconcile):
+    """The dry run's rows are `--write`'s, apart from the action's name (spec 2933)."""
+
+    OPEN = "- [ ] 1.1 Still open\n"
+
+    def both(self):
+        docs = dict(self.backend.docs)
+        dry = self.run_reconcile()
+        self.assertEqual(docs, self.backend.docs)
+        wet = self.run_reconcile(write=True)
+        names = {"would-archive": "archived", "would-release": "released"}
+
+        def rows(payload, key):
+            got = payload["specs"] if key == "specs" else payload["claims"]["released"]
+            return [{**{k: v for k, v in row.items() if k != "slot"},
+                     "action": names.get(row["action"], row["action"])} for row in got]
+
+        for key in ("specs", "claims"):
+            self.assertEqual(rows(wet, key), rows(dry, key))
+        self.assertNotIn("archived", {row["action"] for row in dry["specs"]})
+        return [row["action"] for row in dry["specs"]]
+
+    def lease(self, spec_id):
+        from quenching.specs import claims
+        store = claims.Store(self.root)
+        lease = claims.new_lease(str(spec_id), "other:session", None, 45, claims.now())
+        self.assertTrue(store.swap(str(spec_id), store.make(lease), None))
+
+    def test_every_single_spec_case(self):
+        cases = (
+            ("all met", {}, "would-archive"),
+            ("open task", {"tasks": self.OPEN}, "needs-human"),
+            ("blocked task", {"tasks": "- [!] 1.1 Stopped — blocked: upstream\n"}, "needs-human"),
+            ("no Outcome", {"outcome": ""}, "needs-human"),
+            ("open block", {"discovery": "blocked: a person decides"}, "needs-human"),
+            ("descoped and dropped", {"tasks": "- [x] 1.1 Gone — descoped: not needed\n"
+                                               "- [x] 1.2 Root (dropped → 1.3)\n"
+                                               "- [x] 1.3 Done\n"}, "would-archive"),
+            ("malformed task", {"tasks": "- [x] 1.1 Done\n* [ ] 1.2 Pending\n"}, "needs-human"),
+            ("contradicted merge record", {"merged": False, "record": "merge:\n  strategy: squash\n"
+                                           "  subject: Never landed\n"}, "needs-human"),
+        )
+        for label, spec, expected in cases:
+            with self.subTest(label):
+                self.backend.docs.clear()
+                self.git("update-ref", "refs/remotes/origin/main", "main")
+                record = spec.pop("record", None)
+                spec_id = self.spec(**spec)
+                if record:
+                    self.record(spec_id, record)
+                self.lease(spec_id)
+                self.assertEqual([expected], self.both())
+
+    def record(self, spec_id, lines):
+        phase, text = self.backend.docs[spec_id]
+        self.backend.docs[spec_id] = (phase, text.replace("date: 2026-08-11\n",
+                                                          "date: 2026-08-11\n" + lines, 1))
+
+    def test_a_merged_pr_lacking_commits_of_the_work(self):
+        head = self.work_tip
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "commit", "--allow-empty", "-m", "After the PR")
+        for tasks in ("- [x] 1.1 Done\n", self.OPEN):
+            with self.subTest(tasks):
+                self.backend.docs.clear()
+                spec_id = self.spec(merged=False, tasks=tasks)
+                self.record(spec_id, "pr:\n  number: 7\n")
+                self.pr_view.return_value = ("MERGED", "plan/1-x", head)
+                self.lease(spec_id)
+                self.assertEqual(["needs-human"], self.both())
+
+    def composite(self, *members):
+        lines = "".join(f"- [ ] 2.{n} Member — spec: {sid}\n" for n, sid in enumerate(members, 1))
+        return self.spec(tasks=lines)
+
+    def test_an_epic_with_an_open_member(self):
+        member = self.spec(tasks=self.OPEN)
+        self.composite(member)
+        self.assertEqual(["needs-human", "needs-human"], self.both())
+
+    def test_an_epic_whose_member_the_same_run_archives(self):
+        member = self.spec()
+        epic_id = self.composite(member)
+        self.lease(epic_id)
+        self.assertEqual(["would-archive", "would-archive"], self.both())
+
+    def test_an_epic_listed_before_its_member_waits_in_both(self):
+        epic_id = self.composite(2)     # the member is created after it, so it is judged later
+        self.assertEqual(epic_id + 1, self.spec())
+        self.assertEqual(["needs-human", "would-archive"], self.both())
+
+
+class DryRunWritesNothing(GitStoreFixture):
+    """On the git store: same store branch, pending refs and slots before and after."""
+
+    def test_refs_and_slots_are_untouched(self):
+        root = self.clone("work")
+        _sh(root, "symbolic-ref", "HEAD", "refs/heads/main")
+        _sh(root, "commit", "--quiet", "--allow-empty", "-m", "Base")
+        _sh(root, "push", "--quiet", "origin", "HEAD:main")
+        _sh(root, "checkout", "--quiet", "-b", "plan/1-x")
+        _sh(root, "commit", "--quiet", "--allow-empty", "-m", "Work")
+        _sh(root, "push", "--quiet", "origin", "plan/1-x:main")
+        _sh(root, "checkout", "--quiet", "main")
+        slot = os.path.join(self.tmp, "work-slot-1")
+        _sh(root, "worktree", "add", "--quiet", "--lock", "--reason", "quenching: 1 · s · h · d",
+            slot, "plan/1-x")
+        backend = GitBackend(root)
+        backend.create_spec("plans", _document("- [x] 1.1 Done\n", "Delivered.").replace(
+            "date: 2026-08-11\n", "date: 2026-08-11\nbranch:\n  base: main\n  work: plan/1-x\n"))
+        patcher = patch.object(reconcile, "open_backend", return_value=(backend, {}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def snapshot():
+            refs = [_sh(at, "for-each-ref", "--format=%(refname) %(objectname)",
+                        "refs/heads", "refs/quenching") for at in (root, self.remote)]
+            return refs, _sh(root, "worktree", "list", "--porcelain")
+
+        def run(write):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                reconcile.cmd_reconcile(
+                    argparse.Namespace(json=True, write=write, remote="origin"), root, Emitter())
+            return json.loads(buf.getvalue())["specs"]
+
+        before = snapshot()
+        dry = run(False)
+        self.assertEqual(before, snapshot())
+        self.assertEqual(["would-archive"], [row["action"] for row in dry])
+        self.assertEqual(["archived"], [row["action"] for row in run(True)])
+        self.assertNotEqual(before, snapshot())
 
 
 if __name__ == "__main__":

@@ -277,8 +277,9 @@ The **unit of work is a spec** — ONE canonical markdown document for its whole
 ONE local pending commit and sent only at sync points (archive and restore,
 `cq git push`, `cq git pr create|merge`, `cq specs push`): each sync replaces the branch with one
 parentless commit under `--force-with-lease`, so concurrent writes to different specs both land and
-the branch always holds a single commit. `cq specs status` lists the specs with unsent local
-writes. The card holds a
+the branch always holds a single commit. Creating a spec sends one thing ahead of those points:
+the next id number (`specs/.next-id`), never the spec's text. `cq specs status` lists the specs with
+unsent local writes. The card holds a
 title, a summary, `Tasks n/N`, the phase and stage, a link to the file and the `spec:*` labels, is
 rewritten only at lifecycle transitions, and never holds the plan; `card: github | azure-boards |
 none` configures it, and `cq specs new --card <n>` adopts an existing issue. **Frontmatter records human judgments** (`priority`, `refined`,
@@ -613,7 +614,7 @@ and never cuts a second one.
 **Each harness gets what an orchestrated run needs.** Claude Code (and Copilot through the same
 file) gets `quenching` in `enabledMcpjsonServers`, so the registered server starts in a trusted
 folder without a prompt. OpenCode gets `experimental.subagent_depth: 4` in `opencode.json` for the
-conductor → orchestrator → runner → child chain. The allows for the slots (`<repo>-slot-*`) and the
+conductor → orchestrator → runner → child chain. The allows for the slots (`<repo>-slot-*`, beside the checkout or in its `.worktrees/`) and the
 sibling store (`<repo>.*`) name the machine's own checkout, so the per-user bootstrap writes them
 into the user's Claude Code settings and global OpenCode config, never into a versioned file, and a
 worktree build never stops on an `ask`. A global OpenCode `experimental` block with other keys keeps the depth out, because a

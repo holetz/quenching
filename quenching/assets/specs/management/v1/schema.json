@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.26.0",
+  "x-version": "1.27.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -41,6 +41,7 @@
       "required": ["id", "title", "phase"],
       "properties": {
         "waitsFor": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when the open spec waits for a human step nobody has closed (spec 2889)"},
+        "openBlock": {"type": "object", "required": ["reason", "close"], "properties": {"reason": {"type": "string"}, "close": {"type": "string"}}, "description": "present when the open spec holds a `blocked:` line of `## Discoveries` nothing has answered; `close` is the command that closes it (spec 2913)"},
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
         "phase": {"type": "string"},
@@ -177,6 +178,7 @@
         "tasks": {"$ref": "#/$defs/taskCount"},
         "promote": {"type": ["object", "null"]},
         "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when any human step is linked to the spec, itself or through a composite: the open ones it waits for and the closed ones with their result (spec 2889)"},
+        "openBlock": {"type": "object", "required": ["reason", "close"], "properties": {"reason": {"type": "string"}, "close": {"type": "string"}}, "description": "present when the open spec holds a `blocked:` line of `## Discoveries` nothing has answered; `close` is the command that closes it (spec 2913)"},
         "stepsUnread": {"type": "object", "required": ["files", "message"], "properties": {"files": {"type": "array", "items": {"type": "string"}}, "message": {"type": "string"}}, "description": "present when a step file cannot be read, so it holds nothing (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},

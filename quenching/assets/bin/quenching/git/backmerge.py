@@ -34,7 +34,7 @@ from quenching.git.pr import normalize_azure_pull_request
 
 LISTED_COMMITS = 50
 # What a provider answers while it still computes the PR it just opened.
-TRANSIENT = ("no-checks", "gate-proof-required", "merge-state")
+TRANSIENT = ("no-checks", "gate-proof-required", "merge-state", "queued", "unknown")
 
 
 def contained(repo: str, release: str, integration: str) -> bool:
