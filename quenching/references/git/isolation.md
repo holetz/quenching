@@ -126,8 +126,10 @@ after the merge — detached at the remote base and re-locked as free under `que
   the shell guard denies it there while slots sit inside. A single `-f` skips them.
 - **Leaving the sibling place.** Under `inside`, `cq git worktree migrate` lists the free sibling
   slots it would remove and `cq git worktree migrate --write` removes them, the `min` floor aside:
-  clean, no undeclared ignored file (empty directories do not count) and no process inside; each one
-  kept is named with the reason. A held sibling stays and is removed when released. Nothing is ever
+  clean, HEAD reachable from a branch, remote-tracking branch or tag, no undeclared ignored file
+  (empty directories do not count) and no process inside; each one kept is named with the reason.
+  Where live processes cannot be checked (no readable `/proc`, as on macOS and Windows), every slot
+  is kept. A held sibling stays and is removed when released. Nothing is ever
   moved (`git worktree move` breaks a live session and a `.venv`'s absolute paths).
 - **A free slot keeps its pool lock.** `git worktree remove`, which a client's own worktree cleanup
   runs without `-f -f`, refuses a locked tree, so the warm `.venv` survives a cleanup; `acquire`

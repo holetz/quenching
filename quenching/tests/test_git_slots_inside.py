@@ -9,6 +9,7 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import access
@@ -17,6 +18,8 @@ from quenching.session import worktrees as session_worktrees
 from test_git_worktree_slots import CQ, SlotRepo, _git
 
 LIMITS = {"min": 1, "max": 3, "waitMinutes": 1, "pollSeconds": 1}
+# Without a readable /proc every slot is kept, so what expects a removal runs only with one.
+needs_proc = unittest.skipUnless(os.path.isdir("/proc/self"), "no /proc: nothing is retired")
 
 
 class InsideRepo(SlotRepo):
@@ -82,6 +85,7 @@ class Creation(InsideRepo):
 
 
 class Retirement(InsideRepo):
+    @needs_proc
     def test_releasing_a_held_sibling_removes_it(self):
         self.sibling()
         self.take("work/a")
@@ -106,6 +110,7 @@ class Retirement(InsideRepo):
         for n in range(1, count + 1):
             self.run_verb("release", path=self.beside(n), branch=f"work/{n}")
 
+    @needs_proc
     def test_migrate_is_a_dry_run_then_ignores_the_floor(self):
         self.pool(3)
         self.inside(min=3, max=4)
@@ -145,7 +150,98 @@ class Retirement(InsideRepo):
         self.assertTrue(os.path.isdir(self.beside(1)))
 
 
+class NothingThatCanBeLost(InsideRepo):
+    def free_sibling(self):
+        self.sibling()
+        self.take("work/a")
+        self.run_verb("release", path=self.beside(1), branch="work/a")
+
+    def held_sibling(self):
+        self.sibling()
+        self.take("work/a")
+
+    def orphan_commit(self):
+        _git(self.beside(1), "switch", "-q", "--detach")
+        _git(self.beside(1), "commit", "-q", "--allow-empty", "-m", "only here")
+        return _git(self.beside(1), "rev-parse", "HEAD").strip()
+
+    def live_process(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                                 cwd=self.beside(1))
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+    def migrated(self):
+        code, payload = self.run_verb("migrate", write=True)
+        self.assertEqual((0, []), (code, payload["retired"]), payload)
+        self.assertTrue(os.path.isdir(self.beside(1)))
+        return payload["kept"][0]["reason"]
+
+    def released(self):
+        code, payload = self.run_verb("release", path=self.beside(1))
+        self.assertEqual((0, True, False), (code, payload["released"], payload["retired"]), payload)
+        self.assertTrue(os.path.isdir(self.beside(1)))
+        self.assertEqual("free", slots.survey(self.main)["slots"][0]["state"])
+        return payload["retireKept"]
+
+    def test_migrate_keeps_a_slot_when_processes_cannot_be_checked(self):
+        self.free_sibling()
+        self.inside()
+        with mock.patch.object(slots, "processes_in", return_value=None):
+            self.assertIn("could not be checked", self.migrated())
+
+    def test_release_pools_a_slot_when_processes_cannot_be_checked(self):
+        self.held_sibling()
+        self.inside()
+        with mock.patch.object(slots, "processes_in", return_value=None):
+            self.assertIn("could not be checked", self.released())
+
+    def test_an_unlistable_proc_is_not_an_empty_one(self):
+        with mock.patch.object(slots.os.path, "isdir", return_value=True), \
+                mock.patch.object(slots.os, "listdir", side_effect=PermissionError):
+            self.assertIsNone(slots.processes_in(self.main))
+
+    @needs_proc
+    def test_migrate_keeps_a_slot_with_a_live_process(self):
+        self.free_sibling()
+        self.live_process()
+        self.inside()
+        self.assertIn("process is running", self.migrated())
+
+    @needs_proc
+    def test_release_pools_a_slot_with_a_live_process(self):
+        self.held_sibling()
+        self.live_process()
+        self.inside()
+        self.assertIn("process is running", self.released())
+
+    def test_migrate_keeps_a_commit_no_ref_reaches(self):
+        self.free_sibling()
+        head = self.orphan_commit()
+        self.inside()
+        self.assertIn(head[:12], self.migrated())
+        self.assertEqual(head, _git(self.beside(1), "rev-parse", "HEAD").strip())
+
+    def test_release_keeps_a_commit_no_ref_reaches(self):
+        self.held_sibling()
+        head = self.orphan_commit()
+        self.inside()
+        self.assertIn(head[:12], self.released())
+        self.assertEqual(head, _git(self.beside(1), "rev-parse", "HEAD").strip())
+        self.assertIn(head[:12], self.migrated())
+
+    @needs_proc
+    def test_a_commit_a_tag_reaches_lets_the_slot_go(self):
+        self.free_sibling()
+        head = self.orphan_commit()
+        _git(self.main, "tag", "kept", head)
+        self.inside()
+        _code, payload = self.run_verb("migrate", write=True)
+        self.assertEqual([1], [r["slot"] for r in payload["retired"]], payload)
+
+
 class Command(InsideRepo):
+    @needs_proc
     def test_migrate_runs_from_the_command_line_as_a_dry_run_by_default(self):
         self.sibling()
         self.take("work/a")

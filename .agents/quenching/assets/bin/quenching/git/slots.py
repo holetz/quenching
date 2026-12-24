@@ -401,10 +401,27 @@ def _exclude_inside(cwd: str) -> str | None:
     return None
 
 
+def _unreferenced_head(path: str) -> str | None:
+    """None when the slot's HEAD is reachable from a branch, a remote-tracking branch or a tag,
+    so removing the slot loses no commit; else why it must stay, naming the commit."""
+    head = _commit(path, "HEAD")
+    if head is None:
+        return "HEAD could not be read"
+    code, out, _err = _git_run(path, *SAFE, "for-each-ref", "--count=1", "--format=%(refname)",
+                               f"--contains={head}", "refs/heads", "refs/remotes", "refs/tags")
+    if code != 0:
+        return f"whether a ref reaches HEAD {head[:12]} could not be checked"
+    if not out.strip():
+        return (f"HEAD {head[:12]} is on no branch, remote-tracking branch or tag; name it with "
+                "`git branch` before the slot can go")
+    return None
+
+
 def _retire_slot(cwd: str, path: str, primary: str, write: bool = True) -> str | None:
     """Remove the FREE slot at `path`; the caller holds the pool mutex. None when it is gone (or,
-    with `write=False`, would go), else why it stays. Only a clean slot with no undeclared ignored
-    content and no process in it goes, through `git worktree remove` without `--force`."""
+    with `write=False`, would go), else why it stays. Only a clean slot whose HEAD a ref reaches,
+    with no undeclared ignored content and no process in it, goes, through `git worktree remove`
+    without `--force`. A check that cannot be made keeps the slot."""
     if _dirty(path) is not False:
         return "uncommitted changes, or git status failed"
     left = _ignored_left(path, primary)
@@ -412,7 +429,12 @@ def _retire_slot(cwd: str, path: str, primary: str, write: bool = True) -> str |
         return "git status failed"
     if left:
         return f"ignored content no shared.regenerablePaths entry covers: {', '.join(left)}"
-    if processes_in(path):
+    if orphan := _unreferenced_head(path):
+        return orphan
+    running = processes_in(path)
+    if running is None:
+        return "live processes could not be checked (no readable /proc)"
+    if running:
         return "a process is running inside it"
     if not write:
         return None
@@ -1019,9 +1041,13 @@ def processes_in(path: str) -> list[int] | None:
     `/proc` to read. A pid this user may not inspect, or one gone mid-read, is skipped."""
     if not os.path.isdir("/proc/self"):
         return None
+    try:
+        pids = os.listdir("/proc")
+    except OSError:
+        return None
     real = os.path.realpath(path)
     found = []
-    for pid in os.listdir("/proc"):
+    for pid in pids:
         if not pid.isdigit():
             continue
         try:
@@ -1278,16 +1304,21 @@ def release(args) -> int:
             payload["handoff"] = _move_handoffs(path, view["primary"])
             payload["workarea"] = _move_workarea(path, view["primary"],
                                                  (slot.get("holder") or {}).get("spec"))
-            code, _out, err = _git_run(path, *SAFE, "switch", "--detach", base_sha)
+            # Under `inside` a sibling slot is retired instead of going back to the pool. Its HEAD
+            # is read before the switch: a commit no ref reaches stays checked out there.
+            retiring = location(view["primary"]) == "inside" \
+                and not is_inside(view["primary"], path)
+            orphan = _unreferenced_head(path) if retiring else None
+            code, _out, err = (0, "", "") if orphan else \
+                _git_run(path, *SAFE, "switch", "--detach", base_sha)
             if code != 0:
                 payload["message"] = f"git switch --detach failed in {path}: {err.strip()}"
                 emit(args.json, payload, payload["message"])
                 return FINDINGS
             _unlock(cwd, path)
             payload["freeLock"] = _lock(cwd, path, FREE_REASON)
-            # Under `inside` a sibling slot is retired instead of going back to the pool.
-            if location(view["primary"]) == "inside" and not is_inside(view["primary"], path):
-                kept_back = _retire_slot(cwd, path, view["primary"])
+            if retiring:
+                kept_back = orphan or _retire_slot(cwd, path, view["primary"])
                 payload["retired"] = kept_back is None
                 if kept_back:
                     payload["retireKept"] = kept_back
@@ -1314,7 +1345,8 @@ def release(args) -> int:
         fate += "; the sibling slot was removed (shared.worktreeSlots.location is inside)"
     elif payload.get("retireKept"):
         fate += f"; the sibling slot stays for `worktree migrate`: {payload['retireKept']}"
-    emit(args.json, payload, f"released slot {slot['n']}: {path} detached at {start}" + fate
+    where_left = "left on its HEAD" if orphan else f"detached at {start}"
+    emit(args.json, payload, f"released slot {slot['n']}: {path} {where_left}" + fate
          + (f"; work area moved to {os.path.dirname(moved[0]['to'])}" if moved else ""))
     return 0
 
