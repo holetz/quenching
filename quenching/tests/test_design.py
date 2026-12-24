@@ -183,7 +183,10 @@ class DesignFront(unittest.TestCase):
 
     def test_import_keeps_the_components_design_md_does_not_cite(self):
         path = self.root / ".design" / "tokens.json"
-        components = lambda: read_json(path)["$extensions"]["org.quenching"]["designMd"]["components"]
+
+        def components():
+            return read_json(path)["$extensions"]["org.quenching"]["designMd"]["components"]
+
         before = components()
         design = self.root / "DESIGN.md"
         design.write_text('---\ncomponents:\n  chip:\n    height: "2px"\n---\n', encoding="utf-8")
