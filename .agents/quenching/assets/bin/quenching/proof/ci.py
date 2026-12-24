@@ -7,10 +7,10 @@ present. It never executes a workflow or a test runner.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from quenching.common.azure_yaml import find_pipelines
-from quenching.common.yaml_comment import strip_yaml_comment
 from quenching.proof.model import CIInvocation
 
 
@@ -45,8 +45,14 @@ def _text(path: Path) -> str:
 
 
 def _without_comments(text: str) -> str:
-    """The text a runner sees: every file read here is YAML, and `run: |` shares its comment rule."""
-    return "\n".join(strip_yaml_comment(line) for line in text.splitlines())
+    """Drop comments, erring on the side of seeing a gate: a line with a quote is kept whole."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        quoted = "'" in line or '"' in line
+        lines.append(line if quoted else re.split(r"\s#", line, maxsplit=1)[0])
+    return "\n".join(lines)
 
 
 def _proof_lines(text: str) -> list[str]:
