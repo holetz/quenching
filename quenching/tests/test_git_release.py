@@ -36,6 +36,23 @@ class ChangelogEntry(unittest.TestCase):
         text = "## 2.0.0\n\n### Added\n\n- x\n\n## 1.0.0\n"
         self.assertEqual(entry_body(text, "2.0.0"), "### Added\n\n- x")
 
+    def test_dated_and_bracketed_headings_are_the_entry_of_their_version(self):
+        for heading in ("## 1.0.0 - 2026-01-01", "## [1.0.0] - 2026-01-01", "## [1.0.0]",
+                        "## 1.0.0 \u2013 2026-01-01"):
+            text = f"## Unreleased\n\n- new\n\n{heading}\n\nFirst.\n"
+            self.assertEqual((unreleased_body(text), entry_body(text, "1.0.0"),
+                              has_entry(text, "1.0.0")), ("- new", "First.", True), heading)
+        self.assertEqual(unreleased_body("## [Unreleased]\n\n- new\n\n## [1.0.0]\n"), "- new")
+
+    def test_any_level_two_line_ends_an_entry(self):
+        text = "## 2.0.0\n\n- x\n\n## Older releases\n\nSee git.\n"
+        self.assertEqual(entry_body(text, "2.0.0"), "- x")
+
+    def test_insert_goes_before_the_first_version_whatever_its_heading(self):
+        for heading in ("## 1.0.0 - 2026-01-01", "## [1.0.0](https://x) (2026-01-01)"):
+            out = insert_entry(f"## About this file\n\nx\n\n{heading}\n\nFirst.\n", "1.1.0", "- y")
+            self.assertEqual(out, f"## About this file\n\nx\n\n## 1.1.0\n\n- y\n\n{heading}\n\nFirst.\n")
+
     def test_insert_promotes_unreleased_in_place(self):
         out = insert_entry(LOG, "1.1.0", "- a fix (2601)\n- #12 merged")
         self.assertNotIn("## Unreleased", out)
