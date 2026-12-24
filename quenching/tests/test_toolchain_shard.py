@@ -39,10 +39,21 @@ class TheSplitOfTheSuite(unittest.TestCase):
         self.assertEqual(shard.split(self.files, 2, REPO_ROOT),
                          shard.split(list(reversed(self.files)), 2, REPO_ROOT))
 
-    def test_the_test_counts_are_balanced(self):
-        loads = [sum(shard.weight(REPO_ROOT / name) for name in share)
+    def test_the_weights_are_balanced_with_the_other_steps_on_part_one(self):
+        table = shard.stored()
+        loads = [sum(shard.weight(name, REPO_ROOT, table) for name in share)
                  for share in shard.split(self.files, 2, REPO_ROOT)]
+        loads[0] += table["part_one"]
         self.assertLess(abs(loads[0] - loads[1]), 0.02 * sum(loads))
+
+    def test_a_stored_duration_replaces_the_count_of_a_slow_file(self):
+        table = {"files": {"a.py": 90.0}, "per_test": 2.0, "part_one": 0}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "b.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+            self.assertEqual(90.0, shard.weight("a.py", root, table))
+            self.assertEqual(2.0, shard.weight("b.py", root, table))
+            self.assertEqual(0, shard.weight("gone.py", root, table))
 
     def test_a_directory_target_stands_for_every_test_file_under_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,7 +87,7 @@ class TheCheckOfTheParts(unittest.TestCase):
     def test_an_empty_selection_passes_and_so_does_a_part_with_no_file(self):
         self.assertEqual(0, self.check(self.manifests()))
         docs = self.manifests("quenching/tests/test_toolchain_shard.py")
-        self.assertEqual([], docs[1]["files"])
+        self.assertEqual([0, 1], sorted(len(doc["files"]) for doc in docs))
         self.assertEqual(0, self.check(docs))
 
     def test_a_whole_run_gives_part_one_everything(self):

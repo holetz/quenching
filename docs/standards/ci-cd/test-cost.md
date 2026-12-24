@@ -103,8 +103,14 @@ check a ruleset requires and the merge reads. `QUENCHING_GATE_PART=i/n` picks a 
 gate is whole, on every machine.
 
 - **The unit is the test file**, so fixtures shared by a class or a module stay in one job. Files are
-  placed by their number of `def test_` functions, heaviest first on the lightest part
-  (`scripts/toolchain/shard.py`): deterministic for a commit, with no stored durations.
+  placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
+  commit.
+- **The weight of a slow file is its stored duration** (`scripts/toolchain/shard_weights.json`: the
+  files of 10 s or more, summed from one run's junit report); any other file counts its `def test_`
+  functions at the average stored there, and part 1 starts with the cost of the steps that are not
+  pytest. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
+  a stale or missing one never drops or repeats a test; refresh them when the parts drift more than
+  2 minutes apart.
 - **Part 1 also runs the steps that are not pytest**; the others stop after pytest. A part with no
   file of the selection says so and passes; a part with files keeps every pytest exit, 5 included.
 - **A measured run is not split**: the coverage floor cannot be proved on a piece, so part 1 runs

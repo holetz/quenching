@@ -1,8 +1,10 @@
 """Split the gate's test selection into disjoint parts, and check that the parts add up to it.
 
-The unit is the test file, so a class or module with shared fixtures stays whole. The weight of a
-file is its number of `def test_` functions, placed heaviest first on the lightest part: cheap,
-deterministic for a tree, and needing no stored durations.
+The unit is the test file, so a class or module with shared fixtures stays whole. Files are placed
+heaviest first on the lightest part, which is deterministic for a tree. The weight of a slow file is
+its stored duration (`shard_weights.json`); any other counts its `def test_` functions at the
+average cost stored there, and part 1 starts with the cost of the steps that are not pytest. Stored
+figures move the balance only: a stale or missing one never drops or repeats a test.
 
     python -m scripts.toolchain.shard split --part 1/2 --manifest FILE [--whole] [TARGET...]
     python -m scripts.toolchain.shard check MANIFEST...
@@ -23,6 +25,7 @@ import subprocess
 import sys
 
 PART = re.compile(r"([1-9]\d*)/([1-9]\d*)")
+WEIGHTS = pathlib.Path(__file__).with_name("shard_weights.json")
 TEST_DEF = re.compile(r"(?m)^\s*(?:async\s+)?def test")
 
 
@@ -46,17 +49,25 @@ def expand(targets: list[str], root: pathlib.Path) -> list[str]:
     return sorted(files)
 
 
-def weight(path: pathlib.Path) -> int:
+def stored() -> dict:
+    return json.loads(WEIGHTS.read_text(encoding="utf-8"))
+
+
+def weight(name: str, root: pathlib.Path, table: dict) -> float:
+    if name in table["files"]:
+        return table["files"][name]
     try:
-        return len(TEST_DEF.findall(path.read_text(encoding="utf-8")))
+        count = len(TEST_DEF.findall((root / name).read_text(encoding="utf-8")))
     except OSError:
         return 0
+    return count * table["per_test"]
 
 
 def split(files: list[str], parts: int, root: pathlib.Path) -> list[list[str]]:
     shares: list[list[str]] = [[] for _ in range(parts)]
-    loads = [0] * parts
-    weights = {name: weight(root / name) for name in files}
+    table = stored()
+    loads = [table["part_one"]] + [0] * (parts - 1)
+    weights = {name: weight(name, root, table) for name in files}
     for name in sorted(files, key=lambda item: (-weights[item], item)):
         lightest = min(range(parts), key=lambda index: (loads[index], len(shares[index]), index))
         shares[lightest].append(name)

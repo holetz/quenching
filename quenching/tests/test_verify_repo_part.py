@@ -56,9 +56,10 @@ class TheGatePart(unittest.TestCase):
         self.assertEqual(sorted(ALL.split()), sorted(first + second))
 
     def test_a_part_with_no_file_skips_the_suite(self):
-        targets, skip = self.split("2/2", targets="quenching/tests/test_toolchain_shard.py")
-        self.assertEqual([], targets)
-        self.assertIn("holds no test file", skip)
+        one = "quenching/tests/test_toolchain_shard.py"
+        results = [self.split(part, targets=one) for part in ("1/2", "2/2")]
+        self.assertEqual([[], [one]], sorted(targets for targets, _ in results))
+        self.assertIn("holds no test file", next(skip for targets, skip in results if not targets))
 
     def test_a_skipped_selection_stays_skipped(self):
         self.assertEqual(([], "no test"), self.split("1/2", targets="", skip="no test"))
