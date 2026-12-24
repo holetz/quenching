@@ -1188,11 +1188,12 @@ class GitBackend(SpecBackend):
                 views.append(self._snapshot(pending))
             ids = {i for view in views for i in self._index(view)}
             highest = max(ids, default=0)
-            counter = highest + 1
+            counter = 0
             for view in views:
                 held = view.get(COUNTER_PATH, ("", ""))[1].strip()
                 if held.isdigit():
-                    counter = max(counter, int(held)) if len(views) > 1 else int(held)
+                    counter = max(counter, int(held))
+            counter = counter or highest + 1
             if spec_id is None:
                 new_id = max(counter, highest + 1)
             else:
@@ -2188,7 +2189,10 @@ class GitBackend(SpecBackend):
                 self._absent_at = None
                 self._close(pending, commit, tip)
                 if alone:
-                    self._hold_published(tip, commit)
+                    try:
+                        self._hold_published(tip, commit)
+                    except BackendRefusal as exc:       # the push landed: never create it again
+                        print(f"warning: {exc.err.get('message')}", file=sys.stderr)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
                 self._report_element_conflicts(replay.get("elements") or [])
