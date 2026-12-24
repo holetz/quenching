@@ -1,5 +1,6 @@
-"""What the skills, references and agents tell a caller to send, the MCP tools accept: a `task`
-action the CLI has and the tool lacks, or a cited value outside a tool's `enum`, goes red here."""
+"""A `task` action the CLI has and the tool's `enum` lacks, or a double-quoted value outside a
+tool's `enum` in a call a skill, reference or agent cites, goes red here. Prose and argument
+names are not read."""
 import pathlib
 import re
 import unittest
@@ -26,9 +27,13 @@ def schema(name):
     return {"properties": {}}
 
 
-def refused_values(text):
-    """`(call, argument, value)` for each quoted value a cited call gives outside its `enum`.
-    `a|b` cites either."""
+def task_actions():
+    return set(schema("specs_task")["properties"]["action"]["enum"])
+
+
+def cited_values(text):
+    """`(call, argument, value, enum)` for each double-quoted value a cited call gives an
+    argument that has an `enum`."""
     for match in mcp_citations._tool_call_re().finditer(text):
         rest = text[match.end():match.end() + 600].split(")")[0]
         verb = mcp_citations.VERB_ARG.match(rest)
@@ -38,8 +43,26 @@ def refused_values(text):
         props = schema(name).get("properties", {})
         for key, value in re.findall(r'\b([a-z_]+)="([^"<\n]*)"', rest):
             allowed = props.get(key, {}).get("enum")
-            if allowed and not set(value.split("|")) <= set(allowed):
-                yield name, key, value
+            if allowed:
+                yield name, key, value, allowed
+
+
+def refused_values(text):
+    """The cited values outside their `enum`; `a|b` cites either."""
+    return [(name, key, value) for name, key, value, allowed in cited_values(text)
+            if not set(value.split("|")) <= set(allowed)]
+
+
+def task_action_mentions(text):
+    """Each `action="x"` whose nearest call before it is the `task` verb, inside it or in the
+    prose that follows."""
+    calls = [(m.start(), grouped.logical(m.group(1), verb.group(1)))
+             for m in mcp_citations._tool_call_re().finditer(text)
+             if (verb := mcp_citations.VERB_ARG.match(text, m.end()))]
+    for mention in re.finditer(r'\baction="([^"<\n]*)"', text):
+        before = [name for start, name in calls if start < mention.start()]
+        if before and before[-1] == "specs_task":
+            yield mention.group(1)
 
 
 def cli_task_actions():
@@ -50,18 +73,24 @@ def cli_task_actions():
 
 class CitedArguments(unittest.TestCase):
     def test_every_cli_task_action_is_offered_by_the_tool(self):
-        self.assertEqual(cli_task_actions(), set(specs_mcp.TASK_ACTIONS))
+        self.assertEqual(cli_task_actions(), task_actions())
 
     def test_every_cited_value_is_one_the_tool_offers(self):
-        found = [(str(p.relative_to(PLUGIN)), *hit) for p in BODIES
-                 for hit in refused_values(p.read_text(encoding="utf-8"))]
-        self.assertEqual(found, [])
+        texts = {str(p.relative_to(PLUGIN)): p.read_text(encoding="utf-8") for p in BODIES}
+        # A scan that stops matching must not pass by finding nothing.
+        self.assertGreater(sum(len(list(cited_values(t))) for t in texts.values()), 50)
+        self.assertEqual([(path, *hit) for path, t in texts.items() for hit in refused_values(t)],
+                         [])
 
     def test_an_action_cited_outside_its_call_is_offered_too(self):
         cited = {value for p in BODIES
-                 for value in re.findall(r'\baction="([^"<\n]*)"', p.read_text(encoding="utf-8"))}
+                 for value in task_action_mentions(p.read_text(encoding="utf-8"))}
         self.assertIn("add-files", cited)
-        self.assertEqual(cited - set(specs_mcp.TASK_ACTIONS), set())
+        self.assertEqual(cited - task_actions(), set())
+
+    def test_an_action_of_another_verb_is_not_the_tasks(self):
+        text = 'specs_write(verb="task") then `action="a"`; config_read(verb="roles", action="list")'
+        self.assertEqual(list(task_action_mentions(text)), ["a"])
 
     def test_a_value_outside_the_enum_is_found(self):
         self.assertEqual(list(refused_values('specs_write(verb="task", spec=1, action="amend")')),
