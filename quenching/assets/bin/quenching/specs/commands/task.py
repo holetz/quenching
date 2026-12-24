@@ -19,7 +19,7 @@ from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.edit import nested_heading
-from quenching.specs.parse.epics import parse_items
+from quenching.specs.parse.epics import open_block, parse_items
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_break
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
@@ -384,6 +384,8 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     subject, commit = _upsert_anchors(lines, t, args)
     if args.uncheck:
         lines = _record_discovery(info, lines, f"task {ident} unchecked: {args.reason.strip()}")
+    if args.check and open_block(info) is not None:     # the build moved on after it
+        lines = _record_discovery(info, lines, f"unblocked: task {ident} checked after it")
     if args.descope:
         lines = _record_descope(info, lines, ident, args.reason.strip())
     # THE FAILURE-REPORTING CONTRACT: this call is the one that can fail out from under a
