@@ -588,7 +588,7 @@ def _load_local_layer(repo_root: str) -> dict:
 
 def layer_warnings(repo_root: str) -> list[str]:
     """One warning for each of the user and local layer files that cannot be read or declares a
-    key twice."""
+    key twice, and one for a declared private denylist that store writes would refuse."""
     out = []
     for layer in (_load_user_layer(), _load_local_layer(repo_root)):
         if layer["unparseable"]:
@@ -596,6 +596,12 @@ def layer_warnings(repo_root: str) -> list[str]:
                        f"{layer['unparseable']}")
         elif layer.get("duplicateKeys"):
             out.append(duplicate_keys_message(layer["path"], layer["duplicateKeys"]))
+    if denylist_declaration(repo_root):
+        from quenching.common.leak import DenylistRefused, denylist_patterns   # it imports this module
+        try:
+            denylist_patterns(repo_root)
+        except DenylistRefused as refused:
+            out.append(str(refused))
     return out
 
 

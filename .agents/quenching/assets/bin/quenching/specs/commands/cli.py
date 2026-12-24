@@ -21,6 +21,7 @@ import os
 import re
 import sys
 
+from quenching.common.leak import DenylistRefused
 from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at)
 from quenching.common.version import VERSION
@@ -1238,6 +1239,8 @@ def main(argv: list[str]) -> int:
             # fail in the middle of a primitive that has no error channel, and the contract is
             # a legible refusal and never a traceback — so the failure is raised where it
             # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except DenylistRefused as e:
             return out.emit_err(args.json, e.err)
         except UnclosedFence as e:
             return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,
