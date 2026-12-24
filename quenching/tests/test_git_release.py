@@ -244,6 +244,31 @@ class ReleaseVerbs(unittest.TestCase):
         self.assertIn("### Pull requests", message)
         self.assertEqual(_run(self.repo, "rev-list", "-n1", "1.1.0"), _run(self.repo, "rev-parse", "HEAD"))
 
+    def test_tag_refuses_a_new_fragment_the_entry_does_not_carry(self):
+        self.cq("draft", "1.1.0", "--write")
+        _run(self.repo, "commit", "-qam", "entry")
+        self._commit_files(**{"31.md": "- late   fix\n"})
+        head = _run(self.repo, "rev-parse", "HEAD")
+        code, got = self.cq("tag", "1.1.0")
+        self.assertEqual((2, "git-release-fragment-missing", ["changelog.d/31.md"]),
+                         (code, got.get("code"), got.get("paths")), got)
+        self.assertEqual((head, "1.0.0\n"), (_run(self.repo, "rev-parse", "HEAD"), _run(self.repo, "tag", "-l")))
+        text = self.changelog()
+        for added, code in (("see 1.31.0 and #310", 2), ("- late fix", 0), ("reworded (31)", 0)):
+            Path(self.repo, "CHANGELOG.md").write_text(
+                text.replace("## 1.1.0\n\n", f"## 1.1.0\n\n{added}\n"), encoding="utf-8")
+            got = self.cq("tag", "1.1.0")
+            self.assertEqual(got[0], code, (added, got))
+            if not code:
+                _run(self.repo, "tag", "-d", "1.1.0")
+                _run(self.repo, "reset", "-q", "--hard", head.strip())
+
+    def test_tag_takes_an_entry_without_a_fragment_under_the_flag(self):
+        self.cq("draft", "1.1.0", "--write")
+        _run(self.repo, "commit", "-qam", "entry")
+        self._commit_files(**{"31.md": "- late fix\n"})
+        self.assertEqual(self.cq("tag", "1.1.0", "--allow-missing-fragments")[0], 0)
+
     def test_tag_refusals_write_nothing(self):
         self.assertEqual(self.cq("tag", "1.x")[1]["code"], "git-release-bad-version")
         self.assertEqual(self.cq("tag", "1.1.0")[1]["code"], "git-release-no-entry")
