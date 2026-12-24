@@ -30,7 +30,7 @@ git worktree list
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
 
 **The checkout is this spec's** when `branch` is the record's `work`, or, with no `branch` record,
-is neither the base nor `releaseBranch` and `branchSpecs` names this spec, or is empty with
+is a branch other than the base and `releaseBranch` (never detached) and `branchSpecs` names this spec, or is empty with
 `checkout: linked` (a worktree the harness cut). Anywhere else — another spec's branch, detached —
 it is not: its dirty paths are not this run's and stay there, and nothing commits or switches in it.
 

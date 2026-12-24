@@ -34,7 +34,7 @@ once, and work only there afterwards.
 - **Without `autonomous`, execute and conclude are two spawns.** Without the word `conclude`, run execute only: when execute leaves every task checked and every task's `verify:` green, return `STATE: continue` with `NOTE: execute-done: <n>/<n> tasks; conclude pending`. Given the word `conclude`, skip develop and execute (already done) and run `/quenching-specs conclude`, resuming from the stage `specs_read(verb="status", spec=<id>)` reports; this holds under either policy.
 - **Take the worktree yourself when your prompt names none, unless you are already isolated.**
   A checkout is yours only on this spec's branch (`git_read(verb="state")`: `branch` is the
-  record's `branch.work`, or `branchSpecs` names the spec), or in a harness worktree whose
+  record's `branch.work`, or `branchSpecs` names the spec), or in a harness worktree on a branch whose
   `branchSpecs` is empty. Another spec's branch is never yours — primary, slot or linked: cut as
   below, leaving that checkout and its dirty files as they stand.
   `git rev-parse --git-dir` differing from `git rev-parse --git-common-dir` means a linked worktree.
