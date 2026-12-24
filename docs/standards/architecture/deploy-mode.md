@@ -641,7 +641,11 @@ folder to `.claude/skills/<name>/` byte for byte, inserting one marker line righ
 `SKILL.md` frontmatter — `<!-- generated from .agents/skills/<name>/SKILL.md by cq components bridge;
 edit the source -->`. The manifest `.claude/skills/.generated-files.json` records one sha256 per
 copied file and `verifiedClaudeCode`; freshness is a byte comparison, with no aggregate digest.
-`--check` exits 1 on drift (an edited copy, a new source, an orphan). A `.claude/skills/<name>/` the
+`--check` exits 1 on drift (an edited copy, a new source, an orphan — a file the manifest records and
+the source no longer has). Only what the manifest records is ever deleted: a file in a bridged folder
+that the manifest does not record and the source does not have stays on disk, reported as
+`unrecorded` by `--check` and `--write`, with exit 0 — no `--write` would change it. A removed skill
+loses its recorded files; the person's file and its folder stay. A `.claude/skills/<name>/` the
 manifest does not list is the human's: the bridge refuses (exit 2, `ct-bridge-unowned`) rather than
 overwrite it. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
 
