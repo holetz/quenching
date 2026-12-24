@@ -67,9 +67,11 @@ class Selection(unittest.TestCase):
                 self.assertTrue(got.complete)
                 self.assertIn("fail-open", got.reasons[0])
 
-    def test_a_changed_test_selects_itself_and_the_guard_of_the_test_files(self):
+    def test_a_changed_test_selects_itself_and_the_scans_of_the_test_folder(self):
         got = self.selected(f"{TESTS}/test_deploy.py")
-        self.assertEqual((f"{TESTS}/test_deploy.py", f"{TESTS}/test_run_as_script.py"), got.tests)
+        names = ("test_deploy", "test_no_global_sleep_patch", "test_run_as_script", "test_suite",
+                 "test_toolchain_check_tmp")
+        self.assertEqual(tuple(f"{TESTS}/{name}.py" for name in names), got.tests)
         self.assertFalse(got.complete)
 
     def test_a_change_under_bin_or_hooks_selects_the_scan_of_suggested_commands(self):
@@ -173,7 +175,10 @@ class Selection(unittest.TestCase):
         root = self._fixture({f"{TESTS}/test_base_case.py": "",
                               f"{TESTS}/test_importer.py": "import test_base_case\n",
                               f"{TESTS}/test_loner.py": "import unittest\n",
-                              f"{TESTS}/test_run_as_script.py": ""})
+                              f"{TESTS}/test_run_as_script.py": "",
+                              f"{TESTS}/test_no_global_sleep_patch.py": "",
+                              f"{TESTS}/test_suite.py": "",
+                              f"{TESTS}/test_toolchain_check_tmp.py": ""})
         got = affected.select(root, files=[f"{TESTS}/test_base_case.py"])
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_importer.py", got.tests)
