@@ -450,7 +450,7 @@ record where the original 100000 came from.
 Claude Code orchestrators, 4 above 150000, **one budget stop**, one spec hit (never started). The
 relaunched orchestrator spent 109736 input tokens before its first launch (window 37485) and closed
 that spec and another one blocked on red CI; no lost decision was observed. The stop was late: the
-session passed 150000 at request 80 (152850), went on launching, reported 188894 and ended at
+session passed 150000 at request 81 (152850), went on launching, reported 188894 and ended at
 208703. The other three crossed in their closing requests, with nothing left to launch. A reading
 limited to this repository's 25 sessions peaks at 150080 and misses that stop. Five autopilot
 sessions ran rounds with no orchestrator, so no between-wave stop applied: peaks 153034, 285786
