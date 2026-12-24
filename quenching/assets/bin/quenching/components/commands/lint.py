@@ -22,10 +22,10 @@ from quenching.components import mcp_citations
 from quenching.components.surface import (AGENTS_DIR, COMMANDS_DIR, REFERENCES_DIR, SKILL_FILE, SKILLS_DIR,
                                           SURFACE_MISSING,
                                           _quoted_phrases, agent_definitions,
-                                          body_after_frontmatter, discover_commands,
+                                          body_after_frontmatter, claude_side, discover_commands,
                                           discover_entry_points, discover_references,
-                                          discover_skills, entry_points_dir, plugin_prefix,
-                                          plural, rel, surface_references)
+                                          discover_skills, entry_points_dir, not_utf8, plugin_prefix,
+                                          plural, rel, surface_references, unreadable_finding)
 
 # conformance thresholds — the normative statement of the front's mechanical rules.
 # `doctrine.md` and `taxonomy.md` cite the sk-* codes rather than restating these numbers,
@@ -458,8 +458,13 @@ def lint_agents(root: str, base: str, source: bool = False,
     out: list[dict] = []
     for filename, fm in agent_definitions(root):
         path = os.path.join(root, "agents", filename)
-        body = body_after_frontmatter(read_text(path) or "")
         where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
+        # the definition `agent_definitions` read, beside a generic `.agents/` surface
+        definition = os.path.join(claude_side(root), "agents", filename)
+        if not_utf8(definition):
+            out.append(unreadable_finding(rel(definition, base), where["command"]))
+            continue
+        body = body_after_frontmatter(read_text(path) or "")
         out.extend(_cq_call_findings(body, where))
         out.extend(mcp_citations.findings(body, where, source=source, mount=mount))
         disallowed = fm.get("disallowedTools", "")
@@ -677,6 +682,8 @@ def lint_command(cmd: dict, base: str, named_by: set[str] | None = None,
     fm, body = cmd["frontmatter"], cmd["body"]
     where = {"command": cmd["command"], "path": rel(cmd["path"], base)}
     if not fm:
+        if not_utf8(cmd["path"]):
+            return [unreadable_finding(where["path"], where["command"])]
         return [finding("sk-no-frontmatter", "error",
                         "the command file has no YAML frontmatter — Claude Code cannot load it",
                         **where)]
@@ -1372,6 +1379,16 @@ def cmd_lint(args, root: str) -> int:
             findings.extend(lint_citations(prefix, ref["body"], spellings, where))
         findings.extend(lint_dangling(ref["body"], invocations, where, prefix, fronts, routers,
                                       vendor, project, siblings))
+
+    # The commands and agents report themselves above; this covers the other files read here.
+    others = {ref["path"]: rel(ref["path"], base) for ref in references}
+    for cmd in commands:
+        for path in surface_flows.get(cmd["command"].lstrip("/"), {}).values():
+            others.setdefault(path, rel(path, base))
+    if not prefix and vendor:
+        for doc_path in project_prose_files(project):
+            others.setdefault(doc_path, rel(doc_path, project))
+    findings.extend(unreadable_finding(shown) for path, shown in others.items() if not_utf8(path))
 
     if not prefix and vendor:
         for doc_path in project_prose_files(project):
