@@ -39,6 +39,7 @@ import re
 # value for a `#` to trail.
 BLOCK_SCALAR_RE = re.compile(r"^([|>])(?:[+-]?)(?:\d*)\s*$")
 FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(.*)$")
+NEXT_KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*:(?:\s|$)")
 KNOWN_FRONTMATTER_KEYS = {
     "name", "description", "argument-hint", "allowed-tools", "disallowed-tools",
     "user-invocable", "disable-model-invocation", "effort", "context", "agent",
@@ -240,14 +241,84 @@ def _skip_to_indented(body: list[str], start: int, indent: int | None = None) ->
     return j if j < len(body) and body[j][:1] in (" ", "\t") else start
 
 
-def _read_block_list(body: list[str], start: int) -> tuple[list[str], int]:
-    """The `- item` run beginning at `start`, and the index after it."""
-    items: list[str] = []
-    j = _skip_to_indented(body, start)
-    while j < len(body) and body[j][:1] in (" ", "\t") and body[j].lstrip().startswith("- "):
-        items.append(_unquote(body[j].lstrip()[2:]))
-        j = _skip_to_indented(body, j + 1)
-    return items, j
+def is_list_item(line: str) -> bool:
+    """Whether the line opens a `- item`. In a mapping an unindented one has no other meaning."""
+    cur = line.strip()
+    return cur == "-" or cur.startswith(("- ", "-\t"))
+
+
+def _read_block_list(body: list[str], start: int,
+                     notes: list[tuple[str, str]]) -> tuple[list[str] | None, int]:
+    """The `- item` run beginning at `start`, indented or not, and the index after it; `None` when
+    no item is there. An item goes on over the lines deeper than its dash, takes the comment and
+    quote rule of a scalar, and is skipped when empty."""
+    raw: list[str] = []
+    indent = 0
+    j = end = start
+    while j < len(body):
+        line, cur = body[j], body[j].strip()
+        if is_list_item(line):
+            indent = len(line) - len(line.lstrip())
+            raw.append("")
+            cur = cur[1:].strip()
+        elif raw and cur and not cur.startswith("#") and len(line) - len(line.lstrip()) > indent:
+            cur = f"{raw[-1]} {cur}"
+        elif not cur or cur.startswith("#"):
+            j += 1
+            continue
+        else:
+            break
+        raw[-1], comment = _split_comment(cur.strip())
+        if comment:
+            notes.append(("comment-stripped", comment))
+        j += 1
+        end = j
+    if not raw:
+        return None, start
+    notes += [("unterminated-quote", item) for item in raw if _quote_end(item) is None]
+    return [_unquote(item) for item in raw if item], end
+
+
+def _read_flow_list(body: list[str], start: int, first: str,
+                    notes: list[tuple[str, str]]) -> tuple[str, int] | None:
+    """The text of the list `first` opens, up to the `]` that balances it, and the index after it.
+    `""` when something other than a comment follows that `]`; `None` when no line closes it. A line
+    that opens the next top-level key ends the search, so an open list never takes one."""
+    out: list[str] = []
+    comments: list[str] = []
+    depth, quote, fresh = 0, "", True
+    for j in range(start, len(body)):
+        if j > start and NEXT_KEY_RE.match(body[j]):
+            return None
+        cur = first if j == start else body[j].strip()
+        i = 0
+        while i < len(cur):
+            ch = cur[i]
+            if quote:
+                if (ch == "\\" and quote == '"') or (ch == quote == "'" == cur[i + 1:i + 2]):
+                    i += 1
+                elif ch == quote:
+                    quote = ""
+            elif ch == "#" and (i == 0 or cur[i - 1] in " \t"):
+                if j > start:
+                    comments.append(cur[i:])
+                cur = cur[:i].rstrip()
+            elif ch == "]" and depth == 1:
+                rest, comment = _split_comment(cur[i + 1:])
+                if rest.strip():
+                    return "", start + 1
+                if comment and j > start:
+                    comments.append(comment)
+                notes += [("comment-stripped", c) for c in comments]
+                return " ".join([*out, cur[:i + 1]]), j + 1
+            elif ch in "\"'" and fresh:
+                quote, fresh = ch, False
+            elif ch not in " \t":
+                depth += (ch == "[") - (ch == "]")
+                fresh = ch in "[,"
+            i += 1
+        out.append(cur)
+    return None
 
 
 def _read_block_record(body: list[str], start: int) -> tuple[dict, int]:
@@ -283,6 +354,66 @@ def _read_block_record(body: list[str], start: int) -> tuple[dict, int]:
     return rec, j
 
 
+def _opens_key(line: str) -> bool:
+    """An unindented line with a colon that is no comment: where a top-level key begins."""
+    return ":" in line and line[0] not in " \t#"
+
+
+def _read_value(body: list[str], j: int, notes: list[tuple[str, str]]) -> tuple[object, int]:
+    """The value of the key opening at line `j`, and the index after the last line it was read
+    from. `notes` receives `(anomaly kind, text)` for what was lost beneath the key's own line."""
+    val = body[j].partition(":")[2].strip()
+    j += 1
+    block = val[:1] in ("|", ">") and BLOCK_SCALAR_RE.match(val)
+    if block:
+        return _read_block_scalar(body, j, block.group(1))
+    first, val = val, _split_comment(val)[0]
+    if val.startswith("[") and not (val.endswith("]") and val.count("[") == val.count("]")):
+        found = _read_flow_list(body, j - 1, first, notes)
+        if found is None and not val.endswith("]"):
+            notes.append(("unterminated-list", val))
+        elif found and found[1] > j:
+            val, j = found
+    while (val.endswith(",") and j < len(body) and body[j][:1] in (" ", "\t")
+           and body[j].strip()):
+        # A comma-separated scalar continued on the indented line below it.
+        val = f"{val} {_split_comment(body[j].strip())[0]}"
+        j += 1
+    if val == "":
+        # A block list first: `- name: x` is a list item, not a record key, and testing the
+        # record form first would read one as the other.
+        items, end = _read_block_list(body, j, notes)
+        if items is not None:
+            return items, end
+        rec, end = _read_block_record(body, j)
+        return (rec, end) if rec else ("", j)
+    if val.startswith("[") and val.endswith("]"):
+        return [_unquote(x) for x in _list_elements(val[1:-1]) if x.strip()], j
+    if val.startswith("{") and val.endswith("}"):
+        # Flow splits on commas, so a record value that contains one — or is long enough to
+        # wrap — can only be written as the indented form above.
+        rec = {}
+        for part in val[1:-1].split(","):
+            if ":" in part:
+                k2, _, v2 = part.partition(":")
+                rec[k2.strip()] = _unquote(v2)
+        return rec, j
+    return ("" if val == "[" else _unquote(val)), j
+
+
+def value_end(body: list[str], j: int) -> int:
+    """The index after everything that belongs to the key opening at line `j`: the lines its value
+    is read from, and the indented ones under it that no form reads. What a writer replaces, so
+    that rewriting a key leaves no orphan line."""
+    end = _read_value(body, j, [])[1]
+    for i in range(end, len(body)):
+        if body[i][:1] in (" ", "\t") and body[i].strip():
+            end = i + 1
+        elif body[i].strip() and not body[i].startswith("#"):
+            break
+    return end
+
+
 def parse_frontmatter(text: str) -> dict:
     """Top-level `key: value` pairs of a leading `---` block; empty dict when there is no block.
 
@@ -296,56 +427,11 @@ def parse_frontmatter(text: str) -> dict:
     fm: dict = {}
     j = 0
     while j < len(body):
-        raw = body[j]
-        if not raw.strip() or raw.lstrip().startswith("#") or raw[:1] in (" ", "\t"):
-            j += 1
-            continue
-        if ":" not in raw:
-            j += 1
-            continue
-        key, _, val = raw.partition(":")
-        key = key.strip()
-        val = val.strip()
-        block = BLOCK_SCALAR_RE.match(val)
-        if block:
-            fm[key], j = _read_block_scalar(body, j + 1, block.group(1))
-            continue
-        val = _split_comment(val)[0]
-        while (val.endswith(",") and j + 1 < len(body) and body[j + 1][:1] in (" ", "\t")
-               and body[j + 1].strip()):
-            # A comma-separated scalar continued on the indented line below it.
-            j += 1
-            val = f"{val} {_split_comment(body[j].strip())[0]}"
-        if val == "":
-            # A block list first: `- name: x` is a list item, not a record key, and testing the
-            # record form first would read one as the other.
-            items, k = _read_block_list(body, j + 1)
-            if items:
-                fm[key] = items
-                j = k
-                continue
-            rec, k = _read_block_record(body, j + 1)
-            if rec:
-                fm[key] = rec
-                j = k
-                continue
-            fm[key] = ""
-            j += 1
-            continue
-        if val.startswith("[") and val.endswith("]"):
-            fm[key] = [_unquote(x) for x in _list_elements(val[1:-1]) if x.strip()]
-        elif val.startswith("{") and val.endswith("}"):
-            # Flow splits on commas, so a record value that contains one — or is long enough to
-            # wrap — can only be written as the indented form above.
-            rec = {}
-            for part in val[1:-1].split(","):
-                if ":" in part:
-                    k2, _, v2 = part.partition(":")
-                    rec[k2.strip()] = _unquote(v2)
-            fm[key] = rec
+        if _opens_key(body[j]):
+            key = body[j].partition(":")[0].strip()
+            fm[key], j = _read_value(body, j, [])
         else:
-            fm[key] = _unquote(val)
-        j += 1
+            j += 1
     return fm
 
 
@@ -388,12 +474,10 @@ def frontmatter_anomalies(text: str) -> list[dict]:
     seen: set[str] = set()
     j = 0
     while j < len(body):
-        raw = body[j]
-        if (not raw.strip() or raw.lstrip().startswith("#")
-                or raw[:1] in (" ", "\t") or ":" not in raw):
+        if not _opens_key(body[j]):
             j += 1
             continue
-        key, _, val = raw.partition(":")
+        key, _, val = body[j].partition(":")
         key, val = key.strip(), val.strip()
         run, k = _indented_run(body, j + 1)
 
@@ -418,24 +502,31 @@ def frontmatter_anomalies(text: str) -> list[dict]:
             j = k
             continue
 
-        if not block:     # a block-scalar header takes no comment
-            value, comment = _split_comment(val)
-            if comment:
-                out.append(_anomaly(key, "comment-stripped",
-                                    f"`{comment}` was read as a comment and removed from `{key}` — "
-                                    "a stripped comment and lost prose are byte-identical"))
-            elif _quote_end(val) is None:
-                out.append(_anomaly(key, "unterminated-quote",
-                                    f"`{key}` opens a quote that never closes, so the scalar's "
-                                    "extent is unknowable; nothing was stripped"))
-            # The parse result is the test, not a re-derivation of it: every indented form this
-            # parser reads comes back truthy, so what is left is exactly what it read as nothing.
-            if value == "" and run and key not in ANOMALY_EXEMPT_KEYS and not fm.get(key):
-                out.append(_anomaly(key, "indented-continuation",
-                                    f"`{key}` has no inline value and the lines beneath it are in "
-                                    "no form this parser reads — it was read as empty"))
-        j = k
+        value, comment = _split_comment(val)
+        notes = [("comment-stripped", comment)] if comment else \
+            [("unterminated-quote", val)] if _quote_end(val) is None else []
+        end = _read_value(body, j, [] if key in ANOMALY_EXEMPT_KEYS else notes)[1]
+        out += [_anomaly(key, kind, LOSS_DETAILS[kind].format(key=key, text=lost))
+                for kind, lost in notes]
+        # The parse result is the test, not a re-derivation of it: every indented form this
+        # parser reads comes back as a value, so what is left is what it read as nothing.
+        if (value == "" and key not in ANOMALY_EXEMPT_KEYS and fm.get(key) == ""
+                and any(ln.strip() and not ln.lstrip().startswith("#") for ln in run)):
+            out.append(_anomaly(key, "indented-continuation",
+                                f"`{key}` has no inline value and the lines beneath it are in "
+                                "no form this parser reads — it was read as empty"))
+        j = max(k, end)
     return out
+
+
+# `{text}` is what the parse took out or could not bound.
+LOSS_DETAILS = {
+    "comment-stripped": "`{text}` was read as a comment and removed from `{key}` — "
+                        "a stripped comment and lost prose are byte-identical",
+    "unterminated-quote": "`{key}` opens a quote that never closes, so the scalar's "
+                          "extent is unknowable; nothing was stripped",
+    "unterminated-list": "`{key}` opens a `[` list that never closes, so its items are unknowable",
+}
 
 
 def _anomaly(key: str, kind: str, detail: str, **extra) -> dict:

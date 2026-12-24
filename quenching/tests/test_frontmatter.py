@@ -127,6 +127,51 @@ class ValueForms(unittest.TestCase):
         self.assertIsNone(BLOCK_SCALAR_RE.match("| a table cell"))
 
 
+# (label, frontmatter body, expected `k`, expected anomaly kinds). A key after `k` proves where the
+# value ended: every body is read with `after: kept` beneath it.
+LIST_FORMS = [
+    ("unindented", "k:\n- a\n- b", ["a", "b"], ()),
+    ("unindented after a comment and a blank", "k: \n# note\n\n- a\n\n# note\n- b", ["a", "b"], ()),
+    ("unindented item with a colon", "k:\n- Bash(git log:*)\n- Read", ["Bash(git log:*)", "Read"], ()),
+    ("item comment", "k:\n  - Bash # shell\n  - Read", ["Bash", "Read"], ("comment-stripped",)),
+    ("item quoted hash", 'k:\n  - "a # b"\n  - \'c # d\' # e', ["a # b", "c # d"], ("comment-stripped",)),
+    ("item hash with no space", "k:\n  - C#", ["C#"], ()),
+    ("item unterminated quote", 'k:\n  - "a # b\n  - c', ['"a # b', "c"], ("unterminated-quote",)),
+    ("empty item in the middle", "k:\n  - a\n  -\n  - b", ["a", "b"], ()),
+    ("empty item first, with a space", "k:\n- \n- b", ["b"], ()),
+    ("item that is only a comment", "k:\n  - # none\n  - b", ["b"], ("comment-stripped",)),
+    ("only empty items", "k:\n  -\n  -", [], ()),
+    ("item on the line below its dash", "k:\n  -\n    a\n  - b", ["a", "b"], ()),
+    ("item wrapped", "k:\n  - Bash(git add:*,\n      git commit:*)\n  - Read",
+     ["Bash(git add:*, git commit:*)", "Read"], ()),
+    ("item with a tab", "k:\n  -\ta\n  - b", ["a", "b"], ()),
+    ("open bracket alone", "k: [\n  a,\n  b\n]", ["a", "b"], ()),
+    ("closing bracket on the last item", "k: [a,\n    b,\n    c]", ["a", "b", "c"], ()),
+    ("no indentation at all", "k: [\na,\nBash(git log:*),\n]", ["a", "Bash(git log:*)"], ()),
+    ("comments and a blank inside", "k: [ # one\n  a, # two\n\n  # three ]\n  b\n] # four", ["a", "b"],
+     ("comment-stripped",) * 4),
+    ("quoted brackets, commas and hashes", "k: [\n  \"a ] # b\",\n  'it''s, [c'\n]",
+     ["a ] # b", "it's, [c"], ()),
+    ("nested first item", "k: [[a],\n  b]", ["[a]", "b"], ()),
+    ("never closed, alone", "k: [\n  a,\n  b", "", ("unterminated-list",)),
+    ("never closed, on the line", "k: [a, b", "[a, b", ("unterminated-list",)),
+    ("a bracket that is no list", "k: [WIP] a title", "[WIP] a title", ()),
+]
+
+
+class ListForms(unittest.TestCase):
+    def test_every_list_is_read_whole_and_ends_where_the_next_key_begins(self):
+        for label, body, want, anomalies in LIST_FORMS:
+            for nl in ("\n", "\r\n"):
+                with self.subTest(form=label, nl=nl):
+                    text = doc(f"{body}\nafter: [kept]").replace("\n", nl)
+                    self.assertEqual(parse_frontmatter(text), {"k": want, "after": ["kept"]})
+                    self.assertEqual(kinds(text), anomalies)
+
+    def test_a_block_of_comments_under_a_key_lost_nothing(self):
+        self.assertEqual(kinds(doc("k:\n  # nothing yet")), ())
+
+
 class NormalizedUpward(unittest.TestCase):
     """The cells that changed when three parsers became one.
 

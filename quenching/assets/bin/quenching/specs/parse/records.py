@@ -6,7 +6,12 @@ from __future__ import annotations
 
 import re
 
-from quenching.common.frontmatter import BLOCK_SCALAR_RE, _split_comment, parse_frontmatter
+from quenching.common.frontmatter import (
+    BLOCK_SCALAR_RE,
+    _split_comment,
+    is_list_item,
+    parse_frontmatter,
+)
 from quenching.specs.schema import load_schema
 
 # Records once stamped as a bare date (`approved: 2026-07-27`); archived specs still carry them.
@@ -59,13 +64,13 @@ def _block(text: str) -> tuple[list[str], list[str]]:
 
 
 def _entries(body: list[str]) -> list[tuple[str | None, str, list[str]]]:
-    """`(line, value, lines beneath)` per unindented line, blanks and comments dropped. Indented
-    lines above the first one come under a None line."""
+    """`(line, value, lines beneath)` per unindented line, blanks and comments dropped; a `- item`
+    is beneath its key at any indent. Indented lines above the first one come under a None line."""
     out: list[tuple[str | None, str, list[str]]] = [(None, "", [])]
     for line in body:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if line[:1] in (" ", "\t"):
+        if line[:1] in (" ", "\t") or is_list_item(line):
             out[-1][2].append(line)
         else:
             out.append((line, line.partition(":")[2].strip(), []))

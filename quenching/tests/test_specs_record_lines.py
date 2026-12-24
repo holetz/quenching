@@ -59,6 +59,8 @@ REFUSED = {
     "line after the map": "branch: {base: main, work: main}\n  work: plan/1-x\n",
     "line the block stops at": "branch:\n  base: main\n  work: main\n  then plan/1-x\n",
     "a null": "branch: null\n",
+    "unindented list": "branch:\n- base: main\n- work: plan/1-x\n",
+    "list on several lines": "branch: [\n  base: main,\n  work: plan/1-x\n]\n",
     "part without a key": "branch: {base: main, work: main, plan/1-x}\n",
 }
 # Text that mentions a record and is not one: the spec archives.

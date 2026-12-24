@@ -4,7 +4,7 @@ title: Frontmatter parsing — the one parser
 description: The YAML subset `common/frontmatter.py` reads — the comment rule (a `#` opens a comment only at the start of a value or after whitespace, and never inside a quoted scalar), the canonical case list its tests hold it to, the anomaly sidecar, and why the union it now reads is wider than any of the three parsers it replaced
 resource: quenching/assets/bin/quenching/common/frontmatter.py
 tags: [code, parsing, yaml, frontmatter, tools]
-timestamp: 2026-12-15
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, 2026-08-10; lineage in ADR 0004
@@ -73,6 +73,24 @@ after the map closed: at the first `}` before a ` #` that balances the braces, e
 `}`. So `{subject: Merge pull request #7, pr: 7}` is read whole and `{a: b} # note` still loses its
 note. A map that never closes is cut at its first ` #` and reported as `comment-stripped`.
 
+**A list is read in every form YAML gives it.**
+
+| Form beneath `key:` | Read as |
+| --- | --- |
+| `- item` with no indentation | the key's list: in a mapping, an unindented `-` has no other meaning |
+| `[` continued on the lines below, indented or not | the whole list, up to the `]` that balances it outside quotes and comments; an unindented `key:` line ends the search, so an open list never takes the next key |
+| an item with a comment or quotes | the scalar's own rule: `- Bash # shell` is `Bash`, `- "a # b"` and `- C#` keep the `#` |
+| an item continued on lines deeper than its dash | one item, joined by a space |
+| an empty item | skipped, and the items after it are read; only empty items is `[]` |
+
+A `[` that never closes is reported as `unterminated-list`: the value stays the text of its line, and
+a `[` alone reads as empty.
+
+**A writer replaces what the reader reads.** `value_end` answers where a value ends, from the same
+code that reads it, and every writer of `specs/parse/fields.py` asks it. The extent is the lines the
+value was read from plus the indented ones beneath it that no form reads.
+`tests/test_specs_scalar_breaks.py` — `TheExtent` — holds each writer to it, CRLF included.
+
 **A blank or comment line does not end an indented block.** A list or a record beneath a key goes on
 at the next indented line, and the writers replace that same extent. After a blank or comment line
 directly beneath the key, only a flat mapping is read: a nested one stays unread and is reported as
@@ -104,7 +122,7 @@ could stamp `approved:`. `specs/parse/fields.py` holds the set (`SCALAR_LINE_BRE
 takes a scalar from its caller — `new` (title and tags), `title`, `tags`, `assignee` and
 `record --set` — refuses it first with exit 2 (`sp-bad-title` or `sp-bad-scalar`), together with
 every other C0/C1 control except the tab. A writer also matches **only a top-level key**, never an
-indented one inside a record, and replaces the key's indented continuation with it, so a `title: >-`
+indented one inside a record, and replaces the key's continuation with it, so a `title: >-`
 leaves no orphaned line behind. `tests/test_specs_scalar_breaks.py` holds one test per vector.
 
 The same refusal guards caller text that lands on **one line of the body**, where a break would
@@ -151,9 +169,10 @@ call site changes.
 
 | Kind | What it means |
 | --- | --- |
-| `comment-stripped` | a trailing comment was removed from a value — and a stripped comment is byte-identical to lost prose |
-| `unterminated-quote` | a value opens a quote that never closes, so its extent is unknowable |
-| `indented-continuation` | a key's value is empty and the indented lines beneath it are in no form this parser reads |
+| `comment-stripped` | a trailing comment was removed from a value or from a list item — and a stripped comment is byte-identical to lost prose |
+| `unterminated-quote` | a value or a list item opens a quote that never closes, so its extent is unknowable |
+| `unterminated-list` | a value opens a `[` list that never closes |
+| `indented-continuation` | a key's value is empty and the indented lines beneath it, comments aside, are in no form this parser reads |
 | `duplicate-key` | a top-level key appears more than once and the last one silently won — nothing guarantees Claude Code's own parser resolves it the same way |
 
 Each is reported at **warn**, never error: the parser is stating a suspicion it cannot resolve,
