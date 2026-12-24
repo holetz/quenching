@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -144,6 +145,27 @@ class OutsideLinks(unittest.TestCase):
         (self.target / folder / "__pycache__").symlink_to(self.outside)
         self.assert_refused(f"{folder}/__pycache__", ("--check",), *WRITES, *REMOVES)
 
+    def test_following_the_remove_remedy_on_a_linked_tree_removes_everything(self):
+        self.install()
+        link, moved = self.target / ".agents", self.outside / "agents"
+        link.rename(moved)
+        link.symlink_to(moved, target_is_directory=True)
+        code, payload = self.deploy("--remove", "--write")
+        self.assertEqual(2, code, payload)
+        self.assertIn("replace each symlink", payload["remedy"])
+        self.assertIn("same content", payload["remedy"])
+        link.unlink()
+        shutil.copytree(moved, link)
+        code, payload = self.deploy("--remove", "--write")
+        self.assertEqual(0, code, payload)
+        self.assertEqual([], payload["kept"])
+        self.assertFalse((self.target / MANIFEST).exists())
+        self.assertEqual([], [p for p in (link / "quenching").rglob("*") if p.is_file()])
+        for config in (".claude/settings.json", ".mcp.json"):
+            path = self.target / config
+            self.assertNotIn("quenching", path.read_text(encoding="utf-8")
+                             if path.is_file() else "", config)
+
     def test_a_seed_is_not_created_through_a_link(self):
         (self.target / "AGENTS.md").symlink_to(self.outside / "absent.md")
         self.assert_refused("AGENTS.md", ("--check",), *WRITES)
@@ -228,6 +250,24 @@ class InsideLinkedFolders(unittest.TestCase):
                 before = self.snapshot()
                 self.assertEqual("ct-deploy-remove", self.deploy("--remove", "--write")[1]["code"])
                 self.assertEqual(before, self.snapshot())
+
+    def test_remove_keeps_a_linked_bytecode_folder_and_finishes(self):
+        code, payload = self.deploy("--modules", "core", "--write")
+        self.assertEqual(0, code, payload)
+        folder = self.target / ".agents/quenching/assets/bin/quenching/deploy"
+        kept = self.target / "kept"
+        kept.mkdir()
+        (kept / "cli.cpython-311.pyc").write_bytes(b"stale")
+        if (folder / "__pycache__").exists():
+            shutil.rmtree(folder / "__pycache__")
+        (folder / "__pycache__").symlink_to(kept, target_is_directory=True)
+        code, payload = self.deploy("--remove", "--write")
+        self.assertEqual(0, code, payload)
+        self.assertTrue((folder / "__pycache__").is_symlink())
+        self.assertTrue(kept.is_dir())
+        self.assertEqual([], os.listdir(kept))
+        self.assertFalse((folder / "cli.py").exists())
+        self.assertFalse((self.target / MANIFEST).exists())
 
     def test_an_upgrade_that_deletes_the_last_file_stops_at_the_persons_link(self):
         upgrade = ("--harness", "opencode", "--write")

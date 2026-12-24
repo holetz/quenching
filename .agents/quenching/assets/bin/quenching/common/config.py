@@ -239,8 +239,9 @@ def enclosing_repository(root: str) -> tuple[str, str] | None:
 def find_repo_root(specs_root: str) -> str:
     """The directory whose configuration governs `specs_root`, else the top of its repository.
 
-    The search leaves a linked worktree or a submodule for the repository it belongs to, and never
-    a repository nested inside an unrelated one."""
+    A linked worktree inside the checkout, or a submodule, without a configuration of its own uses
+    the repository it belongs to; a worktree beside the checkout reads only its own copy of the
+    file. The search never leaves a repository nested inside an unrelated one."""
     home, nested, outer = _config_home(specs_root)
     if home:
         return home
