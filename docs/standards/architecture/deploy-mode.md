@@ -390,8 +390,8 @@ merged, never owned, so it is not in the manifest's `files`.
 
 ## Access to the slots and the sibling stores
 
-The slots (`<parent>/<repo>-slot-*`) and the sibling stores (`<primary>.*`) live outside the project
-folder, and each client asks for them in its own artifact. One derivation, in
+The slots (`<parent>/<repo>-slot-*`, or `<primary>/.worktrees/<repo>-slot-*`) and the sibling
+stores (`<primary>.*`) live outside the folder a session works in, and each client asks for them in its own artifact. One derivation, in
 `quenching/common/access.py`, reads the family from the git common directory — so a command run
 inside a slot names the primary's family — and renders every declaration; a target outside git has
 no family and no grant.
