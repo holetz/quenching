@@ -181,6 +181,13 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
     return text
 
 
+def text_fields(body: Mapping[str, Any], *names: str) -> None:
+    """Refuse a field that came with another type than text; an absent or null one passes."""
+    for name in names:
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise Refused(400, "sp-portal-bad-type", f"`{name}` é texto")
+
+
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "spec"
 
@@ -1143,6 +1150,7 @@ class Tarefas(Panel):
         """The `new` call of a capture. The problem keeps its indentation (an indented first line is a code block),
         only the blank lines around it go. A `subject` must be one the store declares; without one the verb takes the
         declared default, or refuses."""
+        text_fields(body, "title", "problem", "subject", "level")
         title = " ".join(_text(body, "title", MAX_TITLE).split())
         _text(body, "problem", MAX_TEXT)
         problem = str(body["problem"]).strip("\r\n").rstrip()
@@ -1174,6 +1182,7 @@ class Tarefas(Panel):
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
                 raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+        text_fields(body, "kind", "title", "story", "problem", "subject")
         parent = spec_ref(body.get("parent"), "parent")
         feature = body.get("kind") == "feature"
         first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
@@ -1208,6 +1217,7 @@ class Tarefas(Panel):
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Append one discovery line to `spec`."""
         self._writable(ctx)
+        text_fields(body, "text")
         spec_id = spec_ref(body.get("spec"), "spec")
         text = " ".join(_text(body, "text", MAX_TEXT).split())
         self._verb(ctx, "discover", spec_id, "--", text)

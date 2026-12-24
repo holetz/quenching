@@ -148,6 +148,22 @@ class CaptureRefusals(okr_tests.VerbFixture):
                 self.assertEqual(before + 1, self.count())
                 self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")[1]["sections"][0]["body"])
 
+    def test_every_wrong_type_of_a_text_field_is_400_and_creates_nothing(self):
+        good = {"parent": "1", "kind": "story", "title": "T", "story": "S", "problem": "p", "subject": "", "text": "t"}
+        writes = {self.panel.capture: ("title", "problem", "subject", "level"),
+                  self.panel.child_new: ("kind", "title", "story", "problem", "subject"),
+                  self.panel.note: ("text",)}
+        before = self.count()
+        for write, names in writes.items():
+            for name in names:
+                for wrong in (True, 7, 1.5, [], ["a"], {"a": 1}):
+                    with self.subTest(write=write.__name__, field=name, value=wrong):
+                        error = self.refused(write, {**good, name: wrong})
+                        self.assertEqual((400, "sp-portal-bad-type"), (error.status, error.code))
+        self.assertEqual(before, self.count())
+        self.panel.capture(self.ctx, {**good, "tags": [1]})                 # no write reads `tags`
+        self.assertEqual(before + 1, self.count())
+
     def test_an_indented_first_line_and_a_fenced_heading_are_kept(self):
         for problem in ("    code()\n\ndepois", "```\n## Problem\n```"):
             done = self.panel.capture(self.ctx, {"title": "T", "problem": f"\n{problem}\n\n"})
