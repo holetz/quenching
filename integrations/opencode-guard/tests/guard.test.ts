@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
@@ -8,7 +8,7 @@ import {
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
-import { disk, type Probe } from "../src/probe.ts"
+import { MAX_LINKS, disk, realPath, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { parts } from "../src/shell.ts"
 
@@ -526,6 +526,114 @@ describe("o ponteiro `gitdir:`", () => {
     for (const [name, shared] of [["abs", join(primary, ".git")], ["rel-common", "../ptr-common/.git"]]) {
       const root = pointed(name, (dir) => `gitdir: ${dir}\n`, { ...head, commondir: shared + "\n" })
       expect(primaryOf(environment(), root), name).toBe(primary)
+    }
+  })
+})
+
+describe("o caminho real", () => {
+  const python = ["python3", "python"].find((name) => {
+    try {
+      execFileSync(name, ["-c", "pass"], { stdio: "pipe" })
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  it.skipIf(!python)("resolve como o `os.path.realpath` do Python centenas de arranjos de links", () => {
+    let state = 2926
+    const pick = (size: number) => (state = (Math.imul(state, 48271) >>> 0) % 2147483647) % size
+    const names = ["a", "b", "c", "l0", "l1", "l2", "l3", "f", "gone"]
+    const any = () => [...names, "..", ".."][pick(names.length + 2)]
+    const path = (length: number) => Array.from({ length: 1 + pick(length) }, any).join("/")
+    const base = realpathSync(mkdtempSync(join(scratch, "real-")))
+    const queries: string[] = []
+    for (let layout = 0; layout < 400; layout += 1) {
+      const root = join(base, String(layout))
+      mkdirSync(join(root, "a", "b", "c"), { recursive: true })
+      mkdirSync(join(root, "b", "a"), { recursive: true })
+      writeFileSync(join(root, "a", "f"), "")
+      for (let link = 0; link < 2 + pick(5); link += 1) {
+        const where = join(root, ["", "a", "b", join("a", "b"), join("b", "a")][pick(5)], `l${pick(4)}`)
+        const target = pick(3) === 0 ? `${root}/${path(4)}` : path(4)
+        try {
+          symlinkSync(target, where)
+        } catch {
+          // o nome já existe neste arranjo
+        }
+      }
+      for (let query = 0; query < 5; query += 1) queries.push(`${root}/${path(5)}`)
+    }
+    const script = [
+      "import errno, json, os, sys",
+      "def one(p):",
+      "    try: os.path.realpath(p, strict=True)",
+      "    except OSError as e:",
+      "        if e.errno == errno.ELOOP and sys.version_info < (3, 13): return None",
+      "    return os.path.realpath(p)",
+      "print(json.dumps([one(p) for p in json.load(sys.stdin)]))",
+    ].join("\n")
+    const expected: Array<string | null> = JSON.parse(execFileSync(python!, ["-c", script], { input: JSON.stringify(queries), encoding: "utf-8", maxBuffer: 1 << 24 }))
+    const differ = queries.flatMap((query, index) =>
+      expected[index] === null || realPath(query) === expected[index] ? [] : [{ query, python: expected[index], guard: realPath(query) }])
+    expect(differ.slice(0, 5)).toEqual([])
+    expect(expected.filter((answer) => answer !== null).length).toBeGreaterThan(1500)
+  })
+
+  it("além do teto de links não responde, e a edição é negada", async () => {
+    const primary = repo("deep-primary")
+    const worktree = repo("deep-worktree")
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    writeFileSync(join(worktree, "end"), "")
+    let previous = "end"
+    for (let index = 0; index <= MAX_LINKS; index += 1) {
+      symlinkSync(previous, join(worktree, `n${index}`))
+      previous = `n${index}`
+    }
+    expect(realPath(join(worktree, previous))).toBeNull()
+    const event = evaluation("edit", { resources: [join(worktree, previous)] })
+    await guard(environment(), worktree).evaluate(event)
+    expect(event.effect).toBe("deny")
+  })
+
+  // O OpenCode colapsa o `..` do caminho como texto antes de pedir a permissão e de gravar; o que fica
+  // dentro do alvo de um link é o kernel que resolve.
+  it("um `apply_patch` por um link cujo alvo tem `..` é negado, e o `..` escrito no caminho vale como texto", async () => {
+    const primary = repo("patch-primary")
+    const worktree = repo("patch-worktree")
+    mkdirSync(join(primary, "sub"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    symlinkSync(join(primary, "sub"), join(worktree, "d"), "dir")
+    symlinkSync("d/../a.ts", join(worktree, "e1"))
+    const effect = async (path: string) => {
+      const event = evaluation("apply_patch", { resources: [path] })
+      await guard(environment(), worktree).evaluate(event)
+      return event.effect
+    }
+    expect(await effect("e1")).toBe("deny")
+    expect(await effect("d/a.ts")).toBe("deny")
+    expect(await effect("d/../a.ts")).toBe("allow")
+  })
+
+  it("decide uma edição em menos de 1 ms", async () => {
+    const primary = repo("cost-primary")
+    const worktree = repo("cost-worktree")
+    mkdirSync(join(primary, "sub"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    symlinkSync(join(primary, "sub"), join(worktree, "d"), "dir")
+    symlinkSync("d/../a.ts", join(worktree, "e1"))
+    const wired = guard(environment(), worktree)
+    for (const path of [join(worktree, "src", "deep", "a.ts"), join(worktree, "e1")]) {
+      const times: number[] = []
+      for (let round = 0; round < 200; round += 1) {
+        const event = evaluation("edit", { resources: [path] })
+        const start = performance.now()
+        await wired.evaluate(event)
+        times.push(performance.now() - start)
+      }
+      times.sort((a, b) => a - b)
+      console.log(`primary-check ${path.endsWith("e1") ? "link" : "plain"} median_ms=${times[100].toFixed(3)}`)
+      expect(times[100]).toBeLessThan(1)
     }
   })
 })

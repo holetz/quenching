@@ -11376,6 +11376,395 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "linked worktree: `..` in a relative link target, a file beside the folder a link names",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "d/../a.ts",
+     "e2": "d/../missing.ts",
+     "e5": "d/..",
+     "ok": "d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e1",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a relative link target, a new file there",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "d/../a.ts",
+     "e2": "d/../missing.ts",
+     "e5": "d/..",
+     "ok": "d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e2",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a relative link target, a file below a link to that folder's parent",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "d/../a.ts",
+     "e2": "d/../missing.ts",
+     "e5": "d/..",
+     "ok": "d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e5/w.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a relative link target, the work area reached that way",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "d/../a.ts",
+     "e2": "d/../missing.ts",
+     "e5": "d/..",
+     "ok": "d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/ok",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a absolute link target, a file beside the folder a link names",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "$ROOT/d/../a.ts",
+     "e2": "$ROOT/d/../missing.ts",
+     "e5": "$ROOT/d/..",
+     "ok": "$ROOT/d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e1",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a absolute link target, a new file there",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "$ROOT/d/../a.ts",
+     "e2": "$ROOT/d/../missing.ts",
+     "e5": "$ROOT/d/..",
+     "ok": "$ROOT/d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e2",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a absolute link target, a file below a link to that folder's parent",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "$ROOT/d/../a.ts",
+     "e2": "$ROOT/d/../missing.ts",
+     "e5": "$ROOT/d/..",
+     "ok": "$ROOT/d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/e5/w.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: `..` in a absolute link target, the work area reached that way",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub",
+     "e1": "$ROOT/d/../a.ts",
+     "e2": "$ROOT/d/../missing.ts",
+     "e5": "$ROOT/d/..",
+     "ok": "$ROOT/d/../.quenching/n.md"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/ok",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: `..` typed after a link is text, and the write stays in the worktree",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     "sub"
+    ],
+    "links": {
+     "d": "$PRIMARY/sub"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/d/../a.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: a broken link in the primary's work area that names source is denied",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryDirs": [
+     ".quenching"
+    ],
+    "primaryLinks": {
+     ".quenching/out": "../missing.ts"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$PRIMARY/.quenching/out",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
   }
  ]
 }

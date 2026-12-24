@@ -23,7 +23,7 @@ interface Case {
   branch: string
   git: Record<string, unknown>
   files?: Record<string, string>
-  worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string> }
+  worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -45,6 +45,8 @@ function linkedWorktree(tmp: string, branch: string, shape: NonNullable<Case["wo
   if (shape.pointer === "relative") writeFileSync(join(root, ".git"), `gitdir: ${relative(root, gitdir)}\n`)
   if (shape.pointer === "crlf") writeFileSync(join(root, ".git"), `gitdir: ${gitdir}\r\n`)
   if (shape.marker) writeFileSync(join(gitdir, "quenching-primary"), `${primary}\n`)
+  for (const dir of shape.primaryDirs ?? []) mkdirSync(join(primary, dir), { recursive: true })
+  for (const [name, target] of Object.entries(shape.primaryLinks ?? {})) symlinkSync(target, join(primary, name))
   for (const [name, target] of Object.entries(shape.links ?? {})) {
     symlinkSync(target.replace("$PRIMARY", primary).replace("$ROOT", root), join(root, name))
   }

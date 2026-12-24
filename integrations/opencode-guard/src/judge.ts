@@ -219,8 +219,8 @@ export function primaryOf(env: Env, directory: string | null): string | null {
     if (!shared) return null
     common = resolve(common, shared)
   }
-  common = realPath(common)
-  return basename(common) === ".git" ? dirname(common) : null
+  const real = realPath(common)
+  return real !== null && basename(real) === ".git" ? dirname(real) : null
 }
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -229,6 +229,7 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 export function isSlotPath(primary: string, path: string): boolean {
   const home = realPath(primary)
   const target = realPath(path)
+  if (home === null || target === null) return false
   return new RegExp(`^${escapeRegExp(basename(home))}-slot-\\d+$`).test(basename(target)) && dirname(target) === dirname(home)
 }
 
