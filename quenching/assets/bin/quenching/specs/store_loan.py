@@ -191,19 +191,22 @@ def _outbox(root: str) -> GitBackend | None:
 
 def _send(root: str) -> tuple[str, str] | None:
     """Push the store branch once if anything is pending: None when it went (or there was nothing),
-    else `(code, one line)`. A push that fails leaves the pending writes where they are."""
+    else `(code, one line)`. A push that fails leaves the pending writes where they are, as does one whose pending
+    ref could not be closed."""
     try:
         backend = _outbox(root)
         if backend is None or writes_blocked() or backend.pending_state() is None:
             return None
         with unattended():
-            backend.push(collapse=False)
+            left = backend.push(collapse=False).get("unclosed")
     except BackendRefusal as exc:
         code, message = str(exc.err.get("code") or "sp-portal-send"), str(exc.err.get("message") or "")
     except Exception as exc:  # noqa: BLE001 — a background thread: the screen says it, nothing is lost
         code, message = "sp-portal-send", f"{type(exc).__name__}: {exc}"
     else:
-        return None
+        if not left:
+            return None
+        code, message = left["code"], left["message"]     # sent, and the pending ref stayed
     return _cause(code, message), " ".join(message.split())[:300]
 
 

@@ -309,7 +309,9 @@ function Unsent({ state, stamp, main }) {
     ? "A mesma spec mudou aqui e no remoto. `--drop <id>` apaga o que você gravou nesta spec e não foi enviado; copie antes o texto que `cq specs push` indica."
     : state.code ? refusalText(state.code, "") || "O envio falhou; veja o motivo com `cq specs push` no terminal." : "O envio não foi feito.";
   return html`<div class="notice notice-unsent" role="status" data-test="unsent">
-    <p><strong>Escritas só neste clone:</strong> ${plural(state.writes, "escrita ainda não chegou", "escritas ainda não chegaram")} ao remoto. <span data-test="unsent-why">${error || why}</span></p>
+    <p><strong>${state.code === "sp-git-pending-unclosed" ? "Envio não fechado:" : "Escritas só neste clone:"}</strong> ${state.code === "sp-git-pending-unclosed"
+      ? plural(state.writes, "escrita segue marcada como pendente.", "escritas seguem marcadas como pendentes.")
+      : plural(state.writes, "escrita ainda não chegou ao remoto.", "escritas ainda não chegaram ao remoto.")} <span data-test="unsent-why">${error || why}</span></p>
     <button type="button" class="btn btn-small" aria-disabled=${sending} data-test="unsent-retry"
       onClick=${retry}>${sending ? "Enviando…" : "Tentar enviar"}</button></div>`;
 }
