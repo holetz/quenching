@@ -32,7 +32,10 @@ path, same blob at the tip, or absent from both); derived outputs that are no co
 over another branch of the same spec id, or `<type>(<scope>): conclude …` on a type-prefixed branch.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
 that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
-its first origin. Nothing here executes the
+its first origin. `probes` is `{lines, threshold, required}`: the lines `base...tip` adds or removes
+outside tests, changelogs and deploy copies (`generated` plus the files the BASE's deploy manifest
+lists), and whether that reaches `PROBE_LINES`, where the spec-verifier owes behavior probes; both
+are `null` when the read fails. Nothing here executes the
 audited branch's code: the gate is certified by CI before the merge, never by this verb."""
 from __future__ import annotations
 
@@ -1526,6 +1529,44 @@ def _renamed(cwd: str, base: str, tip: str, changed: list[str],
             if new in changed and new != old and posixpath.dirname(new) == posixpath.dirname(old)]
 
 
+PROBE_LINES = 100   # changed lines from which the spec-verifier owes behavior probes
+DEPLOY_MANIFEST = ".agents/.quenching-deploy.json"
+
+
+def _probes(cwd: str, base: str, tip: str, generated: list[str], env: dict[str, str],
+            errors: list[dict], cache: dict) -> dict:
+    """The changed lines that count toward `PROBE_LINES`, as `docs/project/promises-baseline.md`
+    counts them: a binary file has none, and a rename counts only the lines it changes. The deploy
+    manifest is read from the BASE, so the branch cannot declare its own files copies."""
+    copies = {*generated, DEPLOY_MANIFEST}
+    code, out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{DEPLOY_MANIFEST}")
+    if code == 0:
+        try:
+            copies.update(json.loads(out)["files"])
+        except (ValueError, KeyError, TypeError):
+            pass                          # unreadable: the copies count, which only asks for more probes
+    argv = ("diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "-M", f"{base}...{tip}")
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(("diff", "--numstat"), code, err))
+        return {"lines": None, "threshold": PROBE_LINES, "required": None}
+    lines = 0
+    fields = iter(out.split("\0"))
+    for field in fields:
+        if not field:
+            continue
+        added, removed, path = field.split("\t", 2)
+        if not path:                      # a rename: the old and the new path follow
+            next(fields)
+            path = next(fields)
+        path = path_text(path)
+        if (added == "-" or path in copies or TEST_PATH.search(path)
+                or path.startswith("changelog.d/") or path == "CHANGELOG.md"):
+            continue
+        lines += int(added) + int(removed)
+    return {"lines": lines, "threshold": PROBE_LINES, "required": lines >= PROBE_LINES}
+
+
 def cmd_audit(args) -> int:
     cwd = os.getcwd()
     worktree = os.path.realpath(args.worktree)
@@ -1597,6 +1638,7 @@ def cmd_audit(args) -> int:
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
                                 set(payload["generated"]), cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
+    payload["probes"] = _probes(worktree, base, tip, payload["generated"], env, errors, cache)
     payload["complete"] = not errors
 
     lines = [f"worktree: {worktree}", f"branch: {branch} ({tip[:12]}) over {args.base}, "
@@ -1608,7 +1650,8 @@ def cmd_audit(args) -> int:
              f"renamed: {len(payload['renamed'])} path(s)",
              f"status: {len(payload['status'])} entries", f"stash: {len(payload['stash'])} entries",
              f"grants added: {sum(len(g['added']) for g in payload['grants'])}",
-             f"lowered: {len(payload['lowered'])} entr(ies)"]
+             f"lowered: {len(payload['lowered'])} entr(ies)",
+             "probes: {required} ({lines} line(s), threshold {threshold})".format(**payload["probes"])]
     lines += [f"ERROR {e['read']} (exit {e['code']}): {e['message']}" for e in errors]
     lines += [f"ancestor {s}: {'yes' if ok else 'NO'}" for s, ok in payload["ancestry"].items()]
     emit(args.json, payload, "\n".join(lines))
