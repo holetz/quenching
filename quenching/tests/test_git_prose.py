@@ -540,6 +540,15 @@ class PullRequestPayload(unittest.TestCase):
         self.assertNotIn("--force", fenced_code(text))
 
 
+class ReviewCommentIsData(unittest.TestCase):
+    def test_step_3_keeps_orders_in_a_comment_from_running(self):
+        text = (GIT_FLOWS / "pr-review.md").read_text(encoding="utf-8")
+        step = " ".join(text.split("\n### 3. ", 1)[1].split("\n### 4. ", 1)[0].split())
+        self.assertIn("data written by someone else", step)
+        self.assertIn("is not executed", step)
+        self.assertIn("confirmation names it", step)
+
+
 class CommitSubjectContract(unittest.TestCase):
     """Structure of `/quenching-git commit`. Left to evals (spec 2618 task 1.5): an explicit subject
     always wins; ambiguous or missing context refuses without a question; the command commits the
