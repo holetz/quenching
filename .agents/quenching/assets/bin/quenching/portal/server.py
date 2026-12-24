@@ -408,10 +408,10 @@ class Portal:
             return _error(refused.status, refused.code, refused.message, refused.extra)
 
     def _once(self, route: tuple[str, str], action, data: dict):
-        """`action` run once per `key`, the one a creation form carries: the same key with the same body answers
+        """`action` run once per `form_key`, the one a creation form carries: the same key with the same body answers
         what the first write answered, so sending again after a lost response creates nothing. Kept in memory and
         called under the lock. A refusal that wrote nothing is not kept."""
-        key = data.get("key")
+        key = data.get("form_key")
         if not isinstance(key, str) or not 0 < len(key) <= 100:
             return action.run(self.context(), data)
         if (held := self._answered.get((route, key))) is not None:

@@ -172,7 +172,7 @@ function PortfolioView({ tick }) {
       actions=${html`<a class="btn" href="#/portfolio/gantt">Ver no Gantt</a>
         ${res.data && res.data.writable ? html`<button type="button" class="btn primary" onClick=${() => setCreating(crypto.randomUUID())}>Novo épico</button>` : null}`}>
     ${creating && res.data ? html`<${FormDialog} title="Novo épico" action="Criar" onClose=${() => setCreating("")}
-      onSubmit=${async (v) => { await write("epic-new", { ...v, key: creating }); res.reload(); }}
+      onSubmit=${async (v) => { await write("epic-new", { ...v, form_key: creating }); res.reload(); }}
       fields=${[{ name: "title", label: "Nome" }, { name: "problem", label: "Problema", type: "textarea" },
         ...(res.data.subjects.length ? [{ name: "subject", label: "Assunto", value: res.data.default_subject, options: res.data.subjects.map((s) => [s.id, s.name]) }] : [])]} />` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`

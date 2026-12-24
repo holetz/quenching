@@ -1126,22 +1126,22 @@ class Routes(StoreCase):
             return len(self.backend.list_specs("plans"))
 
         before, done = count(), []
-        threads = [threading.Thread(target=lambda: done.append(send(key="um"))) for _ in range(2)]
+        threads = [threading.Thread(target=lambda: done.append(send(form_key="um"))) for _ in range(2)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
         first = done[0][1]["spec"]
         self.assertEqual([(200, first), (200, first)], [(status, data["spec"]) for status, data in done])
-        self.assertEqual(first, send(key="um")[1]["spec"])
-        status, data = send(key="um", problem="outro texto")
+        self.assertEqual(first, send(form_key="um")[1]["spec"])
+        status, data = send(form_key="um", problem="outro texto")
         self.assertEqual((409, "sp-portal-key-reused", [first]), (status, data["code"], data["created"]))
         self.assertEqual(before + 1, count())
-        self.assertNotEqual(first, send(key="dois")[1]["spec"])        # the same text, a second form
+        self.assertNotEqual(first, send(form_key="dois")[1]["spec"])        # the same text, a second form
         self.assertEqual(before + 2, count())
 
     def test_a_refusal_that_wrote_nothing_is_not_kept_with_the_key(self):
-        body = {"title": "Ideia", "problem": "## Outra", "key": "um"}
+        body = {"title": "Ideia", "problem": "## Outra", "form_key": "um"}
         self.assertEqual(422, self.call("POST", "/api/panels/tarefas/capture", body)[0])
         self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
 
