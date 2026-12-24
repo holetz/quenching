@@ -1536,7 +1536,8 @@ DEPLOY_MANIFEST = ".agents/.quenching-deploy.json"
 def _probes(cwd: str, base: str, tip: str, generated: list[str], env: dict[str, str],
             errors: list[dict], cache: dict) -> dict:
     """The changed lines that count toward `PROBE_LINES`, as `docs/project/promises-baseline.md`
-    counts them: a binary file has none, and a rename counts only the lines it changes. The deploy
+    counts them, a rename by the lines it changes. A path git calls binary is read again as text, so
+    a `-diff` attribute or a NUL byte hides no code; an image asks for probes now and then. The deploy
     manifest is read from the BASE, so the branch cannot declare its own files copies."""
     copies = {*generated, DEPLOY_MANIFEST}
     code, out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{DEPLOY_MANIFEST}")
@@ -1551,19 +1552,38 @@ def _probes(cwd: str, base: str, tip: str, generated: list[str], env: dict[str, 
         errors.append(_error(("diff", "--numstat"), code, err))
         return {"lines": None, "threshold": PROBE_LINES, "required": None}
     lines = 0
+    binary: list[str] = []               # both names of a rename, or git would read it as all added
     fields = iter(out.split("\0"))
     for field in fields:
         if not field:
             continue
         added, removed, path = field.split("\t", 2)
+        names = [path]
         if not path:                      # a rename: the old and the new path follow
-            next(fields)
-            path = next(fields)
-        path = path_text(path)
-        if (added == "-" or path in copies or TEST_PATH.search(path)
+            names = [next(fields), next(fields)]
+        path = path_text(names[-1])
+        if (path in copies or TEST_PATH.search(path)
                 or path.startswith("changelog.d/") or path == "CHANGELOG.md"):
             continue
-        lines += int(added) + int(removed)
+        if added == "-":
+            binary += names
+        else:
+            lines += int(added) + int(removed)
+    if binary:                            # `--numstat` stays binary under `--text`: count the patch
+        argv = ("--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--text", "-U0",
+                "-M", f"{base}...{tip}", "--", *binary)
+        code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+        if code != 0:
+            errors.append(_error(("diff", "--text"), code, err))
+            return {"lines": None, "threshold": PROBE_LINES, "required": None}
+        hunk = False
+        for line in out.split("\n"):
+            if line.startswith("diff --git "):
+                hunk = False
+            elif line.startswith("@@"):
+                hunk = True
+            elif hunk and line.startswith(("+", "-")):
+                lines += 1
     return {"lines": lines, "threshold": PROBE_LINES, "required": lines >= PROBE_LINES}
 
 

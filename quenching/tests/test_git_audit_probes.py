@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from _surface import assert_contract
+from quenching.git import audit
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 CQ = str(PLUGIN_ROOT / "assets" / "bin" / "cq")
@@ -70,6 +73,32 @@ class AuditProbes(unittest.TestCase):
         self.assertEqual(self._probes()["lines"], 0)
         pathlib.Path(self.wt, "new ç.py").unlink()
         self.assertEqual(self._probes()["lines"], 40)
+
+    def test_an_attribute_that_calls_code_binary_does_not_hide_it(self):
+        pathlib.Path(self.wt, ".gitattributes").write_text("*.py -diff\n", encoding="utf-8")
+        _write(self.wt, "src/a.py", 300)
+        self.assertEqual(self._probes(), {"lines": 301, "threshold": 100, "required": True})
+
+    def test_a_nul_byte_does_not_hide_the_file(self):
+        path = pathlib.Path(self.wt, "src", "a.py")
+        path.parent.mkdir()
+        path.write_bytes(b"# \0\n" + b"x = 1\n" * 299)
+        self.assertEqual(self._probes(), {"lines": 300, "threshold": 100, "required": True})
+
+    def test_a_failed_text_read_leaves_required_unknown(self):
+        real = audit._git_run
+
+        def failing(cwd, *argv, **kw):
+            return (128, "", "boom") if "--text" in argv else real(cwd, *argv, **kw)
+
+        pathlib.Path(self.wt, "a.bin").write_bytes(b"\0\n")
+        _git(self.wt, "add", "-A")
+        _git(self.wt, "commit", "-q", "-m", "task")
+        errors: list = []
+        with mock.patch.object(audit, "_git_run", failing):
+            got = audit._probes(self.wt, "main", "spec/1", [], dict(os.environ), errors, {})
+        self.assertEqual(got, {"lines": None, "threshold": 100, "required": None})
+        self.assertEqual(len(errors), 1)
 
 
 class ProbeProse(unittest.TestCase):

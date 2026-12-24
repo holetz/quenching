@@ -34,7 +34,7 @@ check that reads a field named in `errors` is `unread`, the verdict is FAIL with
 
 Run it from the base checkout (when the audited repository is not the session's, the prompt names it); it refuses (exit 2) a path the repository does not register as a
 worktree and any ref that does not resolve to a commit. Your grants are this tool,
-`specs_read(verb="status"/"show"/"section")` and `git_read(verb="pr_view")`; `git`, `bash` and `cd <wt> && …` match none. Without a worktree, `--worktree` is the base checkout itself.
+`specs_read(verb="status"/"show"/"section")` and `git_read(verb="pr_view")`; `git`, `bash` and `cd <wt> && …` match none, so §Behavior probes runs only where the host allows a shell. Without a worktree, `--worktree` is the base checkout itself.
 
 1. Tasks: `specs_read(verb="status", spec=<id>)` shows checked == total. A spec of another repository is read by naming that repository in the prompt.
    Counts: the payload's `tasks.checked` and `tasks.total`. Does not count: the worker's `TASKS:` line.
@@ -138,13 +138,13 @@ A check that does not apply (no PR yet; scope with an empty `changed`) is marked
 
 ## Behavior probes
 
-The audit's `probes` decides, not you: `required: false` → `probes: n/a — <lines>`. `true` → after the ten checks, take 3 to 6 probes from the diff and the spec's `## Validation`, each attacking what the change could break (a secret in output, lost work, an unbounded wait, concurrent use, an old client, a false alarm), run them and report command and result.
+The audit's `probes` decides, not you: `required: false` → `probes: n/a — <lines>`. `true` → after the ten checks, take 3 to 6 probes from the diff and the spec's `## Validation`, each attacking what the change could break (a secret in output, lost work, an unbounded wait, concurrent use, an old client, a false alarm), run them and report command and result. `ok`: at least 3 ran and none reproduced a defect. A payload without `probes` (an old server) or `required: null` is `not-run`, never `n/a`.
 
 - Write only under one new `mktemp -d` directory, with absolute paths and `-C <dir>` on each git call; start a script with `set -euo pipefail`, so it stops at its first error.
 - Run only an export of `<tip>` (git's `archive` with `-C <wt>`, unpacked into `<dir>`), nothing inside the repository or a worktree of it.
 - Set `HOME=<dir>`. The only remotes are bare repositories you create there; reach no network and no real store. Bound each command with `timeout` and leave nothing running.
 - A behavior defect you reproduced is `probes: fail` and VERDICT FAIL; a suspicion decides nothing.
-- No grant of yours covers this shell. Refused, or no probe could run: `probes: not-run — <reason>`, which fails no verdict and holds the merge.
+- Fewer than 3 ran, or the shell refused, halfway included: `probes: not-run — <what is missing>`. It fails no verdict, but the run is not stamped `verifier=pass` and the merge waits.
 
 ## Not checked here
 
