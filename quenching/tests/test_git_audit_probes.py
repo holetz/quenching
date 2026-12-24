@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _surface import assert_contract
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 CQ = str(PLUGIN_ROOT / "assets" / "bin" / "cq")
@@ -69,6 +70,25 @@ class AuditProbes(unittest.TestCase):
         self.assertEqual(self._probes()["lines"], 0)
         pathlib.Path(self.wt, "new ç.py").unlink()
         self.assertEqual(self._probes()["lines"], 40)
+
+
+class ProbeProse(unittest.TestCase):
+    """The readers of the `probes:` line: the verifier that writes it and who holds the merge."""
+
+    def _text(self, rel: str) -> str:
+        return " ".join((PLUGIN_ROOT / rel).read_text(encoding="utf-8").split())
+
+    def test_the_verifier_returns_the_probes_line_and_limits_where_it_writes(self):
+        text = self._text("agents/spec-verifier.md")
+        assert_contract(self, text, "probes: ok|fail|not-run — <reason>|n/a — <lines>",
+                        reader="spec-orchestrator, reading the verifier's fixed return format")
+        section = text.split("## Behavior probes", 1)[1].split("## Not checked here", 1)[0]
+        for mark in ("`probes`", "`mktemp -d`", "`git -C`", "`set -euo pipefail`", "bare repositories"):
+            self.assertIn(mark, section)
+
+    def test_who_conducts_reads_not_run(self):
+        for rel in ("agents/spec-orchestrator.md", "skills/quenching-specs/references/autopilot.md"):
+            self.assertIn("`probes: not-run`", self._text(rel), rel)
 
 
 if __name__ == "__main__":
