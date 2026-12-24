@@ -126,8 +126,9 @@ def _split_sentences(text: str) -> list[str]:
 
 
 def _split_tools(spec: object) -> list[str]:
-    """Split `Read, Bash(git add:*, git commit:*), Edit` on top-level commas only — a
-    scoped grant may carry commas inside its parentheses.
+    """Split `Read, Bash(git add:*, git commit:*) Edit` on the commas outside parentheses and on the
+    spaces outside parentheses and quotes. A space before `(` splits nothing: `Bash (git log:*)`
+    must never read as an unscoped `Bash`.
 
     A `[a, b]` or `- item` list is rejoined first: the frontmatter reader cuts an inline list at
     those inner commas too. A record or a null grants nothing."""
@@ -135,15 +136,18 @@ def _split_tools(spec: object) -> list[str]:
         spec = ", ".join(item for item in spec if isinstance(item, str))
     if not isinstance(spec, str):
         return []
-    out, depth, cur = [], 0, ""
-    for ch in spec:
+    out, depth, cur, quote = [], 0, "", ""
+    for i, ch in enumerate(spec):
         if ch == "(":
             depth += 1
         elif ch == ")":
             depth = max(0, depth - 1)
-        if ch == "," and depth == 0:
+        elif depth == 0 and ch in "\"'" and (ch == quote or not cur.strip()):
+            quote = "" if quote else ch
+        if depth == 0 and (ch == "," or (ch.isspace() and not quote
+                                         and not spec[i:].lstrip().startswith("("))):
             out.append(cur.strip())
-            cur = ""
+            cur = quote = ""
         else:
             cur += ch
     out.append(cur.strip())

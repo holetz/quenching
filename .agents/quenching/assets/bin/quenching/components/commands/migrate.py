@@ -44,7 +44,7 @@ from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse, shell_line
 from quenching.common.prose import mask_code, opens_label, rewrite_prose
 from quenching.common.remote import without_credentials
-from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.frontmatter import frontmatter_anomalies, parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
 from quenching.components.families import compute_families
@@ -276,17 +276,16 @@ def _grant_union(tool_lists: list[list[str]]) -> list[str]:
     return out
 
 
-EMPTY_KEY_WITH_BLOCK_RE = re.compile(
-    r"^allowed-tools:[ \t]*(?:#.*)?\n(?:[ \t]*(?:#.*)?\n)*(?:[ \t]+[^\s#]|-\s)", re.MULTILINE)
-
-
-def _unreadable_grant(text: str, value: object) -> bool:
-    """Whether a member's `allowed-tools` would reach the router as less than it says: a record,
-    a block the parser read as empty, or an entry that is the inside of a list it did not read."""
-    head = text.replace("\r\n", "\n").split("\n---", 1)[0]
-    if isinstance(value, dict) or (value == "" and EMPTY_KEY_WITH_BLOCK_RE.search(head + "\n")):
-        return True
-    return any(tool.startswith(("[", "{")) for tool in _split_tools(value))
+def _unreadable_grant(text: str, value: object) -> str | None:
+    """What a member's `allowed-tools` holds that would not reach the router: the text the parser
+    names as unread, a record, or the inside of a list it did not read."""
+    for a in frontmatter_anomalies(text):
+        if a["key"] == "allowed-tools" and a["kind"] not in ("comment-stripped", "duplicate-key"):
+            return a["detail"]
+    if isinstance(value, dict):
+        return f"`{', '.join(f'{k}: {v}' for k, v in value.items())}` is a record"
+    nested = next((t for t in _split_tools(value) if t.startswith(("[", "{"))), None)
+    return f"`{nested}` opens a nested value" if nested else None
 
 
 def _reads_back(grant: list[str]) -> bool:
@@ -340,10 +339,12 @@ def build_routers(plan: Plan) -> list[dict]:
                                   "why": f"its `allowed-tools` cannot be read: {by_name[member]['unread']}"})
             target = f"{skills}{family}/references/{flow}.md"
             if item["kind"] == "new":
-                if _unreadable_grant(by_name[member]["text"],
-                                     by_name[member]["frontmatter"].get("allowed-tools", "")):
+                unread = _unreadable_grant(by_name[member]["text"],
+                                           by_name[member]["frontmatter"].get("allowed-tools", ""))
+                if unread:
                     conflicts.append({"path": by_name[member]["path"], "with": family,
-                                      "why": "its `allowed-tools` cannot be read as a list of tools"})
+                                      "why": "its `allowed-tools` cannot be read as a list of tools: "
+                                             + unread})
                 if target in final or any(path.startswith(target[:-3] + "/") for path in final):
                     conflicts.append({"path": target, "with": member, "why": "two editable copies"})
             elif flow not in table or target not in refs:
