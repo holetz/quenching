@@ -25,6 +25,7 @@ import json
 import os
 import random
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,7 @@ COMMIT_PREFIX = "[skip ci] specs:"
 FETCH_TTL_S = 30
 TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process re-reads it
 MAX_ATTEMPTS = 5
+RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
 #: How long a write that first re-reads the remote waits for it (`fetch_now`).
@@ -1108,9 +1110,9 @@ class GitBackend(SpecBackend):
 
         `push=False` leaves the document in the clone's local pending commit for the sync
         (`cq specs push`, `cq git push`, `cq git pr create`) to send. `push="alone"` is the
-        capture path: an id the counter allocates is published at once, with that document only,
-        and every other pending write stays pending; when the remote cannot take it, the capture
-        is local and `provisional` says why the id may still collide. The default keeps the
+        capture path: the document stays pending too, and an id the counter allocates is first
+        reserved on the remote, which receives the counter alone; when the remote cannot take
+        it, `provisional` says why the id may still collide. The default keeps the
         write-through contract the migration and the tests' fixtures rely on."""
         from quenching.specs import cards
         text = guard_store_write(text, self.repo_root, None, BackendRefusal)
@@ -1174,28 +1176,50 @@ class GitBackend(SpecBackend):
                 raise cards.card_refusal(spec_id, "rewritten as a thin card", exc.err)
         return locator
 
-    def _create(self, phase: str, text: str, spec_id: int | str | None,
-                push: bool | str = True) -> str:
-        allocated: dict[str, int] = {}
-
-        # A card's number is already unique, and with no remote there is nobody to collide with.
-        alone = push == "alone" and spec_id is None \
-            and not self._git("remote", "get-url", self.remote)[0]
+    def _reserve(self) -> tuple[int, str | None]:
+        """Take the next id on the remote: push `specs/.next-id` and nothing else, under a
+        message that carries the number and a nonce (two equal commits would both push). Returns
+        `(id, why it is not reserved)`; a push with no answer asks for another number."""
+        asked = {"id": 0, "floor": 0}
 
         def apply(snapshot):
             views = [snapshot]
-            if alone and (pending := self._pending()):  # its ids are taken too, though unsent
+            if pending := self._pending():      # its ids are taken too, though unsent
                 views.append(self._snapshot(pending))
-            ids = {i for view in views for i in self._index(view)}
+            highest = max((i for view in views for i in self._index(view)), default=0)
+            held = [view.get(COUNTER_PATH, ("", ""))[1].strip() for view in views]
+            asked["id"] = max([highest + 1, asked["floor"],
+                               *(int(text) for text in held if text.isdigit())])
+            return {COUNTER_PATH: f"{asked['id'] + 1}\n"}, None
+
+        for _ in range(2):
+            try:
+                self._store(apply, lambda: f"reserve {asked['id']} {secrets.token_hex(8)}",
+                            alone=True)
+                return asked["id"], None
+            except BackendRefusal as exc:
+                why = exc.err.get("message") or exc.err.get("code")
+                if not exc.err.get("unanswered"):
+                    break
+                asked["floor"] = asked["id"] + 1
+        return asked["id"], why
+
+    def _create(self, phase: str, text: str, spec_id: int | str | None,
+                push: bool | str = True) -> str:
+        allocated: dict[str, int] = {}
+        number, unreserved = 0, None
+        # A card's number is already unique, and with no remote there is nobody to collide with.
+        if push == "alone" and spec_id is None \
+                and not self._git("remote", "get-url", self.remote)[0]:
+            number, unreserved = self._reserve()
+
+        def apply(snapshot):
+            ids = set(self._index(snapshot))
             highest = max(ids, default=0)
-            counter = 0
-            for view in views:
-                held = view.get(COUNTER_PATH, ("", ""))[1].strip()
-                if held.isdigit():
-                    counter = max(counter, int(held))
-            counter = counter or highest + 1
+            held = snapshot.get(COUNTER_PATH, ("", ""))[1].strip()
+            counter = int(held) if held.isdigit() else highest + 1
             if spec_id is None:
-                new_id = max(counter, highest + 1)
+                new_id = number if number and number not in ids else max(counter, highest + 1)
             else:
                 new_id = int(spec_id)
                 if new_id in ids:
@@ -1205,29 +1229,24 @@ class GitBackend(SpecBackend):
             return {self._path(phase, new_id): text,
                     COUNTER_PATH: f"{max(counter, new_id + 1)}\n"}, None
 
-        if alone:
-            try:
-                self._store(apply, lambda: f"create {allocated['id']}", alone=True)
-            except BackendRefusal as exc:
-                if exc.err.get("code") == "sp-git-capture-unconfirmed":
-                    raise
-                spec_id = exc.err.get("sentId")     # a push maybe applied keeps its id
-                self.provisional = exc.err.get("message") or exc.err.get("code")
-                held, self.fetch_on_read = self.fetch_on_read, False    # no second wait
-                try:
-                    self._store(apply, lambda: f"create {allocated['id']}", sync=False)
-                finally:
-                    self.fetch_on_read = held
-        elif push is True:
+        if push is True:
             self._store(apply, lambda: f"create {allocated['id']}")
         else:
             # A local pending write, like `write_specs`. `_store_local` never fetches, so the tip
             # is brought up to date here through the same TTL cache as any read: the id is
             # allocated over the remote's counter, and a clone that raced inside the cache window
             # is refused at the push, never overwritten.
-            if not self.read_only:
-                self._tip()
-            self._store(apply, lambda: f"create {allocated['id']}", sync=False)
+            held, self.fetch_on_read = self.fetch_on_read, self.fetch_on_read and not unreserved
+            try:
+                if not self.read_only:
+                    self._tip()
+                self._store(apply, lambda: f"create {allocated['id']}", sync=False)
+            finally:
+                self.fetch_on_read = held
+            if number and number != allocated["id"]:
+                unreserved = f"another write of this clone took id {number} first"
+            if unreserved:
+                self.provisional = unreserved
         return LOCATOR_PREFIX + self._path(phase, allocated["id"])
 
     def import_specs(self, items: list[tuple[int, str, str]],
@@ -2135,19 +2154,22 @@ class GitBackend(SpecBackend):
         for. A spec changed on both sides refuses with both blobs and keeps the pending ref.
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
         push, with `cardFailures` when a card could not follow it. `alone` sends only what
-        `apply` writes: the pending commit is neither replayed nor retired."""
+        `apply` writes (the pending commit is neither replayed nor retired), waits 10 s at each
+        step, and takes `RESERVE_ATTEMPTS` laps."""
         if self.read_only:
             raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
         self._element_conflicts = []
-        tip, fetched = (self._fetch(timeout=FRESH_FETCH_S), True) if alone else self._sync_tip()
-        for attempt in range(MAX_ATTEMPTS):
+        limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
+        attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
+        tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
+        for attempt in range(attempts):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
-                time.sleep(random.uniform(0, 0.1 * 2 ** attempt))
-                tip, fetched = self._fetch(), True
+                time.sleep(random.uniform(0, min(0.1 * 2 ** attempt, 1.6)))
+                tip, fetched = self._fetch(**limit), True
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
@@ -2156,8 +2178,8 @@ class GitBackend(SpecBackend):
             changes = apply(_Tree(self, replay["view"]))[0] if apply else {}
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
-            if pending or alone:
-                self._guard_milestones(tip, changes, changes if alone else replay["changes"])
+            if pending:
+                self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
                 self._close(pending, tip, tip)
@@ -2173,7 +2195,6 @@ class GitBackend(SpecBackend):
                 self._close(pending, tip, tip)
                 return blobs
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
-            limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
             code, said = self._push(lease, commit, **limit)
             history = "collapsed"
             if code != 0 and "[remote rejected]" in said:
@@ -2188,18 +2209,10 @@ class GitBackend(SpecBackend):
                                       *(["-p", tip] if tip else []), "-m", text).decode().strip()
                 code, said = self._push(None, commit, **limit)
                 history = "appended"
-            if code == GIT_NO_ANSWER and alone:
-                self._check_unanswered(blobs, said)
-                code = 0
             if code == 0:
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
                 self._close(pending, commit, tip)
-                if alone:
-                    try:
-                        self._hold_published(tip, commit)
-                    except BackendRefusal as exc:       # the push landed: never create it again
-                        print(f"warning: {exc.err.get('message')}", file=sys.stderr)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
                 self._report_element_conflicts(replay.get("elements") or [])
@@ -2214,55 +2227,11 @@ class GitBackend(SpecBackend):
                 raise _refusal(code_name,
                                f"pushing branch '{self.branch}' to '{self.remote}' failed: "
                                f"{said.strip() or code}; nothing was written",
-                               remote=self.remote)
+                               remote=self.remote,
+                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}))
         raise _refusal("sp-git-cas-exhausted",
-                       f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
-                       "rejected; nothing was written", attempts=MAX_ATTEMPTS)
-
-    def _check_unanswered(self, blobs: dict[str, str], said: str) -> None:
-        """Return when the remote's TREE holds the document of a capture whose push got no answer:
-        another writer may have replaced the commit already, so the tip says nothing. Else refuse:
-        `sentId` keeps the spec pending under the id it was sent with, never a new one, and a
-        document that now differs under that id keeps nothing."""
-        path, spec_id = next((p, _spec_id(p)) for p in blobs if _spec_id(p) is not None)
-        try:
-            tip = self._fetch(timeout=FRESH_FETCH_S)
-        except BackendRefusal:
-            tip = None
-        self._tip_memo = None
-        held = self._snapshot(tip).blobs if tip else {}
-        if held.get(path) == blobs[path]:
-            return
-        if any(_spec_id(p) == spec_id for p in held):
-            raise _refusal("sp-git-capture-unconfirmed",
-                           f"the push of spec {spec_id} got no answer, and branch '{self.branch}' "
-                           f"holds spec {spec_id} with another text, so nothing was kept locally. "
-                           f"Read it with `{shell_line(['cq', 'specs', 'show', str(spec_id)])}`: "
-                           "if it is this one, edited since, it is already there; capture again "
-                           "only if it is another document", id=spec_id)
-        raise _refusal("sp-git-push-failed",
-                       f"pushing branch '{self.branch}' to '{self.remote}' got no answer: "
-                       f"{said.strip()}", remote=self.remote, sentId=spec_id)
-
-    def _hold_published(self, before: str | None, after: str) -> None:
-        """A pending commit held on an old base by a conflict would read the spec just published
-        as a remote change and refuse every later write to it: the document joins both the
-        pending commit and its base. Without a conflict the replay already carries it."""
-        for _ in range(MAX_ATTEMPTS):
-            pending = self._pending()
-            if pending is None or not self._replay(pending, after)["conflicts"]:
-                return
-            old, new = self._snapshot(before).blobs, self._snapshot(after).blobs
-            added = {p: _Blob(b) for p, b in new.items() if p not in old and _spec_id(p) is not None}
-            parent = self._parent(pending)
-            base, _ = self._commit(parent, added, f"{COMMIT_PREFIX} published base",
-                                   [parent] if parent else [])
-            said = self._show("reading the pending message", "%B", pending).decode().strip()
-            since = self._show("reading the pending date", "%aI", pending).decode().strip()
-            commit, _ = self._commit(pending, added, said, [base], author_date=since)
-            if not self._git("update-ref", "-m", "quenching: published", self.pending_ref,
-                             commit, pending)[0]:
-                return
+                       f"branch '{self.branch}' kept moving — {attempts} attempts were "
+                       "rejected; nothing was written", attempts=attempts)
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be
