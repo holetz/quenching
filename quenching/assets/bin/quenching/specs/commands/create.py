@@ -253,8 +253,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     if code := refuse_omitted(args, out, body):
         return code
     if backend.name == "git":
-        # Only the new document is sent, so its id is not handed out twice; every other
-        # pending write stays for the sync point.
+        # Only the id is reserved on the remote, so it is not handed out twice; the text stays
+        # pending for the sync point.
         card_args["push"] = "alone"
         backend.provisional = None
     if parent:
@@ -282,13 +282,12 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
     unsent = getattr(backend, "provisional", None)
-    provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
+    provisional = (f"spec {spec_id} was captured, but its id is provisional — another "
                    "machine may take it until `cq specs push`. If that push is refused because "
                    f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
-                   "command the refusal lists and run "
-                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}`; capture it "
-                   f"again only if the remote's spec {spec_id} is another document — if it is "
-                   f"this one, it is already there: {unsent}") \
+                   "command the refusal lists, run "
+                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}` and capture "
+                   f"it again: {unsent}") \
         if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \

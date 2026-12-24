@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2892 — capture publishes its id; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
 maintainer: quenching
 ---
 
@@ -257,17 +257,15 @@ and discuss under. The spec on the branch stays the source of truth.
   and the card is rewritten at once to point at that spec; every later transition updates the
   number the record names. A pending spec that conflicts with the remote refuses the creation before the
   card exists; any other refusal after the card was created names it as an orphan to close by hand.
-  **A capture publishes its own document only:** an id the counter allocates is handed out once, so
-  `cq specs new` on the `git` backend fetches the tip and pushes the new spec and the counter in the
-  same leased commit, allocating above every id the tip and the clone's pending commit hold. The
-  other pending writes are not sent, and a pending conflict does not block the capture. When the
-  remote cannot take it, the spec lands in the pending commit and the answer says the id is
-  provisional (`idProvisional`): two clones offline can still take the same id, which the push
-  refuses with both blobs, overwriting nothing. That push waits 10 s, like the fetch before it; with no
-  answer, one more fetch tells whether the tip's tree holds that document (the tip itself may
-  already be another writer's commit). Held, the spec is sent; no spec under its id, it stays pending
-  under that same id, never a new one; another text under that id, the capture is refused
-  (`sp-git-capture-unconfirmed`) and keeps nothing. A creation whose card gave the id, or a repository
+  **A capture reserves its number and sends nothing else.** An id the counter allocates is handed
+  out once, so `cq specs new` on the `git` backend fetches the tip and pushes `specs/.next-id`
+  alone, under a leased commit whose message carries only that number and a nonce, allocating above
+  every id the tip and the clone's pending commit hold. The document (title, text, events) stays in
+  the pending commit for the sync, and a pending conflict does not block the capture. Each network
+  step waits 10 s, and a push that gets no answer asks for the next number, once: a skipped number,
+  never a spec sent twice. With the remote unreachable, or without an answer again, the capture is
+  kept and the answer says the id is provisional (`idProvisional`): two clones offline can still take
+  the same id, which the push refuses with both blobs, overwriting nothing. A creation whose card gave the id, or a repository
   with no remote, is a local write. `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
