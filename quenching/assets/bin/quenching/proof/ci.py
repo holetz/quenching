@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 from quenching.common.azure_yaml import find_pipelines
+from quenching.common.yaml_comment import strip_yaml_comment
 from quenching.proof.model import CIInvocation
 
 
@@ -43,6 +44,11 @@ def _text(path: Path) -> str:
         return ""
 
 
+def _without_comments(text: str) -> str:
+    """The text a runner sees: every file read here is YAML, and `run: |` shares its comment rule."""
+    return "\n".join(strip_yaml_comment(line) for line in text.splitlines())
+
+
 def _proof_lines(text: str) -> list[str]:
     lines: list[str] = []
     for line in text.splitlines():
@@ -66,7 +72,7 @@ def discover_ci(repo_root: str, proof_root: str | None = None) -> tuple[CIInvoca
     root = Path(repo_root)
     result: list[CIInvocation] = []
     for path, provider, included in _candidates(root):
-        text = "\n".join(_text(part) for part in [path, *included])
+        text = _without_comments("\n".join(_text(part) for part in [path, *included]))
         lines = _proof_lines(text)
         command = " | ".join(lines)
         result.append(CIInvocation(
