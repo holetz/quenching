@@ -71,6 +71,8 @@ MAX_ATTEMPTS = 5
 RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+#: How long a fetch repeats itself while this `.git` will not take the tracking ref.
+LOCK_RETRY_S = 5
 #: How long a write that first re-reads the remote waits for it (`fetch_now`).
 FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
@@ -448,19 +450,26 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
-        absent = False
-        if code not in (0, GIT_NO_ANSWER):
+        absent, lost, since = False, 0, 0.0
+        while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
                               f"refs/heads/{self.branch}",
                               **({"timeout": timeout} if timeout else {}))[0]
             absent = probe == 2
-            if probe == 0:
-                # The remote answers and has the branch, so the fetch failed on this side: another
-                # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
-                # fetch rereads the ref; a second failure of any kind surfaces below.
-                code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
+            if probe != 0:
+                break
+            # The remote answers and has the branch, so the fetch failed on this side: another
+            # writer of this `.git` holds or just moved the tracking ref. It is repeated until
+            # `LOCK_RETRY_S` of such losses: what still fails then (a stale `.lock` file, a
+            # read-only `.git`) is not contention, and surfaces below with git's reason.
+            since = since or time.monotonic()
+            if lost and (time.monotonic() - since >= LOCK_RETRY_S or time_left() == 0):
+                break
+            lost += 1
+            time.sleep(random.uniform(0, min(0.02 * 2 ** lost, 0.5)))
+            code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         self._fetched_at = time.monotonic()
         self._saw_branch = code == 0
         self._absent_at = self._fetched_at if absent else None
