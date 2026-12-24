@@ -112,8 +112,8 @@ class TheTitleVerb(_Workspace):
         spec_id = max(self.backend.docs)
         self.assertEqual(self.title(spec_id, "New name")[0], 0)
         text = self.read_back(spec_id)["text"]
-        self.assertIn("\n# New name\n", text.split("## Problem")[0])
-        self.assertIn("\n# old **name**\n", text.split("## Problem")[1])  # a section body stays
+        self.assertIn("\n# New name\n", text.split("\n## Problem\n")[0])
+        self.assertIn("\n# old **name**\n", text.split("\n## Problem\n")[1])  # a section body stays
 
     def test_it_leaves_a_heading_a_person_changed(self):
         self.run_new(title="old", stdin="## Problem\n\nP.\n")
