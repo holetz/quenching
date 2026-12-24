@@ -1,4 +1,34 @@
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
+
+/**
+ * O caminho real, como o `os.path.realpath` do motor Python: o do ancestral mais fundo que existe, com
+ * o resto acrescentado; um link para o que ainda não existe é seguido.
+ */
+export function realPath(path: string, followed = 0): string {
+  let head = resolve(path)
+  const tail: string[] = []
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...tail.reverse())
+    } catch {
+      // não existe: ou é um link quebrado, ou quem responde é o pai
+    }
+    const parent = dirname(head)
+    if (parent === head) return resolve(path)
+    // o teto corta um ciclo de links
+    if (followed < 40) {
+      try {
+        const target = readlinkSync(head)
+        return realPath(join(resolve(realPath(parent, followed + 1), target), ...tail.reverse()), followed + 1)
+      } catch {
+        // não é um link
+      }
+    }
+    tail.push(basename(head))
+    head = parent
+  }
+}
 
 /**
  * Tudo o que o motor lê do disco passa por aqui, para o teste contar as leituras: um comando sem

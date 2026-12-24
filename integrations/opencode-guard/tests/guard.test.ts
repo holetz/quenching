@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -165,14 +166,12 @@ describe("a shell", () => {
 })
 
 /** `directory` é o diretório da sessão que o host responde; `sessions` troca a resposta por sessão. */
-function recorder(directory?: string, sessions?: Host["session"]): { host: Host; permissions: any[]; entries: Map<string, string> } {
-  const permissions: any[] = []
+function recorder(directory?: string, sessions?: Host["session"]): { host: Host; entries: Map<string, string> } {
   const entries = new Map<string, string>()
   return {
-    permissions, entries,
+    entries,
     host: {
       session: sessions ?? (async () => ({ directory })),
-      permissions: async (sessionID, rules) => void permissions.push({ sessionID, rules }),
       instruction: async (_sessionID, key, value) => void (value === null ? entries.delete(key) : entries.set(key, value)),
     },
   }
@@ -183,8 +182,7 @@ describe("a sessão", () => {
     const primary = repo("primary")
     const worktree = repo("worktree")
     writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
-    const { host, permissions } = recorder()
-    const wired = guard(environment(), worktree, undefined, host)
+    const wired = guard(environment(), worktree)
     const outside = evaluation("edit", { resources: [join(primary, "src/a.ts")] })
     await wired.evaluate(outside)
     expect(outside.effect).toBe("deny")
@@ -192,24 +190,49 @@ describe("a sessão", () => {
     const own = evaluation("edit", { resources: [join(worktree, "src/a.ts")] })
     await wired.evaluate(own)
     expect(own.effect).toBe("allow")
-    expect(permissions).toHaveLength(1) // uma vez por sessão
-    expect(permissions[0].rules).toEqual([
-      { action: "edit", resource: join(primary, "**"), effect: "deny" },
-      { action: "edit", resource: join(primary, ".quenching", "**"), effect: "allow" },
-    ]) // fora do primário, a própria worktree não ganha `allow`
   })
 
-  it("dentro do primário, a worktree ganha o `allow` da raiz dela, mesmo com a instância num subdiretório", async () => {
+  it("numa worktree dentro do primário, com a instância num subdiretório, a raiz dela continua editável", async () => {
     const primary = repo("nest-primary")
     const worktree = repo(join("nest-primary", ".claude", "worktrees", "w"))
     writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
     mkdirSync(join(worktree, "sub"))
-    const { host, permissions } = recorder()
-    const wired = guard(environment(), join(worktree, "sub"), undefined, host)
+    const wired = guard(environment(), join(worktree, "sub"))
     const own = evaluation("edit", { resources: [join(worktree, "a.ts")] })
     await wired.evaluate(own)
     expect(own.effect).toBe("allow")
-    expect(permissions[0].rules[2]).toEqual({ action: "edit", resource: join(worktree, "**"), effect: "allow" })
+  })
+
+  // O caminho da chamada de ferramenta: o plugin registrado e o hook de permissão que o OpenCode invoca,
+  // com `session.update` de pé para mostrar que nenhuma regra de sessão é gravada.
+  it("pelo hook registrado, numa worktree do git: nega o fonte do primário, deixa a área, sem regra de sessão", async () => {
+    const primary = join(scratch, "tool-primary")
+    const slot = join(scratch, "tool-primary-slot-1")
+    mkdirSync(primary, { recursive: true })
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", primary, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" })
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", "-b", "fix/7-x", slot)
+    writeFileSync(join(primary, ".git", "worktrees", "tool-primary-slot-1", PRIMARY_MARKER), primary + "\n")
+    let evaluate: (event: PermissionEvaluation) => unknown = () => {}
+    const update = vi.fn()
+    const quiet = async () => undefined
+    const session = { get: async () => ({ location: { directory: slot } }), update, instructions: { entry: { put: quiet, remove: quiet } }, hook: quiet }
+    await register({
+      location: { directory: slot },
+      permission: { hook: async (_name: unknown, callback: typeof evaluate) => void (evaluate = callback) },
+      shell: { hook: quiet }, tool: { hook: quiet }, session,
+    } as unknown as GuardContext, environment())
+    const effect = async (path: string) => {
+      const event = evaluation("edit", { resources: [path] })
+      await evaluate(event)
+      return event.effect
+    }
+    expect(await effect(join(primary, "src", "a.ts"))).toBe("deny")
+    expect(await effect(join(primary, ".quenching", "h.md"))).toBe("allow")
+    expect(await effect(join(slot, "src", "a.ts"))).toBe("allow")
+    expect(update).not.toHaveBeenCalled()
   })
 
   describe("a área de trabalho do principal", () => {
@@ -221,14 +244,13 @@ describe("a sessão", () => {
         mkdirSync(join(primary, ".agents"), { recursive: true })
         writeFileSync(join(primary, ".agents", "quenching.json"), JSON.stringify({ shared: { workArea } }))
       }
-      const { host, permissions } = recorder()
-      const wired = guard(environment(), worktree, undefined, host)
+      const wired = guard(environment(), worktree)
       const effect = async (path: string) => {
         const event = evaluation("edit", { resources: [path] })
         await wired.evaluate(event)
         return event
       }
-      return { primary, worktree, permissions, effect }
+      return { primary, worktree, effect }
     }
 
     it("a legada passa; o resto do principal e um `..` que sai dela são negados", async () => {
@@ -240,11 +262,10 @@ describe("a sessão", () => {
       expect((await effect(join(primary, ".quenching", "..", "a.ts"))).effect).toBe("deny")
     })
 
-    it("a declarada passa, a legada deixa de passar, e a permissão nomeia a declarada", async () => {
-      const { primary, permissions, effect } = adopted("area-declared", ".tmp")
+    it("a declarada passa e a legada deixa de passar", async () => {
+      const { primary, effect } = adopted("area-declared", ".tmp")
       expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
       expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("deny")
-      expect(permissions[0].rules[1]).toEqual({ action: "edit", resource: join(primary, ".tmp", "**"), effect: "allow" })
     })
 
     it("a declarada ligada ao depósito compartilhado passa", async () => {
@@ -332,12 +353,10 @@ describe("a sessão", () => {
 
   it("sem o marcador não há regra de checkout primário", async () => {
     const root = repo("no-marker")
-    const { host, permissions } = recorder()
-    const wired = guard(environment(), root, undefined, host)
+    const wired = guard(environment(), root)
     const event = evaluation("edit", { resources: [join(root, "a.ts")] })
     await wired.evaluate(event)
     expect(event.effect).toBe("allow")
-    expect(permissions).toEqual([])
   })
 
   it("grava o ponteiro da spec pela branch de trabalho e o regrava na compactação", async () => {
@@ -587,7 +606,6 @@ describe("o registro", () => {
       tool: { hook: hook("tool") },
       session: {
         get: async () => ({}),
-        update: async () => undefined,
         instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
         hook: hook("session"),
       },

@@ -5,7 +5,7 @@
  * só é tocado quando uma regra precisa do repositório.
  */
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import type { Probe } from "./probe.ts"
+import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
   azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts,
@@ -219,7 +219,7 @@ export function primaryOf(env: Env, directory: string | null): string | null {
     if (!shared) return null
     common = resolve(common, shared)
   }
-  common = resolve(common)
+  common = realPath(common)
   return basename(common) === ".git" ? dirname(common) : null
 }
 
@@ -227,8 +227,8 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 
 /** A regra de `slots.py` do `cq git worktree`, em cópia: um irmão do primário chamado `<primário>-slot-N`. */
 export function isSlotPath(primary: string, path: string): boolean {
-  const home = resolve(primary)
-  const target = resolve(path)
+  const home = realPath(primary)
+  const target = realPath(path)
   return new RegExp(`^${escapeRegExp(basename(home))}-slot-\\d+$`).test(basename(target)) && dirname(target) === dirname(home)
 }
 

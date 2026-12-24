@@ -11124,6 +11124,258 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "linked worktree: an edit of the primary through a link in the worktree is denied",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "links": {
+     "main": "$PRIMARY"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/main/a.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: a new file below that link is denied",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "links": {
+     "main": "$PRIMARY"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/main/new/dir/a.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: a link to a file the primary does not have yet is denied",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "links": {
+     "later.ts": "$PRIMARY/later.ts"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/later.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: a link into the primary's work area is allowed",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "links": {
+     "area": "$PRIMARY/.quenching"
+    }
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/area/n.md",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: with a linked primary folder its own file is allowed",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryLink": true
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/a.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: with a linked primary folder the work area is allowed",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryLink": true
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$PRIMARY/.quenching/n.md",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "linked worktree: with a linked primary folder its source is denied",
+   "body": "guard-edits",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "marker": true,
+    "primaryLink": true
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$PRIMARY/a.ts",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "primary checkout"
+   }
+  },
+  {
+   "name": "linked worktree: a slot named through a link is allowed",
+   "body": "guard-shell",
+   "branch": "fix/2926-own",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "subjectPatterns": [
+     "^fix/\\d+-[a-z0-9-]+: .+"
+    ],
+    "branchPattern": "^fix/\\d+-",
+    "protectBranches": true,
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "links": {
+     "up": "$ROOT/.."
+    }
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git worktree add up/primary-slot-2 -b fix/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }

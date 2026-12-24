@@ -766,8 +766,9 @@ bodies read), never by a copy of the values.
 - **The shell hook** (`shell.hook("create.before")`) caps `timeout`. It sets no `GIT_CONFIG_*`: the
   shipped githooks run the open repository's launcher, so only a `core.hooksPath` the clone itself
   declared activates them.
-- **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
-  linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
+- **Session surfaces**: no session permission rule is written — one is read after the agent's and the
+  last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
+  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's

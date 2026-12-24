@@ -54,9 +54,14 @@ def of_refusals(found: list[str]) -> tuple[str, str]:
 
 def linked_worktree(tmp: pathlib.Path, branch: str, shape: dict) -> tuple[pathlib.Path, pathlib.Path]:
     """`(primary, worktree)`. `shape`: `pointer` (`relative` or `crlf`, else as git writes it), `dir` (the
-    worktree's name), `marker` (the `quenching-primary` file), `originHead` (where `origin/HEAD` points)."""
+    worktree's name), `marker` (the `quenching-primary` file), `originHead` (where `origin/HEAD` points),
+    `primaryLink` (the primary is reached through a symlink), `links` (symlinks in the worktree, by name)."""
     primary, linked = tmp / "primary", tmp / shape.get("dir", "linked")
-    primary.mkdir()
+    if shape.get("primaryLink"):
+        (tmp / "primary-real").mkdir()
+        primary.symlink_to(tmp / "primary-real", target_is_directory=True)
+    else:
+        primary.mkdir()
 
     def git(where, *args):
         return subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -72,6 +77,8 @@ def linked_worktree(tmp: pathlib.Path, branch: str, shape: dict) -> tuple[pathli
         (linked / ".git").write_bytes(f"gitdir: {gitdir}\r\n".encode())
     if shape.get("marker"):
         (gitdir / "quenching-primary").write_text(f"{primary}\n", encoding="utf-8")
+    for name, target in shape.get("links", {}).items():
+        (linked / name).symlink_to(target.replace("$PRIMARY", str(primary)).replace("$ROOT", str(linked)))
     if "originHead" in shape:
         git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{shape['originHead']}")
     return primary, linked

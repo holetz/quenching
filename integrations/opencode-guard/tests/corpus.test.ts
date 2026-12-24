@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
@@ -23,7 +23,7 @@ interface Case {
   branch: string
   git: Record<string, unknown>
   files?: Record<string, string>
-  worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string }
+  worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string> }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -32,7 +32,10 @@ interface Case {
 function linkedWorktree(tmp: string, branch: string, shape: NonNullable<Case["worktree"]>): { primary: string; root: string } {
   const primary = join(tmp, "primary")
   const root = join(tmp, shape.dir ?? "linked")
-  mkdirSync(primary, { recursive: true })
+  if (shape.primaryLink) {
+    mkdirSync(join(tmp, "primary-real"), { recursive: true })
+    symlinkSync(join(tmp, "primary-real"), primary, "dir")
+  } else mkdirSync(primary, { recursive: true })
   const git = (where: string, ...args: string[]) =>
     execFileSync("git", ["-C", where, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" }).trim()
   git(primary, "init", "-q", "-b", "primary-checkout")
@@ -42,6 +45,9 @@ function linkedWorktree(tmp: string, branch: string, shape: NonNullable<Case["wo
   if (shape.pointer === "relative") writeFileSync(join(root, ".git"), `gitdir: ${relative(root, gitdir)}\n`)
   if (shape.pointer === "crlf") writeFileSync(join(root, ".git"), `gitdir: ${gitdir}\r\n`)
   if (shape.marker) writeFileSync(join(gitdir, "quenching-primary"), `${primary}\n`)
+  for (const [name, target] of Object.entries(shape.links ?? {})) {
+    symlinkSync(target.replace("$PRIMARY", primary).replace("$ROOT", root), join(root, name))
+  }
   if (shape.originHead) git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${shape.originHead}`)
   return { primary, root }
 }
