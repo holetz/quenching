@@ -328,8 +328,11 @@ and discuss under. The spec on the branch stays the source of truth.
   record of the old ones, and prose or other keys naming an old id are not scanned. Each
   `old -> new` pair goes to stderr as it is created. A failure, SIGINT or SIGTERM leaves a report
   that lists every item created (`idMap`, counted in `created`), names the one that may also exist
-  (`uncertain`), and prints no backend change; so does any other unproved result. No delete
-  primitive exists and a run is not resumed. Every spec
+  (`uncertain`), and prints no backend change; so does any other unproved result. A create that
+  ended in a timeout, a 5xx, a broken connection or an unreadable answer may have happened:
+  `uncertain` carries the source spec, its title, the command that looks for it and, as
+  candidates only, the items with that exact title created since the run began. A request the
+  tracker turned down is not uncertain. No delete primitive exists and a run is not resumed. Every spec
   is then read back and compared modulo the native-field keys, and the `.agents/quenching.json`
   change is printed, never applied. The git store is left untouched.
   A tracker holds less than the store. The report counts, by kind in `loss`, what would stay
