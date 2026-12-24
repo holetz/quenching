@@ -1780,6 +1780,21 @@ class DeployInterrupted(unittest.TestCase):
         self.assertEqual(0, code, payload)
         self.assertFalse(leftover.exists())
 
+    def test_a_file_of_the_person_that_only_looks_like_a_temporary_is_kept(self):
+        self.assertEqual(0, self.deploy()[0])
+        skill = next((self.target / ".agents/skills").iterdir())
+        for name in (f".mine{deploy_cli.TEMPORARY}",
+                     f".SKILL.md.notahex1{deploy_cli.TEMPORARY}",
+                     f".other.md.0a1b2c3d{deploy_cli.TEMPORARY}"):
+            with self.subTest(name=name):
+                mine = skill / name
+                mine.write_text("mine\n")
+                code, payload = self.deploy()
+                self.assertEqual(2, code, payload)
+                self.assertEqual([mine.relative_to(self.target).as_posix()], payload["paths"])
+                self.assertEqual("mine\n", mine.read_text())
+                mine.unlink()
+
     def test_a_kill_before_the_swap_leaves_the_settings_of_the_person_whole(self):
         settings = self.target / ".claude/settings.json"
         settings.parent.mkdir()

@@ -158,8 +158,9 @@ its mode, so a killed write leaves the old bytes or the new ones; a symlink stay
 file it names is replaced. Before the first file, the write adds the hashes it means to leave to the
 git-ignored `.quenching/deploy-pending.json` and drops it after the manifest. The next run, from a
 newer source too, reads a file that matches it as the deploy's own, never as `edited` or unowned,
-and deletes a temporary left in a folder written whole; a file that matches no recorded hash is
-still refused.
+and deletes a temporary left in a folder written whole, only one named `.<file>.<8 hex>.cq-tmp`
+beside a `<file>` the deploy writes there (one left elsewhere stays on disk and refuses nothing);
+a file that matches no recorded hash is still refused.
 
 The manifest records the `version` that wrote it. When it differs from the source's, the plan
 carries `installedVersion` and a warning naming both, so release lag reads apart from content drift.

@@ -52,6 +52,7 @@ WRITTEN = ".quenching/deploy-written.json"
 PENDING = ".quenching/deploy-pending.json"
 # The suffix of the file `_replace` writes beside its destination; a killed write leaves it behind.
 TEMPORARY = ".cq-tmp"
+LEFTOVER = re.compile(rf"\.(.+)\.[0-9a-f]{{8}}{re.escape(TEMPORARY)}", re.DOTALL)
 HOOKS_PATH = deploy_tree.PAYLOAD + "/assets/githooks"
 # The client families a repository may ask the deploy to project. `github` is the `.github/agents`
 # tree; 463 and 464 extend the same value with their own artifacts, never a harness branch.
@@ -870,11 +871,10 @@ def plan(target: Path, built: dict, previous: dict | None,
                                    else "delete", rel))
     # A file no manifest owns inside a folder this deploy writes whole (a merge that took another
     # branch's manifest leaves one behind): the commit is the record, as on the owned delete path.
+    written = set(tree) | owned | set(_interrupted(target))
     for rel in _strays(target, built, owned):
-        name = PurePosixPath(rel).name
-        leftover = name.startswith(".") and name.endswith(TEMPORARY)
-        changes.append(_change("edited" if not leftover and _uncommitted(target, rel)
-                               else "delete", rel))
+        changes.append(_change("edited" if not _leftover(target, rel, written)
+                               and _uncommitted(target, rel) else "delete", rel))
     # The generated per-user bootstraps live in `.quenching/`, which git ignores: a clone that lacks
     # them is not drift (the CI checkout never has them), and a present copy that differs is stale but
     # local and regenerable: a warning, never a change, so a release leaves the gate green.
@@ -990,6 +990,13 @@ def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
                     and rel not in tree and rel not in owned):
                 found.add(rel)
     return sorted(found)
+
+
+def _leftover(target: Path, rel: str, written: set[str]) -> bool:
+    """A temporary `_replace` left behind: its exact name, beside a file this deploy writes."""
+    found = LEFTOVER.fullmatch(PurePosixPath(rel).name)
+    return (bool(found) and not (target / rel).is_symlink()
+            and PurePosixPath(rel).with_name(found[1]).as_posix() in written)
 
 
 def _unlink_owned(target: Path, rel: str) -> None:
