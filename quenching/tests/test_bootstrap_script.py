@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
-from quenching.deploy import bootstrap  # noqa: E402
+from quenching.common import access  # noqa: E402
+from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
@@ -560,6 +562,53 @@ class TheAccessItems(unittest.TestCase):
                 _machine, document, out = self.access(before, other)
                 self.assertEqual(before(self.patterns), document)
                 self.assertIn("without effect", out)
+
+    def test_a_null_permission_is_written_as_if_absent(self):
+        for before in ({"permission": None}, {"permission": {"external_directory": None}}):
+            with self.subTest(document=before):
+                _machine, document, out = self.access(lambda p: before)
+                self.assertIn("done   opencode-access", out)
+                self.assertEqual({p: "allow" for p in self.patterns},
+                                 document["permission"]["external_directory"])
+
+    def test_the_doctor_lists_as_missing_what_the_script_writes(self):
+        for before in (lambda p: {}, lambda p: {"permission": None},
+                       lambda p: {"permission": {"external_directory": {p[0]: "deny"}}},
+                       lambda p: {"permission": {"external_directory": {p[1]: "allow"}}},
+                       lambda p: {"permission": {"external_directory": "ask"}},
+                       lambda p: {"permission": {"external_directory": {
+                           p[0].replace("-*", "-x/*"): "deny"}}}):
+            machine = self.machine(["opencode"])
+            config = machine.home / ".config" / "opencode" / "opencode.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps(before(self.patterns)), encoding="utf-8")
+            env = {"HOME": str(machine.home), "XDG_CONFIG_HOME": str(machine.home / ".config"),
+                   "CLAUDE_CONFIG_DIR": str(machine.home / ".claude")}
+            with self.subTest(document=before(self.patterns)), mock.patch.dict(os.environ, env):
+                os.environ.pop("OPENCODE_CONFIG", None)
+                missing = access.report(str(machine.repo))["opencode"]["missingPatterns"]
+                held = access.opencode_allowed(before(self.patterns))
+                machine.run("--write")
+                written = access.opencode_allowed(json.loads(config.read_text(encoding="utf-8")))
+                self.assertEqual(sorted(missing), sorted(set(written) - set(held)))
+
+    def test_a_rule_in_another_case_changes_no_byte_of_what_is_written_on_any_platform(self):
+        other = lambda p: {"permission": {"external_directory": {  # noqa: E731
+            p[1]: "allow", p[2]: "allow", p[0].replace("repo-slot", "Repo-slot"): "deny"}}}
+        machine, document, _out = self.access(other)
+        before = other(self.patterns)["permission"]["external_directory"]
+        expected = {"permission": {"external_directory": {self.patterns[0]: "allow", **before}}}
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        self.assertEqual(json.dumps(expected), config.read_text(encoding="utf-8").rstrip("\n"))
+        for platform in ("linux", "darwin", "win32"):
+            with self.subTest(platform=platform), mock.patch.object(
+                    opencode_rules, "sys", mock.Mock(platform=platform), create=True):
+                mine = other(self.patterns)
+                missing, _lost = opencode_rules.external_access(
+                    [(True, mine)], mine, self.patterns, str(machine.home))
+                self.assertEqual([self.patterns[0]], missing)
+                opencode_rules.allow_directories(mine, missing)
+                self.assertEqual(json.dumps(expected), json.dumps(mine))
 
     def test_outside_git_there_is_nothing_to_grant(self):
         machine = Machine(["claude", "opencode"])

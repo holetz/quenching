@@ -235,7 +235,12 @@ def _source(path: str, label: str, reader) -> tuple[dict, dict | None]:
 
 def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     """The project `opencode.json` (the `cq` shell rules) and, with the user's global config, the
-    `external_directory` allows: a pattern held in either counts."""
+    `external_directory` allows: a pattern held in either counts. A pattern that a `deny` or `ask`
+    of the user's global config refuses whole is their choice (`userRules`), not a missing one. A
+    rule that refuses only part of a missing pattern is named beside it (`partialRules`), and
+    `unwrittenPatterns` are the missing ones the bootstrap leaves unwritten because of it."""
+    from quenching.deploy.opencode_rules import external_access, refused_whole  # noqa: PLC0415
+
     path = os.path.join(root, OPENCODE)
     document, error = _read_jsonc(path)
     sources = [{"path": OPENCODE, "state": "absent" if error == "absent"
@@ -246,14 +251,29 @@ def _opencode_report(root: str, wanted: list[str], env: dict) -> dict:
     if error not in (None, "absent"):
         out["reason"] = sources[0]["reason"] = error
     held = opencode_allowed(document) if document is not None else []
+    project = list(held)
+    configs: list[tuple[bool, dict]] = []
+    target = None  # the first global file is the one the bootstrap writes
+    mine: dict = {}
     for global_path in dict.fromkeys(opencode_global_paths(env)):
         if not os.path.isfile(global_path):
             continue
         item, global_document = _source(global_path, global_path, _read_jsonc)
         sources.append(item)
+        target = target or global_path
         if global_document is not None:
+            configs.append((global_path == target, global_document))
+            if global_path == target:
+                mine = global_document
             held += [p for p in opencode_allowed(global_document) if p not in held]
-    out.update(patterns=held, missingPatterns=[p for p in wanted if p not in held],
+    home = os.path.expanduser("~")
+    writable, lost = external_access(configs, mine, [p for p in wanted if p not in project], home)
+    documents = [config for _mine, config in configs]
+    chosen = {p: rules for p in lost if (rules := refused_whole(documents, p, home, document or {}))}
+    missing = [p for p in wanted if p not in held and p not in chosen]
+    partial = {p: lost[p] for p in missing if p in lost}
+    out.update(patterns=held, userRules=chosen, partialRules=partial, missingPatterns=missing,
+               unwrittenPatterns=[p for p in partial if p not in writable],
                stalePatterns=[p for p in held if p not in wanted  # `.worktrees/` may not exist yet
                               and not os.path.isdir(_static_parent(p))])
     if document is not None:
@@ -388,8 +408,16 @@ def human(value: dict) -> str:
             if "reason" in source:
                 lines.append(f"    {source['reason']}")
         if name == "opencode":
-            lines.extend(f"  missing pattern: {pattern}"
-                         for pattern in item["missingPatterns"])
+            for pattern in item["missingPatterns"]:
+                line = f"  missing pattern: {pattern}"
+                if pattern in item["partialRules"]:
+                    line += (f" — your rule(s) {', '.join(item['partialRules'][pattern])} "
+                             "refuse part of it")
+                if pattern in item["unwrittenPatterns"]:
+                    line += "; the bootstrap does not write it over them"
+                lines.append(line)
+            lines.extend(f"  your choice: {pattern} — your rule(s) {', '.join(rules)} prevail; "
+                         "the bootstrap leaves them" for pattern, rules in item["userRules"].items())
             lines.extend(f"  stale pattern: {pattern}" for pattern in item["stalePatterns"])
             lines.extend(f"  missing bash: {pattern}" for pattern in item["missingBash"])
         elif name == "claude":
@@ -397,7 +425,8 @@ def human(value: dict) -> str:
         else:
             lines.extend(f"  missing key: {key}" for key, present in item["keys"].items()
                          if not present)
-    if value["opencode"]["missingPatterns"] or [
+    unwritten = value["opencode"].get("unwrittenPatterns", [])
+    if [p for p in value["opencode"]["missingPatterns"] if p not in unwritten] or [
             rule for rule in value["claude"]["missingRules"] if rule not in CLAUDE_BASH]:
         lines += ["", f"remedy: {BOOTSTRAP_HINT}"]
     cli = value["copilotCli"]
