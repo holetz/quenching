@@ -1209,6 +1209,9 @@ class GitBackend(SpecBackend):
             try:
                 self._store(apply, lambda: f"create {allocated['id']}", alone=True)
             except BackendRefusal as exc:
+                if exc.err.get("code") == "sp-git-capture-unconfirmed":
+                    raise
+                spec_id = exc.err.get("sentId")     # a push maybe applied keeps its id
                 self.provisional = exc.err.get("message") or exc.err.get("code")
                 held, self.fetch_on_read = self.fetch_on_read, False    # no second wait
                 try:
@@ -2186,11 +2189,8 @@ class GitBackend(SpecBackend):
                 code, said = self._push(None, commit, **limit)
                 history = "appended"
             if code == GIT_NO_ANSWER and alone:
-                try:            # the remote may have applied the push it never answered
-                    if self._fetch(timeout=FRESH_FETCH_S) == commit:
-                        code = 0
-                except BackendRefusal:
-                    pass
+                self._check_unanswered(blobs, said)
+                code = 0
             if code == 0:
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
@@ -2218,6 +2218,31 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
                        "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+
+    def _check_unanswered(self, blobs: dict[str, str], said: str) -> None:
+        """Return when the remote's TREE holds the document of a capture whose push got no answer:
+        another writer may have replaced the commit already, so the tip says nothing. Else refuse:
+        `sentId` keeps the spec pending under the id it was sent with, never a new one, and a
+        document that now differs under that id keeps nothing."""
+        path, spec_id = next((p, _spec_id(p)) for p in blobs if _spec_id(p) is not None)
+        try:
+            tip = self._fetch(timeout=FRESH_FETCH_S)
+        except BackendRefusal:
+            tip = None
+        self._tip_memo = None
+        held = self._snapshot(tip).blobs if tip else {}
+        if held.get(path) == blobs[path]:
+            return
+        if any(_spec_id(p) == spec_id for p in held):
+            raise _refusal("sp-git-capture-unconfirmed",
+                           f"the push of spec {spec_id} got no answer, and branch '{self.branch}' "
+                           f"holds spec {spec_id} with another text, so nothing was kept locally. "
+                           f"Read it with `{shell_line(['cq', 'specs', 'show', str(spec_id)])}`: "
+                           "if it is this one, edited since, it is already there; capture again "
+                           "only if it is another document", id=spec_id)
+        raise _refusal("sp-git-push-failed",
+                       f"pushing branch '{self.branch}' to '{self.remote}' got no answer: "
+                       f"{said.strip()}", remote=self.remote, sentId=spec_id)
 
     def _hold_published(self, before: str | None, after: str) -> None:
         """A pending commit held on an old base by a conflict would read the spec just published

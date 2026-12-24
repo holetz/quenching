@@ -467,6 +467,7 @@ class TheTextSaysWhyAMemberIsLeftOut(unittest.TestCase):
 
     def check(self, line: str):
         self.assertIn("no access — once answered: `cq specs", line)
+        self.assertEqual(1, line.split("`")[0].count("blocked"), line)
 
     def test_a_declared_epic(self):
         self.check(self.text(epic_doc().replace("---\n", "---\nlevel: epic\n", 1)))

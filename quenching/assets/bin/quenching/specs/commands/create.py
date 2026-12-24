@@ -284,9 +284,11 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     unsent = getattr(backend, "provisional", None)
     provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
                    "machine may take it until `cq specs push`. If that push is refused because "
-                   "the id was taken, save your text with the `git cat-file` command the refusal "
-                   f"lists, run `{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}` and "
-                   f"capture it again: {unsent}") \
+                   f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
+                   "command the refusal lists and run "
+                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}`; capture it "
+                   f"again only if the remote's spec {spec_id} is another document — if it is "
+                   f"this one, it is already there: {unsent}") \
         if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \

@@ -313,7 +313,7 @@ def emit(args, out: Emitter, head: dict, built: dict, scoped: bool) -> int:
         print(f"  left out spec {row['spec']}: {row['reason']}"
               + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else "")
               + (f" for {'; '.join(map(said, row['waitsFor']))}" if row.get("waitsFor") else "")
-              + (f" — {row['why']}" if "why" in row else "")
+              + (f" — {row['why'].removeprefix(row['reason'] + ': ')}" if "why" in row else "")
               + (f" — {row['exit']}" if "exit" in row else ""))
     return 0
 

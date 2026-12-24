@@ -791,7 +791,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     for row in left_out:
         print(f"  left out {row['label']:<5} spec {row['spec']}: {row['reason']}"
               + "".join(f" for {s['name']}" for s in row.get("waitsFor", ()))
-              + (f" — {row['why']}" if "why" in row else "")
+              + (f" — {row['why'].removeprefix(row['reason'] + ': ')}" if "why" in row else "")
               + (f" — {row['exit']}" if "exit" in row else ""))
     if not ready:
         print(f"spec {info['id']}: nothing ready — {left} item(s) remaining"
