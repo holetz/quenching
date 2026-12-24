@@ -111,6 +111,8 @@ def read_document(path: Path):
     """`(document, strict, error)`: `strict` is False when only the comment-tolerant read worked."""
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None, False, "not valid UTF-8; save it as UTF-8"
     except OSError as exc:
         return None, False, str(exc)
     try:
@@ -502,99 +504,6 @@ def plan_claude_access() -> list[dict]:
                    + ", ".join(missing), [target], apply)]
 
 
-def _opencode_allowed(document: dict) -> list[str]:
-    """The `external_directory` resources a config allows, V1 object and V2 rule list alike."""
-    found = []
-    permission = document.get("permission")
-    directories = permission.get("external_directory") if isinstance(permission, dict) else None
-    if isinstance(directories, dict):
-        found += [key for key, value in directories.items() if value == "allow"]
-    rules = document.get("permissions")
-    if isinstance(rules, list):
-        found += [rule.get("resource") for rule in rules if isinstance(rule, dict)
-                  and rule.get("action") == "external_directory" and rule.get("effect") == "allow"]
-    return found
-
-
-def _allow_directories(document: dict, patterns: list[str]) -> None:
-    """Add the patterns in the form the file already uses: the V2 `permissions` rule list when it
-    has one, else the V1 `permission.external_directory` object (OpenCode reads both). The last
-    matching rule decides, so a new one goes before every rule of the user's."""
-    if not patterns:
-        return
-    rules = document.get("permissions")
-    if isinstance(rules, list):
-        rules[0:0] = [{"action": "external_directory", "resource": pattern, "effect": "allow"}
-                      for pattern in patterns]
-        return
-    permission = document.setdefault("permission", {})
-    held = permission.get("external_directory")
-    added = {pattern: "allow" for pattern in patterns}
-    if held is not None:
-        permission["external_directory"] = {**added, **held}
-        return
-    rest = dict(permission)
-    permission.clear()
-    permission.update(external_directory=added, **rest)
-
-
-def _absolute(resource: str) -> str:
-    """`~/` and `$HOME/` as the home, so both spellings of a path compare."""
-    for prefix in ("~", "$HOME"):
-        if resource == prefix or resource.startswith(prefix + "/"):
-            return str(home()).replace(os.sep, "/") + resource[len(prefix):]
-    return resource
-
-
-def _external(document: dict, before: str | None = None) -> list[tuple]:
-    return [(key, action, _absolute(resource), effect)
-            for key, action, resource, effect in _rules(document, before=before)]  # noqa: F821 - embedded
-
-
-def _refusing(rules: list[tuple], pattern: str) -> list[str]:
-    """The `deny` and `ask` rules among `rules` that answer a path `pattern` also matches."""
-    return [f"`{rule[2]}`: {rule[3]}"
-            for rule in _refusals(rules, "external_directory", _absolute(pattern))]  # noqa: F821 - embedded
-
-
-def _read_before(document: dict) -> list[tuple]:
-    """The rules of the target read before the place a new allow takes: one of them that refuses
-    would be overridden by it."""
-    if isinstance(document.get("permissions"), list):
-        return _external({key: value for key, value in document.items() if key != "permissions"})
-    permission = document.get("permission")
-    if isinstance(permission, str):
-        return _external(document)
-    held = permission.get("external_directory") if isinstance(permission, dict) else None
-    own = [("external_directory", "external_directory", "*", held)] if isinstance(held, str) else []
-    return _external(document, before="external_directory") + own
-
-
-def _named_by_the_user(documents: list[dict], pattern: str) -> list[str]:
-    """The `deny` and `ask` the user set on this very pattern."""
-    return [f"`{rule[2]}`: {rule[3]}" for document in documents for rule in _external(document)
-            if rule[3] in ("deny", "ask") and rule[2] == _absolute(pattern)
-            and rule[1] == "external_directory"]
-
-
-def _overriding(document: dict, pattern: str) -> list[str]:
-    """The refusals read after the last allow of `pattern` in `document`."""
-    rules = _external(document)
-    at = [index for index, rule in enumerate(rules)
-          if rule[2] == _absolute(pattern) and rule[3] == "allow"]
-    return _refusing(rules[at[-1] + 1:], pattern) if at else []
-
-
-def _extendable(document: dict) -> bool:
-    """`_allow_directories` can extend this config without guessing at a shape it does not know."""
-    if "permissions" in document:
-        return isinstance(document["permissions"], list)
-    permission = document.get("permission")
-    if permission is None:
-        return True
-    return isinstance(permission, dict) and isinstance(permission.get("external_directory", {}), dict)
-
-
 def plan_opencode_access() -> list[dict]:
     """The family's `external_directory` allows in the user's global OpenCode config."""
     primary = primary_checkout()
@@ -604,34 +513,15 @@ def plan_opencode_access() -> list[dict]:
     existing = opencode_files()
     target = existing[0] if existing else Path(
         os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")) / "opencode" / "opencode.json"
-    documents, others, held = [], [], []
+    documents = []
     for path in existing:
         document = read_document(path)[0]
         if isinstance(document, dict):
-            documents.append(document)
-            held += _opencode_allowed(document)
-            if path != target:
-                others += _external(document)
+            documents.append((path == target, document))
     document, strict, error = read_document(target) if target.is_file() else ({}, True, None)
     mine = document if isinstance(document, dict) and not error else {}
-    # A `deny` or `ask` of the user's is never turned into `allow`: not on the pattern itself, not
-    # from an earlier rule of the target, and not from another file, whose merge order is unknown.
-    missing, lost = [], {}
-    for pattern in wanted:
-        if pattern in held:
-            refusals = (_named_by_the_user(documents, pattern)
-                        + [rule for each in documents for rule in _overriding(each, pattern)])
-        else:
-            refusals = (_named_by_the_user(documents, pattern)
-                        or _refusing(others + _read_before(mine), pattern))
-            if not refusals:
-                missing.append(pattern)
-                preview = json.loads(json.dumps(mine))
-                if _extendable(preview):
-                    _allow_directories(preview, [pattern])
-                    refusals = _overriding(preview, pattern)
-        if refusals:
-            lost[pattern] = list(dict.fromkeys(refusals))
+    missing, lost = external_access(documents, mine, wanted,  # noqa: F821 - embedded
+                                    str(home()))
     note = ""
     if lost:
         winners = dict.fromkeys(rule for rules in lost.values() for rule in rules)
@@ -646,7 +536,7 @@ def plan_opencode_access() -> list[dict]:
     if error or not isinstance(document, dict):
         return [action("opencode-access", "manual", f"{target} could not be read ({error}){note}",
                        snippet=snippet)]
-    if not _extendable(document):
+    if not extendable(document):  # noqa: F821 - embedded
         return [action("opencode-access", "manual", f"{target} holds a permission shape this script "
                        f"does not extend, so it is not rewritten{note}", snippet=snippet)]
     if not strict:
@@ -655,7 +545,7 @@ def plan_opencode_access() -> list[dict]:
 
     def apply() -> None:
         doc = read_document(target)[0] if target.is_file() else {}
-        _allow_directories(doc, [p for p in missing if p not in _opencode_allowed(doc)])
+        allow_directories(doc, [p for p in missing if p not in external_allowed(doc)])  # noqa: F821 - embedded
         _write_new(target, doc)
     return [action("opencode-access", "todo", f"allow the slots and the stores in {target}: "
                    + ", ".join(missing) + note, [target], apply)]
