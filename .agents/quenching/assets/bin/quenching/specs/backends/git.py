@@ -2170,7 +2170,8 @@ class GitBackend(SpecBackend):
                 self._close(pending, tip, tip)
                 return blobs
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
-            code, said = self._push(lease, commit)
+            limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
+            code, said = self._push(lease, commit, **limit)
             history = "collapsed"
             if code != 0 and "[remote rejected]" in said:
                 # No right to rewrite (no force push, a protected branch): append the same tree,
@@ -2182,8 +2183,14 @@ class GitBackend(SpecBackend):
                     return blobs
                 commit = self._git_ok("creating the commit", "commit-tree", tree,
                                       *(["-p", tip] if tip else []), "-m", text).decode().strip()
-                code, said = self._push(None, commit)
+                code, said = self._push(None, commit, **limit)
                 history = "appended"
+            if code == GIT_NO_ANSWER and alone:
+                try:            # the remote may have applied the push it never answered
+                    if self._fetch(timeout=FRESH_FETCH_S) == commit:
+                        code = 0
+                except BackendRefusal:
+                    pass
             if code == 0:
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
@@ -2308,15 +2315,16 @@ class GitBackend(SpecBackend):
             print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
                   f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
 
-    def _push(self, lease: str | None, commit: str) -> tuple[int, str]:
+    def _push(self, lease: str | None, commit: str,
+              timeout: int | None = None) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
                 *([lease] if lease else []), self.remote, f"{commit}:refs/heads/{self.branch}"]
-        code, out, err = self._git(*argv)
+        code, out, err = self._git(*argv, timeout=timeout)
         said = out.decode("utf-8", "replace") + err
         if code != 0 and any(marker in said for marker in _TRANSPORT_MARKERS):
             # A large repository drops the single RPC post: retry once with a bigger buffer over
             # HTTP/1.1, so no agent has to invent the configuration.
-            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv)
+            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout)
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"

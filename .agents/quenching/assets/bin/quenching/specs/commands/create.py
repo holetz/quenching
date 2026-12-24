@@ -282,7 +282,10 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     failures = card_failures(backend, synced)
     unsent = getattr(backend, "provisional", None)
     provisional = (f"spec {spec_id} was captured locally and its id is provisional — another "
-                   f"machine may take it until `cq specs push`: {unsent}") if unsent else None
+                   "machine may take it until `cq specs push`. If that push is refused because "
+                   "the id was taken, save your text with the `git cat-file` command the refusal "
+                   f"lists, run `cq specs push --drop {spec_id}` and capture it again: {unsent}") \
+        if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
