@@ -1,4 +1,5 @@
 """Hand-computed fixtures guard the spike's accounting and evidence boundaries."""
+import _paths  # noqa: F401
 import importlib.util
 import contextlib
 import io

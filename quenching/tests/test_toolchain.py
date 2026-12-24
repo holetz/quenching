@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 import contextlib
 import io
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401 — must precede the `quenching` import
@@ -273,7 +275,8 @@ class ToolchainResults(unittest.TestCase):
         })
         self.assertEqual(0, code)
         self.assertEqual([], payload["findings"])
-        self.assertEqual([], json.loads(GOLDEN.read_text(encoding="utf-8"))["judgement"]["codes"])
+        self.assertEqual(["tc-slots-packaged"],
+                         json.loads(GOLDEN.read_text(encoding="utf-8"))["judgement"]["codes"])
 
     def test_second_repository_uses_node_manifest_and_npm_lock(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -302,6 +305,88 @@ class ToolchainResults(unittest.TestCase):
             self.assertEqual("package-lock.json", payload["inventory"]["locks"][0]["path"])
             self.assertEqual(".nvmrc", payload["inventory"]["languagePins"][0]["path"])
             self.assertEqual([], payload["findings"])
+
+
+class SlotsPackaged(unittest.TestCase):
+    PYPROJECT = ("[project]\nname = 'demo'\n[build-system]\nrequires = ['hatchling']\n"
+                 "build-backend = 'hatchling.build'\n")
+    INSIDE = json.dumps({"shared": {"worktreeSlots": {"location": "inside"}}})
+
+    def _paths(self, files: dict[str, str], config: str | None = INSIDE) -> list[str]:
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            files = {"pyproject.toml": self.PYPROJECT, **files}
+            if config:
+                files[".agents/quenching.json"] = config
+            for name, content in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(content, encoding="utf-8")
+            with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(root / "no-user.json")}):
+                payload, err, _ = doctor(str(root))
+            self.assertEqual({}, err)
+            found = [item for item in payload["findings"] if item["code"] == "tc-slots-packaged"]
+            self.assertTrue(all((item["severity"], item["band"]) == ("warn", "Judgement")
+                                for item in found))
+            return [item["path"] for item in found]
+
+    def test_sdist_and_root_context_without_the_rule_are_named(self):
+        self.assertEqual(["pyproject.toml"], self._paths({}))
+        self.assertEqual(["pyproject.toml", ".dockerignore"], self._paths({"Dockerfile": ""}))
+        self.assertEqual(["pyproject.toml"], self._paths({
+            "pyproject.toml": self.PYPROJECT
+            + "[tool.hatch.build.targets.sdist]\nexclude = ['/.worktrees']\n"}))
+
+    def test_the_anchored_rules_close_it(self):
+        excluded = (self.PYPROJECT
+                    + "[tool.hatch.build.targets.sdist]\nexclude = ['/.worktrees/**']\n")
+        self.assertEqual([], self._paths({"pyproject.toml": excluded, "Dockerfile": "",
+                                          ".dockerignore": "/.worktrees/\n"}))
+        self.assertEqual([], self._paths({
+            "pyproject.toml": self.PYPROJECT
+            + "[tool.hatch.build.targets.sdist]\nonly-include = ['src']\n"}))
+
+    def _sdist(self, table: str, gitignore: str = "") -> list[str]:
+        return self._paths({
+            "pyproject.toml": self.PYPROJECT + f"[tool.hatch.build.targets.sdist]\n{table}\n",
+            ".gitignore": gitignore})
+
+    def test_include_counts_only_with_a_literal_first_segment_outside_the_slots(self):
+        for pattern in ("/*", "/**/*.example", "/.w*", "/?worktrees", "/[.]worktrees",
+                        "/.worktrees", "src"):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(["pyproject.toml"], self._sdist(f"include = ['/src', '{pattern}']"))
+        self.assertEqual([], self._sdist("include = ['/src/**/*.py', '/.worktrees-docs']"))
+
+    def test_a_listed_root_or_slot_path_does_not_count(self):
+        for key in ("only-include", "packages"):
+            for path in (".", "./", "/", ".worktrees", "./.worktrees/x", "src/.."):
+                with self.subTest(key=key, path=path):
+                    self.assertEqual(["pyproject.toml"],
+                                     self._sdist(f"{key} = ['src', '{path}']\ninclude = ['/src']"))
+            self.assertEqual([], self._sdist(f"{key} = ['src']"))
+        self.assertEqual([], self._sdist("only-include = ['.']\nexclude = ['/.worktrees/**']"))
+
+    def test_an_anchored_gitignore_rule_counts_unless_vcs_is_ignored(self):
+        for rule in ("/.worktrees/", "/.worktrees", "/.worktrees/**"):
+            with self.subTest(rule=rule):
+                self.assertEqual([], self._sdist("only-include = ['.']", f"dist\n{rule}\n"))
+                self.assertEqual(["pyproject.toml"],
+                                 self._sdist("ignore-vcs = true", f"{rule}\n"))
+        for rule in (".worktrees/", "# /.worktrees/", "!/.worktrees/"):
+            with self.subTest(rule=rule):
+                self.assertEqual(["pyproject.toml"], self._sdist("", f"{rule}\n"))
+
+    def test_a_wrong_value_type_reads_as_absent(self):
+        for value in ("exclude = 5", "include = 5", "exclude = [['a']]", "include = [5]",
+                      "only-include = 5", "only-include = {'.' = 'x'}", "packages = [['a']]",
+                      "ignore-vcs = 'yes'"):
+            with self.subTest(value=value):
+                self.assertEqual(["pyproject.toml"], self._paths({
+                    "pyproject.toml": self.PYPROJECT
+                    + f"[tool.hatch.build.targets.sdist]\n{value}\n"}))
+
+    def test_slots_outside_the_checkout_are_not_looked_at(self):
+        self.assertEqual([], self._paths({"Dockerfile": ""}, config=None))
 
 
 class FrozenToolchainResults(unittest.TestCase):

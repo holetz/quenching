@@ -1,5 +1,6 @@
 """`cq specs status --no-fetch` resolves no remote, calls no API and writes no cache."""
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib
@@ -101,7 +102,6 @@ class ListSkipsTheClaimsFetch(unittest.TestCase):
         import io
         from unittest import mock
 
-        import _paths  # noqa: F401
         from quenching.specs import claims
         from quenching.specs.backends.memory import MemoryBackend
         from quenching.specs.commands import read as read_module

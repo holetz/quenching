@@ -4,6 +4,7 @@
 `permissions`; `*` is any run, `?` one character, a final ` *` is optional; the last match wins.
 The build agent allows `*` before any of them."""
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import re

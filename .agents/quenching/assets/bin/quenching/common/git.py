@@ -141,6 +141,13 @@ def timeout_message(argv: list[str] | tuple[str, ...], seconds: float) -> str:
             f"set {TIMEOUT_ENV}=<seconds> to raise the limit")
 
 
+# The variables by which git takes a repository, index or work tree over the directory it runs in.
+# A hook or a parent process leaks them: in the MCP server they would beat a call's `root`.
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+                    "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE")
+
+
 def _git(cwd: str, *argv: str) -> str:
     """Stdout of one git command, or "" for every way it can fail — no git on PATH, not a
     repo, a nonzero exit. Every caller treats absence as "this repo has no git facts",

@@ -1,6 +1,7 @@
 """What `cq deploy --write` leaves for a running MCP server: a marker while it writes, and the word
 to reopen the sessions when it wrote over the code (spec 2946)."""
 
+import _paths  # noqa: F401
 import contextlib
 import io
 import json

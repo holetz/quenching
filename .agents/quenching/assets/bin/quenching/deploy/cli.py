@@ -6,15 +6,17 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from quenching.common import access
 from quenching.common.git import real_git_path
-from quenching.common.links import _linked_part
+from quenching.common.links import _is_link, _linked_part
 from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -45,6 +47,12 @@ TOOL_REWRITTEN = {deploy_tree.CLAUDE_SKILLS + "/.generated-files.json"}
 # The sha256 of what the last deploy wrote in the source repository, whose tracked manifest records
 # none. Local and git-ignored, so two branches never conflict on it.
 WRITTEN = ".quenching/deploy-written.json"
+# `{rel: [sha256]}` a write meant to leave, recorded before its first file and dropped after the
+# manifest: what an interrupted write left is the deploy's, not an edit made in the target.
+PENDING = ".quenching/deploy-pending.json"
+# The suffix of the file `_replace` writes beside its destination; a killed write leaves it behind.
+TEMPORARY = ".cq-tmp"
+LEFTOVER = re.compile(rf"\.(.+)\.[0-9a-f]{{8}}{re.escape(TEMPORARY)}", re.DOTALL)
 HOOKS_PATH = deploy_tree.PAYLOAD + "/assets/githooks"
 # The client families a repository may ask the deploy to project. `github` is the `.github/agents`
 # tree; 463 and 464 extend the same value with their own artifacts, never a harness branch.
@@ -370,8 +378,39 @@ def _bridge_hashes(target: Path) -> dict[str, str]:
 
 
 def _owned_hashes(target: Path, previous: dict | None) -> dict[str, str]:
-    """The files this deploy owns: its own manifest's, plus the bridge's (the deploy's wins)."""
-    return {**_bridge_hashes(target), **_recorded_hashes(previous)}
+    """The files this deploy owns: its own manifest's, plus the bridge's (the deploy's wins), plus
+    what an interrupted write created before any manifest named it."""
+    owned = {**_bridge_hashes(target), **_recorded_hashes(previous)}
+    for rel, digests in _interrupted(target).items():
+        path = target / rel
+        if (rel not in owned and _safe_relative(rel) and _contained(target, path)
+                and not path.is_symlink() and _holds(path, digests)):
+            owned[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return owned
+
+
+def _interrupted(target: Path) -> dict[str, set[str]]:
+    """`PENDING`: empty when no write was interrupted, or the record cannot be read."""
+    record = target / PENDING
+    if record.is_symlink() or not _contained(target, record):
+        return {}
+    try:
+        document = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(document, dict):
+        return {}
+    return {rel: {digest for digest in digests if isinstance(digest, str)}
+            for rel, digests in document.items() if isinstance(digests, list)}
+
+
+def _holds(path: Path, digests: set[str] | None) -> bool:
+    """The file holds one of the hashed contents, a CRLF work-tree copy of it included."""
+    if not digests or not path.is_file():
+        return False
+    data = path.read_bytes()
+    return bool(digests & {hashlib.sha256(data).hexdigest(),
+                           hashlib.sha256(deploy_tree.eol_canonical(data)).hexdigest()})
 
 
 def _mcp_recorded(previous: dict | None) -> list[str]:
@@ -543,6 +582,8 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
     """
     if deleting and (target / rel).is_symlink():
         return True
+    if _holds(target / rel, _interrupted(target).get(rel)):
+        return False
     if recorded == deploy_tree.SOURCE_DERIVED and deleting and rel not in TOOL_REWRITTEN:
         status = _git_status(target, rel)
         if not status:
@@ -793,13 +834,13 @@ def plan(target: Path, built: dict, previous: dict | None,
     owned = set(hashes)
     mirrored = set(built.get("mirrored", ()))
     changes: list[dict] = []
-    conflicts: list[dict] = []
+    conflicts = _escaping(target, {*tree, MANIFEST, *_present(target, owned)})
+    escaping = {conflict["path"] for conflict in conflicts}
     for rel, (data, _mode_) in sorted(tree.items()):
         path = target / rel
-        if not _contained(target, path):
-            conflicts.append({"path": rel, "why": "a symlinked directory resolves it outside "
-                                                  "the target"})
-        elif not path.exists():
+        if rel in escaping:
+            continue
+        if not path.exists():
             changes.append(_change("create", rel))
         elif not path.is_file():
             conflicts.append({"path": rel, "why": "a directory occupies a generated file's path"})
@@ -824,14 +865,16 @@ def plan(target: Path, built: dict, previous: dict | None,
             # The executable bit is the only part of the mode git carries and a caller can
             # observe; a checkout under umask 0002 creates every file 0o664, which is not drift.
             changes.append(_change("mode", rel))
-    for rel in sorted(owned - set(tree)):
+    for rel in sorted(owned - set(tree) - escaping):
         if (target / rel).is_file():
             changes.append(_change("edited" if _edited(target, rel, hashes.get(rel), deleting=True)
                                    else "delete", rel))
     # A file no manifest owns inside a folder this deploy writes whole (a merge that took another
     # branch's manifest leaves one behind): the commit is the record, as on the owned delete path.
+    written = set(tree) | owned | set(_interrupted(target))
     for rel in _strays(target, built, owned):
-        changes.append(_change("edited" if _uncommitted(target, rel) else "delete", rel))
+        changes.append(_change("edited" if not _leftover(target, rel, written)
+                               and _uncommitted(target, rel) else "delete", rel))
     # The generated per-user bootstraps live in `.quenching/`, which git ignores: a clone that lacks
     # them is not drift (the CI checkout never has them), and a present copy that differs is stale but
     # local and regenerable: a warning, never a change, so a release leaves the gate green.
@@ -867,6 +910,13 @@ def plan(target: Path, built: dict, previous: dict | None,
             changes.append(_change("manifest", MANIFEST))
     else:
         changes.append(_change("create", MANIFEST))
+    # The strays and the seeds are only known here; the files the deploy merges keys into are the
+    # person's, and may be links to a dotfile.
+    late = _escaping(target, {change["path"] for change in changes
+                              if change["change"] in ("edited", "delete", "seed")})
+    conflicts += [conflict for conflict in late if conflict["path"] not in escaping]
+    escaping |= {conflict["path"] for conflict in late}
+    changes = [change for change in changes if change["path"] not in escaping]
     return {"changes": changes, "conflicts": conflicts, "warnings": warnings,
             "suggestions": _workspace_suggestions(target, workspace)}
 
@@ -932,6 +982,34 @@ def _contained(target: Path, path: Path) -> bool:
     return parent == root or parent.startswith(root + os.sep)
 
 
+def _outside(target: Path, rel: str) -> str | None:
+    """Why a generated file at `rel` is refused: a symlink, at the file or above it, takes the path
+    out of the target. `realpath` follows a chain, and a dangling link to where a write would land."""
+    root = os.path.realpath(target) + os.sep
+    real = os.path.realpath(target / rel)
+    if real.startswith(root):
+        return None
+    parts = rel.split("/")
+    link = next(way for way in ("/".join(parts[:n + 1]) for n in range(len(parts)))
+                if not os.path.realpath(target / way).startswith(root))
+    return f"{link} is a symlink that resolves it outside the target, to {real}"
+
+
+def _present(target: Path, rels: set[str]) -> set[str]:
+    """The `rels` with something on disk to delete, a dangling link included."""
+    return {rel for rel in rels if os.path.lexists(target / rel)}
+
+
+def _escaping(target: Path, rels: set[str]) -> list[dict]:
+    """The conflicts of the generated `rels` that resolve outside the target, `--force` or not. A
+    linked `__pycache__` beside a generated `.py` counts: the deploy writes and deletes bytecode."""
+    caches = {f"{folder}/__pycache__" for folder in
+              {rel.rpartition("/")[0] for rel in rels if rel.endswith(".py")}}
+    generated = {*rels, *(rel for rel in caches if _is_link(target / rel))}
+    return [{"path": rel, "why": why} for rel in sorted(generated)
+            if _safe_relative(rel) and (why := _outside(target, rel))]
+
+
 def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
     """The files inside a folder the deploy writes whole that neither the new tree nor the
     previous manifest carries; bytecode is `_sweep_bytecode_only`'s, never a stray."""
@@ -949,6 +1027,13 @@ def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
     return sorted(found)
 
 
+def _leftover(target: Path, rel: str, written: set[str]) -> bool:
+    """A temporary `_replace` left behind: its exact name, beside a file this deploy writes."""
+    found = LEFTOVER.fullmatch(PurePosixPath(rel).name)
+    return (bool(found) and not (target / rel).is_symlink()
+            and PurePosixPath(rel).with_name(found[1]).as_posix() in written)
+
+
 def _unlink_owned(target: Path, rel: str) -> None:
     path = target / rel
     if not (path.is_file() and _safe_relative(rel) and _contained(target, path)):
@@ -963,7 +1048,9 @@ def _unlink_owned(target: Path, rel: str) -> None:
         if cache.is_dir() and not any(cache.iterdir()):
             cache.rmdir()
     parent = path.parent
-    while parent != target and parent.is_dir() and not any(parent.iterdir()):
+    # A link on the way up is the person's: it stays, and `rmdir` refuses it.
+    while (parent != target and not _is_link(str(parent)) and parent.is_dir()
+           and not any(parent.iterdir())):
         parent.rmdir()
         parent = parent.parent
 
@@ -985,6 +1072,39 @@ def _sweep_bytecode_only(target: Path) -> None:
             shutil.rmtree(package)
 
 
+def _replace(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Swap `data` in at `path` through a temporary file beside it, so a write killed half way
+    leaves the old bytes or the new ones, never a cut file.
+
+    A link stays a link: the file it names is replaced. Without `mode` an existing file keeps its
+    own and a new one takes the umask's."""
+    path = Path(os.path.realpath(path))
+    if mode is None and path.is_file():
+        mode = stat.S_IMODE(path.stat().st_mode)
+    temporary = path.parent / f".{path.name}.{secrets.token_hex(4)}{TEMPORARY}"
+    try:
+        with open(temporary, "xb") as handle:
+            handle.write(data)
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _record_pending(target: Path, tree: dict) -> None:
+    """Add this write's plan to `PENDING`, keeping what an earlier interrupted one meant to leave."""
+    record = target / PENDING
+    if record.is_symlink() or not _contained(target, record):
+        return
+    intended = _interrupted(target)
+    for rel, (data, _mode_) in tree.items():
+        intended.setdefault(rel, set()).add(hashlib.sha256(data).hexdigest())
+    record.parent.mkdir(parents=True, exist_ok=True)
+    _replace(record, json.dumps({rel: sorted(found) for rel, found in sorted(intended.items())})
+             .encode("utf-8"))
+
+
 def _write_mcp(target: Path, merge: dict | None) -> None:
     for item in (merge or {}).get("files", []):
         path = target / item["rel"]
@@ -992,7 +1112,7 @@ def _write_mcp(target: Path, merge: dict | None) -> None:
             _unlink_owned(target, item["rel"])
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(item["text"].encode("utf-8"))
+            _replace(path, item["text"].encode("utf-8"))
 
 
 def _write_bootstrap(target: Path, built: dict, written: list[str] | None = None) -> list[str]:
@@ -1028,6 +1148,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
     owned = set(_owned_hashes(target, previous))
+    _record_pending(target, tree)
     # From the first file touched to the manifest, a running MCP server starts no new code; a
     # write that dies half way leaves the marker for the next one to remove.
     server_bin = f"{deploy_tree.PAYLOAD}/assets/bin"
@@ -1045,12 +1166,13 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         if not _safe_relative(rel):
             raise ValueError(f"unsafe deploy path: {rel}")
         path = target / rel
-        if not _contained(target, path):
+        if _outside(target, rel):
             raise ValueError(f"deploy path leaves the target through a symlink: {rel}")
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file() or not _same(path, data):
-            path.write_bytes(data)
-        os.chmod(path, mode)
+            _replace(path, data, mode)
+        else:
+            os.chmod(path, mode)
     _write_bootstrap(target, built)
     legacy_config = (target / ".claude/quenching.json").exists()
     for rel, text in seeds.items():
@@ -1059,7 +1181,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         path = target / rel
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
+            _replace(path, text.encode("utf-8"))
     merged = built.get("merged")
     if merged and merged["changed"]:
         path = target / SETTINGS
@@ -1067,24 +1189,24 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
             path.unlink()
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(merged["text"], encoding="utf-8", newline="\n")
+            _replace(path, merged["text"].encode("utf-8"))
     _write_mcp(target, built.get("mcpMerge"))
     if prune_legacy:
         pointer = target / "CLAUDE.md"
         if pointer.is_file() and pointer.read_text(encoding="utf-8").strip() == "@AGENTS.md":
             pointer.unlink()
     (target / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    # `newline="\n"` on every text write: the deployed tree is LF on Windows too, and a merged
-    # user file goes out with the line endings its text already carries.
-    (target / MANIFEST).write_text(dumps_hash_manifest(built["manifest"]),
-                                   encoding="utf-8", newline="\n")
+    # Every text goes out as bytes: the deployed tree is LF on Windows too, and a merged user
+    # file goes out with the line endings its text already carries.
+    _replace(target / MANIFEST, dumps_hash_manifest(built["manifest"]).encode("utf-8"))
     record = target / WRITTEN
     if (deploy_tree.SOURCE_DERIVED in built["manifest"]["files"].values()
             and _contained(target, record) and not record.is_symlink()):
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(json.dumps({rel: hashlib.sha256(data).hexdigest()
-                                      for rel, (data, _mode_) in sorted(tree.items())}),
-                          encoding="utf-8", newline="\n")
+        _replace(record, json.dumps({rel: hashlib.sha256(data).hexdigest()
+                                     for rel, (data, _mode_) in sorted(tree.items())})
+                 .encode("utf-8"))
+    _unlink_owned(target, PENDING)
     if _contained(target, marker):
         marker.unlink(missing_ok=True)
 
@@ -1387,8 +1509,11 @@ def main(argv: list[str], before_write=None) -> int:
                       regress["lost"])
     if args.write and result["conflicts"]:
         return refuse({"code": "ct-deploy-unowned", "conflicts": result["conflicts"],
-                       "message": "the target holds files no deploy manifest owns; nothing was written",
-                       "remedy": "move or rename the listed files, or remove them after review"},
+                       "message": "the target holds files no deploy manifest owns, or generated "
+                                  "files a symlink takes outside it; nothing was written",
+                       "remedy": "move or rename the listed files, or remove them after review; "
+                                 "replace a listed symlink by a regular file or folder (--force "
+                                 "does not write through it)"},
                       args.json, [f"{c['path']} — {c['why']}" for c in result["conflicts"]])
     written = False
     refusal = before_write() if args.write and before_write else None
@@ -1450,6 +1575,17 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
                                   "nothing is removed",
                        "remedy": "a surface installed before the manifest existed is removed by "
                                  "reverting the commit that installed it"}, args.json, [])
+    listed = previous.get("bootstrap")
+    generated = {*_owned_hashes(target, previous), MANIFEST, *(
+        rel for rel in (listed if isinstance(listed, list) else []) if isinstance(rel, str))}
+    conflicts = _escaping(target, _present(target, generated))
+    if conflicts:
+        return refuse({"code": "ct-deploy-unowned", "conflicts": conflicts,
+                       "message": "a symlink takes generated files outside the target; nothing was "
+                                  "removed",
+                       "remedy": "remove each listed symlink after review, then run the same "
+                                 "command again"},
+                      args.json, [f"{c['path']} — {c['why']}" for c in conflicts])
     try:
         result = remove_plan(target, previous)
     except claude_settings.SettingsRefusal as exc:
@@ -1471,10 +1607,11 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
             if merged["delete"]:
                 path.unlink()
             elif merged["text"] is not None:
-                path.write_text(merged["text"], encoding="utf-8", newline="\n")
+                _replace(path, merged["text"].encode("utf-8"))
         _write_mcp(target, result["mcp"])
         (target / MANIFEST).unlink()
         _unlink_owned(target, WRITTEN)
+        _unlink_owned(target, PENDING)
         written = True
     warnings = [f"kept {rel}: edited in the target, so it is now the target's own file"
                 for rel in kept] + result["mcp"]["warnings"]

@@ -15,7 +15,14 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.common.config import USER_CONFIG_ENV, load_config, namespace
+from quenching.common.config import USER_CONFIG_ENV, load_config, namespace, user_config_path
+
+
+class SuiteIsolation(unittest.TestCase):
+    def test_the_suite_never_reads_the_persons_user_layer(self):
+        real = os.path.join(os.path.expanduser("~"), ".config", "quenching", "config.json")
+        self.assertNotEqual(real, user_config_path())
+        self.assertFalse(os.path.exists(user_config_path()))
 
 
 class UserConfigLayer(unittest.TestCase):

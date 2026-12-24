@@ -1,4 +1,5 @@
 """`cq components session memory` names the memory of the current repository, never another's."""
+import _paths  # noqa: F401
 import json
 import pathlib
 import re

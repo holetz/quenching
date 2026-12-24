@@ -1,5 +1,6 @@
 """Prose check (spec 2661): every `verb="forecast"` call cited by the PO playbooks and the triage
 names a question, and the triage says the `rank` carries the current `priority`."""
+import _paths  # noqa: F401
 import re
 import unittest
 from pathlib import Path

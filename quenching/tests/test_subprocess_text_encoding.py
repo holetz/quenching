@@ -3,6 +3,7 @@
 Without ``encoding=``, Python decodes the child's output with the locale
 encoding, which on Windows is cp1252 and corrupts or kills the reader thread.
 """
+import _paths  # noqa: F401
 import ast
 import pathlib
 import subprocess

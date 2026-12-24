@@ -4,6 +4,7 @@ The fake emits correct tool calls even when an unrelated plugin is loaded: check
 the expected calls alone cannot prove that a session was isolated.
 """
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

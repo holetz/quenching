@@ -1,4 +1,5 @@
 """No test patches `time.sleep` itself: `subprocess` and other tests' threads pace on it."""
+import _paths  # noqa: F401
 import pathlib
 import re
 import unittest

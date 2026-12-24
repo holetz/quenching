@@ -204,7 +204,8 @@ The bridge is generated, and verified by code:
   so a generated skill and a target's own one reach `.claude/skills` the same way
   ([deploy-mode.md](../architecture/deploy-mode.md) §Source and projection).
 - `cq components bridge --check` exits 1 on drift — an edited copy, a source with no copy, an orphan
-  copy whose source is gone — and 0 when the copy matches. A `.claude/skills/<name>/` the manifest
+  copy whose source is gone — and 0 when the copy matches. A file the manifest does not record is
+  never deleted: it is reported as `unrecorded`, which is not drift. A `.claude/skills/<name>/` the manifest
   does not list is refused (exit 2, `ct-bridge-unowned`), never overwritten.
 - `cq components migrate --target <repo>` plans the move from the legacy `.claude/commands/` layout;
   `/quenching-align`, `/quenching-align components` and `/quenching-align status components`
