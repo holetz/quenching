@@ -465,7 +465,8 @@ def lint_agents(root: str, base: str, source: bool = False,
             continue
         body = body_after_frontmatter(read_text(path) or "")
         out.extend(_cq_call_findings(body, where))
-        out.extend(mcp_citations.findings(body, where, source=source, mount=mount))
+        out.extend(mcp_citations.findings(body, where, source=source, mount=mount,
+                                          logical=f"agents/{filename}"))
         disallowed = fm.get("disallowedTools", "")
         if isinstance(disallowed, list):
             disallowed = ", ".join(str(item) for item in disallowed)

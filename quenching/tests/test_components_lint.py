@@ -709,6 +709,27 @@ class AgentGrantGap(unittest.TestCase):
         self.assertEqual([(f["code"], f["path"]) for f in found],
                          [("sk-agent-grant-gap", "../.claude/agents/a.md")])
 
+    def test_one_agent_body_gets_the_same_findings_through_claude_and_agents(self):
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, ".claude", "agents")
+            agents.mkdir(parents=True)
+            (agents / "a.md").write_text(
+                "---\nname: a\ntools: Skill, Bash(cq specs task:*)\ndisallowedTools: Bash(x:*)\n---\n"
+                "`cq specs task --nope` `cq specs nope` `cq specs record 1 branch` `git status`\n"
+                "`nope_read(verb=\"x\")` `git_nope(verb=\"x\")` `git_read(\"state\")`\n", encoding="utf-8")
+            seen = {}
+            for folder in (".claude", ".agents"):
+                surface = os.path.join(root, folder)
+                found = lint_agents(surface, surface, mount=frozenset({"specs"}))
+                seen[folder] = ({f["code"] for f in found}, {f["path"] for f in found})
+        self.assertEqual(seen[".claude"][0], seen[".agents"][0])
+        self.assertEqual(seen[".claude"][0], {
+            "sk-agent-disallowed-bash", "sk-agent-grant-gap", "sk-agent-skill-widens",
+            "sk-cq-cli-citation", "sk-cq-flag", "sk-cq-unknown-verb", "sk-mcp-hidden-citation",
+            "sk-mcp-unknown-tool"})
+        self.assertEqual({"agents/a.md"}, seen[".claude"][1])
+        self.assertEqual({"../.claude/agents/a.md"}, seen[".agents"][1])
+
     def test_doctor_reports_a_settings_file_that_is_not_utf8(self):
         from quenching.components.commands.doctor import _wider_findings
         with tempfile.TemporaryDirectory() as root:
