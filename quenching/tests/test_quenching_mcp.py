@@ -519,6 +519,15 @@ class Calls(unittest.TestCase):
                                    capture_output=True, text=True).stdout
         self.assertIn("quenching-specs: 7", described)
 
+    def test_a_list_of_spec_ids_is_refused_and_writes_nothing(self):
+        # A client facing a string field sends a list as its JSON text.
+        result = self.call("git_specs", {"branch": "main", "add": '["2980"]'})
+        self.assertTrue(result["isError"], result)
+        self.assertEqual(json.loads(result["content"][0]["text"])["code"], "git-specs-bad-id")
+        described = subprocess.run(["git", "-C", self.root, "config", "branch.main.description"],
+                                   capture_output=True, text=True).stdout
+        self.assertEqual(described, "")
+
     def test_a_bad_argument_is_a_tool_error_and_the_cwd_stays(self):
         held = os.getcwd()
         result = self.call("git_base", {"nope": True})
