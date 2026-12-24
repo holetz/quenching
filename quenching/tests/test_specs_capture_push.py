@@ -51,7 +51,7 @@ class TheUnansweredPush(GitStoreFixture):
     def capture(self) -> GitBackend:
         backend = GitBackend(self.clone("a"))
         with mock.patch.object(git_mod, "FRESH_FETCH_S", 2):
-            self.assertEqual(f"quenching:specs/2.md",
+            self.assertEqual("quenching:specs/2.md",
                              backend.create_spec("plans", DOC, push="alone"))
         return backend
 
