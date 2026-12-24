@@ -6,6 +6,7 @@ import json
 import importlib
 import os
 import random
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ from unittest import mock
 import _paths  # noqa: F401 — must precede the `quenching` import
 from _surface import assert_done_when, assert_step_order, assert_tool_call, workflow_steps
 from quenching.proof.ci import discover_ci
-from quenching.proof.checks import conditional_status, run_checks
+from quenching.proof.checks import check_readme_stale, conditional_status, run_checks
 from quenching.proof.inventory import build_inventory
 from quenching.proof.model import CostContract, Fixture, Layer, ProofInventory, TestModule
 from quenching.proof.ratchet import evaluate, measured_percentages
@@ -263,6 +264,56 @@ class TheRatchetHumanOutput(unittest.TestCase):
             self.assertNotIn("checked", text)
 
 
+class RatchetInputsItCannotTrust(unittest.TestCase):
+    def _config(self, root: Path) -> dict:
+        return {"repoRoot": str(root), "proofRoot": str(root / "tests"),
+                "ratchetPath": str(root / ".coverage-floor.json"),
+                "measuredRoots": [{"relative": "src"}]}
+
+    def test_a_binary_database_with_branch_data_is_refused_and_nothing_is_written(self):
+        for label, has_arcs, arcs in (("rows in arc", "0", 1), ("has_arcs", "1", 0)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                database = sqlite3.connect(root / ".coverage")
+                database.executescript(
+                    "create table meta (key text, value text);"
+                    "create table file (id integer, path text);"
+                    "create table line_bits (file_id integer, numbits blob);"
+                    "create table arc (file_id integer, fromno integer, tono integer);")
+                database.execute("insert into meta values ('has_arcs', ?)", (has_arcs,))
+                if arcs:
+                    database.execute("insert into arc values (1, -1, 1)")
+                database.commit()
+                database.close()
+                for mode in ("check", "raise"):
+                    payload, code = evaluate(self._config(root), mode=mode)
+                    self.assertEqual((2, "pf-coverage-invalid"), (code, payload["code"]))
+                    self.assertIn(str(root / ".coverage"), payload["message"])
+                    self.assertIn("coverage json", payload["message"])
+                self.assertFalse((root / ".coverage-floor.json").exists())
+
+    def test_a_floor_that_is_not_a_finite_number_is_refused_and_kept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "coverage.json").write_text(json.dumps({
+                "files": {"src/app.py": {"covered_lines": 50, "num_statements": 100}},
+                "totals": {"percent_covered": 50.0},
+            }), encoding="utf-8")
+            floor = root / ".coverage-floor.json"
+            for value in ('"90"', "true", "null", "NaN", "Infinity", "1" + "0" * 400):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                before = floor.read_bytes()
+                for mode in ("check", "raise"):
+                    with self.subTest(value=value[:8], mode=mode):
+                        payload, code = evaluate(self._config(root), mode=mode)
+                        self.assertEqual((2, "pf-floor-invalid", "src"),
+                                         (code, payload["code"], payload.get("root")))
+                        self.assertEqual(before, floor.read_bytes())
+            for value in ("40", "40.5"):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                self.assertEqual(0, evaluate(self._config(root), mode="check")[1])
+
+
 class GeneratedProofReadme(unittest.TestCase):
     def _inventory(self, root: Path) -> ProofInventory:
         return ProofInventory(
@@ -291,6 +342,50 @@ class GeneratedProofReadme(unittest.TestCase):
             self.assertTrue(first.startswith(authored + "\n"))
             self.assertIn("\n<!-- quenching-proof-readme-end -->\n", first)
             self.assertEqual(first, render_readme_document(first, inventory))
+
+    def test_write_keeps_the_line_endings_of_a_crlf_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            path = root / "tests" / "README.md"
+            head = b"# Policy\r\n\r\nKept.\r\n\r\n"
+            tail = b"\r\nAfter\nmixed.\r\n"
+            path.write_bytes(head + b"<!-- quenching-proof-readme-start -->\r\n"
+                             b"<!-- quenching-proof-readme-end -->" + tail)
+            inventory = self._inventory(root)
+
+            self.assertTrue(write_readme(inventory))
+            first = path.read_bytes()
+            self.assertTrue(first.startswith(head), first[:80])
+            self.assertTrue(first.endswith(b"<!-- quenching-proof-readme-end -->" + tail))
+            self.assertNotIn(b"\n", first[len(head):-len(tail)].replace(b"\r\n", b""))
+            self.assertFalse(write_readme(inventory))
+            self.assertEqual(first, path.read_bytes())
+
+    def test_an_unreadable_or_doubled_readme_is_refused_and_kept(self):
+        from quenching.proof.cli import main
+
+        zone = b"<!-- quenching-proof-readme-start -->\n<!-- quenching-proof-readme-end -->\n"
+        for label, content in (("latin-1", b"ol\xe1\n"), ("two zones", zone * 2)):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tests").mkdir()
+                path = root / "tests" / "README.md"
+                path.write_bytes(content)
+                inventory = self._inventory(root)
+                for flag in ("--check", "--write"):
+                    with self.subTest(label, flag=flag):
+                        out = io.StringIO()
+                        with mock.patch("quenching.proof.cli.build_inventory",
+                                        return_value=(inventory, {})), \
+                                contextlib.redirect_stdout(out):
+                            code = main(["--root", str(root), "readme", flag, "--json"])
+                        payload = json.loads(out.getvalue())
+                        self.assertEqual((2, "pf-readme-invalid"), (code, payload["code"]))
+                        self.assertIn(str(path), payload["message"])
+                        self.assertEqual(content, path.read_bytes())
+                findings = check_readme_stale(inventory)
+                self.assertEqual(["pf-readme-invalid"], [item.code for item in findings])
 
     def test_a_new_test_module_leaves_the_block_unchanged(self):
         # Every PR adds tests; a count or a path in the block makes two open PRs conflict on it.

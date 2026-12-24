@@ -12,7 +12,7 @@ from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
 from quenching.proof.model import Finding, ProofInventory
-from quenching.proof.readme import readme_path, render_readme_document
+from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
 
 def _error(code: str, message: str, *, path: str | None = None,
@@ -219,14 +219,15 @@ def check_readme_stale(inventory: ProofInventory) -> list[Finding]:
     if not inventory.layers:
         return []
     path = readme_path(inventory)
+    relative = str(path.relative_to(inventory.repo_root)).replace("\\", "/")
     try:
-        current = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        current = ""
-    if current == render_readme_document(current, inventory):
-        return []
+        current = read_readme(path)
+        if current == render_readme_document(current, inventory):
+            return []
+    except ReadmeError as exc:
+        return [_error("pf-readme-invalid", str(exc), path=relative)]
     return [_error("pf-readme-stale", "generated proof README is absent or stale",
-                   path=str(path.relative_to(inventory.repo_root)).replace("\\", "/"))]
+                   path=relative)]
 
 
 def conditional_status(inventory: ProofInventory) -> dict[str, str]:
