@@ -71,6 +71,7 @@ export const REFUSALS = {
   "sp-git-read-only": "O store é só leitura aqui.",
   "sp-git-stale-write": "O store mudou depois da leitura: recarregue e tente de novo.",
   "sp-git-cas-exhausted": "O store mudou várias vezes durante a escrita: tente de novo.",
+  "sp-git-pending-unclosed": "O remoto recebeu o envio, mas o git não fechou o registro local das escritas pendentes. Rode `cq specs push` no terminal: ele diz o motivo; um `.lock` antigo se apaga quando nenhum git está rodando.",
   "sp-git-fetch-failed": "O remoto não respondeu.",
   "sp-git-push-failed": "O remoto recusou o envio ou não respondeu; veja o motivo com `cq specs push` no terminal.",
   "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
