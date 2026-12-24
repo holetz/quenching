@@ -55,11 +55,15 @@ class SendCase(Portal):
         nothing may be left to send either."""
         limit = time.monotonic() + 30
         while any(s.busy for s in store_loan._SENDERS.values()):
-            self.assertLess(time.monotonic(), limit, "the send never ended" + self.report())
+            if time.monotonic() >= limit:       # `report` runs git: built only for a failure
+                self.fail("the send never ended" + self.report())
             time.sleep(0.02)
-        if remote is not None:
-            self.assertIsNone(store_loan.send_state(self.a), "writes were left unsent" + self.report())
-            self.assertEqual(remote, self.remote_texts(), self.report())
+        if remote is None:
+            return
+        found, unsent = self.remote_texts(), store_loan.send_state(self.a)
+        if found != remote or unsent is not None:
+            missing = [text for text in remote if text not in found]
+            self.fail(f"missing on the remote: {missing}; it holds {found}; unsent: {unsent}" + self.report())
 
     def report(self):
         """Why the remote may lack a text, as far as this process and both repositories can tell."""
@@ -120,6 +124,23 @@ class Sending(SendCase):
             gate.set()
             self.settle(["waiting"])
         self.assertEqual(["waiting"], self.remote_texts())
+
+    def test_a_write_made_while_a_push_runs_reaches_the_remote_too(self):
+        reached, gate, real = threading.Event(), threading.Event(), GitBackend._push
+
+        def held(backend, *args, **kw):
+            # Only the sender's first push, whose commit is already made.
+            if isinstance(threading.current_thread(), threading.Timer) and not reached.is_set():
+                reached.set()
+                self.assertTrue(gate.wait(30))
+            return real(backend, *args, **kw)
+
+        with mock.patch.object(GitBackend, "_push", held):
+            self.say("first")
+            self.assertTrue(reached.wait(30))
+            self.say("while pushing")
+            gate.set()
+            self.settle(["first", "while pushing"])
 
     def test_a_refused_push_keeps_the_write_says_why_and_is_tried_again(self):
         hook = self.refuse_pushes()
