@@ -1025,6 +1025,26 @@ class Writes(StoreCase):
             self.assertEqual(caught.exception.status, 422)
             self.assertEqual(len(self.backend.list_specs("plans")), before)
 
+    def test_a_capture_with_no_subject_and_no_default_is_refused_in_the_screens_words(self):
+        self.declare_subjects()
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P."})
+        self.assertEqual((422, "sp-no-subject"), (caught.exception.status, caught.exception.code))
+        self.assertNotIn("--subject", caught.exception.message)
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
+
+    def test_a_leak_refusal_names_the_field_and_the_kind_without_the_content(self):
+        token = "ghp" + "_" + "A1b2" * 9
+        good = {"parent": self.epic, "kind": "feature", "title": "T", "story": "S", "problem": "P."}
+        for write, field, word in ((self.panel.capture, "title", "Título"), (self.panel.capture, "problem", "Problema"),
+                                   (self.panel.child_new, "story", "Primeira story")):
+            with self.subTest(field=field), self.assertRaises(pm.Refused) as caught:
+                write(self.ctx, {**good, field: f"o token {token}"})
+            self.assertEqual((422, "sp-leak"), (caught.exception.status, caught.exception.code))
+            self.assertIn(f"o campo {word} traz conteúdo do tipo `", caught.exception.message)
+            self.assertNotIn(token, caught.exception.message)
+
     def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
         self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})

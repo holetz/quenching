@@ -136,13 +136,15 @@ function NewChild({ ask, epic, onClose, onDone }) {
       setBusy(false);
     }
   };
-  const ready = values.title.trim() && values.problem.trim() && (!feature || values.story.trim());
+  const ready = values.title.trim() && values.problem.trim() && (!feature || values.story.trim())
+    && (!epic.subjects.length || values.subject || epic.default_subject);
   return html`<${Dialog} title=${feature ? "Nova feature" : "Nova story"} onClose=${onClose} test="child-new"><form class="form" onSubmit=${save}>
     <p class="note">${feature ? `No épico ${epic.title}. Uma feature é a spec que lista stories, então ela nasce com a primeira.` : `Em ${ask.title}.`}</p>
     <label>Título<input type="text" value=${values.title} onInput=${set("title")} required /></label>
     ${feature ? html`<label>Primeira story<input type="text" value=${values.story} onInput=${set("story")} required /></label>` : null}
     <label>Problema<textarea rows="4" value=${values.problem} onInput=${set("problem")} required></textarea></label>
-    ${epic.subjects.length ? html`<label>Assunto<select value=${values.subject} onChange=${set("subject")}><option value="">Padrão do store</option>
+    ${epic.subjects.length ? html`<label>Assunto<select value=${values.subject} onChange=${set("subject")} required=${!epic.default_subject}>
+      <option value="">${epic.default_subject ? "Padrão do store" : "Escolha"}</option>
       ${epic.subjects.map((s) => html`<option value=${s.id}>${s.name}</option>`)}</select></label>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>Cancelar</button>
