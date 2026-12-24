@@ -998,7 +998,9 @@ def _unlink_owned(target: Path, rel: str) -> None:
         if cache.is_dir() and not any(cache.iterdir()):
             cache.rmdir()
     parent = path.parent
-    while parent != target and parent.is_dir() and not any(parent.iterdir()):
+    # A link on the way up is the person's: it stays, and `rmdir` refuses it.
+    while (parent != target and not _is_link(str(parent)) and parent.is_dir()
+           and not any(parent.iterdir())):
         parent.rmdir()
         parent = parent.parent
 
