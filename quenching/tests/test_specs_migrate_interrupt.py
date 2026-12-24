@@ -108,7 +108,7 @@ class Stopped(unittest.TestCase):
             code, payload = self.run_migrate(Stopping("create_spec", 3, send(number)))
             self.assert_partial(payload, 2)
             self.assertEqual((1, "sp-migrate-interrupted", 30),
-                             (code, payload["failed"]["code"], payload["uncertain"]))
+                             (code, payload["failed"]["code"], payload["uncertain"]["spec"]))
 
     def test_a_stop_once_the_item_exists_lists_it(self):
         target = Stopping("create_spec", 3, send(signal.SIGINT), after=True, finish=True)
@@ -135,6 +135,13 @@ class Stopped(unittest.TestCase):
         _, payload = self.run_migrate(target)
         self.assert_partial(payload, 2)
         self.assertEqual(payload["idMap"]["10"], payload["failed"]["incomplete"])
+        self.assertIn("run the migration again", payload["failed"]["message"])
+        self.assertNotIn("`new`", payload["failed"]["message"])
+
+    def test_the_text_answer_gives_the_incomplete_item_a_line(self):
+        target = Stopping("create_spec", 2, refuse, after=True, finish=True)
+        _, said = self.run_migrate(target, as_json=False)
+        self.assertIn("\n  incomplete: spec 10 -> 701 exists in the destination", said)
 
     def test_the_text_answer_counts_and_prints_no_change(self):
         code, said = self.run_migrate(Stopping("create_spec", 3, refuse), as_json=False)

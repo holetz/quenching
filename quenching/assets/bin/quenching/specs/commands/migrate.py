@@ -21,6 +21,7 @@ import re
 import signal
 import sys
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from quenching.common.config import (config_path, declared_provider, detect_provider,
@@ -35,6 +36,7 @@ from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecesso
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import conflict_refusal, open_git_backend, store_delta
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
+from quenching.specs.backends.hybrid import hybrid_project
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_FILE, load_config
 from quenching.specs.commands.deps import _flow
@@ -536,11 +538,38 @@ def _failure(spec_id, stage: str, exc: BaseException) -> dict:
     if isinstance(exc, KeyboardInterrupt):
         code, message = "sp-migrate-interrupted", f"the run was interrupted ({exc or 'SIGINT'})"
     elif isinstance(exc, BackendRefusal):
-        code, message = exc.err.get("code"), exc.err.get("message")
+        # `cause` is what failed, without what the backend adds for the person who ran `new`.
+        code, message = exc.err.get("code"), exc.err.get("cause") or exc.err.get("message")
     else:
         code, message = "sp-migrate-unexpected", _masked(f"{type(exc).__name__}: {exc}")
     return {"id": spec_id, **({"stage": stage} if stage == "verify" else {}),
             "code": code, "message": message}
+
+
+# How far the destination's clock may trail this machine's when an item is looked up by title.
+_CLOCK_SLACK = timedelta(minutes=5)
+
+
+def _uncertain(target, spec_id: int, text: str, since: datetime, idmap: dict,
+               look: bool) -> dict:
+    """The `uncertain` entry: the spec whose item may exist, its title, how a person looks for
+    it and, with `look`, the items the destination already answers by that title, as
+    candidates. It only reads."""
+    title = hybrid_project(strip_frontmatter_keys(text, FIELD_KEYS))[1]
+    out = {"spec": spec_id, "title": title}
+    command = getattr(target, "find_command", None)
+    if command:
+        out["find"] = command(title)
+    find = getattr(target, "find_created", None)
+    if look and find:
+        try:
+            out["candidates"] = [n for n in find(title, since - _CLOCK_SLACK)
+                                 if n not in idmap.values()]
+        except KeyboardInterrupt:
+            out["lookupFailed"] = "interrupted"
+        except Exception as exc:       # the answer must still list what was created
+            out["lookupFailed"] = _failure(spec_id, "create", exc)["message"]
+    return out
 
 
 def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
@@ -690,6 +719,7 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
             on_created(old, new)
 
     report["created"] = 0
+    since = datetime.now(timezone.utc)
     try:
         for current in order:
             phase, text = docs[current]
@@ -728,11 +758,18 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
         if stage == "create" and current not in idmap:
             # The destination keeps the number of an item it created and could not finish.
             item = getattr(target, "created_item", None)
+            refused = isinstance(exc, BackendRefusal)
             if item and item not in idmap.values():
                 record(current, item)
-                report["failed"]["incomplete"] = item
-            elif not isinstance(exc, BackendRefusal):
-                report["uncertain"] = current
+                report["failed"].update(incomplete=item, message=(
+                    f"{report['failed']['message']} — item #{item} was created but is not "
+                    "finished (a part, its type, state or a link may be missing); delete every "
+                    "item listed here in the destination, then run the migration again"))
+            elif not refused or exc.err.get("createUnknown"):
+                report["uncertain"] = _uncertain(target, current, docs[current][1], since,
+                                                 idmap, look=refused)
+                if report["uncertain"].get("lookupFailed") == "interrupted":
+                    report["interrupted"] = True
         if stage != "verify":
             if len(idmap) == len(order):
                 _link_projects(report, idmap, "the spec ids in `specs.projects` are the new ones")
@@ -821,6 +858,21 @@ def _store_lines(report: dict) -> list[str]:
     if report.get("recheck"):
         lines.append("  the store could not be read again, so the equality is not proved: "
                      + report["recheck"]["message"])
+    return lines
+
+
+def _uncertain_lines(entry: dict) -> list[str]:
+    lines = [f"  spec {entry['spec']} \"{entry['title']}\" was being created when the run "
+             "stopped: the destination MAY hold an item for it"]
+    if entry.get("candidates"):
+        lines.append("    candidate(s) with that title, created since the run began (check "
+                     "before acting): " + ", ".join(f"#{n}" for n in entry["candidates"]))
+    elif "candidates" in entry:
+        lines.append("    no item with that title was found; it may still be appearing")
+    if entry.get("lookupFailed"):
+        lines.append(f"    the destination could not be searched: {entry['lookupFailed']}")
+    if entry.get("find"):
+        lines.append(f"    look for it with: {entry['find']}")
     return lines
 
 
@@ -945,10 +997,13 @@ def _move(args, root: str, out: Emitter, profile: TrackerProfile, source, open_t
     if report.get("failed"):
         lines.append(f"  FAILED at {report['failed']['id']}: {report['failed']['message']}")
     lines += [f"  {old} -> {new}" for old, new in report["idMap"].items()]
-    if report.get("uncertain") is not None:
-        lines.append(f"  spec {report['uncertain']} was being created when the run stopped: the "
-                     f"destination may hold it too")
-    if args.write and not report["ok"] and (report["idMap"] or "uncertain" in report):
+    incomplete = (report.get("failed") or {}).get("incomplete")
+    if incomplete:
+        lines.append(f"  incomplete: spec {report['failed']['id']} -> {incomplete} exists in "
+                     "the destination but is not finished")
+    if "uncertain" in report:
+        lines += _uncertain_lines(report["uncertain"])
+    if args.write and not report["ok"] and report["idMap"]:
         lines.append("  the items above already exist in the destination; a new run refuses a "
                      "destination that is not empty")
     lines += [f"  diff: {d['sourceId']} -> {d['id']} {d['kind']} {d.get('fields', '')}"
