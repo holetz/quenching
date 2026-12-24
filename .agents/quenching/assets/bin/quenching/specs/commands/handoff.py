@@ -27,7 +27,7 @@ from pathlib import Path
 from quenching.common.config import GitFlowRefusal
 from quenching.common.git import _git_run, status_lines
 from quenching.common.io import write_text
-from quenching.common.leak import normalize_paths
+from quenching.common.leak import normalize_paths, take_masked
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator
@@ -342,6 +342,7 @@ def _write(args, root: str, out: Emitter) -> int:
     else:
         reason = "sp-artifact-no-store"
     if local:
+        take_masked()     # the work area takes the text as it is, whatever the store would mask
         locator = _write_local(root, name, text)
         command = None
     else:
