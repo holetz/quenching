@@ -10,7 +10,7 @@ import json
 import os
 from typing import Protocol
 
-from quenching.common.git import _git, remember_remote_url, remembered_remote_url
+from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
@@ -279,7 +279,7 @@ def find_repo_root(specs_root: str) -> str:
 def detect_provider(root: str) -> tuple[str | None, str | None]:
     """Derive the provider from the repository's origin URL."""
     repo = find_repo_root(root)
-    remote = _git(repo, "remote", "get-url", "origin").strip()
+    remote = read_remote_url(repo, "origin")
     if not remote:
         return None, None
     remember_remote_url(repo, "origin", remote)
