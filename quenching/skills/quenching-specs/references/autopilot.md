@@ -33,7 +33,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
 - **Relevance over activity.** A spec enters the run with evidence (`path:line`, a command's
   output, a measurement) and a concrete consequence, the bar of `/quenching-specs improve`. With nothing left to polish, the round ends.
 - **Findings become specs.** What the correctness review finds is a spec of the
-  next round, and the conductor leaves `main` to the workers.
+  next round, and the conductor leaves `<base>` to the workers.
 - **A rule born of an incident follows the order of the criterion** (`components-command-new/doctrine.md` §The destination of a directive): code that refuses first, then an edit of the rule that already exists, then a higher effort, and a new line last. The spec a finding creates names which of the four it takes.
 - **Liveness.** A worker with no activity for more than **20 min** (its transcript's mtime) and no
   live child process is stopped with `TaskStop` and relaunched **once**. `shared.autonomy.livenessMinutes` replaces the 20 minutes when set. A stall is a claim about
@@ -90,7 +90,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool; branch on the exit code. Read the root harness for the gate command and the
 ephemeral area, and `shared.guidance.autopilot` from `config_read(verb="show", effective=true)` when declared: the project's focus and cautions, a criterion for
-steps 2–3 within the forced-decisions invariant. Check, on `main`: `git stash list` is empty, `git worktree list` holds only this
+steps 2–3 within the forced-decisions invariant. Check, on `<base>` (`git_read(verb="base")`): `git stash list` is empty, `git worktree list` holds only this
 run's worktrees, and the gate is green. Anything red there → this round's first spec is fixing it
 (`specs_write(verb="create")`, then steps 4–5 on it alone).
 
@@ -126,10 +126,10 @@ false` (CI unavailable) → steps 4–5 plan no merges and no chain that depends
 report says why. `warnings` (on Azure DevOps, the integration branch whose PRs no build policy
 validates, or whose policies could not be read) → each one goes verbatim into the round block and
 the report, before the first merge. Read the
-round record first: an `open` round whose start ref is still reachable from `main` resumes at its
+round record first: an `open` round whose start ref is still reachable from `origin/<base>` resumes at its
 recorded next step and keeps its `launches`; any other record opens a new round. Record the
-round's start ref: `git rev-parse main`.
-**Done when:** `main` is green, and either the checkout is clean or the dirty base was decided —
+round's start ref: `git rev-parse origin/<base>`.
+**Done when:** `origin/<base>` is green, and either the checkout is clean or the dirty base was decided —
 a fix spec, or an authorized cut from `origin/<base>` — and recorded.
 
 ### 2. Queue
@@ -209,7 +209,7 @@ A `GATE: ci` claim left `inconclusive` takes one more spec-verifier run at most,
 The order is verify once, sync at the merge: the verifier runs once on the head the runner
 returned, and on a `merge-state` from `pr_merge` the runner goes back with `conclude` to merge the
 base in (step 7), then the merge follows on green CI without a new verifier, unless the return
-declares no clean merge. A PASS with `probes: not-run` is stamped `run.verifier=not-run`, never `pass`, and holds the merge until this session has run those probes under `agents/spec-verifier.md` §Behavior probes. `queued` or `unknown` from `pr_merge` means not confirmed merged: call it again, up to 30 minutes in all, then report to the person. A `release-window` from `pr_merge` is a wait: the PR stays open, the member and its
+declares no clean merge. A PASS with `probes: not-run` is stamped `run.verifier=not-run`, never `pass`, and holds the merge until this session has run those probes under `agents/spec-verifier.md` §Behavior probes. `pr_merge`'s `queued`, `unknown` or `pending` `message` `completion queued…` is not merged: call it again, up to 30 minutes in all, then report to the person. A `release-window` from `pr_merge` is a wait: the PR stays open, the member and its
 dependents are reported as `waiting release-window: release <window.spec>`, and the run goes on with
 the rest; it never abandons or closes the window.
 Each prompt is ≤ 1,500 characters, and it OPENS with the fixed text every prompt of that type
@@ -234,7 +234,7 @@ fixed report and every non-`done` spec is placed.
 
 ### 6. Correctness review
 After every epic that changed code, start `quenching-spec-reviewer` once (`model: opus`) over the epic's
-merges (`git log --merges <round start>..main`); the orchestrator does not launch it. It is
+merges (`git log --merges <round start>..origin/<base>`); the orchestrator does not launch it. It is
 read-only, and the gate is the only thing it executes. It reports the findings it **reproduced** —
 a command, its output, the `path:line` — and omits style, plus a security review of the same range when
 the epic touched a grant, a hook or anything that executes. That review hunts the widening a worker
@@ -245,7 +245,7 @@ Each finding the reviewer reproduced becomes a loose spec, its `## Problem` carr
 **Done when:** the review returned and each reproduced finding is a spec.
 
 ### 7. Gate and audit
-On `main`: pull, run the gate, and the audit of step 1. Red → the first spec of the next round.
+On `<base>`: pull, run the gate, and the audit of step 1. Red → the first spec of the next round.
 Then **release this round's reservations**: `specs_read(verb="claim_list")`, and for every row
 with `mine: true` whose spec is a member of this round's epics, `specs_external(verb="claim_release", claim_id=<id>)`
 (a worker that stopped without concluding leaves no lease to expire on its own). A lease of this

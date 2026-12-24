@@ -6,6 +6,7 @@ import json
 import importlib
 import os
 import random
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -926,6 +927,22 @@ class PytestDiscoveryAndSurfaces(unittest.TestCase):
             "setup.cfg": "[tool:pytest]\naddopts = -ra\n"})
         self.assertEqual(".pytest.ini", inventory.gate.path)
         self.assertTrue(inventory.gate.strict_markers)
+
+
+class BandsMappingCoverage(unittest.TestCase):
+    def test_every_emitted_code_has_exactly_one_band(self):
+        root = HERE.parent
+        checks = (root / "assets/bin/quenching/proof/checks.py").read_text(encoding="utf-8")
+        bands = (root / "references/proof-align/bands.md").read_text(encoding="utf-8")
+        mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
+        rows = [line for line in mapping.splitlines()
+                if line.startswith(("| Mechanical |", "| Structural |", "| Judgement |"))]
+        emitted = set(re.findall(r'_error\(\s*"(pf-[a-z-]+)"', checks))
+        self.assertIn("pf-readme-stale", emitted)
+        for code in sorted(emitted):
+            # the order finding is the one the mapping splits, by a stated condition
+            expected = 2 if code == "pf-order-unproven" else 1
+            self.assertEqual(expected, sum(f"`{code}`" in row for row in rows), code)
 
 
 if __name__ == "__main__":
