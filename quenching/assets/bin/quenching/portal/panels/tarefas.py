@@ -1249,6 +1249,11 @@ class Tarefas(Panel):
             raise Refused(409, "sp-approve-changed", f"a #{spec_id} mudou depois que a tela a leu "
                           f"({', '.join(changed)}), e nada foi aprovado. Leia o texto atual e aprove de novo.",
                           {"changed": payload["changed"]})
+        if payload.get("code") == "sp-record-write-once":
+            held = payload.get("current") if isinstance(payload.get("current"), dict) else {}
+            who = {"human": "uma pessoa", "orchestrator-forced": "o orquestrador"}.get(held.get("by"), held.get("by"))
+            said = (f" por {who}" if who else "") + (f" em {held['date']}" if held.get("date") else "")
+            raise Refused(409, "sp-record-write-once", f"a #{spec_id} já está aprovada{said}; nada foi gravado")
         if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
                           "a spec não está pronta; faltam: " + (", ".join(payload.get("missing") or ()) or "?"))

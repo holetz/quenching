@@ -1037,6 +1037,11 @@ class Writes(StoreCase):
         self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
         self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
+        with mock.patch.object(tarefas, "today", return_value="2999-01-01"), self.assertRaises(pm.Refused) as caught:
+            self.panel.approve(self.ctx, self.approval(self.beta))
+        day = self.cli("status", self.beta)["records"]["approved"]["date"]
+        self.assertEqual((409, f"a #{self.beta} já está aprovada por uma pessoa em {day}; nada foi gravado"),
+                         (caught.exception.status, caught.exception.message))
 
     def test_read_only_refuses_every_write(self):
         ctx = pm.PortalContext(self.root, "p", read_only=True)
