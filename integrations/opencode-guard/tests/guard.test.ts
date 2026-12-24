@@ -570,9 +570,14 @@ describe("o ponteiro `gitdir:`", () => {
   })
 
   it("um submódulo lê a própria branch e não é worktree ligada", () => {
-    const root = pointed("submodule", (dir) => `gitdir: ${dir}\n`, head)
+    const root = pointed("submodule", (dir) => `gitdir: ${dir}/modules/sub\n`, { ...head, "modules/sub/HEAD": head.HEAD })
     expect(currentBranch(environment(), root)).toBe("fix/2926-own")
     expect(primaryOf(environment(), root)).toBeNull()
+  })
+
+  it("um diretório git separado está no próprio primário", () => {
+    const root = pointed("separate", (dir) => `gitdir: ${dir}\n`, head)
+    expect(primaryOf(environment(), root)).toBe(root)
   })
 
   it("segue um `commondir` absoluto ou relativo até o primário", () => {

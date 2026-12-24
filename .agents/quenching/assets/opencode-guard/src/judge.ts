@@ -209,10 +209,22 @@ export function matchesAny(patterns: unknown, subject: string): boolean {
   }
 }
 
+/** Se um diretório git é o de um submódulo: sob o `modules/` de outro diretório git. */
+function inModules(env: Env, git: string): boolean {
+  let path = realPath(git) ?? resolve(git)
+  while (dirname(path) !== path) {
+    const name = basename(path)
+    path = dirname(path)
+    if (name === "modules" && env.probe.exists(join(path, "HEAD"))) return true
+  }
+  return false
+}
+
 /**
  * O checkout primário do repositório que contém `directory`, lido de `.git` e `commondir`: pelo caminho como
- * está escrito e com os links seguidos, que diferem quando o `.git` ou uma pasta acima é um link. Null onde
- * essa leitura não termina num `.git`.
+ * está escrito e com os links seguidos, que diferem quando o `.git` ou uma pasta acima é um link. Um arquivo
+ * `.git` cujo diretório git não tem `commondir` (`--separate-git-dir`) está no próprio primário, salvo o de um
+ * submódulo. Null onde essa leitura não termina num `.git`.
  */
 function primariesOf(env: Env, directory: string | null): { literal: string | null; real: string | null } {
   const unknown = { literal: null, real: null }
@@ -221,6 +233,10 @@ function primariesOf(env: Env, directory: string | null): { literal: string | nu
   let common = join(root, ".git")
   if (env.probe.isFile(common)) {
     common = gitDir(env, root)
+    if (!env.probe.exists(join(common, "commondir"))) {
+      const own = env.probe.exists(join(common, "HEAD")) && !inModules(env, common)
+      return own ? { literal: root, real: realPath(root) } : unknown
+    }
     const shared = firstLine(env, join(common, "commondir"))
     if (!shared) return unknown
     common = resolve(common, shared)
@@ -286,13 +302,18 @@ const RED = join(".quenching", "red")
 
 /**
  * Um `git clean` com `-f` duas vezes no checkout primário apaga `.worktrees/` com toda vaga dentro,
- * travada ou não; um `-f` só pula um checkout aninhado.
+ * travada ou não; um `-f` só pula um checkout aninhado. O embrulhado (`judgeWrapped`) é negado também onde o
+ * diretório não se conhece.
  */
-function judgeClean(env: Env, all: string[], directory: string | null, found: Found): void {
+function judgeClean(env: Env, all: string[], directory: string | null, found: Found, wrapped = false): void {
   const args = all.includes("--") ? all.slice(0, all.indexOf("--")) : all
   const short = args.filter((arg) => arg.startsWith("-") && !arg.startsWith("--")).map((arg) => arg.slice(1)).join("")
   const forces = short.split("f").length - 1 + args.filter((arg) => arg === "--force").length
   if (forces < 2 || short.includes("n") || args.includes("--dry-run")) return
+  if (wrapped && directory === null) {
+    found.deny.push(UNREAD_CLEAN)
+    return
+  }
   const root = repository(env, directory)
   if (root === null || !env.probe.list) return
   const { literal, real } = primariesOf(env, directory)
@@ -592,6 +613,109 @@ function judgeConsent(input: string[], found: Found, depth = 0): void {
     else if (!publishesNothing(args)) found.ask.push(pushAsk(args))
   } else if (subcommand === "branch" && deletesBranch(args)) {
     found.ask.push(DELETE_ASK)
+  }
+}
+
+const UNREAD_CLEAN = "a wrapped `git clean` with `-f` twice, whose directory or text cannot be read, may delete the worktree slots in `.worktrees/`: run it directly in its checkout, with a single `-f`, or with `-n` to see what would go."
+const WRAPPED_LIMIT = 32 // quantos programas de um segmento embrulhado se leem
+const WRAPPER_MOVES: Record<string, RegExp> = { env: /^-[iv0]*C([\s\S]*)$/, sudo: /^-[ABbEeHiKklNnPSsVv]*D([\s\S]*)$/ }
+const ENV_SPLIT = /^(?:-[iv0]*S[\s\S]*|--s[a-z-]*(?:=[\s\S]*)?)$/
+const XARGS_REPLACE = /^(?:-[0oprtx]*[Ii][\s\S]*|--replace(?:=[\s\S]*)?)$/
+const CHANGES_DIRECTORY = ["cd", "chdir", "pushd", "popd", "sl", "set-location", "push-location", "pop-location"]
+
+/** Se um texto que não se lê como comando nomeia um `git clean` com `-f` duas vezes. */
+function hidesClean(text: string): boolean {
+  const at = text.indexOf("clean")
+  if (at < 0 || !text.includes("git")) return false
+  return (text.slice(at).match(/-[A-Za-z]+/g) ?? []).join("").split("f").length > 2
+}
+
+/**
+ * Nega o `git clean` do `judgeClean` rodado por outro programa: `env`, `sudo`, `xargs` e afins, ou o texto de
+ * um shell ou de `eval`, cada um lido no diretório para onde vai. O que não se lê é negado quando o nomeia.
+ */
+function judgeWrapped(env: Env, input: string[], start: string | null, found: Found, depth = 0): void {
+  const inner = commandWords(input)
+  if (!inner.length || (depth === 0 && basename(inner[0]) === "git")) return // esse o `judgeGit` leu
+  const runs = inner[0].startsWith("-") || RUNNERS.includes(program(inner[0]))
+  const words = runs ? input : inner
+  const last = runs ? words.length : 1 // sem embrulho, só roda o programa do segmento
+  let directory = start
+  let base = start
+  let wrapper = ""
+  let index = 0
+  let read = 0
+  while (index < last) {
+    const word = words[index]
+    const name = program(word)
+    index += 1
+    if (SEARCHERS.includes(name)) return
+    if (name === "env" || name === "sudo" || RUNNERS.includes(name)) {
+      wrapper = name
+      base = directory
+    } else if (["git", "eval", "cmd", ...SHELLS, ...POWERSHELLS].includes(name)) {
+      read += 1
+      if (read > WRAPPED_LIMIT) {
+        if (hidesClean(words.slice(index - 1).join(" "))) found.deny.push(UNREAD_CLEAN)
+        return
+      }
+      if (name === "git") {
+        const call = gitCall(["git", ...words.slice(index)], directory)
+        if (call?.subcommand === "clean") {
+          judgeClean(env, call.args, call.directory, found, true)
+          return
+        }
+        continue
+      }
+      const text = innerText(name, words.slice(index))
+      if (text) {
+        judgeWrappedText(env, text, directory, found, depth)
+        return
+      }
+    } else if (wrapper === "env" && ENV_SPLIT.test(word)) {
+      if (hidesClean(words.slice(index - 1).join(" "))) found.deny.push(UNREAD_CLEAN)
+      return
+    } else if (wrapper === "xargs" && XARGS_REPLACE.test(word)) {
+      directory = null // as palavras vêm da entrada dele
+    } else if (wrapper === "env" || wrapper === "sudo") {
+      const equals = word.indexOf("=")
+      const option = equals < 0 ? word : word.slice(0, equals)
+      const short = WRAPPER_MOVES[wrapper].exec(word)
+      let target: string | null
+      if (option.length > 2 && "--chdir".startsWith(option)) target = equals < 0 ? null : word.slice(equals + 1)
+      else if (short) target = short[1] || null
+      else continue
+      if (target === null && index < words.length) {
+        target = words[index]
+        index += 1
+      }
+      directory = moved(base, target ?? "")
+    }
+  }
+}
+
+/** O texto que um shell ou `eval` roda, para o `judgeWrapped`, com o `cd` dele seguido. */
+function judgeWrappedText(env: Env, text: string, start: string | null, found: Found, depth: number): void {
+  let read: string[][] | null = null
+  try {
+    if (depth < NESTING) read = segments(tokensOf(text))
+  } catch {
+    read = null
+  }
+  if (read === null) {
+    if (hidesClean(text)) found.deny.push(UNREAD_CLEAN)
+    return
+  }
+  for (const script of indirectScripts(text, false, false, {})) judgeWrappedText(env, script, start, found, depth + 1)
+  let directory = start
+  for (const segment of read) {
+    const part = withoutRedirects(segment)
+    let words = commandWords(part)
+    if (words[0] === "builtin") words = words.slice(1)
+    if (words.length && CHANGES_DIRECTORY.includes(words[0].toLowerCase())) {
+      const operands = words.slice(1).filter((word) => !(word.length > 1 && word[0] === "-"))
+      directory = operands.length === 1 ? moved(directory, operands[0]) : null
+    } else judgeWrapped(env, part, directory, found, depth + 1)
   }
 }
 
@@ -1101,6 +1225,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     const call = gitCall(words, where)
     if (call) judgeGit(env, call, found)
     judgeConsent(stripped, found)
+    judgeWrapped(env, stripped, where, found)
     const args = ghCall(words)
     if (args && args.length) judgeGh(env, args, where, found)
     const az = azCall(words)
