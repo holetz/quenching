@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-19
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -279,7 +279,7 @@ the user's own text, in `.mcp.json`, `.codex/config.toml`, `opencode.json` and
 indentation and inline arrays; a new line takes the file's predominant ending (LF on a tie). Line
 endings, formatting and key order are therefore no drift, and an entry already in the file stays
 where the user has it. The order counts only under `permission` in `opencode.json`, where the last
-rule that matches applies: the deploy moves its own rules back after one the user added below them.
+rule that matches applies: there every rule stays where it is (§The `opencode.json` permission).
 `--remove` follows the same rule; what it does not give back is the end of `.codex/config.toml` (a
 missing final line break, or blank lines after the last content), an object that was empty before
 the entry, which leaves with it, and the added `$schema`, which stays. A file the deploy writes
@@ -316,17 +316,36 @@ bootstrap writes them into that machine's global config (§Access to the slots a
 stores). A pattern an earlier deploy recorded in `opencodeConfig.externalDirectory` is stripped
 while it still says `allow`; one the user wrote and the manifest does not record stays.
 
-`--check` reuses the depth and the shell rules the manifest records (`opencodeConfig`) instead of
-deriving them again: the depth names the deploying machine's global config, so a committed
-`opencode.json` read on another machine is not drift. `--write` reuses them too when
-`opencode.json` already carries every recorded value (the depth and each shell rule at `allow`), so
-a deploy never swaps a checkout's own for this machine's and leaves the file and the
-`opencodeConfig` block unchanged. It derives them for the machine it runs on only when the file
-lacks one of them — a first deploy, or an entry removed to adopt this machine's values.
+`--check` reuses the depth the manifest records (`opencodeConfig`) instead of deriving it again:
+it names the deploying machine's global config, so a committed `opencode.json` read on another
+machine is not drift. `--write` reuses it too when `opencode.json` already carries every recorded
+value (the depth and each shell rule at `allow`), so a deploy never swaps a checkout's own for this
+machine's. The shell rules are never reused: they are the source's on every machine, so a recorded
+one the source no longer ships leaves.
 
-Nothing else is granted: an existing `deny` on a pattern or a shell rule is the user's refusal and
-is neither overwritten nor recorded. The permission uses the V1 object form, which OpenCode still
-reads and which the generated agents use.
+### The `opencode.json` permission
+
+OpenCode reads `tools`, then `permission` in the order of its keys, then `permissions`, and the last
+rule whose action and resource match decides (v2.4.5). So **a deploy never turns a `deny` or an
+`ask` of the user's file into `allow`**:
+
+- A rule already in the file stays where it is. A file that holds every wanted value keeps its bytes.
+- An allow is written only where its key is absent. A `deny`, an `ask` or an `allow` the user set on
+  that very pattern is theirs and is not recorded. An allow the user removed comes back.
+- A new allow goes before every rule of the `bash` object, and a new `bash` object goes first in
+  `permission`.
+- An allow that could only be read after a `deny` or `ask` matching one of its commands (a `"*"`
+  key ahead of `bash`, `tools.bash: false`) is not written.
+- A `permission` or `permission.bash` written as a string leaves the whole file untouched, with a
+  warning.
+- The output names the user's rules that prevail over an allow of the deploy, and those allows.
+
+The guarantee is about the project's own file. OpenCode reads it after the global config, so a
+project allow prevails over a global rule whatever the order here. A file an earlier deploy already
+reordered is not detectable and is not repaired.
+
+Nothing else is granted. The permission uses the V1 object form, which OpenCode still reads and
+which the generated agents use.
 
 A project `experimental` block replaces the user's global one instead of merging with it
 (anomalyco/opencode#60410). So when the global config (`$OPENCODE_CONFIG`, then
@@ -334,8 +353,9 @@ A project `experimental` block replaces the user's global one instead of merging
 deploy writes no depth and warns with the keys and the line to add by hand. A project block that
 already exists hides nothing new, so the depth goes into it.
 
-The manifest records what was written as `opencodeConfig`. A later run takes that out first. A
-value still equal to the recorded one leaves when the harness is dropped or on `--remove`.
+The manifest records what was written as `opencodeConfig`. A later run takes out only what it no
+longer wants. A value still equal to the recorded one leaves when the harness is dropped or on
+`--remove`.
 
 ## The `.claude/settings.json` merge
 
