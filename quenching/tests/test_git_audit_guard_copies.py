@@ -1,5 +1,5 @@
 """`cq git audit` proves the `quenching-guard` copies against the source the deploy declares, and
-keeps the plugin OpenCode runs in `grants` when that source changed (spec 2929)."""
+keeps the plugin OpenCode runs in `grants` (specs 2929, 2930)."""
 from __future__ import annotations
 
 import json
@@ -70,12 +70,12 @@ class GuardCopies(unittest.TestCase):
         self.assertEqual({r + f for r in (RUN, PAY) for f in (GUARD, "README.md")}, set(generated))
         self.assertEqual({RUN + GUARD}, grants)
 
-    def test_a_copy_brought_back_to_an_unchanged_source_adds_nothing(self):
+    def test_a_copy_synced_after_its_source_still_lists(self):
         _write(self.repo, RUN + GUARD, "drift\n")
         _git(self.repo, "commit", "-qam", "drift")
         _git(self.wt, "merge", "-q", "--ff-only", "main")
         _write(self.wt, RUN + GUARD, "const a = 1\n")
-        self.assertEqual(([RUN + GUARD], set()), self._audit())
+        self.assertEqual(([RUN + GUARD], {RUN + GUARD}), self._audit())
 
     def test_one_byte_apart_is_not_generated(self):
         self._everywhere(GUARD, "const a = 2\n")
