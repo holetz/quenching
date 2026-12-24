@@ -777,17 +777,18 @@ class GitBackend(SpecBackend):
 
     def fetched_view(self) -> dict:
         """One fetch whatever the caches say, then what a read sees with it: `{"view": path ->
-        blob, "conflicts": [...]}`. A remote that does not answer refuses; a repository whose
-        branch was never pushed answers with its unsent writes."""
+        blob, "conflicts": [...], "elements": [...]}`, the last being the element values the
+        unsent writes replace. A remote that does not answer refuses; a repository whose branch
+        was never pushed answers with its unsent writes."""
         self._fetch(resolve=False)
         self._tip_memo = None
         tip, pending = self._local_tip(), self._pending()
         if self.tip_unread:
             raise _refusal("sp-git-failed", self.tip_unread)
         if pending is None:
-            return {"view": dict(self._snapshot(tip).blobs), "conflicts": []}
+            return {"view": dict(self._snapshot(tip).blobs), "conflicts": [], "elements": []}
         replay = self._replay(pending, tip)
-        return {"view": replay["view"], "conflicts": replay["conflicts"]}
+        return {key: replay[key] for key in ("view", "conflicts", "elements")}
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
@@ -1311,6 +1312,17 @@ class GitBackend(SpecBackend):
                 self.provisional = unreserved
         return LOCATOR_PREFIX + self._path(phase, allocated["id"])
 
+    def _taken(self, snapshot: "_Tree", items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids of `items` under which `snapshot` holds another document or phase."""
+        index = self._index(snapshot)
+        self._texts([snapshot.blobs[index[i][1]] for i, _, _ in items if i in index])
+        return [i for i, phase, text in items if i in index
+                and (index[i][1] != self._path(phase, i) or snapshot[index[i][1]][1] != text)]
+
+    def import_conflicts(self, items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids `import_specs` would refuse, without writing."""
+        return self._taken(self._view(), items)
+
     def import_specs(self, items: list[tuple[int, str, str]],
                      config: dict | None = None) -> list[str]:
         """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
@@ -1324,22 +1336,15 @@ class GitBackend(SpecBackend):
                  for spec_id, phase, text in items]
 
         def apply(snapshot):
-            index = self._index(snapshot)
-            changes: dict[str, str | None] = {}
-            conflicts = []
-            for spec_id, phase, text in items:
-                dest = self._path(phase, spec_id)
-                if spec_id in index:
-                    held = index[spec_id][1]
-                    if held == dest and snapshot[held][1] == text:
-                        continue
-                    conflicts.append(spec_id)
-                    continue
-                changes[dest] = text
+            conflicts = self._taken(snapshot, items)
             if conflicts:
                 raise _refusal("sp-git-id-taken", "the branch already holds different "
                                f"documents for spec(s) {', '.join(map(str, conflicts))}; "
                                "nothing was written", ids=conflicts)
+            index = self._index(snapshot)
+            changes: dict[str, str | None] = {self._path(phase, spec_id): text
+                                              for spec_id, phase, text in items
+                                              if spec_id not in index}
             if config is not None:
                 held_text = self._config_text(snapshot)
                 rendered = json.dumps({**self._config_document(snapshot), "specs": config},
@@ -2380,8 +2385,7 @@ class GitBackend(SpecBackend):
             return
         self.last_sync["elementConflicts"] = conflicts
         for c in conflicts:
-            print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
-                  f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
+            print(f"warning: {said_element_conflict(c)}", file=sys.stderr)
 
     def _push(self, lease: str | None, commit: str,
               timeout: int | None = None) -> tuple[int, str]:
@@ -2803,6 +2807,12 @@ class GitBackend(SpecBackend):
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]
         return commit, blobs
+
+
+def said_element_conflict(conflict: dict) -> str:
+    """The words for one value of an element both sides changed."""
+    return (f"{conflict['path']}: {conflict['field'] or 'element'} changed on both sides — kept "
+            f"{conflict['kept']!r}, replaced {conflict['replaced']!r}")
 
 
 class _Tree:
