@@ -1088,6 +1088,10 @@ class Tarefas(Panel):
     def _write_over_read(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         """A verb that compares what a screen showed with what is stored: fetch first, so another clone's change
         is seen, and send again when another process wrote the document between its read and its write."""
+        self._fetch(ctx)
+        return self._retried(ctx, argv)
+
+    def _fetch(self, ctx: PortalContext) -> None:
         try:
             self.loan().fetch(ctx.root)
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
@@ -1095,6 +1099,8 @@ class Tarefas(Panel):
                 raise
             raise Refused(409, str(payload.get("code")), "o remoto do store não respondeu, e sem ele não dá para "
                           "conferir o que mudou: nada foi gravado") from None
+
+    def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
             code, payload = self.loan().verb(ctx.root, argv)
             if payload.get("code") != "sp-git-stale-write":

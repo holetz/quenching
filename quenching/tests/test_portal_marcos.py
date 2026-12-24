@@ -240,8 +240,33 @@ class PartialWrites(MarcosCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
         with self.assertRaises(pm.Refused):
-            self.panel.epic_team(self.ctx, {"specs": [self.epic, "9999"], "team": "forja"})
+            self.panel.epic_team(self.ctx, {"specs": [self.epic, "9999"], "team": "forja",
+                                            "shown": {self.epic: "", "9999": ""}})
         self.assertIsNone(self.cli("status", self.epic).get("team"))
+
+    def test_a_team_change_over_a_stale_page_is_409_and_writes_nothing(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            teams = [{"id": "um", "name": "Um"}, {"id": "dois", "name": "Dois"}]
+            json.dump({"specs": {**CONFIG["specs"], "teams": teams}}, handle)
+        other = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        specs = [other, self.epic]
+        page = {r["id"]: r["team_id"] for r in self.panel.portfolio(self.ctx, {})["rows"]}
+        self.cli("team", self.epic, "dois")                             # someone else, after the page
+        for body, code in (({"shown": page}, "sp-team-changed"), ({}, "sp-team-shown-missing")):
+            with self.subTest(code=code), self.assertRaises(pm.Refused) as caught:
+                self.panel.epic_team(self.ctx, {"specs": specs, "team": "um", **body})
+            self.assertEqual((409, code), (caught.exception.status, caught.exception.code))
+        self.assertEqual("dois", self.cli("team", self.epic)["team"])
+        self.assertIsNone(self.cli("team", other)["team"])
+        for wrong in ([], "um", {other: 1, self.epic: ""}):
+            with self.subTest(shown=wrong), self.assertRaises(pm.Refused) as caught:
+                self.panel.epic_team(self.ctx, {"specs": specs, "team": "um", "shown": wrong})
+            self.assertEqual(400, caught.exception.status)
+        self.panel.epic_team(self.ctx, {"specs": specs, "team": "um", "shown": {other: "", self.epic: "dois"}})
+        self.assertEqual("um", self.cli("team", self.epic)["team"])
+        late = self.cli("team", self.epic, "dois", "--expect=dois")      # the race the verb itself closes
+        self.assertEqual("sp-team-changed", late["code"])
+        self.assertEqual("um", self.cli("team", self.epic)["team"])
 
 
 class PortfolioWrites(MarcosCase):
@@ -249,7 +274,8 @@ class PortfolioWrites(MarcosCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
         made = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
-        self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja"})
+        self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja",
+                                        "shown": {made: "", self.epic: ""}})
         data = self.panel.portfolio(self.ctx, {})
         self.assertEqual({r["id"]: r["team"] for r in data["rows"]}, {made: "Time Forja", self.epic: "Time Forja"})
         self.assertEqual({r["id"]: r["next"]["text"] for r in data["rows"]}[made], "")  # nothing to conclude
@@ -258,7 +284,7 @@ class PortfolioWrites(MarcosCase):
         self.assertEqual([r["id"] for r in self.panel.portfolio(self.ctx, {})["rows"]], [second, first])
         for body in ({"specs": [], "team": "forja"}, {"specs": [made], "team": "nada"}):
             with self.assertRaises(pm.Refused):
-                self.panel.epic_team(self.ctx, body)
+                self.panel.epic_team(self.ctx, {**body, "shown": {made: "forja"}})
 
 
 class Writes(MarcosCase):

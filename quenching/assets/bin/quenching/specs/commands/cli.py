@@ -381,6 +381,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        if field == "team":
+            sp.add_argument("--expect", metavar="TEAM",
+                            help="write only if the effective team is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
