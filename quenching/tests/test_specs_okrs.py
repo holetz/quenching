@@ -362,6 +362,15 @@ ACCEPTED = {
 }
 
 
+class OneParserPerProcess(unittest.TestCase):
+    def test_the_shared_parser_keeps_nothing_from_an_earlier_call(self):
+        parser = build_parser()[0]
+        self.assertIs(parser, build_parser()[0])
+        parser.parse_args(["okr-set", "o1", "--name", "n", "--kr", "{}", "--kr", "[]", "--json"])
+        args = parser.parse_args(["okr-set", "o2"])
+        self.assertEqual(("o2", None, None, False), (args.okr, args.name, args.kr, args.json))
+
+
 class MalformedResults(VerbFixture):
     """No JSON in a key result ends in a traceback: it is written, or refused by name."""
 
