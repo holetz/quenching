@@ -22,6 +22,7 @@ from quenching.common.dates import today
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
+from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
@@ -1016,6 +1017,7 @@ class Tarefas(Panel):
         got = self._verb(ctx, "effort", spec_id)
         agent = {k: v for k, v in got["effort"]["agent"].items() if k != "backtest"}
         return {"id": spec_id, "effort": {**got["effort"], "agent": agent}, "concluded": got["concluded"],
+                "version": effort_version(got["effort"]),
                 "bands": got["bands"], "agent_run": bool(self.loan().agent_run()), "names": marcos.people_names(self._verb(ctx, "config")),
                 "cli": f"{CQ} effort {spec_id} --json", **self._rights(ctx)}
 
@@ -1057,7 +1059,17 @@ class Tarefas(Panel):
                 flags.append(f"--{name}={value}")
         if not flags:
             raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
-        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"])
+        version = body.get("version")
+        if version is None:
+            raise Refused(409, "sp-effort-version-missing", "esta tela não informa o esforço que mostrou, e nada "
+                          "foi gravado: recarregue a página, confira o valor e fixe de novo")
+        if not isinstance(version, str):
+            raise Refused(422, "sp-portal-bad-input", "`version` é o texto que a leitura do esforço respondeu")
+        code, payload = self._write_over_read(ctx, ["effort", spec_id, *flags, f"--why={why}",
+                                                    f"--expect={version}"])
+        if payload.get("code") == "sp-effort-changed":
+            raise Refused(409, "sp-effort-changed", f"o esforço da #{spec_id} mudou depois que esta tela o leu, e "
+                          "nada foi gravado: feche, confira o valor atual e fixe de novo")
         if payload.get("code") == "sp-effort-pinned":
             raise Refused(422, "sp-effort-pinned",
                           f"fixado por uma pessoa ({payload.get('by')}, {payload.get('date')}): {payload.get('why')}. "

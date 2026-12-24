@@ -243,7 +243,7 @@ export function effortSides(data, dropped) {
   };
 }
 
-function PinDialog({ spec, bands, onClose, onDone, agentRun }) {
+function PinDialog({ spec, version, bands, onClose, onDone, onStale, agentRun }) {
   const options = bands.map((b) => [String(b), `${b} min`]);
   const fields = [
     { name: "agent", label: "Agente, em minutos", type: "number", optional: true },
@@ -254,20 +254,24 @@ function PinDialog({ spec, bands, onClose, onDone, agentRun }) {
   ];
   return html`<${FormDialog} title=${`Fixar o esforço da #${spec}`} action="Fixar" fields=${fields} onClose=${onClose}
     note=${"Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail." + (agentRun ? " Este portal roda dentro de um agente: o valor é gravado como do agente e não substitui o que uma pessoa fixou." : "")}
-    onSubmit=${async (values) => { await write("effort", { spec, ...values }); onDone(); }} />`;
+    onSubmit=${async (values) => {
+      try { await write("effort", { spec, version, ...values }); } catch (e) { if (e.status === 409) onStale(); throw e; }
+      onDone();
+    }} />`;
 }
 
 function EffortCard({ spec, tick }) {
-  const [pinning, setPinning] = useState(false);
+  const [pinning, setPinning] = useState(null);   // a versão que o cartão mostrava ao abrir o diálogo
   const res = useResource(read("effort", { id: spec.id }), tick);
   const done = () => res.reload();
   return html`<${Card} class="card" data-test="spec-effort">
     <header class="card-head"><h2>Esforço</h2>
-      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(true)}>Fixar valor</button>` : null}</header>
+      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>Fixar valor</button>` : null}</header>
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">Os dois não se somam.</p>
-      ${pinning ? html`<${PinDialog} spec=${spec.id} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(false)} onDone=${done} />` : null}`}<//><//>`;
+      ${pinning ? html`<${PinDialog} spec=${spec.id} version=${pinning} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(null)}
+        onDone=${done} onStale=${done} />` : null}`}<//><//>`;
 }
 
 function Overview({ spec, onDone, open, onLink, tick }) {

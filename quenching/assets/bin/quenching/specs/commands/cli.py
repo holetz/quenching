@@ -452,6 +452,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the fixed values are still the ones that version names")
     sp.add_argument("--only", choices=["agent", "human"], help="withdraw one of the two")
 
     sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "

@@ -204,6 +204,11 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
                            record=name)
 
+    expect = getattr(args, "expect", None)
+    if expect is not None and expect != effort.version_of(effort.effort_of(info)):
+        return _refuse(args, out, "sp-effort-changed",
+                       "the fixed effort changed after it was read; nothing was written", id=info["id"])
+
     agent = roles.is_agent_run()
     spoken = args.by == effort.SPOKEN_BY
     if agent and not spoken:

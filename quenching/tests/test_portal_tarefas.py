@@ -567,6 +567,7 @@ class Effort(StoreCase):
         return self.panel.reads()["effort"](self.ctx, {"id": spec_id})
 
     def fix(self, **body):
+        body.setdefault("version", self.read(body["spec"])["version"])
         return self.panel.writes()["effort"].run(self.ctx, body)
 
     def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
@@ -593,6 +594,24 @@ class Effort(StoreCase):
         self.assertEqual((45, "human", "seen it"),
                          (got["agent"]["minutes"], got["agent"]["origin"], got["agent"]["why"]))
         self.assertEqual((20, "human"), (got["human"]["total"], got["human"]["origin"]))
+
+    def test_a_page_older_than_the_fixed_value_does_not_overwrite_it(self):
+        stale = self.read(self.alfa)["version"]
+        self.fix(spec=self.alfa, agent="10", why="Ana mediu")
+        for version, status, code in ((stale, 409, "sp-effort-changed"), (None, 409, "sp-effort-version-missing"),
+                                      (7, 422, "sp-portal-bad-input"),
+                                      (self.read(self.beta)["version"], 409, "sp-effort-changed")):
+            with self.assertRaises(pm.Refused) as caught:
+                self.fix(spec=self.alfa, agent="99", why="página velha", version=version)
+            self.assertEqual((status, code), (caught.exception.status, caught.exception.code), version)
+        self.assertEqual((10, "Ana mediu"), tuple(self.read(self.alfa)["effort"]["agent"][k] for k in ("minutes", "why")))
+        self.fix(spec=self.alfa, agent="99", why="depois de ler")
+        self.assertEqual(99, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
+    def test_an_estimate_that_moved_is_not_a_changed_value(self):
+        read = self.read(self.alfa)["version"]
+        self.cli("record", self.alfa, "priority", "--set=complexity=low")
+        self.fix(spec=self.alfa, agent="45", why="seen it", version=read)
 
     def test_the_epic_totals_are_the_ones_the_verb_answers(self):
         self.fix(spec=self.alfa, decide="5", review="15", act="0", why="seen it")
@@ -654,6 +673,7 @@ class EffortOverHttp(OverHttp):
     """"Fixar valor" through a bound server: a person's write, unless an agent runs the portal."""
 
     def post(self, **body):
+        body.setdefault("version", self.call("GET", f"effort?id={body['spec']}")[1]["version"])
         return self.call("POST", "effort", body)
 
     def records(self, spec_id):
