@@ -47,7 +47,7 @@ from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.fields import (UnclosedFence, drop_frontmatter_record, redact_email,
                                           set_frontmatter_key)
 from quenching.specs.parse.records import spec_records
-from quenching.specs.parse.tasks import task_progress
+from quenching.specs.parse.tasks import example_lines, task_progress
 
 
 # The config the branch gains from the source repository: the specs-axis keys the loader lets
@@ -392,7 +392,17 @@ GITHUB_PROFILE = TrackerProfile("github", "GitHub Issues", "github", None, GH_DE
 
 AZURE_REF_KEYS = ("epic", "parent")
 _MEMBER_RE = re.compile(r"((?:^|\s)—\s*spec\s*:\s*#?)(\d+)(?=\s|—|$)",
-                        re.IGNORECASE | re.MULTILINE)
+                        re.IGNORECASE)
+
+
+def _on_members(text: str, replace) -> str:
+    """`text` with `replace` applied to each `— spec: #<id>` match outside a code block."""
+    if not _MEMBER_RE.search(text):
+        return text
+    lines = text.split("\n")
+    hidden = example_lines(lines)
+    return "\n".join(line if n in hidden else _MEMBER_RE.sub(replace, line)
+                     for n, line in enumerate(lines))
 
 
 def azure_order(items: list[tuple[int, str, str]]) -> tuple[list[int], list[dict]]:
@@ -417,9 +427,10 @@ def azure_order(items: list[tuple[int, str, str]]) -> tuple[list[int], list[dict
             else:
                 deps.add(int(dep))
         waits[spec_id] = deps
-        if _MEMBER_RE.search(text):
-            unresolved += [{"id": spec_id, "kind": "missing-member", "ref": int(m.group(2))}
-                           for m in _MEMBER_RE.finditer(text) if int(m.group(2)) not in ids]
+        members: list[int] = []
+        _on_members(text, lambda m: members.append(int(m.group(2))) or m.group())
+        unresolved += [{"id": spec_id, "kind": "missing-member", "ref": ref}
+                       for ref in members if ref not in ids]
     order: list[int] = []
     pending = dict(waits)
     while pending:
@@ -446,9 +457,9 @@ def remap_text(text: str, idmap: dict[int, int], *, members: bool = True) -> str
         value = str(fm.get(key) or "").strip().lstrip("#")
         if value.isdigit() and int(value) in idmap:
             text = set_frontmatter_key(text, key, str(idmap[int(value)]))
-    if members and _MEMBER_RE.search(text):
-        text = _MEMBER_RE.sub(lambda m: m.group(1) + str(idmap.get(int(m.group(2)),
-                                                                    m.group(2))), text)
+    if members:
+        text = _on_members(text, lambda m: m.group(1) + str(idmap.get(int(m.group(2)),
+                                                                      m.group(2))))
     return text
 
 
@@ -469,7 +480,10 @@ def document_matches(expected: str, info: dict) -> bool:
     held, want = info["frontmatter"], parse_frontmatter(expected)
     same_body = (strip_frontmatter_keys(info["text"], FIELD_KEYS).strip()
                  == strip_frontmatter_keys(expected, FIELD_KEYS).strip())
-    return same_body and all(_norm(held.get(k)) == _norm(want.get(k)) for k in FIELD_KEYS)
+    if set(_norm(held.get("tags")) or ()) != set(_norm(want.get("tags")) or ()):
+        return False                    # a tracker keeps labels in an order of its own
+    return same_body and all(_norm(held.get(k)) == _norm(want.get(k))
+                             for k in FIELD_KEYS if k != "tags")
 
 
 def _refuse(code: str, message: str, **extra) -> BackendRefusal:

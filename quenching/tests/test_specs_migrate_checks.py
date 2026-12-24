@@ -12,7 +12,7 @@ from unittest import mock
 import _paths  # noqa: F401
 import test_specs_backends as canonical
 from test_specs_git_backend import GitStoreFixture
-from test_specs_migrate_azure import AzureDouble, GitSource, doc
+from test_specs_migrate_azure import AzureDouble, GitSource, doc, epic_doc
 from test_specs_migrate_github import GitHubDouble
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -91,6 +91,50 @@ class TowardsATracker(unittest.TestCase):
         _, said = run(source, GitHubDouble(), "github", write=False, as_json=False)
         self.assertIn("spec 4 cannot move: it has no `title:`", said)
         self.assertIn("spec 5: CRLF line endings become LF", said)
+
+
+class SortedLabels(GitHubDouble):
+    """Reads the tags back in the order of a tracker's labels."""
+
+    def read_spec(self, spec_id):
+        info, err = super().read_spec(spec_id)
+        if info and info["frontmatter"].get("tags"):
+            info["frontmatter"]["tags"] = sorted(info["frontmatter"]["tags"])
+            info["text"] = migrate_mod.strip_frontmatter_keys(info["text"], ("tags",))
+        return info, err
+
+
+class Comparison(unittest.TestCase):
+    def test_the_order_of_the_tags_is_not_a_difference(self):
+        source = source_of({1: doc("One", tags="[zeta, alpha]")})
+        code, report = run(source, SortedLabels(), "github", write=True)
+        self.assertEqual((0, []), (code, report["mismatched"]), report)
+
+    def test_another_tag_still_is(self):
+        text = doc("One", tags="[zeta, alpha]")
+        info = migrate_mod.derive_info({"id": 1, "phase": "plans"}, text)
+        info["frontmatter"]["tags"] = ["alpha", "beta"]
+        self.assertFalse(migrate_mod.document_matches(text, info))
+
+
+class Examples(unittest.TestCase):
+    EXAMPLE = ("\n```text\n- [ ] S1 Example — spec: #44\n```\n"
+               "\n- item\n\n      ```\n      x — spec: #1\n      ```\n")
+
+    def test_a_member_inside_a_code_block_neither_stops_the_move_nor_is_rewritten(self):
+        epic = epic_doc(1).replace("## Tasks", self.EXAMPLE + "\n## Tasks")
+        target = GitHubDouble()
+        source = source_of({1: doc("One"), 2: epic})
+        for write in (False, True):
+            code, report = run(source, target, "github", write=write)
+            self.assertEqual((0, []), (code, report["unresolved"]), report)
+        text = target.docs[report["idMap"]["2"]][1]
+        self.assertIn(self.EXAMPLE, text)
+        self.assertIn(f"Member 1 — spec: #{report['idMap']['1']}", text)
+
+    def test_a_fence_never_closed_hides_no_member(self):
+        text = epic_doc(1).replace("## Tasks", "```\nopen\n\n## Tasks")
+        self.assertIn("— spec: #101", migrate_mod.remap_text(text, {1: 101}))
 
 
 class TowardsGit(GitStoreFixture):
