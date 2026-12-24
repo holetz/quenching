@@ -312,6 +312,29 @@ class OrphanHeadIsNeverSwitched(InsideRepo):
         self.assertEqual(sha, _git(path, "rev-parse", "HEAD").strip())
 
 
+class AcquireRacingMigrate(InsideRepo):
+    @needs_proc
+    def test_a_slot_retired_between_the_count_and_the_claim_is_counted_again(self):
+        self.sibling(max=1)
+        self.take("work/a")
+        self.run_verb("release", path=self.beside(1), branch="work/a")
+        self.inside(max=1)
+        claim, migrated = slots._claim, []
+
+        def migrate_first(*args, **kwargs):
+            if not migrated:
+                done = subprocess.run([sys.executable, CQ, "git", "worktree", "migrate",
+                                       "--write", "--json"], cwd=self.main, capture_output=True,
+                                      text=True, check=True)
+                migrated.extend(json.loads(done.stdout)["retired"])
+            return claim(*args, **kwargs)
+
+        with mock.patch.object(slots, "_claim", migrate_first):
+            path = self.take("work/b")["path"]
+        self.assertEqual([1], [r["slot"] for r in migrated])
+        self.assertEqual(self.nested(1), path)
+
+
 class Command(InsideRepo):
     @needs_proc
     def test_migrate_runs_from_the_command_line_as_a_dry_run_by_default(self):

@@ -479,6 +479,19 @@ def _unlink_shared(path: str, primary: str) -> None:
 
 def _take(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
           freed: list) -> tuple[dict | None, bool, dict | None]:
+    """`_take_once`, run again over a fresh `survey` while it takes nothing from a pool now under
+    the cap: a `migrate` retired the slot between the count and the claim."""
+    while True:
+        slot, created, failure = _take_once(cwd, view, cap, reason, base_sha, freed)
+        if slot or failure:
+            return slot, created, failure
+        view = survey(cwd)
+        if len(view["slots"]) >= cap:
+            return slot, created, failure
+
+
+def _take_once(cwd: str, view: dict, cap: int, reason: str, base_sha: str,
+               freed: list) -> tuple[dict | None, bool, dict | None]:
     """Lock one slot for the caller, never one whose HEAD no ref reaches (`_unreferenced_head`,
     asked under the pool mutex): a free clean one, else a new one under the cap, else a held
     one whose session is not alive (`holder_state`, asked under the pool mutex), whose branch is
