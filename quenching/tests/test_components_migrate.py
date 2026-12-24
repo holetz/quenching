@@ -335,6 +335,41 @@ class Migrate(unittest.TestCase):
         log = self.git("log", "--follow", "--oneline", "--", ".agents/skills/bi/references/alfa.md")
         self.assertIn("next", log)
 
+    def add_grants(self, *heads):
+        for flow, head in zip(("alfa", "beta", "gama"), heads):
+            self.write(f".claude/commands/bi/{flow}.md",
+                       f"---\ndescription: Run {flow} now.\n{head}---\nBody of {flow}.\n")
+        self.commit()
+
+    def test_members_in_every_form_give_one_line_with_the_exact_union(self):
+        self.add_grants("allowed-tools: Read, Bash(git add:*, git commit:*)\n",
+                        "allowed-tools: [Read, Bash(git log:*, git show:*)]\n",
+                        "allowed-tools:\n  - Bash(git add:*, git commit:*)\n  - Grep\n")
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        router = (self.repo / ".agents/skills/bi/SKILL.md").read_text()
+        self.assertEqual(["allowed-tools: Read, Bash(git add:*, git commit:*), "
+                          "Bash(git log:*, git show:*), Grep"],
+                         [ln for ln in router.splitlines() if ln.startswith("allowed-tools:")])
+        self.assertNotIn("sk-router-grant", self.lint_codes())
+
+    def test_members_without_a_grant_add_nothing(self):
+        self.add_grants("allowed-tools: null\n", "allowed-tools: []\n", "allowed-tools:\n")
+        (router,) = self.run_cli()[1]["routers"]
+        self.assertEqual(([], []), (router["grant"], router["conflicts"]))
+
+    def test_a_grant_that_cannot_be_written_as_it_is_read_is_a_conflict(self):
+        bad = ("allowed-tools:\n  Bash: x\n", "allowed-tools: {Bash: x}\n",
+               "allowed-tools: [[Bash], Read]\n", "allowed-tools:\n- Bash\n",
+               "allowed-tools: [\n  Bash,\n  Read\n]\n", "allowed-tools: |\n  Bash\n  Read\n",
+               "allowed-tools:\n  - Bash(x\n", "allowed-tools:\n  - \"Bash(grep ' #':*)\"\n")
+        for head in bad:
+            with self.subTest(head=head):
+                self.add_grants(head, "allowed-tools: Read\n", "allowed-tools: Grep\n")
+                (router,) = self.run_cli()[1]["routers"]
+                self.assertTrue(router["conflicts"])
+                self.assertEqual(2, self.run_cli("--write", "--router", "bi")[0])
+                self.assertFalse((self.repo / ".agents/skills/bi").exists())
+
     def test_only_the_named_family_is_touched(self):
         self.add_family("bi")
         self.add_family("ops", ("um", "dois", "tres"))
