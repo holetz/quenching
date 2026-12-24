@@ -119,16 +119,17 @@ def previous_tag(repo: str, end: str) -> str | None:
     return _last_tag(repo, end, tags)[0] if tags else None
 
 
-def fragments(repo: str, start: str | None, end: str) -> list[tuple[str, str, str]]:
+def fragments(repo: str, start: str | None, end: str, skip_released: bool) -> list[tuple[str, str, str]]:
     """`(path, id, text)` of each changelog fragment `end` added since `start`, in id order. Read from
-    git's trees and never deleted: one in the tree of any version tag `end` reaches was released, even
-    where `start` is an older maintenance tag."""
+    git's trees and never deleted. `skip_released`, for a `start` found here and never one a person
+    named: one in the tree of any version tag `end` reaches was released, even where `start` is an
+    older maintenance tag."""
     args = (("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", start, end) if start
             else ("ls-tree", "-r", "--name-only", "-z", end))
     code, out, _ = _git_run(repo, *args, "--", FRAGMENTS, raw=True)
     found = [(int(m.group(1)), m.group(0), m.group(1)) for path in (out.split("\0") if code == 0 else [])
              for m in [_FRAGMENT_RE.match(path)] if m]
-    released = {path for commit in set(_version_tags(repo, end).values()) if start
+    released = {path for commit in set(_version_tags(repo, end).values()) if skip_released
                 for path in _git(repo, "ls-tree", "-r", "--name-only", commit, "--", FRAGMENTS).splitlines()}
     found = [row for row in found if row[1] not in released]
     texts = ((path, key, _git(repo, "show", f"{end}:{path}").strip()) for _, path, key in sorted(found))
@@ -139,7 +140,7 @@ def uncited_fragments(repo: str, body: str) -> list[str]:
     """The fragments new since the previous version tag that `body` does not carry. A person may
     reword one, so its whole text (whitespace aside) or its spec id as a number counts."""
     said = " ".join(body.split())
-    return [path for path, key, text in fragments(repo, previous_tag(repo, "HEAD"), "HEAD")
+    return [path for path, key, text in fragments(repo, previous_tag(repo, "HEAD"), "HEAD", True)
             if " ".join(text.split()) not in said
             and not re.search(rf"(?<![\w.])(?<!\d-){key}(?![\w]|[.-]\d)", said)]
 
@@ -166,7 +167,7 @@ def cmd_draft(args) -> int:
     text = read_text(path) or ""
     exists = has_entry(text, version)
     rows = merges(repo, start, end)
-    pending = [unreleased_body(text), *(t for _, _, t in fragments(repo, start, end))]
+    pending = [unreleased_body(text), *(t for _, _, t in fragments(repo, start, end, args.since is None))]
     body = entry_body(text, version) if exists else draft_body("\n".join(filter(None, pending)), rows)
     written = False
     if args.write and not exists:

@@ -320,9 +320,32 @@ class ReleaseVerbs(unittest.TestCase):
         _run(self.repo, "tag", "-a", "0.9.1", "-m", "0.9.1")
         _run(self.repo, "checkout", "-q", "main")
         _run(self.repo, "merge", "-q", "--no-ff", "-m", "merge maintenance", "maintenance")
-        self.assertNotIn("released (3)", self.cq("draft", "1.1.0", "--since", "0.9.1")[1]["body"])
-        self.cq("draft", "1.1.0", "--since", "0.9.1", "--write")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertEqual(got["since"], "0.9.1")
+        self.assertNotIn("released (3)", got["body"])
+        self.assertIn("released (3)", self.cq("draft", "1.1.0", "--since", "0.9.1")[1]["body"])
+        self.cq("draft", "1.1.0", "--write")
         self.assertEqual(self.cq("tag", "1.1.0")[0], 0)
+
+    def test_an_explicit_since_is_honoured_across_later_version_tags(self):
+        for name, tag in (("10", "1.0.5"), ("20", "1.1.0-rc.1"), ("21", "1.1.0")):
+            self._commit_files(**{f"{name}.md": f"- change ({name})\n"})
+            if name != "21":
+                _run(self.repo, "tag", "-a", tag, "-m", tag)
+
+        def listed(version, *argv):
+            got = self.cq("draft", version, *argv)[1]
+            return got["since"], [n for n in ("10", "20", "21", "22") if f"({n})" in got["body"]]
+
+        since = ("--since", "1.0.5")
+        self.assertEqual(listed("1.1.0", *since), ("1.0.5", ["20", "21"]))
+        self.assertEqual(listed("1.1.0"), ("1.1.0-rc.1", ["21"]))
+        _run(self.repo, "tag", "-a", "1.1.0", "-m", "1.1.0")
+        self.assertEqual(listed("1.1.0", *since, "--to", "1.1.0"), ("1.0.5", ["20", "21"]))
+        self.assertEqual(listed("1.2.0", "--to", "1.1.0"), ("1.1.0", []))   # nothing follows the tag
+        self._commit_files(**{"22.md": "- change (22)\n"})
+        self.assertEqual(listed("1.2.0", *since), ("1.0.5", ["20", "21", "22"]))
+        self.assertEqual(listed("1.2.0"), ("1.1.0", ["22"]))
 
     def test_tag_refusals_write_nothing(self):
         self.assertEqual(self.cq("tag", "1.x")[1]["code"], "git-release-bad-version")
