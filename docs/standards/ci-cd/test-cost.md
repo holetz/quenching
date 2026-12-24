@@ -106,7 +106,7 @@ gate is whole, on every machine.
   placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
   commit.
 - **The weight of a slow file is its stored duration** (`scripts/toolchain/shard_weights.json`: the
-  files of 10 s or more, summed from one run's junit report); any other file counts its `def test_`
+  files of 10 s or more, summed from the junit reports of one CI run); any other file counts its `def test_`
   functions at the average stored there, and part 1 starts with the cost of the steps that are not
   pytest. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
   a stale or missing one never drops or repeats a test; refresh them when the parts drift more than
