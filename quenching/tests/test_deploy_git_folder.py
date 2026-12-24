@@ -167,6 +167,53 @@ class GitFolder(unittest.TestCase):
                 self.refused(GIT, rel, BOTH)
             path.unlink()
 
+    def test_the_checkouts_own_git_entry_counts_whatever_git_answers(self):
+        """Git absent, answering for another repository, or not trusting the checkout."""
+        other = self.base / "other"
+        self.git("init", "-q", str(other))
+        self.skill("hooks")
+        entry, store = self.repo / ".git", self.repo / "store"
+        entry.rename(store)
+        environments = ({"PATH": str(self.base / "absent")}, {"GIT_DIR": str(other / ".git")},
+                        {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}, {})
+        for kind in ("link", "file"):
+            if kind == "link":
+                entry.symlink_to("store")
+            else:
+                entry.write_text("gitdir: store\n", encoding="utf-8")
+            for to in ("../.git", "../store"):
+                path = self.link(".claude/skills", to)
+                for env in environments:
+                    with self.subTest(kind=kind, to=to, env=env), mock.patch.dict(os.environ, env):
+                        self.refused(GIT, ".claude/skills", BOTH[1:])
+                path.unlink()
+            entry.unlink()
+
+    def test_a_checkout_that_is_its_own_git_folder(self):
+        entry = self.repo / ".git"
+        for path in list(entry.iterdir()):
+            path.rename(self.repo / path.name)
+        entry.rmdir()
+        entry.write_text("gitdir: .\n", encoding="utf-8")
+        self.skill("hooks")
+        self.link(".claude/skills", "..")
+        self.refused(GIT, "git's own folder")
+        with mock.patch.dict(os.environ, {"PATH": str(self.base / "absent")}):
+            self.refused(GIT, "git's own folder", BOTH[1:])
+
+    def test_ordinary_checkouts_stay_ordinary(self):
+        self.git("commit", "-q", "--allow-empty", "--no-verify", "-m", "x")
+        main = self.repo
+        self.git("worktree", "add", "-q", "--detach", str(self.base / "tree"))
+        self.git("worktree", "add", "-q", "--detach", str(main / ".git/inner/tree"))
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(main), "module")
+        for repo in (self.base / "tree", main / ".git/inner/tree", main / "module"):
+            for env in ({}, {"PATH": str(self.base / "absent")}):
+                with self.subTest(repo=repo, env=env), mock.patch.dict(os.environ, env):
+                    self.repo = repo
+                    code, payload = self.deploy("--harness", "opencode", "--write")
+                    self.assertEqual(0, code, payload)
+
     def test_without_git_the_name_still_refuses(self):
         self.link(".claude/skills", "../.git")
         with mock.patch.dict(os.environ, {"PATH": str(self.base / "absent")}):
@@ -231,6 +278,18 @@ class GitFolder(unittest.TestCase):
                 path.unlink()
                 shutil.rmtree(self.repo / ".claude", ignore_errors=True)
         self.assertTrue((folder / "SKILL.md").is_file())
+
+    def test_a_copy_under_another_name_is_still_the_persons_source(self):
+        folder = self.skill()
+        path = self.link(".claude/skills/old", "../../.agents/skills/mine")
+        self.record("old")
+        runs = tuple(("--harness", "opencode", *run) for run in BOTH)
+        self.refused(SAME, ".claude/skills/old", runs)
+        # The other way round: the person's source is the link.
+        path.unlink()
+        folder.rename(path)
+        self.link(".agents/skills/mine", "../../.claude/skills/old")
+        self.refused(SAME, ".agents/skills/mine", runs)
 
     def test_the_two_copies_of_a_generated_skill_are_not_one_file(self):
         path = self.link(".claude/skills", "../.agents/skills")

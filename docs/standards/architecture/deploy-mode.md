@@ -167,11 +167,14 @@ Two links inside the target are refused all the same, exit 2 with `--force` too,
   tree, the harness configs and settings, the manifest, the pending, written and marker files, a
   seed to create, the bootstrap, leftovers, a linked `__pycache__` and each key a deploy record
   names. The rule is the bridge's (`_in_git_dir`, in `common/links.py`): the git and common
-  directories by identity, from one git call per run, and any `.git` in the path in any letter case.
-  When git cannot answer, the `.git` file of a linked worktree or submodule names them. A checkout
-  cut inside a git folder (a worktree of a bare repository) is an ordinary target.
-- **`ct-deploy-same-file`: a link makes a skill in `.claude/skills` and its source in
-  `.agents/skills` the same files**, where deleting the copy would delete the person's skill. The
+  directories by identity, and any `.git` in the path in any letter case. The directories are what
+  one git call per run answers plus, always, what the checkout's own `.git` names (a folder, a link
+  to one, a `gitdir:` file and its `commondir`), so an absent git, one that does not trust the
+  checkout or a `GIT_DIR` naming another repository opens nothing. A checkout cut inside a git
+  folder (a worktree of a bare repository) is an ordinary target; one that is itself the git folder
+  is refused.
+- **`ct-deploy-same-file`: a link puts a path of the run under `.claude/skills` inside
+  `.agents/skills`, under any skill name**, where deleting the copy would delete the person's skill. The
   bridge refuses the same case (`ct-bridge-escape`). A run with nothing to write or delete in
   `.claude/skills` leaves the link alone.
 

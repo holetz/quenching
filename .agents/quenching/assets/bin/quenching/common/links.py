@@ -69,21 +69,27 @@ def _checkout_root(repo: str) -> str:
 
 
 def _git_folders(repo: str) -> set[tuple[int, int]]:
-    """The identity of git's own folder and of the common one of `repo`, for `_in_git_dir`: one git
-    call. When git cannot answer (absent, or a checkout it does not trust), the `.git` file of a
-    linked worktree or a submodule still names them."""
+    """The identity of git's own folder and of the common one of `repo`, for `_in_git_dir`: what git
+    answers, in one call, and always what the checkout's own `.git` names too (a folder, a link to
+    one, the file of a linked worktree or a submodule). Git may be absent, may not trust the
+    checkout, or may answer for the repository `GIT_DIR` names."""
     code, out, _ = _git_run(repo, "rev-parse", "--git-dir", "--git-common-dir", raw=True)
     folders = [real_git_path(repo, line) for line in out.splitlines()] if code == 0 else []
-    if not folders:
-        root = _checkout_root(repo)
-        try:
-            said = Path(root, ".git").read_text(encoding="utf-8")
-            folders = [real_git_path(root, said.removeprefix("gitdir:").strip())]
-            shared = Path(folders[0], "commondir").read_text(encoding="utf-8")
-            folders.append(real_git_path(folders[0], shared.strip()))
-        except (OSError, ValueError):
-            pass  # a `.git` folder, which its name tells, or no worktree
+    root = _checkout_root(repo)
+    own = os.path.join(root, ".git")
+    try:
+        if not os.path.isdir(own):
+            own = real_git_path(root, _git_pointer(own).removeprefix("gitdir: "))
+        folders.append(own)
+        folders.append(real_git_path(own, _git_pointer(os.path.join(own, "commondir"))))
+    except (OSError, ValueError):
+        pass  # no checkout, or a git folder that is its own common one
     return {found for folder in folders if (found := _identity(folder))}
+
+
+def _git_pointer(path: str) -> str:
+    """The one line of a file where git names a folder, as git reads it."""
+    return os.fsdecode(Path(path).read_bytes()).rstrip("\r\n")
 
 
 def _identity(path: str) -> tuple[int, int] | None:
@@ -99,14 +105,14 @@ def _in_git_dir(repo: str, path: str, folders: set[tuple[int, int]]) -> bool:
     The `folders` git names are compared by identity, so letter case and short names do not matter;
     a `.git` in the path counts whatever git answers, for a folder it does not own or that is not
     there yet. A checkout cut inside a git folder (a worktree of a bare repository) is not git's:
-    there only what is below its root counts."""
+    there what is above its root does not count."""
     root = _checkout_root(repo)
     inside = path if path == root else path.removeprefix(os.path.join(root, ""))
     if ".git" in inside.casefold().split(os.sep):
         return True
     ways = [path, *map(str, Path(path).parents)]
     if path == root or inside != path:
-        ways = ways[:ways.index(root)]
+        ways = ways[:ways.index(root) + 1]
     return any(_identity(way) in folders for way in ways)
 
 

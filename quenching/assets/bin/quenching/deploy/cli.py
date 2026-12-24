@@ -1032,7 +1032,7 @@ def _link_refusal(target: Path, rels: set[str]) -> dict | None:
         if _is_link(str(target / way)):
             found[way] = f"a symlink leads it into git's own folder, to {os.path.realpath(target / way)}"
         elif way == ".":
-            found[way] = "the target itself is in git's own folder"
+            found[way] = "the target itself is git's own folder, or in it"
         else:
             entries = True
             found[rel] = "a deploy record names a path in git's own folder"
@@ -1045,20 +1045,16 @@ def _link_refusal(target: Path, rels: set[str]) -> dict | None:
                 "remedy": ("after review, delete each path named from the record that lists it "
                            f"({MANIFEST}, {bridge_cmd.MANIFEST.as_posix()} or {PENDING}), and remove "
                            "each symlink named" if entries else
-                           "point --target at the checkout" if "." in found else
+                           "point --target at a checkout with git's folder elsewhere" if "." in found else
                            "remove each symlink named (what it points to stays)")
                           + ", then run the same command again"}
     source, home = bridge_cmd.SOURCE.as_posix(), bridge_cmd.DESTINATION.as_posix()
-    shared = sorted({f"{home}/{parts[2]}" for rel in rels
-                     if _safe_relative(rel) and rel.startswith(home + "/")
-                     and len(parts := rel.split("/")) > 3
-                     and os.path.realpath(target / rel)
-                     == os.path.realpath(target / source / "/".join(parts[2:]))})
-    if not shared:
+    found = bridge_cmd.shared_with_source(target, {
+        rel.removeprefix(home + "/") for rel in rels
+        if _safe_relative(rel) and rel.startswith(home + "/")})
+    if not found:
         return None
-    links = sorted({link for path in shared for link in
-                    (_linked_part(str(target), path),
-                     _linked_part(str(target), source + path.removeprefix(home))) if link})
+    shared, links = [f"{home}/{name}" for name in found], sorted(set(found.values()))
     return {"code": "ct-deploy-same-file",
             "conflicts": [{"path": path, "why": "a symlink makes the copy and its source the same "
                                                 "files"} for path in shared],
