@@ -1149,7 +1149,7 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, {
             "code": "sp-local-backend-removed", "exit": 2,
             "backend": cfg.get("provider") or cfg.get("backend"),
-            "message": "`cq specs migrate` needs a destination: `--to git` moves the specs of "
+            "message": "no destination given: `--to git` moves the specs of "
                        "a tracker backend onto the `quenching` branch (the removed local "
                        "files backend has no migration)"})
     if args.to == "azure":

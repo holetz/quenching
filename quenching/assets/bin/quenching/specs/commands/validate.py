@@ -880,7 +880,7 @@ def cmd_validate(args, root: str, out: Emitter) -> int:
                 findings.append(_finding("sp-stray-dir", "warn",
                                          f"{ph}/{name}/ is a directory — v2 specs are files",
                                          path=f"{ph}/{name}",
-                                         remedy="a v1 plan folder? run `cq specs migrate`"))
+                                         remedy="v1 folder? use `/quenching-specs create`"))
 
     target = [s for s in specs if str(s["id"]) == str(args.spec)] if args.spec else specs
     if args.spec and not target:
