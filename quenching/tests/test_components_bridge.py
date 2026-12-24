@@ -205,6 +205,124 @@ class Bridge(unittest.TestCase):
         self.assertEqual(0, self.run_cli("--write")[0])
         self.assertFalse(self.copy.exists())
 
+    def record(self, *rels):
+        manifest = self.repo / bridge.MANIFEST
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"files": {rel: "0" * 64 for rel in rels}}))
+
+    def link(self, path, target):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(target, path, target_is_directory=target.is_dir())
+        except OSError as error:
+            self.skipTest(f"no symlink here: {error}")
+
+    def snapshot(self):
+        return {p.relative_to(self.repo).as_posix(): p.read_bytes()
+                for folder in (".agents", ".claude", "outside", "mine")
+                for p in (self.repo / folder).rglob("*") if p.is_file()}
+
+    def assert_refused(self, code, *paths):
+        """Both modes refuse with `code`, name `paths` and touch nothing."""
+        before = self.snapshot()
+        for mode in ("--check", "--write"):
+            status, payload = self.run_cli(mode)
+            self.assertEqual((2, code), (status, payload.get("code")), payload)
+            named = [c["path"] if isinstance(c, dict) else c for c in payload["conflicts"]]
+            self.assertEqual(sorted(paths), sorted(named))
+            for path in paths:
+                self.assertIn(path.replace("\\", "\\\\"), payload["message"])
+            self.assertEqual(before, self.snapshot())
+
+    def assert_settled(self):
+        """The rerun writes, and the one after it changes nothing."""
+        self.assertEqual(0, self.run_cli("--write")[0])
+        before = self.snapshot()
+        code, payload = self.run_cli("--write")
+        self.assertEqual((0, []), (code, payload["changes"]))
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(0, self.run_cli("--check")[0])
+
+    def test_a_manifest_key_that_leaves_the_folder_is_refused_and_nothing_is_touched(self):
+        outside = self.repo / "outside" / "x.txt"
+        outside.parent.mkdir()
+        outside.write_text("the person's\n")
+        for key in ("../../outside/x.txt", str(outside), "mlops-comum/../../../outside/x.txt",
+                    "..\\..\\outside\\x.txt", "C:/outside/x.txt", "C:x.txt",
+                    "./mlops-comum/SKILL.md", "mlops-comum//SKILL.md", "", ".", "a\0b"):
+            with self.subTest(key=key):
+                self.record(key, "mlops-comum/gone.md")
+                if "\0" in key:
+                    self.assertEqual(2, self.run_cli("--write")[0])
+                else:
+                    self.assert_refused("ct-bridge-escape", key)
+        self.record("mlops-comum/gone.md")
+        self.assert_settled()
+        self.assertEqual("the person's\n", outside.read_text())
+
+    def test_a_destination_linked_out_of_the_repository_is_refused(self):
+        with tempfile.TemporaryDirectory() as away:
+            away = pathlib.Path(away)
+            (away / "mlops-comum").mkdir()
+            (away / "mlops-comum" / "gone.md").write_text("the person's\n")
+            self.link(self.repo / ".claude" / "skills", away)
+            self.record("mlops-comum/gone.md")
+            self.assert_refused("ct-bridge-escape", ".claude/skills")
+            self.assertEqual("the person's\n", (away / "mlops-comum" / "gone.md").read_text())
+            self.assertFalse((away / "mlops-comum" / "SKILL.md").exists())
+        (self.repo / ".claude" / "skills").unlink()
+        self.assert_settled()
+
+    def test_a_link_below_the_destination_is_refused_and_its_target_stays(self):
+        mine = self.repo / "mine"
+        mine.mkdir()
+        (mine / "SKILL.md").write_text("the person's\n")
+        self.record("mlops-comum/SKILL.md")
+        for link, target in ((self.copy, mine), (self.copy / "SKILL.md", mine / "SKILL.md"),
+                             (self.repo / bridge.MANIFEST, mine / "manifest.json")):
+            with self.subTest(link=link):
+                if link.name == bridge.MANIFEST.name:
+                    os.replace(link, target)
+                self.link(link, target)
+                self.assert_refused("ct-bridge-escape",
+                                    link.relative_to(self.repo / bridge.DESTINATION).as_posix())
+                link.unlink()
+        self.record("mlops-comum/SKILL.md")
+        self.assert_settled()
+        self.assertEqual("the person's\n", (mine / "SKILL.md").read_text())
+
+    def test_a_copy_that_is_the_source_through_a_link_is_refused(self):
+        source = self.repo / ".agents" / "skills"
+        for link, target in ((self.repo / ".claude" / "skills", source),
+                             (self.repo / ".claude", self.repo / ".agents"),
+                             (self.copy, source / "mlops-comum")):
+            for harnesses in ([], ["opencode"]):  # without `claude` every record is an orphan
+                with self.subTest(link=link, harnesses=harnesses):
+                    self.link(link, target)
+                    self.record("mlops-comum/SKILL.md", "mlops-comum/references/notes.md")
+                    self.declare(harnesses)
+                    self.assert_refused("ct-bridge-escape", "mlops-comum")
+                    link.unlink()
+                    shutil.rmtree(self.repo / ".claude", ignore_errors=True)
+        (self.repo / bridge.DEPLOY_MANIFEST).unlink()
+        self.assert_settled()
+
+    def test_a_source_that_is_a_link_to_the_copy_is_not_deleted(self):
+        source = self.repo / ".agents" / "skills"
+        self.copy.parent.parent.mkdir()
+        os.replace(source, self.copy.parent)
+        self.link(source, self.copy.parent)
+        self.record("mlops-comum/SKILL.md", "mlops-comum/references/notes.md")
+        self.declare(["opencode"])
+        self.assert_refused("ct-bridge-escape", "mlops-comum")
+
+    def test_a_destination_linked_elsewhere_inside_the_repository_still_works(self):
+        mine = self.repo / "mine"
+        mine.mkdir()
+        self.link(self.repo / ".claude", mine)
+        self.assert_settled()
+        self.assertTrue((mine / "skills" / "mlops-comum" / "SKILL.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -649,6 +649,14 @@ loses its recorded files; the person's file and its folder stay. A `.claude/skil
 manifest does not list is the human's: the bridge refuses (exit 2, `ct-bridge-unowned`) rather than
 overwrite it. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
 
+**The bridge never leaves `.claude/skills/`.** `--check` and `--write` refuse the whole run (exit 2,
+`ct-bridge-escape`, each path named) before any write or delete when a manifest key or a source path
+is not a plain relative one (`..`, absolute, `\`, `C:`, `./x`), when `.claude/skills` resolves outside
+the repository, or when a link sits below it on the way to a generated file: the bridge writes no
+link, so that one is the person's. `.claude` or `.claude/skills` may be a link inside the repository,
+except one that makes the copy and the source the same files: an orphan there would delete the source.
+The path rule is the deploy's own (`_safe_relative`, `_outside`, in `common/links.py`).
+
 **The bridge owns the target's skills; the deploy owns the generated ones.** The names in
 `.agents/.quenching-deploy.json` under `skills` are the deploy's: it writes their `.claude` copy
 (marker included) and hashes both copies in its own manifest; a skill of a module outside the

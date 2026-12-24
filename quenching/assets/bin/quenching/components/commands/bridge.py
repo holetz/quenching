@@ -15,6 +15,9 @@ A `.claude/skills/<name>/` the manifest does not list is the human's, and is nev
 Only a file the manifest records is ever deleted: one it does not record and the source does not
 have stays on disk, reported as `unrecorded`, which is not drift.
 
+Nothing is written or deleted when a path would leave `.claude/skills/`: an unsafe manifest key or
+source path, or a link on the way (`escapes`), is refused by name.
+
 A skill `.agents/.quenching-deploy.json` declares under `skills` is the deploy's: `cq deploy` writes
 its `.claude` copy and hashes both in its own manifest, and this verb skips the name in its expected
 set, its conflicts and its orphans.
@@ -27,6 +30,7 @@ import os
 from pathlib import Path
 
 from quenching.common.deploy import dumps_hash_manifest
+from quenching.common.links import _linked_part, _outside, _safe_relative
 from quenching.common.output import FINDINGS, OK, emit, refuse
 
 SOURCE = Path(".agents") / "skills"
@@ -154,11 +158,47 @@ def _mode(path: Path) -> int:
     return path.stat().st_mode & 0o111
 
 
+def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[list[dict], str]:
+    """The paths a write or a delete would carry out of `.claude/skills/`, each with its reason,
+    and the way out of them.
+
+    The bridge writes no link, so one below `.claude/skills` is the person's and leads to a file
+    that is not the copy. `.claude/skills` itself (or `.claude`) may be a link inside the repository,
+    but never the source: there an update would mark it and an orphan would delete it.
+    """
+    source, destination = repo / SOURCE, repo / DESTINATION
+    if unsafe := [rel for rel in sorted({*manifest, *touched}) if not _safe_relative(rel)]:
+        return ([{"path": rel, "why": "not a plain relative path inside .claude/skills/"}
+                 for rel in unsafe],
+                f"delete each entry from {MANIFEST.as_posix()}, or rename the source file it "
+                "comes from, then rerun")
+    if shared := sorted({rel.split("/", 1)[0] for rel in touched
+                         if os.path.realpath(source / rel) == os.path.realpath(destination / rel)}):
+        return ([{"path": name, "why": "a symlink makes the copy and its source the same files"}
+                 for name in shared],
+                "Claude Code already reads these from the source, so they need no bridge; for a "
+                f"copy, make {SOURCE.as_posix()} hold the real files, remove the symlink under "
+                ".claude, then rerun")
+    home = DESTINATION.as_posix()
+    if touched and (why := _outside(repo, home)):
+        found = [{"path": home, "why": why}]
+    else:
+        links = {_linked_part(str(destination), rel) for rel in {*touched, MANIFEST.name}}
+        found = [{"path": link, "why": "a symlink where the bridge writes a real file or folder"}
+                 for link in sorted(links - {None})]
+    return found, "remove each symlink named (what it points to stays), then rerun"
+
+
 def plan(repo: Path) -> dict:
     expected = expected_tree(repo)
     generated = deploy_owned(repo)
-    recorded = {rel: digest for rel, digest in read_manifest(repo).items()
+    manifest = read_manifest(repo)
+    recorded = {rel: digest for rel, digest in manifest.items()
                 if rel.split("/", 1)[0] not in generated}
+    found, remedy = escapes(repo, manifest, {*expected, *recorded})
+    if found:
+        return {"expected": expected, "changes": [], "conflicts": [], "escapes": found,
+                "remedy": remedy}
     owned = {rel.split("/", 1)[0] for rel in recorded}
     destination = repo / DESTINATION
     conflicts = sorted({rel.split("/", 1)[0] for rel in expected
@@ -182,7 +222,7 @@ def plan(repo: Path) -> dict:
                         for rel in sorted(p.relative_to(destination).as_posix()
                                           for p in folder.rglob("*") if p.is_file())
                         if rel not in recorded and rel not in expected]
-    return {"expected": expected, "changes": changes, "conflicts": conflicts}
+    return {"expected": expected, "changes": changes, "conflicts": conflicts, "escapes": []}
 
 
 #: The `generator` of `.claude/skills/.generated-files.json`; `cq deploy` writes the same line.
@@ -227,6 +267,13 @@ def add_arguments(sp) -> None:
 def cmd_bridge(args, _root: str) -> int:
     repo = Path(os.path.abspath(args.target))
     result = plan(repo)
+    if result["escapes"]:
+        return refuse({"code": "ct-bridge-escape",
+                       "conflicts": result["escapes"],
+                       "message": "these paths leave .claude/skills/, so nothing was written or "
+                                  "deleted: " + "; ".join(f"{item['path']!r} ({item['why']})"
+                                                          for item in result["escapes"]),
+                       "remedy": result["remedy"]}, args.json, details=[])
     if result["conflicts"]:
         return refuse({"code": "ct-bridge-unowned",
                        "conflicts": result["conflicts"],
