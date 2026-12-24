@@ -4,7 +4,7 @@ title: Command authoring and alignment
 description: How the plugin's commands are classified, authored, named, and swept into conformance — one file per entry point, including the admission criterion that decides whether a command's description stays resident in context or goes typed-only, and where a target repository's skill is born and how its Claude bridge is generated and verified
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [automation, commands, taxonomy, authoring]
-timestamp: 2026-12-17
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, 2026-07-31, route-commands-without-always-on-descriptions, 2026-08-02, spec 2118 (target skills in .agents/skills with a generated Claude bridge, 2026-10-28); spec 2160 (install only by deploy); spec 656 (`.agents/skills` always the source); spec 2588 (one destination per directive); lineage in ADR 0004
@@ -331,7 +331,8 @@ A `hooks:` block cannot ride a flow loaded through the router, so a flow that ne
 own skill; the `git` router drops the warn-level hook of `commit`, since it only warned.
 
 **The conductor calls the router.** `spec-runner`, `spec-orchestrator` and the translated surfaces
-(OpenCode) invoke the router with the `flow` argument and the id.
+(OpenCode) invoke the router with the `flow` argument and the id; under `autonomous` the
+`spec-runner` does so once and reads each later flow's reference.
 
 ### The description of a router
 
