@@ -98,7 +98,12 @@ def allow_directories(document: dict, patterns: list[str]) -> None:
         rules[0:0] = [{"action": "external_directory", "resource": pattern, "effect": "allow"}
                       for pattern in patterns]
         return
-    permission = document.setdefault("permission", {})
+    # An explicit null reads as absent, at both levels.
+    permission = document.get("permission")
+    if permission is None:
+        permission = document["permission"] = {}
+    if permission.get("external_directory") is None:
+        permission.pop("external_directory", None)
     held = permission.get("external_directory")
     added = {pattern: "allow" for pattern in patterns}
     if held is not None:
@@ -116,7 +121,8 @@ def extendable(document: dict) -> bool:
     permission = document.get("permission")
     if permission is None:
         return True
-    return isinstance(permission, dict) and isinstance(permission.get("external_directory", {}), dict)
+    return isinstance(permission, dict) and isinstance(permission.get("external_directory"),
+                                                       (dict, type(None)))
 
 
 def _absolute(resource: str, home: str) -> str:

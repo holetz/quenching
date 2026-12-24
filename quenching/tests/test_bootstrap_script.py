@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
+from quenching.common import access  # noqa: E402
 from quenching.deploy import bootstrap  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
@@ -537,6 +539,33 @@ class TheAccessItems(unittest.TestCase):
                 _machine, document, out = self.access(before, other)
                 self.assertEqual(before(self.patterns), document)
                 self.assertIn("without effect", out)
+
+    def test_a_null_permission_is_written_as_if_absent(self):
+        for before in ({"permission": None}, {"permission": {"external_directory": None}}):
+            with self.subTest(document=before):
+                _machine, document, out = self.access(lambda p: before)
+                self.assertIn("done   opencode-access", out)
+                self.assertEqual({p: "allow" for p in self.patterns},
+                                 document["permission"]["external_directory"])
+
+    def test_the_doctor_lists_as_missing_what_the_script_writes(self):
+        for before in (lambda p: {}, lambda p: {"permission": None},
+                       lambda p: {"permission": {"external_directory": {p[0]: "deny"}}},
+                       lambda p: {"permission": {"external_directory": {p[1]: "allow"}}},
+                       lambda p: {"permission": {"external_directory": "ask"}}):
+            machine = self.machine(["opencode"])
+            config = machine.home / ".config" / "opencode" / "opencode.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps(before(self.patterns)), encoding="utf-8")
+            env = {"HOME": str(machine.home), "XDG_CONFIG_HOME": str(machine.home / ".config"),
+                   "CLAUDE_CONFIG_DIR": str(machine.home / ".claude")}
+            with self.subTest(document=before(self.patterns)), mock.patch.dict(os.environ, env):
+                os.environ.pop("OPENCODE_CONFIG", None)
+                missing = access.report(str(machine.repo))["opencode"]["missingPatterns"]
+                held = access.opencode_allowed(before(self.patterns))
+                machine.run("--write")
+                written = access.opencode_allowed(json.loads(config.read_text(encoding="utf-8")))
+                self.assertEqual(sorted(missing), sorted(set(written) - set(held)))
 
     def test_outside_git_there_is_nothing_to_grant(self):
         machine = Machine(["claude", "opencode"])

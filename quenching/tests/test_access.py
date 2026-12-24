@@ -181,6 +181,16 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(3, len(value["opencode"]["userRules"]))
         self.assertNotIn("remedy:", access.human(value))
 
+    def test_a_null_permission_in_the_global_config_reads_as_absent(self):
+        self.project_cq_only()
+        path = os.path.join(self.env["XDG_CONFIG_HOME"], "opencode", "opencode.json")
+        for document in ({"permission": None}, {"permission": {"external_directory": None}}):
+            with self.subTest(document=document):
+                self.write_user(path, document)
+                value = access.report(self.repo)
+                self.assertEqual(3, len(value["opencode"]["missingPatterns"]))
+                self.assertEqual({}, value["opencode"]["userRules"])
+
     def write(self, rel, document):
         path = os.path.join(self.repo, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
