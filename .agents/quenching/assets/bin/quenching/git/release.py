@@ -103,25 +103,34 @@ def _render(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def previous_tag(repo: str, end: str) -> str | None:
-    """The version tag (`VERSION_RE`) nearest to `end` among those it reaches, None when it reaches
-    none: any other tag (`deploy-prod`) says nothing about where the previous release was."""
-    from quenching.git.release_status import _last_tag   # it imports this module
+def _version_tags(repo: str, end: str) -> dict[str, str]:
+    """`{tag: commit}` of the version tags (`VERSION_RE`) that `end` reaches."""
     code, out, _ = _git_run(repo, "for-each-ref", f"--merged={end}",
                             "--format=%(refname:strip=2) %(objectname) %(*objectname)", "refs/tags")
     rows = [line.split() for line in out.splitlines()] if code == 0 else []
-    tags = {row[0]: row[-1] for row in rows if VERSION_RE.match(row[0])}
+    return {row[0]: row[-1] for row in rows if VERSION_RE.match(row[0])}
+
+
+def previous_tag(repo: str, end: str) -> str | None:
+    """The version tag nearest to `end`, None when it reaches none: any other tag (`deploy-prod`)
+    says nothing about where the previous release was."""
+    from quenching.git.release_status import _last_tag   # it imports this module
+    tags = _version_tags(repo, end)
     return _last_tag(repo, end, tags)[0] if tags else None
 
 
 def fragments(repo: str, start: str | None, end: str) -> list[tuple[str, str, str]]:
-    """`(path, id, text)` of each changelog fragment `end` added since `start`, in id order. Read from git's
-    trees and never deleted: a released fragment is in the previous tag, so it is not new again."""
+    """`(path, id, text)` of each changelog fragment `end` added since `start`, in id order. Read from
+    git's trees and never deleted: one in the tree of any version tag `end` reaches was released, even
+    where `start` is an older maintenance tag."""
     args = (("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", start, end) if start
             else ("ls-tree", "-r", "--name-only", "-z", end))
     code, out, _ = _git_run(repo, *args, "--", FRAGMENTS, raw=True)
     found = [(int(m.group(1)), m.group(0), m.group(1)) for path in (out.split("\0") if code == 0 else [])
              for m in [_FRAGMENT_RE.match(path)] if m]
+    released = {path for commit in set(_version_tags(repo, end).values()) if start
+                for path in _git(repo, "ls-tree", "-r", "--name-only", commit, "--", FRAGMENTS).splitlines()}
+    found = [row for row in found if row[1] not in released]
     texts = ((path, key, _git(repo, "show", f"{end}:{path}").strip()) for _, path, key in sorted(found))
     return [row for row in texts if row[2]]
 

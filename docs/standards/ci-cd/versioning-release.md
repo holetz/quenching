@@ -163,8 +163,10 @@ A changelog entry its conclude writes at a merge goes under `## Unreleased`, whi
 promotes to `## X.Y.Z`; its own version artifacts move by its standards, not by these verbs.
 
 `draft` without `--since` starts at the nearest reachable tag shaped like a version, and takes the
-whole history when there is none. An entry ends at the next `## ` line of any kind, and
-`## X.Y.Z - date` and `## [X.Y.Z] - date` are the entry of X.Y.Z. `cq git release tag` refuses
+whole history when there is none. An entry ends at the next `## ` line of any kind outside a code
+fence or an HTML comment block (one that never closes is ordinary text), and `## X.Y.Z - date` and
+`## [X.Y.Z] - date` are the entry of X.Y.Z. A fragment in the tree of any reachable version tag is
+released and never listed again. `cq git release tag` refuses
 (`git-release-fragment-missing`, exit 2, nothing written) while a fragment new since that tag has
 neither its whole text nor its id in the entry: add its lines and run it again, or pass
 `--allow-missing-fragments` when the entry already says it in other words.
