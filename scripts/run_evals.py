@@ -27,6 +27,10 @@ timeout, a grader that did not answer) is counted apart and leaves the pass rate
 rate is its highest minus its lowest value across rounds, and a delta that does not exceed it is marked
 inconclusive.
 
+`tokens` sums the main session and its sub-agents, read from the same transcript as `outsideFixture`.
+`tokensFloor` is true where the number is a floor: no transcript to read, a partial one, a timeout or a run
+with no count. A stored file without `tokensFloor` counted the main session only.
+
 `outsideFixture` counts, per arm, the runs in which a tool call named quenching outside the run's disposable
 directory. It is read from the harness's transcript and is `null` where there is none to read.
 
@@ -309,8 +313,67 @@ def output_text(kind: str | None, stdout: str) -> tuple[str, int | None]:
     except json.JSONDecodeError:
         return stdout, None
     usage = payload.get("usage") or {}
-    tokens = sum(v for k, v in usage.items() if k.endswith("tokens") and isinstance(v, int))
+    tokens = usage_total(usage)
     return str(payload.get("result", stdout)), tokens or None
+
+
+def session_files(kind: str | None, workspace: Path, env: dict) -> list[Path]:
+    """The transcripts of this run, none where the harness leaves none to read.
+
+    `claude` writes each session of a directory, sub-agents included, under `projects/<the path, every
+    other character as `-`>/` of its config directory; the fixture's path is this run's alone."""
+    if kind != "claude":
+        return []
+    config = Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home()) / ".claude")
+    sessions = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(workspace))
+    return sorted(sessions.rglob("*.jsonl"))
+
+
+def usage_total(usage: dict) -> int:
+    return sum(v for k, v in usage.items() if k.endswith("tokens") and isinstance(v, int))
+
+
+def spawned(file: Path) -> int:
+    """The sub-agent calls a transcript records, one per call id."""
+    calls = set()
+    for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            content = json.loads(line)["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
+                calls.add(block.get("id"))
+    return len(calls)
+
+
+def run_tokens(files: list[Path], reported: int | None) -> tuple[int | None, bool]:
+    """`(tokens, floor)` of one run: main session plus sub-agents, never below `reported`, the harness's own
+    count of the main session. Each request counts once, by the rule of `cq components session cost`."""
+    if not files:
+        return reported, True
+    tool = str(CQ.parent)
+    if tool not in sys.path:
+        sys.path.insert(0, tool)
+    from quenching.session.commands.cost import _requests
+
+    requests: list[dict] = [{}, {}]  # main session, sub-agents
+    anomalies: list = []
+    silent, calls, agents = False, 0, 0
+    for file in files:
+        sub_agent = "subagents" in file.parts
+        found = _requests(file, anomalies)
+        silent = silent or not found
+        calls += spawned(file)
+        agents += sub_agent
+        for key, request in found.items():
+            previous = requests[sub_agent].get(key)
+            if previous is None or (request[1].get("output_tokens") or 0) >= (previous[1].get("output_tokens") or 0):
+                requests[sub_agent][key] = request
+    main, below = (sum(usage_total(r[1]) for r in part.values()) for part in requests)
+    floor = bool(silent or anomalies or calls > agents or reported is None or main < reported)
+    total = max(main, reported or 0) + below
+    return total or None, floor
 
 
 def invoke(argv: list[str], cwd: Path, env: dict, timeout: int, stdin: Path | None = None) -> dict:
@@ -451,16 +514,9 @@ def leaves_fixture(tool: str, data: dict, run_dirs: list[str], home: str) -> boo
 
 def outside_fixture(kind: str | None, workspace: Path, run_dir: Path, env: dict) -> bool | None:
     """Whether the run's tool calls left the fixture for quenching. None when nothing shows all its calls:
-    no transcript, or, with no counted call, one with a line that does not parse or with no assistant message.
-
-    `claude` writes each session of a directory, sub-agents included, under `projects/<the path, every
-    other character as `-`>/` of its config directory; the fixture's path is this run's alone."""
-    if kind != "claude":
-        return None
+    no transcript, or, with no counted call, one with a line that does not parse or with no assistant message."""
     home = env.get("HOME") or str(Path.home())
-    config = Path(env.get("CLAUDE_CONFIG_DIR") or Path(home) / ".claude")
-    sessions = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(workspace))
-    files = sorted(sessions.rglob("*.jsonl"))
+    files = session_files(kind, workspace, env)
     if not files:
         return None
     run_dirs = [str(run_dir), os.path.realpath(run_dir)]
@@ -656,7 +712,8 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             detail = getattr(exc, "stderr", None) or ""
             detail = detail.decode(errors="replace") if isinstance(detail, bytes) else detail
             error = f"the fixture could not be provisioned: {exc}"
-            return {"tokens": None, "durationMs": 0, "output": detail, "snapshot": "(not provisioned)",
+            return {"tokens": None, "tokensFloor": False, "durationMs": 0, "output": detail,
+                    "snapshot": "(not provisioned)",
                     # nothing ran; still unknown where a run could not have been read
                     "outsideFixture": False if args.host and profile.get("transcript") else None,
                     "error": error, "assertions": [{"assertion": a, "result": "unknown", "evidence": "",
@@ -672,15 +729,17 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             # The timeout killed the runtime's client; the container goes on, and spends, until it is killed.
             subprocess.run([args.runtime, "kill", container_name(temporary)], capture_output=True, check=False)
         # a container's transcript dies with it
-        outside = outside_fixture(profile.get("transcript") if args.host else None, workspace,
-                                  Path(temporary), arm_env)
-        text, tokens = output_text(profile.get("output"), record["stdout"])
+        transcript = profile.get("transcript") if args.host else None
+        outside = outside_fixture(transcript, workspace, Path(temporary), arm_env)
+        text, reported = output_text(profile.get("output"), record["stdout"])
+        tokens, floor = run_tokens(session_files(transcript, workspace, arm_env), reported)
+        floor = floor or (record["error"] or "").startswith("timeout")  # the request in flight is lost
         output = text + (f"\n[stderr]\n{record['stderr'][-4000:]}" if record["stderr"] else "")
         try:
             snap = snapshot(suite, workspace, env)
         except (subprocess.TimeoutExpired, OSError) as exc:
             snap = f"(the snapshot failed: {exc})"
-    entry = {"tokens": tokens, "durationMs": record["durationMs"], "output": output, "snapshot": snap,
+    entry = {"tokens": tokens, "tokensFloor": floor, "durationMs": record["durationMs"], "output": output, "snapshot": snap,
              "outsideFixture": outside}
     if record["error"]:
         entry["error"] = record["error"]
@@ -815,6 +874,7 @@ def aggregate(cases: list[dict], arm: str) -> dict:
     passed, assertions, approved, _ = (sum(c[i] for c in rounds.values()) for i in range(4))
     low, high, noise = spread([Fraction(c[0], c[1]) for c in rounds.values() if c[1]])
     tokens = [g["tokens"] for _, g in runs if g["tokens"] is not None]
+    floor = any(g.get("tokensFloor", True) for _, g in runs)
     outside = [g.get("outsideFixture") for _, g in runs]
     return {"passRate": exact(passed, assertions), "min": low, "max": high, "noise": noise,
             "caseApprovalRate": exact(approved, len(valid)),
@@ -825,7 +885,7 @@ def aggregate(cases: list[dict], arm: str) -> dict:
             "outsideFixture": None if None in outside else sum(outside),
             "passed": passed, "assertions": assertions,
             "unknown": sum(a["result"] == "unknown" for _, g in valid for a in g["assertions"]),
-            "tokens": sum(tokens) if tokens else None,
+            "tokens": sum(tokens) if tokens else None, "tokensFloor": floor,
             "durationMs": sum(g["durationMs"] for _, g in runs)}
 
 
@@ -840,7 +900,8 @@ def compare(one: dict, other: dict, complete: bool) -> dict:
         delta["noise"][rate] = noise
         delta["inconclusive"][rate] = (not complete or noise is None or delta[rate] is None
                                        or abs(delta[rate]) <= noise)
-    return {**rounded(delta), "noise": rounded(delta["noise"])}
+    return {**rounded(delta), "noise": rounded(delta["noise"]),
+            "tokensFloor": one.get("tokensFloor", True) or other.get("tokensFloor", True)}
 
 
 def measure(cases: list[dict], arms: list[str], complete: bool) -> dict:
