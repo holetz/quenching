@@ -1263,6 +1263,10 @@ def judge_wrapped(words: list[str], directory, found: dict, depth: int = 0) -> N
     inner = command_words(words)
     if not inner or (depth == 0 and os.path.basename(inner[0]) == "git"):  # `judge_git` read this one
         return
+    while inner and not command_words([program(inner[0])]):  # a wrapper called by path (`/usr/bin/env`)
+        inner = command_words([program(inner[0]), *inner[1:]])
+    if not inner:
+        return
     if not (inner[0].startswith("-") or program(inner[0]) in RUNNERS):
         words, last = inner, 1  # only the program of the segment runs
     else:

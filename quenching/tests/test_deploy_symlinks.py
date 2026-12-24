@@ -186,5 +186,63 @@ class OutsideLinks(unittest.TestCase):
         self.assertEqual(0, self.deploy("--check")[0])
 
 
+@unittest.skipIf(os.name == "nt", "a folder symlink needs a privilege on Windows")
+class InsideLinkedFolders(unittest.TestCase):
+    """The person links a client folder to another one inside the target: emptying it keeps both."""
+
+    LINKED = (".claude/skills", ".claude")
+    setUp = OutsideLinks.setUp
+    deploy = OutsideLinks.deploy
+
+    def install_linked(self, rel):
+        code, payload = self.deploy("--modules", "core", "--write")
+        self.assertEqual(0, code, payload)
+        kept = self.target / "kept"
+        (self.target / rel).rename(kept)
+        (self.target / rel).symlink_to(kept, target_is_directory=True)
+        return self.target / rel
+
+    def snapshot(self):
+        return {str(p.relative_to(self.target)): (p.is_symlink(), p.is_file() and p.read_bytes())
+                for p in self.target.rglob("*")
+                if p.relative_to(self.target).parts[0] != ".git"}
+
+    def assert_link_kept_and_emptied(self, link):
+        self.assertTrue(link.is_symlink())
+        self.assertEqual([], [p for p in (link / "quenching-specs").rglob("*")])
+        self.assertEqual([], [p for p in (self.target / "kept").rglob("SKILL.md")])
+
+    def test_remove_stops_at_the_persons_link(self):
+        for rel in self.LINKED:
+            with self.subTest(rel=rel):
+                self.setUp()
+                link = self.install_linked(rel)
+                code, payload = self.deploy("--remove", "--write")
+                self.assertEqual(0, code, payload)
+                self.assert_link_kept_and_emptied(link)
+                self.assertFalse((self.target / MANIFEST).exists())
+                for config in (".claude/settings.json", ".mcp.json"):
+                    path = self.target / config
+                    self.assertNotIn("quenching", path.read_text(encoding="utf-8")
+                                     if path.is_file() else "", config)
+                before = self.snapshot()
+                self.assertEqual("ct-deploy-remove", self.deploy("--remove", "--write")[1]["code"])
+                self.assertEqual(before, self.snapshot())
+
+    def test_an_upgrade_that_deletes_the_last_file_stops_at_the_persons_link(self):
+        upgrade = ("--harness", "opencode", "--write")
+        for rel in self.LINKED:
+            with self.subTest(rel=rel):
+                self.setUp()
+                link = self.install_linked(rel)
+                code, payload = self.deploy(*upgrade)
+                self.assertEqual(0, code, payload)
+                self.assert_link_kept_and_emptied(link)
+                before = self.snapshot()
+                code, payload = self.deploy(*upgrade)
+                self.assertEqual(0, code, payload)
+                self.assertEqual(before, self.snapshot())
+
+
 if __name__ == "__main__":
     unittest.main()

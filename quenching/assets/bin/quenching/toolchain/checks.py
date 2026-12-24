@@ -1,6 +1,7 @@
 """Static finding checks over one toolchain inventory."""
 from __future__ import annotations
 
+import posixpath
 import re
 from itertools import combinations
 from pathlib import Path
@@ -196,6 +197,8 @@ def check_key_unarbitered(inventory: ToolchainInventory) -> list[Finding]:
 
 
 _SDIST_RULES = {"/.worktrees/**", ".worktrees/**"}
+# Unanchored is not one: a build inside a slot matches it and hatch drops the whole `.gitignore`.
+_GITIGNORE_RULES = {"/.worktrees", "/.worktrees/", "/.worktrees/**"}
 _DOCKER_RULES = {".worktrees", ".worktrees/**", "**/.worktrees", "**/.worktrees/**", "*", "**"}
 
 
@@ -210,6 +213,17 @@ def _strings(value: object) -> list[str]:
     return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
+def _listed_reaches_slots(path: str) -> bool:
+    """Whether an `only-include` or `packages` path is the root or lies in `.worktrees/`."""
+    return posixpath.normpath(path).strip("/").split("/")[0] in {"", ".", ".worktrees"}
+
+
+def _pattern_skips_slots(pattern: str) -> bool:
+    """Whether an `include` pattern is anchored at a literal first segment outside `.worktrees/`."""
+    first = pattern[1:].split("/")[0]
+    return pattern.startswith("/") and first != ".worktrees" and not set(first) & set("*?[")
+
+
 def _sdist_carries_slots(root: Path) -> bool:
     """Whether the root's hatch sdist has nothing keeping `.worktrees/` out."""
     project, error = _read_toml(root / "pyproject.toml")
@@ -220,13 +234,19 @@ def _sdist_carries_slots(root: Path) -> bool:
         hatch = _read_toml(root / "hatch.toml")[0] or {}
     build = _table(hatch, "build")
     options = {**build, **_table(build, "targets", "sdist")}
-    if options.get("only-include") or options.get("packages"):
+    # An exclusion beats every selection below.
+    if _SDIST_RULES & set(_strings(options.get("exclude"))):
         return False
+    if options.get("ignore-vcs") is not True:
+        ignored = (_read_text(root / ".gitignore") or "").splitlines()
+        if _GITIGNORE_RULES & {line.rstrip() for line in ignored}:
+            return False
+    # A listed selection makes hatch skip `include`.
+    listed = _strings(options.get("only-include") or options.get("packages"))
+    if listed:
+        return any(_listed_reaches_slots(path) for path in listed)
     include = _strings(options.get("include"))
-    if include and all(item.startswith("/") and not item.startswith("/.worktrees")
-                       for item in include):
-        return False
-    return not _SDIST_RULES & set(_strings(options.get("exclude")))
+    return not (include and all(_pattern_skips_slots(item) for item in include))
 
 
 def _context_carries_slots(root: Path) -> str | None:
