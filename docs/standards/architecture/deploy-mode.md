@@ -153,12 +153,20 @@ lists a skill the deploy did not provide, and a surface without one is never con
 A generated path is written only when it **resolves inside the target**: a symlinked directory that
 carries it elsewhere is a conflict in the plan, never a write through the link.
 
+Each file is written to a `.cq-tmp` temporary beside it and swapped in with `os.replace`, keeping
+its mode, so a killed write leaves the old bytes or the new ones; a symlink stays a symlink and the
+file it names is replaced. Before the first file, the write adds the hashes it means to leave to the
+git-ignored `.quenching/deploy-pending.json` and drops it after the manifest. The next run, from a
+newer source too, reads a file that matches it as the deploy's own, never as `edited` or unowned,
+and deletes a temporary left in a folder written whole; a file that matches no recorded hash is
+still refused.
+
 The manifest records the `version` that wrote it. When it differs from the source's, the plan
 carries `installedVersion` and a warning naming both, so release lag reads apart from content drift.
 
 The manifest of a target (never of the source repository itself) also records `sourceCommit`, the
-HEAD of the source checkout that wrote it; a source that is no git checkout, such as a wheel, records
-none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
+HEAD of the source checkout that wrote it (the `.git` of the source repository's root, one level
+above `quenching/`); a source that is no git checkout, such as a wheel, records none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
 it is not, the source would take back what the target already carries (a vendored runtime with local
 commits, deployed from an older tag): `--write` refuses `ct-deploy-regress` (exit 2), listing in
 `lost` the commits the target's source had and this one lacks, and `--allow-regress` accepts the loss.
