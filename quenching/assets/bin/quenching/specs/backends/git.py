@@ -367,7 +367,7 @@ class GitBackend(SpecBackend):
             # A mirror names its source by URL, which tells which remote never answered.
             source = "".join(f" from {arg}" for arg in argv if "://" in arg)
             return GIT_NO_ANSWER, b"", self._shown_error(
-                f"git did not answer within {limit:g}s{source}")
+                f"the remote did not answer within {limit:g}s{source}")
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
