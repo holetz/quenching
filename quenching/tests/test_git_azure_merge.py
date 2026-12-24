@@ -12,13 +12,16 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.git import azure_pull, pull
+from quenching.specs.backends.memory import MemoryBackend
 from _tools import fake_sleep
 
 
 URL = "https://dev.azure.com/org/Some%20Project/_git/repo/pullrequest/226343"
 HEAD = "a" * 40
+ORIGIN = "https://dev.azure.com/org/Some%20Project/_git/repo"
+REPOSITORY = {"id": "11111111-1111-1111-1111-111111111111"}
 PR = {"pullRequestId": 226343, "status": "active", "isDraft": False,
-      "mergeStatus": "succeeded", "lastMergeSourceCommit": {"commitId": HEAD},
+      "mergeStatus": "succeeded", "repository": REPOSITORY, "lastMergeSourceCommit": {"commitId": HEAD},
       "sourceRefName": "refs/heads/plan/spec", "targetRefName": "refs/heads/master"}
 BUILD = {"configuration": {"id": 1, "isEnabled": True, "isBlocking": True,
                            "type": {"id": azure_pull.BUILD_POLICY,
@@ -45,14 +48,26 @@ def tearDownModule():
         patcher.stop()
 
 
+OWNS = "branch: {base: master, work: plan/spec}\n"
+OTHERS = "branch: {base: master, work: plan/other}\n"
+
+
 class AzureMergeTests(unittest.TestCase):
     def run_merge(self, *, prs=None, policies=None, policy_code=0, patch_code=0,
-                  url=URL, wait=0, unreadable=False, allow_no_checks=False, spec=None):
+                  url=URL, wait=0, unreadable=False, allow_no_checks=False, spec=None,
+                  origin=ORIGIN, origin_repository=None, records=""):
         snapshots = iter(prs if prs is not None else [PR, PR, {**PR, "status": "completed"}])
         self.calls, self.bodies = [], []
+        backend = MemoryBackend()
+        backend.create_spec("plans", "---\ntitle: S\ndate: 2026-10-25\n" + records
+                            + "---\n## Problem\nx\n")
+        opened = mock.Mock(return_value=(backend, {}))
 
         def az(*argv):
             self.calls.append(list(argv))
+            if "--resource=repositories" in argv:
+                found = origin_repository
+                return (0, json.dumps(found), "") if found else (1, "", "not found")
             if argv[:4] == ("repos", "pr", "policy", "list"):
                 return policy_code, json.dumps([BUILD] if policies is None else policies), "denied"
             if argv[:2] == ("rest", "--method=patch"):
@@ -68,6 +83,8 @@ class AzureMergeTests(unittest.TestCase):
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
                 mock.patch("quenching.config.ci.read", return_value=("required", [])), \
                 mock.patch.object(pull, "_gh") as gh, \
+                mock.patch.object(azure_pull, "origin_remote", return_value=origin), \
+                mock.patch.object(pull, "open_backend", opened), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=url, wait=wait, json=True,
                                                allow_no_checks=allow_no_checks, spec=spec))
@@ -108,7 +125,8 @@ class AzureMergeTests(unittest.TestCase):
     def test_legacy_visualstudio_url_uses_its_own_organization(self):
         for prefix in ("", "DefaultCollection/"):
             code, result = self.run_merge(
-                url=f"https://org.visualstudio.com/{prefix}Project/_git/repo/pullrequest/226343")
+                url=f"https://org.visualstudio.com/{prefix}Project/_git/repo/pullrequest/226343",
+                origin="https://dev.azure.com/org/Project/_git/repo")
             self.assertEqual(code, 0, result)
             self.assertIn("--org=https://org.visualstudio.com", self.calls[0])
 
@@ -138,11 +156,70 @@ class AzureMergeTests(unittest.TestCase):
     def test_spec_is_stamped_with_the_azure_subject_after_completion(self):
         with mock.patch.object(pull, "_stamp_merge",
                                return_value={"ok": True, "stamped": True}) as stamp:
-            code, result = self.run_merge(spec="1037500")
+            code, result = self.run_merge(spec="1", records=OWNS)
         self.assertEqual(code, 0, result)
         stamp.assert_called_once_with(
-            "1037500", 226343, URL,
+            "1", 226343, URL,
             subject="Merge pull request 226343 from plan/spec into master")
+
+    def test_another_specs_pull_request_is_refused_before_the_policies(self):
+        with mock.patch.object(pull, "_stamp_merge") as stamp:
+            for status in ("active", "completed"):
+                code, result = self.run_merge(prs=[{**PR, "status": status}], spec="1",
+                                              records=OTHERS)
+                self.assertEqual((code, result["code"]), (2, "git-pr-spec-head-mismatch"), status)
+                self.assertEqual(len(self.calls), 1)
+        stamp.assert_not_called()
+
+    def test_another_specs_pull_request_is_refused_on_every_reread(self):
+        for final, patch_code in (({**PR, "status": "completed"}, 0), (PR, 0),
+                                  ({**PR, "status": "completed"}, 1)):
+            reads = [PR, PR, final] if patch_code else [PR, final]
+            answers = iter([None, {"code": "git-pr-spec-head-mismatch", "message": "other"}]
+                           if not patch_code else
+                           [None, None, {"code": "git-pr-spec-head-mismatch", "message": "other"}])
+            with mock.patch.object(azure_pull, "_spec_vs_merge",
+                                   side_effect=lambda *a: next(answers)), \
+                    mock.patch.object(pull, "_stamp_merge") as stamp:
+                code, result = self.run_merge(prs=reads, spec="1", patch_code=patch_code)
+            self.assertEqual((code, result["code"]), (2, "git-pr-spec-head-mismatch"))
+            self.assertEqual(len(self.bodies), patch_code)
+            stamp.assert_not_called()
+
+    def test_another_repositorys_pull_request_is_never_completed(self):
+        theirs = {**PR, "repository": {"id": "22222222-2222-2222-2222-222222222222"}}
+        for url in (URL.replace("/_git/repo/", "/_git/theirs/"),
+                    URL.replace("Some%20Project", "Theirs"), URL.replace("/org/", "/theirs/")):
+            for status in ("active", "completed"):
+                code, result = self.run_merge(url=url, prs=[{**theirs, "status": status}],
+                                              origin_repository=REPOSITORY)
+                self.assertEqual((code, result["code"]), (2, "git-pr-url-invalid"), url)
+                self.assertEqual(self.bodies, [])
+        for origin in ("https://github.com/o/r", ""):
+            code, result = self.run_merge(origin=origin)
+            self.assertEqual((code, result["code"]), (2, "git-pr-url-invalid"), origin)
+        # `origin` the provider cannot read proves nothing either way.
+        code, result = self.run_merge(url=URL.replace("/_git/repo/", "/_git/theirs/"))
+        self.assertEqual((code, result["reason"]), (1, "unreadable"))
+        self.assertEqual(self.bodies, [])
+
+    def test_every_spelling_of_origin_merges_its_own_pull_request(self):
+        for origin in (ORIGIN, "https://org@dev.azure.com/ORG/Some%20Project/_git/Repo",
+                       "git@ssh.dev.azure.com:v3/org/Some%20Project/repo",
+                       "work-alias:v3/org/Some%20Project/repo",
+                       "https://org.visualstudio.com/DefaultCollection/Some%20Project/_git/repo",
+                       "org@vs-ssh.visualstudio.com:v3/org/Some%20Project/repo"):
+            code, result = self.run_merge(origin=origin)
+            self.assertEqual(code, 0, (origin, result))
+            self.assertFalse(any("--resource=repositories" in call for call in self.calls))
+
+    def test_a_renamed_repository_is_known_by_its_id(self):
+        old = "https://dev.azure.com/org/Old%20Project/_git/old"
+        code, result = self.run_merge(origin=old, origin_repository=REPOSITORY)
+        self.assertEqual(code, 0, result)
+        asked = next(call for call in self.calls if "--resource=repositories" in call)
+        self.assertIn("project=Old Project", asked)
+        self.assertIn("repositoryId=old", asked)
 
     def test_red_pending_skipped_and_unreadable_evidence_never_complete(self):
         for status, reason in (("rejected", "failed"), ("queued", "pending"),
