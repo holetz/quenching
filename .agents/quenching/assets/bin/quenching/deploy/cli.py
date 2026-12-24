@@ -16,7 +16,8 @@ from pathlib import Path, PurePosixPath
 
 from quenching.common import access
 from quenching.common.git import real_git_path
-from quenching.common.links import _is_link, _linked_part, _outside, _safe_relative
+from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
+                                    _safe_relative)
 from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -982,14 +983,86 @@ def _present(target: Path, rels: set[str]) -> set[str]:
     return {rel for rel in rels if os.path.lexists(target / rel)}
 
 
+def _linked_caches(target: Path, rels: set[str]) -> set[str]:
+    caches = {f"{folder}/__pycache__" for folder in
+              {rel.rpartition("/")[0] for rel in rels if rel.endswith(".py")}}
+    return {rel for rel in caches if _is_link(str(target / rel))}
+
+
 def _escaping(target: Path, rels: set[str]) -> list[dict]:
     """The conflicts of the generated `rels` that resolve outside the target, `--force` or not. A
     linked `__pycache__` beside a generated `.py` counts: the deploy writes and deletes bytecode."""
-    caches = {f"{folder}/__pycache__" for folder in
-              {rel.rpartition("/")[0] for rel in rels if rel.endswith(".py")}}
-    generated = {*rels, *(rel for rel in caches if _is_link(target / rel))}
+    generated = {*rels, *_linked_caches(target, rels)}
     return [{"path": rel, "why": why} for rel in sorted(generated)
             if _safe_relative(rel) and (why := _outside(target, rel))]
+
+
+def _destinations(target: Path, built: dict, previous: dict | None) -> set[str]:
+    """Every path a write of `built` may create, change or delete."""
+    owned = set(_owned_hashes(target, previous))
+    assets = f"{deploy_tree.PAYLOAD}/assets"
+    rels = {*built["tree"], *(built.get("bootstrap") or {}), *_present(target, owned),
+            *_strays(target, built, owned), *(built["manifest"].get("mcpFiles") or []),
+            *_mcp_recorded(previous), MANIFEST, PENDING, WRITTEN,
+            *(rel for rel in built["seeds"] if not (target / rel).exists()),
+            # `_precompile` compiles this whole folder and `_sweep_bytecode_only` empties the other.
+            assets, f"{assets}/bin/quenching", f"{assets}/bin/{DEPLOYING}",
+            *(path.relative_to(target).as_posix() for path in (target / assets).rglob("__pycache__")
+              if _is_link(str(path)))}
+    if built.get("settings") is not None or (previous or {}).get("claudeSettings"):
+        rels.add(SETTINGS)
+    return rels
+
+
+def _link_refusal(target: Path, rels: set[str]) -> dict | None:
+    """The refusal of the whole run, `--force` or not, before its first byte: one of `rels` really
+    is in git's own folder, where a file can run as a hook, or is the source of its own copy."""
+    folders = _git_folders(str(target))
+
+    def in_git(rel: str) -> bool:
+        return _in_git_dir(str(target), os.path.realpath(target / rel), folders)
+    found: dict[str, str] = {}
+    entries = False
+    for rel in sorted({*rels, *_linked_caches(target, rels)}):
+        if not _safe_relative(rel) or not in_git(rel):
+            continue
+        parts = rel.split("/")
+        way = next(way for way in (".", *("/".join(parts[:n + 1]) for n in range(len(parts))))
+                   if in_git(way))
+        if _is_link(str(target / way)):
+            found[way] = f"a symlink leads it into git's own folder, to {os.path.realpath(target / way)}"
+        elif way == ".":
+            found[way] = "the target itself is git's own folder, or in it"
+        else:
+            entries = True
+            found[rel] = "a deploy record names a path in git's own folder"
+    if found:
+        return {"code": "ct-deploy-git-folder",
+                "conflicts": [{"path": path, "why": why} for path, why in found.items()],
+                "message": "the deploy never touches git's own folder, where a file can run as a "
+                           "hook, so nothing was written or deleted: "
+                           + "; ".join(f"{path} ({why})" for path, why in found.items()),
+                "remedy": ("after review, delete each path named from the record that lists it "
+                           f"({MANIFEST}, {bridge_cmd.MANIFEST.as_posix()} or {PENDING}), and remove "
+                           "each symlink named" if entries else
+                           "point --target at a checkout with git's folder elsewhere" if "." in found else
+                           "remove each symlink named (what it points to stays)")
+                          + ", then run the same command again"}
+    source, home = bridge_cmd.SOURCE.as_posix(), bridge_cmd.DESTINATION.as_posix()
+    found = bridge_cmd.shared_with_source(target, {
+        rel.removeprefix(home + "/") for rel in rels
+        if _safe_relative(rel) and rel.startswith(home + "/")})
+    if not found:
+        return None
+    shared, links = [f"{home}/{name}" for name in found], sorted(set(found.values()))
+    return {"code": "ct-deploy-same-file",
+            "conflicts": [{"path": path, "why": "a symlink makes the copy and its source the same "
+                                                "files"} for path in shared],
+            "message": f"a symlink ({', '.join(links)}) makes these copies and their source in "
+                       f"{source} the same files, so nothing was written or deleted: "
+                       + ", ".join(shared),
+            "remedy": f"make {source} hold the real files, remove the symlink {', '.join(links)}, "
+                      "then run the same command again"}
 
 
 def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
@@ -1365,6 +1438,9 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         return {"code": "ct-deploy-source", "message": str(exc),
                 "remedy": getattr(exc, "remedy", None)
                 or "run deploy from a complete quenching checkout or wheel"}, None
+    refusal = _link_refusal(target, _destinations(target, built, previous))
+    if refusal:
+        return refusal, None
     try:
         built["merged"] = _settings_merge(target, built, previous, keep=args.check)
     except claude_settings.SettingsRefusal as exc:
@@ -1562,7 +1638,12 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
     listed = previous.get("bootstrap")
     generated = {*_owned_hashes(target, previous), MANIFEST, *(
         rel for rel in (listed if isinstance(listed, list) else []) if isinstance(rel, str))}
-    conflicts = _escaping(target, _present(target, generated))
+    present = _present(target, generated)
+    refusal = _link_refusal(target, present | _present(target, {
+        SETTINGS, PENDING, WRITTEN, *_mcp_recorded(previous)}))
+    if refusal:
+        return refuse(refusal, args.json, [])
+    conflicts = _escaping(target, present)
     if conflicts:
         return refuse({"code": "ct-deploy-unowned", "conflicts": conflicts,
                        "message": "a symlink takes generated files outside the target; nothing was "
