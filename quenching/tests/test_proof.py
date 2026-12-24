@@ -6,6 +6,7 @@ import json
 import importlib
 import os
 import random
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -261,6 +262,35 @@ class TheRatchetHumanOutput(unittest.TestCase):
             self.assertIn("refused", text)
             self.assertIn("pf-coverage-missing", text)
             self.assertNotIn("checked", text)
+
+
+class RatchetInputsItCannotTrust(unittest.TestCase):
+    def _config(self, root: Path) -> dict:
+        return {"repoRoot": str(root), "proofRoot": str(root / "tests"),
+                "ratchetPath": str(root / ".coverage-floor.json"),
+                "measuredRoots": [{"relative": "src"}]}
+
+    def test_a_binary_database_with_branch_data_is_refused_and_nothing_is_written(self):
+        for label, has_arcs, arcs in (("rows in arc", "0", 1), ("has_arcs", "1", 0)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                database = sqlite3.connect(root / ".coverage")
+                database.executescript(
+                    "create table meta (key text, value text);"
+                    "create table file (id integer, path text);"
+                    "create table line_bits (file_id integer, numbits blob);"
+                    "create table arc (file_id integer, fromno integer, tono integer);")
+                database.execute("insert into meta values ('has_arcs', ?)", (has_arcs,))
+                if arcs:
+                    database.execute("insert into arc values (1, -1, 1)")
+                database.commit()
+                database.close()
+                for mode in ("check", "raise"):
+                    payload, code = evaluate(self._config(root), mode=mode)
+                    self.assertEqual((2, "pf-coverage-invalid"), (code, payload["code"]))
+                    self.assertIn(str(root / ".coverage"), payload["message"])
+                    self.assertIn("coverage json", payload["message"])
+                self.assertFalse((root / ".coverage-floor.json").exists())
 
 
 class GeneratedProofReadme(unittest.TestCase):
