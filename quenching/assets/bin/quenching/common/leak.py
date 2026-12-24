@@ -36,6 +36,7 @@ from pathlib import Path
 
 from quenching.common.config import DENYLIST_KEY, config_name, denylist_declaration
 from quenching.common.git import GIT_LOCATION_ENV
+from quenching.common.output import shell_line
 from quenching.common.paths import claude_dashed, claude_legacy_name
 from quenching.common.remote import without_credentials
 
@@ -466,14 +467,14 @@ def pending_findings(path: str, text: str, held: set[str],
 def pending_refusal(findings: list[Finding], specs: list[int]) -> dict:
     """The refusal of a store sync whose pending texts match the declared denylist."""
     first = findings[0]
-    drop = "".join(f" --drop {spec}" for spec in specs)
+    drop = shell_line(["cq", "specs", "push", *(w for s in specs for w in ("--drop", str(s)))])
     return {
         "code": "sp-leak", "exit": 2, "specs": specs,
         "findings": [f.as_dict() for f in findings],
         "message": f"a pending write matches the denylist ([{first.label}] at line {first.line} of "
                    f"{first.where}{f' and {len(findings) - 1} more' if len(findings) > 1 else ''}); "
                    "nothing was sent and every write stays pending — remove the content and write "
-                   "again" + (f", or discard it with `cq specs push{drop}`" if drop else ""),
+                   "again" + (f", or discard it with `{drop}`" if specs else ""),
     }
 
 
