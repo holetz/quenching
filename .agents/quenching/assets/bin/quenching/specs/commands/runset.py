@@ -21,8 +21,8 @@ from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import (member_state, parse_items, presentation_level,
-                                         still_open)
+from quenching.specs.parse.epics import (member_state, open_block, parse_items,
+                                         presentation_level, still_open, unblock_command)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
@@ -157,6 +157,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
            for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
     for row in out:
         _say_abandoned(index, above, row)
+        if (why := open_block(index.infos[row["spec"]])) is not None:
+            row["why"] = f"blocked: {why} — once answered: `{unblock_command(row['spec'])}`"
         if steps and row["spec"] in steps:
             row["waitsFor"] = steps[row["spec"]]
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],

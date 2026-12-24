@@ -26,7 +26,8 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
-                                         parse_items, presentation_level)
+                                         open_block, parse_items, presentation_level,
+                                         unblock_command)
 from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
@@ -400,7 +401,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes")
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -623,6 +624,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
+        **({} if (why := open_block(info)) is None
+           else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -728,6 +731,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         from quenching.specs.steps import HOLDING, said
         print(f"  waits for: {said(row)}" if row["state"] in HOLDING
               else f"  step {row['id']} {row['state']}: {row.get('result')}")
+    if held := obj.get("openBlock"):
+        print(f"  blocked: {held['reason']} — once answered: `{held['close']}`")
     if obj.get("stepsUnread"):
         print(f"  warning: {obj['stepsUnread']['message']}")
     if obj["strays"]:

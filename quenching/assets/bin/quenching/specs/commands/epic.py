@@ -27,7 +27,7 @@ from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (closed_past, composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
-                                         is_declared_epic, presentation_level, pr_number,
+                                         is_declared_epic, open_block, presentation_level, pr_number,
                                          render_item, split_ref)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
@@ -623,6 +623,7 @@ def composition_view(info: dict, derived: dict) -> dict:
     done = sum(1 for i in counted if i["status"] == "done")
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
                                        if t["blocked"]] + malformed_lines(i["member"])
+                + [f"blocked: {why}" for why in [open_block(i["member"])] if why is not None]
                 if i["member"] else [i["why"]] if "why" in i else []}
                for i in counted if i["status"] in HELD]
     for b, i in zip(blocked, [i for i in counted if i["status"] in HELD]):

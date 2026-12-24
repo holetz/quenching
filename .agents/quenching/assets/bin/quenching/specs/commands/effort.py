@@ -322,7 +322,9 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
                      if str(s["id"]) in named})
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
-    found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend)), cfg, person)
+    from quenching.specs.commands.steps import waits_by_spec
+    found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend),
+                                           waits_by_spec(backend, infos)), cfg, person)
     obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
     lines = []
     if not cfg["people"]:

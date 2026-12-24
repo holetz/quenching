@@ -1,6 +1,6 @@
 """What waits for each person: one rule for `cq specs waiting` and the portal (spec 2802).
 
-Five things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task or a task line nothing
+Five things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task, an open block or a task line nothing
 reads (`blocked`), and a `question` or `decision` note no person has replied to — what closes one is
 `notes.open_ids`, not a rule of this module. An approval waits for who holds a role that approves;
 everything else for the spec's owner, else every assignee (a milestone's owner for a note on it).
@@ -14,7 +14,7 @@ from quenching.common.output import shell_line
 from quenching.specs.areas import resolve_person, spec_scope
 from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
-from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.epics import open_block, presentation_level, unblock_command
 from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
@@ -53,6 +53,9 @@ def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
                  {"malformed": line})]
     if blocked:
         return [("blocked", f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}", {})]
+    if (why := open_block(info)) is not None:
+        close = unblock_command(info["id"])
+        return [("blocked", f"blocked: {why} — once answered: `{close}`", {"openBlock": True})]
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":
@@ -83,9 +86,11 @@ def _step(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
             "people": [resolve_person(owner, cfg.get("people") or [])] if owner else []}
 
 
-def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> list[dict]:
+def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
+            stepped=()) -> list[dict]:
     """One entry per thing that waits: `{spec|milestone|project|step, title, kind, since, reason,
-    minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps."""
+    minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps,
+    `stepped` the specs they hold: a step already lists such a spec's open block."""
     found = [_step(row, cfg, infos) for row in steps]
     people_of = {}
     for key, info in infos.items():
@@ -93,6 +98,8 @@ def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> l
         if info.get("phase") != "plans":
             continue
         for kind, reason, extra in spec_waits(info):
+            if extra.pop("openBlock", False) and key in stepped:
+                continue
             people_of[key, kind] = _approvers(cfg) if kind == "approval" \
                 else _responsible(info, cfg)
             found.append({"spec": key, "kind": kind, "since": str(info.get("date") or ""),
