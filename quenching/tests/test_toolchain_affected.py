@@ -70,7 +70,8 @@ class Selection(unittest.TestCase):
     def test_a_changed_test_selects_itself_and_the_scans_of_the_test_folder(self):
         got = self.selected(f"{TESTS}/test_deploy.py")
         names = ("test_deploy", "test_no_global_sleep_patch", "test_run_as_script", "test_suite",
-                 "test_toolchain_check_tmp")
+                 "test_toolchain_affected", "test_toolchain_affected_tree",
+                 "test_toolchain_check_tmp", "test_toolchain_layers", "test_toolchain_shard")
         self.assertEqual(tuple(f"{TESTS}/{name}.py" for name in names), got.tests)
         self.assertFalse(got.complete)
 
@@ -178,7 +179,11 @@ class Selection(unittest.TestCase):
                               f"{TESTS}/test_run_as_script.py": "",
                               f"{TESTS}/test_no_global_sleep_patch.py": "",
                               f"{TESTS}/test_suite.py": "",
-                              f"{TESTS}/test_toolchain_check_tmp.py": ""})
+                              f"{TESTS}/test_toolchain_check_tmp.py": "",
+                              f"{TESTS}/test_toolchain_affected.py": "",
+                              f"{TESTS}/test_toolchain_affected_tree.py": "",
+                              f"{TESTS}/test_toolchain_layers.py": "",
+                              f"{TESTS}/test_toolchain_shard.py": ""})
         got = affected.select(root, files=[f"{TESTS}/test_base_case.py"])
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_importer.py", got.tests)

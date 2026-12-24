@@ -162,10 +162,12 @@ SWEEPS: tuple[Rule, ...] = (
           "test_toolchain_affected_tree")),
     # The scan of suggested commands walks every shipped module and imports only a few of them.
     Rule(("quenching/assets/bin/", "quenching/assets/hooks/"), ("test_suggested_commands",)),
-    # The guards of the test files read each one by path.
+    # The guards of the test files read each one by path, and the selector, layer and shard tests
+    # read the real test folder.
     Rule((TESTS_DIR + "/",),
          ("test_run_as_script", "test_no_global_sleep_patch", "test_suite",
-          "test_toolchain_check_tmp")),
+          "test_toolchain_check_tmp", "test_toolchain_affected", "test_toolchain_affected_tree",
+          "test_toolchain_layers", "test_toolchain_shard")),
 )
 
 
