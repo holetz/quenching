@@ -14,6 +14,7 @@ survives is task 6.3's to decide, and re-adding it is one subparser and one `DIS
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import os
 import re
@@ -1197,7 +1198,13 @@ def main(argv: list[str]) -> int:
     out = Emitter()
     overridden = False
     # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
-    with said_store_read(root, args.json and args.cmd != "mcp"):
+    limit = contextlib.nullcontext()
+    if args.cmd == "new":
+        # One limit on the whole creation, from the role check's read of the store on.
+        from quenching.common.git import deadline
+        from quenching.specs.backends.git import CREATE_DEADLINE_S
+        limit = deadline(CREATE_DEADLINE_S)
+    with limit, said_store_read(root, args.json and args.cmd != "mcp"):
         try:
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
             warning, refusal = roles.guard(args.cmd, args, root)

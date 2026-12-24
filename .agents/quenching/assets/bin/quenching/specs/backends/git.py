@@ -20,6 +20,7 @@ read-only guards block: a mirror's `read_only`, and `require_store_writes`
 (`QUENCHING_SPECS_READ_ONLY`, `SpecBackend.read_only`). A fetch is a read."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -34,7 +35,8 @@ import zlib
 from datetime import datetime
 
 from quenching.common import identity
-from quenching.common.git import unattended_env
+from quenching.common import git as common_git
+from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
@@ -69,9 +71,14 @@ MAX_ATTEMPTS = 5
 RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+#: How long a fetch repeats itself while this `.git` will not take the tracking ref.
+LOCK_RETRY_S = 5
 #: How long a write that first re-reads the remote waits for it (`fetch_now`).
 FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
+#: The one limit on a whole `specs new`, over every network command it runs.
+CREATE_DEADLINE_S = 30
+_OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
 
@@ -342,10 +349,25 @@ class GitBackend(SpecBackend):
 
     def _git(self, *argv: str, stdin: bytes | None = None, env: dict | None = None,
              timeout: int | None = None) -> tuple[int, bytes, str]:
+        limit, network = timeout or GIT_TIMEOUT_S, network_command(argv)
+        left = time_left() if network else None
+        if left is not None:
+            if left <= 0:
+                return GIT_NO_ANSWER, b"", _OUT_OF_TIME
+            limit = min(limit, left)
+        run_git = common_git.run_network if network else functools.partial(subprocess.run, capture_output=True)
         try:
-            run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
-                                 timeout=timeout or GIT_TIMEOUT_S,
-                                 env=unattended_env(self._base(), argv, env))
+            run = run_git([*self._base(), *argv], input=stdin, timeout=limit,
+                          env=unattended_env(self._base(), argv, env))
+        except subprocess.TimeoutExpired as exc:
+            if not network:
+                return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
+            if left is not None and limit == left:
+                return GIT_NO_ANSWER, b"", _OUT_OF_TIME
+            # A mirror names its source by URL, which tells which remote never answered.
+            source = "".join(f" from {arg}" for arg in argv if "://" in arg)
+            return GIT_NO_ANSWER, b"", self._shown_error(
+                f"the remote did not answer within {limit:g}s{source}")
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -428,19 +450,26 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
-        absent = False
-        if code not in (0, GIT_NO_ANSWER):
+        absent, lost, since = False, 0, 0.0
+        while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
                               f"refs/heads/{self.branch}",
                               **({"timeout": timeout} if timeout else {}))[0]
             absent = probe == 2
-            if probe == 0:
-                # The remote answers and has the branch, so the fetch failed on this side: another
-                # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
-                # fetch rereads the ref; a second failure of any kind surfaces below.
-                code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
+            if probe != 0:
+                break
+            # The remote answers and has the branch, so the fetch failed on this side: another
+            # writer of this `.git` holds or just moved the tracking ref. It is repeated until
+            # `LOCK_RETRY_S` of such losses: what still fails then (a stale `.lock` file, a
+            # read-only `.git`) is not contention, and surfaces below with git's reason.
+            since = since or time.monotonic()
+            if lost and (time.monotonic() - since >= LOCK_RETRY_S or time_left() == 0):
+                break
+            lost += 1
+            time.sleep(random.uniform(0, min(0.02 * 2 ** lost, 0.5)))
+            code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         self._fetched_at = time.monotonic()
         self._saw_branch = code == 0
         self._absent_at = self._fetched_at if absent else None
@@ -1199,10 +1228,11 @@ class GitBackend(SpecBackend):
                 return asked["id"], None
             except BackendRefusal as exc:
                 why = exc.err.get("message") or exc.err.get("code")
-                if not exc.err.get("unanswered"):
+                if not exc.err.get("unanswered") or time_left() == 0:
                     break
                 asked["floor"] = asked["id"] + 1
-        return asked["id"], why
+        # The refusal's own words deny a write that did happen: the capture is kept.
+        return asked["id"], re.sub(r"\s*(?:;|—) nothing was written", "", str(why))
 
     def _create(self, phase: str, text: str, spec_id: int | str | None,
                 push: bool | str = True) -> str:
@@ -2168,8 +2198,19 @@ class GitBackend(SpecBackend):
         for attempt in range(attempts):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
-                time.sleep(random.uniform(0, min(0.1 * 2 ** attempt, 1.6)))
-                tip, fetched = self._fetch(**limit), True
+                pause = random.uniform(0, min(0.1 * 2 ** attempt, 1.6))
+                left = time_left()
+                time.sleep(pause if left is None else min(pause, left))
+                try:
+                    if time_left() != 0:
+                        tip, fetched = self._fetch(**limit), True
+                except BackendRefusal:
+                    if time_left() != 0:
+                        raise
+                if time_left() == 0:        # the remote's rejections are the cause to report
+                    raise _refusal("sp-git-deadline",
+                                   f"{_OUT_OF_TIME}: remote '{self.remote}' rejected {attempt} "
+                                   "attempts to push; nothing was written", attempts=attempt)
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
