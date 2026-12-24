@@ -332,7 +332,7 @@ class SourceCitations(unittest.TestCase):
             "test_plain.py": "X = 'plain'\n",
         }
         root = self._with(bodies)
-        affected._parsed.cache_clear()
+        affected._FACTS.clear()
         parse = affected.ast.parse
         seen: list[str] = []
 
