@@ -38,7 +38,7 @@ TABLE = (
     ("no spec, slot", "slot", "feature/x", {}, None, OWN, False, "no-spec"),
     ("no spec, hand or harness worktree", "linked", "feature/x", {}, None, OWN, True, "linked"),
     ("no spec, no id asked", "primary", "feature/x", {}, None, None, True, "work-branch"),
-    ("dated name", "primary", "docs/2026-12-17-note", {}, None, None, True, "work-branch"),
+    ("dated name", "primary", "chore/2026-12-17-note", {}, None, None, True, "work-branch"),
     ("spec branch, no id asked", "primary", "plan/2-b", {}, None, None, False, "other-spec"),
     ("unknown prefix", "primary", "feature/2-x", {}, None, None, False, "other-spec"),
     ("no handle", "linked", "fix/2", {}, None, OWN, False, "other-spec"),
