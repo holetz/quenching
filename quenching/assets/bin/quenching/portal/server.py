@@ -19,6 +19,10 @@ Routes: `GET /` (the shell page), `GET /static/<file>` (the shell's assets), `GE
 store), `GET /api/shell` (the same, every panel with its summary, and the inbox),
 `GET /api/panels/<id>/<read>` and `POST /api/panels/<id>/<write>`.
 
+The frame, the shell and every panel read carry `denied` while the role policy refuses this person a write:
+`{"<panel>/<write>": "<who may>"}`, asked of the same guard the write asks, so a screen offers no button the server
+would answer 403 to. The refusal stays the server's.
+
 SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, the same codes as
 `cq specs serve`)
 * Loopback only: a non-loopback `--host` is refused before a socket opens.
@@ -359,7 +363,7 @@ class Portal:
         rows = [{**panel.describe(), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                  "source": panel.source, "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": []}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], **self._denied(ctx)}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
@@ -385,8 +389,36 @@ class Portal:
         # the single queue: heaviest state first, then oldest
         inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         today.sort(key=lambda e: e["at"], reverse=True)
+        denied = self._denied(ctx)
+        for item in inbox:
+            if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
+                item["action"] = {}
         return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
-                **self._unsent(ctx)}
+                **self._unsent(ctx), **denied}
+
+    def _denied(self, ctx: PortalContext) -> dict:
+        """`{"denied": …}` while the role policy refuses the person one of the panels' writes, else {}. The answer is
+        the write's own `guard`, asked once per action; a read-only portal offers no write, so it asks nothing."""
+        guard = getattr(self.lender, "guard", None)
+        if guard is None or ctx.read_only:
+            return {}
+        asked: dict[str, str] = {}
+
+        def who(action: str) -> str:
+            """Who may take `action`, "" when the person may."""
+            if action not in asked:
+                _warning, refusal = guard(action, self.root)
+                asked[action] = "" if not refusal else " ou ".join(refusal.get("allowed") or ()) or (
+                    "nenhum papel" if "allowed" in refusal else "ninguém enquanto a configuração não é lida")
+            return asked[action]
+
+        denied = {}
+        for panel in self.panels:
+            for name, write in panel.writes().items():
+                missing = [who(a) for a in (write.action, *write.also) if a and who(a)]
+                if missing:
+                    denied[f"{panel.id}/{name}"] = " e ".join(dict.fromkeys(missing))
+        return {"denied": denied} if denied else {}
 
     def _refresh_state(self) -> dict:
         read = getattr(self.lender, "refresh_state", None)
@@ -406,9 +438,8 @@ class Portal:
         try:
             with self.lock, self._one_read():
                 answer = read(self.context(), query)
-                notice = self._store_read()
-                if notice and isinstance(answer, dict):
-                    answer = {**answer, **notice}
+                if isinstance(answer, dict):
+                    answer = {**answer, **self._store_read(), **self._denied(self.context())}
                 return _validated(headers, answer)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)

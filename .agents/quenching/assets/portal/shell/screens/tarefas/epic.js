@@ -2,7 +2,7 @@
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
   html, useState, useResource, ResourceView, Stale, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
-  ago, plural, shortDate, dayMonth, waveName, EffortTotals,
+  ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
@@ -170,6 +170,7 @@ export function EpicView({ id, tick }) {
   });
   const isDone = (w) => w.members.length > 0 && w.members.every((m) => m.done || m.dropped);
   const health = EPIC_HEALTH(e);
+  const adds = e.writable && may(e, "tarefas/child-new");
   const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: `FEATURE ${String(n + 1).padStart(2, "0")}`, title: f.title, lane: f.lane, stories: f.stories, team: f.team, dates: range(f.start, f.end), feature: f })),
     ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
   const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done" && !f.dropped) || e.features[0];
@@ -185,10 +186,11 @@ export function EpicView({ id, tick }) {
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="dark">${e.team} lidera<//>` : null}
         ${e.teams.filter((t) => !t.lead).map((t) => html`<${Tag} tone="outline">${t.name}<//>`)}`}
       lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(features.length, "feature", "features"), plural(stories.length, "story", "stories"), releases ? plural(releases, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}
-      actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${e.writable ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
+      actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${adds ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
           <button type="button" class="btn" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>Nova story</button>` : null}
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>
     <${Stale} resource=${epic} />
+    ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", "criar feature ou story"]]} />` : null}
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
       <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)}
@@ -216,7 +218,7 @@ export function EpicView({ id, tick }) {
               <button type="button" class="btn btn-small" onClick=${() => setClosed(groups.map((g) => g.id))}>Recolher tudo</button></span></div>
           <div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} open=${!closed.includes(g.id)} selected=${Boolean(g.feature && picked && picked.spec === g.id)}
             onPick=${() => g.feature && setChosen(g.id)}
-            onAdd=${e.writable ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null} onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}
+            onAdd=${adds ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null} onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}
             ${e.releases.length ? html`<div class="wave" data-releases><${LevelTag} level="release" /><span class="note">não contam como story nem feature</span></div>
               ${e.releases.map((r) => html`<${Member} m=${r} key=${r.label} />`)}` : null}</div></div>
         </section>

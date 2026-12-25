@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -255,6 +255,14 @@ verb that writes, on the document it writes, never on an earlier read.
   agent, since the agent's rule is never stricter; its refusal is a 403 carrying the
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
+
+**A button the role refuses is not offered** (spec 3028). `GET /api/frame`, `GET /api/shell` and every panel read
+carry `denied`, `{"<panel>/<write>": "<who may>"}`, while the policy refuses this person a write: the server asks the
+same `guard` the write asks, once per action, and a write that checks a further action names it in `Action(also=…)`
+(`child-new`: `capture` and `plan`). A warning is no refusal, a write with no role action is never listed, and a
+read-only portal asks nothing; with nothing refused the key is absent. The answer carries role names only, never who
+is reading. A screen hides the listed buttons, says which role may (`may` and `RoleNote`, `js/kit.js`), and the inbox
+drops the action of a listed write. The refusal of the write stays the protection.
 
 `/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
 `If-None-Match` with a bodyless 304, on which the kit reuses the held data. An unknown panel, read, write or route is a 404
