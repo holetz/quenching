@@ -107,6 +107,15 @@ function Sections({ spec, sections, empty, retry }) {
     ? html`<${NotRead} reason=${unreadOf(spec, s.heading)} retry=${retry} />` : html`<${Markdown} text=${s.body} level=${3} />`}<//>`);
 }
 
+// O que falta escrever: primeiro o que falta para a spec ficar pronta, depois o resto. Numa concluída nada mais se escreve.
+function unwrittenLine(s) {
+  const names = (list) => list.map((m) => HEADING[m] || m).join(", ");
+  const rest = s.phase === "plans" ? s.sections.filter((x) => (x.state === "absent" || x.state === "empty") && !s.missing.includes(x.heading))
+    .map((x) => x.heading) : [];
+  if (!s.missing.length) return rest.length ? `Por escrever: ${names(rest)}` : "";
+  return `Faltam ${names(s.missing)}${rest.length ? `. Também por escrever: ${names(rest)}` : ""}`;
+}
+
 const taskWord = (task, running) => (task.checked ? ["Feito", "ok"] : task.blocked ? ["Bloqueada", "critical"] : running ? ["Em curso", "accent"] : ["A fazer", "neutral"]);
 
 function Tasks({ spec: s, limit, more, retry }) {
@@ -429,7 +438,7 @@ export function SpecView({ id, tick }) {
           <span>Criada ${ago(s.age_days)}</span>
           ${s.planned ? html`<span data-test="planned">Previsão <strong>${longDate(new Date(s.planned + "T12:00:00"))}</strong></span>` : null}
           ${s.due ? html`<span data-test="due">Prazo que vale <strong>${longDate(new Date(s.due + "T12:00:00"))}</strong>${s.due_via === "milestone" ? ", do marco mais próximo" : ""}</span>` : null}
-          ${!s.ready && s.missing.length ? html`<span>Faltam ${s.missing.map((m) => HEADING[m] || m).join(", ")}</span>` : null}
+          ${unwrittenLine(s) ? html`<span data-test="unwritten">${unwrittenLine(s)}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => setAsking("note")} />

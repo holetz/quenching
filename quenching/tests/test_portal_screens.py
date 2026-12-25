@@ -374,6 +374,33 @@ assert.deepEqual(order, [0, -1, -1]);
 """)
 
 
+MISSING = """
+const s = {phase: "plans", missing: ["Out of Scope", "Risks"], sections: [
+  {heading: "Problem", state: "filled"}, {heading: "Out of Scope", state: "absent"}, {heading: "Design", state: "unread"},
+  {heading: "Risks", state: "empty"}, {heading: "Handoff", state: "absent"}, {heading: "Outcome", state: "absent"}]};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecMissing(unittest.TestCase):
+    """The header of a spec names every section still to write, the required ones first (spec 3030)."""
+
+    def missing(self, body: str) -> None:
+        run("tarefas/detail.js", MISSING + body)
+
+    def test_the_required_ones_come_first_and_the_others_follow(self):
+        self.missing("""
+assert.equal(unwrittenLine(s), "Faltam Fora do escopo, Riscos. Também por escrever: Passagem, Resultado");
+""")
+
+    def test_a_ready_spec_names_only_what_is_left_and_a_concluded_one_nothing(self):
+        self.missing("""
+assert.equal(unwrittenLine({...s, missing: []}), "Por escrever: Fora do escopo, Riscos, Passagem, Resultado");
+assert.equal(unwrittenLine({...s, phase: "archive"}), "Faltam Fora do escopo, Riscos");
+assert.equal(unwrittenLine({...s, phase: "archive", missing: []}), "");
+""")
+
+
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Roles(unittest.TestCase):
     """A screen offers no button the read says the person's role is refused (spec 3028)."""
