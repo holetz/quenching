@@ -1,6 +1,9 @@
 """A key declared twice in the configuration is named instead of silently dropping a declaration."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -15,6 +18,7 @@ import test_specs_git_backend as store
 
 from quenching.common.doctor import _config_line, config_report
 from quenching.common.io import loads_noting_duplicates
+from quenching.config import cmd_export
 from quenching.config.effective import effective
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +138,14 @@ class Layers(LayerFiles):
                     continue
                 done = self.cq(*args)
                 self.assertNotIn("Traceback", done.stderr, (depth, args, done.stderr[-600:]))
+
+    def test_export_refuses_a_document_the_encoder_cannot_write(self):
+        # forced: which depth overflows depends on the interpreter
+        out = io.StringIO()
+        with mock.patch("quenching.config._terminal_safe", side_effect=RecursionError), \
+                contextlib.redirect_stdout(out):
+            code = cmd_export(argparse.Namespace(root=str(self.repo), json=True))
+        self.assertEqual((2, "cq-config-too-deep"), (code, json.loads(out.getvalue())["code"]))
 
 
 class UnreadableValues(LayerFiles):
