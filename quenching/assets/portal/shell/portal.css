@@ -567,6 +567,8 @@ h3 + .rows { margin-top: 6px; }
 .epic-graph .node.done rect { stroke: var(--fill-ok); }
 .epic-graph .node.critical rect { stroke: var(--primary); stroke-width: 2; }
 .epic-graph text { fill: var(--text); font: 12px var(--font); }
+.epic-graph .node-stage { fill: var(--muted); font-size: 11px; }
+.graph-cue { margin-bottom: 8px; }
 .epic-graph .node-label { font-weight: 700; }
 .epic-graph .wave-title { fill: var(--muted); font-weight: 700; }
 .epic-graph .edge { fill: none; stroke: var(--control); stroke-width: 1.5; }

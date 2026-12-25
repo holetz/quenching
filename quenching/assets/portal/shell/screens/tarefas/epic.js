@@ -1,13 +1,12 @@
 // A vista de um épico: selos, título, os números dele, o objetivo e o critério de pronto nas palavras da própria spec,
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
-  html, useState, useResource, ResourceView, Stale, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
+  html, useState, useRef, useLayoutEffect, useResource, ResourceView, Stale, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
   ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
-const NODE = { w: 210, h: 58, gx: 70, gy: 18, top: 34 };
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
 const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unread: "unknown" };
 const parts = (members) => ["done", "build", "design", "blocked", "unknown"].map((name) => [name, members.filter((m) => (PART[m.lane] || "design") === name).length]);
@@ -15,40 +14,137 @@ const ORDER = ["blocked", "build", "review", "unread", "design", "triage", "done
 const unreadCount = (members) => members.filter((m) => m.lane === "unread").length;
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
-// Membros numa grade (coluna = onda, linha = ordem na onda) com cada aresta "after" desenhada como um path.
-function EpicGraph({ epic }) {
-  const place = {};
-  epic.groups.forEach((group, col) => {
-    epic.members.filter((m) => (m.group || 0) === group.wave).forEach((m, row) => {
-      place[m.label] = { x: col * (NODE.w + NODE.gx) + 8, y: NODE.top + row * (NODE.h + NODE.gy) };
-    });
+// ---- o grafo -------------------------------------------------------------------------------------------------
+
+const NODE = { min: 150, max: 210, h: 74, gy: 24, top: 34 };
+const GAP = { min: 44, max: 70 };
+const LANE = { x: 5, y: 6 };                     // entre dois trechos lado a lado: verticais, e horizontais ou pontas
+const EDGE = { out: 16, into: 16, clear: 8 };    // do nó à primeira faixa, e depois da última faixa de uma margem
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+// Um título em até duas linhas de `size` letras; a segunda diz quando foi cortada.
+function twoLines(text, size) {
+  if (text.length <= size) return [text];
+  const space = text.lastIndexOf(" ", size);
+  const cut = space > size / 2 ? space : size;
+  return [text.slice(0, cut), clip(text.slice(cut).trim(), size)];
+}
+
+// Um caminho de ângulos retos com os cantos arredondados.
+function rounded(points, radius = 6) {
+  const toward = ([x, y], [tx, ty]) => {
+    const length = Math.hypot(tx - x, ty - y);
+    const step = Math.min(radius, length / 2) / (length || 1);
+    return [x + (tx - x) * step, y + (ty - y) * step];
+  };
+  const turns = points.slice(1, -1).map((p, i) => `L${toward(p, points[i])} Q${p} ${toward(p, points[i + 2])}`);
+  return `M${points[0]} ${turns.join(" ")} L${points[points.length - 1]}`;
+}
+
+// A posição de `key` na lista `name`, que ela entra se for nova: cada chave tem a sua faixa.
+function laneOf(lists, name, key) {
+  const list = (lists[name] ||= []);
+  if (!list.includes(key)) list.push(key);
+  return list.indexOf(key);
+}
+const lanes = (lists, name) => (lists[name] || []).length;
+
+// Colunas são as ondas e linhas a ordem na onda; a largura do nó segue `room` até o mínimo legível. Uma aresta nunca
+// cruza um terceiro nó: os trechos verticais ficam nos vãos entre colunas e os longos entre duas linhas, e specs
+// diferentes nunca dividem um trecho, então os vãos crescem com as faixas.
+function layout(edges, waves, room) {
+  const cell = {};
+  waves.forEach((wave, col) => wave.members.forEach((m, row) => { cell[m.label] = { col, row }; }));
+  const n = waves.length;
+  const leaving = {}, arriving = {}, between = {}, slots = {};   // à direita e à esquerda da coluna, acima da linha, na chegada
+  const routes = edges.filter((e) => cell[e.from] && cell[e.to]).map(({ from, to }) => {
+    const a = cell[from], b = cell[to];
+    const inside = a.col === b.col, next = b.col === a.col + 1, far = !inside && !next;
+    const straight = next && a.row === b.row;
+    let offset = 0;   // onde a seta chega, fora do meio do nó: só a aresta reta chega no meio
+    if (inside) {
+      const side = a.row < b.row ? -1 : 1;
+      offset = side * (2 * LANE.y + LANE.y * laneOf(slots, `${to} ${side}`, from));
+    } else if (!straight) {
+      const i = laneOf(slots, to, from);
+      offset = (i % 2 ? 1 : -1) * LANE.y * (Math.floor(i / 2) + 1);
+    }
+    const route = { from, to, a, b, inside, far, offset };
+    if (inside || far) route.out = laneOf(leaving, a.col, from);
+    if (!inside && !straight) route.into = laneOf(arriving, b.col, from);
+    if (far) {
+      route.under = b.row > a.row ? b.row : b.row === a.row ? a.row + 1 : b.row + 1;   // a linha acima da qual ela passa
+      route.run = laneOf(between, route.under, from);
+    }
+    return route;
   });
-  const spots = Object.values(place);
-  const width = Math.max(0, ...spots.map((p) => p.x)) + NODE.w + 8;
-  const height = Math.max(NODE.top, ...spots.map((p) => p.y)) + NODE.h + 8;
-  const critical = new Set(epic.critical_path);
-  return html`<div class="scroll-x"><svg class="epic-graph" data-test="epic-graph" viewBox=${`0 0 ${width} ${height}`} width=${width} height=${height}
+
+  const h = Math.max(NODE.h, ...routes.map((r) => 2 * Math.abs(r.offset) + 2 * LANE.y));
+  const rows = Math.max(1, ...waves.map((wave) => wave.members.length));
+  const above = (row) => Math.max(NODE.gy, LANE.y * (lanes(between, row) + 1));
+  const tops = [NODE.top];
+  for (let row = 1; row <= rows; row += 1) tops.push(tops[row - 1] + h + above(row));
+
+  const left = lanes(arriving, 0) ? EDGE.into + LANE.x * lanes(arriving, 0) : 8;
+  const right = lanes(leaving, n - 1) ? EDGE.out + LANE.x * (lanes(leaving, n - 1) - 1) + EDGE.clear : 8;
+  const free = (room || Infinity) - left - right;
+  const gap = n > 1 ? clamp(Math.floor((free - n * NODE.max) / (n - 1)), GAP.min, GAP.max) : GAP.max;
+  const gaps = waves.slice(1).map((_, i) =>
+    Math.max(gap, EDGE.out + EDGE.into + LANE.x * (lanes(leaving, i) + lanes(arriving, i + 1))));
+  const w = clamp(Math.floor((free - gaps.reduce((sum, g) => sum + g, 0)) / n), NODE.min, NODE.max);
+  const x = (col) => gaps.slice(0, col).reduce((sum, g) => sum + w + g, left);
+
+  function path({ a, b, inside, far, offset, out, into, under, run }) {
+    const x1 = x(a.col) + w, y1 = tops[a.row] + h / 2, x2 = x(b.col), y2 = tops[b.row] + h / 2 + offset;
+    const beside = x1 + EDGE.out + LANE.x * out, before = x2 - EDGE.into - LANE.x * into;
+    if (inside) return rounded([[x1, y1], [beside, y1], [beside, y2], [x1 + 2, y2]]);
+    if (far) {
+      const across = tops[under] - above(under) / 2 + LANE.y * (run - (lanes(between, under) - 1) / 2);
+      return rounded([[x1, y1], [beside, y1], [beside, across], [before, across], [before, y2], [x2 - 2, y2]]);
+    }
+    return rounded(into === undefined ? [[x1, y1], [x2 - 2, y2]] : [[x1, y1], [before, y1], [before, y2], [x2 - 2, y2]]);
+  }
+
+  return { w, h, x, width: x(n - 1) + w + right, height: tops[rows],
+    at: (label) => ({ x: x(cell[label].col), y: tops[cell[label].row] }),
+    edges: routes.map((r) => ({ from: r.from, to: r.to, d: path(r) })) };
+}
+
+const nodeState = (m) => (m.dropped ? "abandonada" : m.waiting_on.length ? "■ espera " + m.waiting_on.join(", ") : m.done ? "✓ concluída" : STEP_WORD[m.lane] || "Sem spec");
+
+// As ondas como colunas, com cada aresta "after" de uma spec até a que espera por ela.
+function EpicGraph({ epic }) {
+  const box = useRef(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setRoom(box.current.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  const g = layout(epic.edges, epic.groups, room);
+  const scrolls = room > 0 && g.width > room;
+  const chars = Math.floor((g.w - 20) / 6.8);
+  const path = epic.critical_path;
+  const hot = (e) => path.includes(e.from) && path[path.indexOf(e.from) + 1] === e.to;
+  return html`${scrolls ? html`<p class="note graph-cue" data-test="graph-cue">${epic.groups.length > 1 ? `Role para o lado para ver as ${epic.groups.length} ondas →` : "Role para o lado para ver o grafo inteiro →"}</p>` : null}
+    <div class="scroll-x" data-test="graph-scroll" ref=${box}>
+    <svg class="epic-graph" data-test="epic-graph" viewBox=${`0 0 ${g.width} ${g.height}`} width=${g.width} height=${g.height}
       role="img" aria-label=${`Grafo de dependências da spec ${epic.id}`}>
-    <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="edge-head" /></marker></defs>
-    ${epic.groups.map((g, i) => html`<text class="wave-title" x=${i * (NODE.w + NODE.gx) + 8} y="18">${clip(waveName(g), 32)}</text>`)}
-    ${epic.edges.filter((e) => place[e.from] && place[e.to]).map((e) => {
-      const a = place[e.from], b = place[e.to];
-      const x1 = a.x + NODE.w, y1 = a.y + NODE.h / 2, x2 = b.x, y2 = b.y + NODE.h / 2;
-      const mid = (x1 + x2) / 2;
-      const hot = critical.has(e.from) && critical.has(e.to);
-      return html`<path class=${"edge" + (hot ? " critical" : "")} data-edge=${`${e.from}->${e.to}`} marker-end="url(#arrow)"
-        d=${`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2 - 2},${y2}`} />`;
-    })}
-    ${epic.members.filter((m) => place[m.label]).map((m) => {
-      const p = place[m.label];
-      const state = m.waiting_on.length ? "■ espera " + m.waiting_on.join(", ") : m.done ? "✓ concluída" : m.dropped ? "abandonada" : STEP_WORD[m.lane] || "Sem spec";
-      const box = html`<g class=${"node" + (m.lane === "blocked" ? " blocked" : "") + (m.done ? " done" : "") + (critical.has(m.label) ? " critical" : "")}
+    ${epic.groups.map((wave, i) => html`<text class="wave-title" x=${g.x(i)} y="18"><title>${waveName(wave)}</title>${clip(waveName(wave), Math.floor(g.w / 7.5))}</text>`)}
+    ${[...g.edges].sort((a, b) => hot(a) - hot(b)).map((e) => html`<path class=${"edge" + (hot(e) ? " critical" : "")} key=${`${e.from}->${e.to}`} data-edge=${`${e.from}->${e.to}`}
+      marker-end="url(#arrow)" d=${e.d} />`)}
+    ${epic.groups.flatMap((wave) => wave.members).map((m) => {
+      const p = g.at(m.label);
+      const box = html`<g class=${"node" + (m.lane === "blocked" ? " blocked" : "") + (m.done ? " done" : "") + (path.includes(m.label) ? " critical" : "")}
           data-member=${m.label}><title>${m.title}</title>
-        <rect x=${p.x} y=${p.y} width=${NODE.w} height=${NODE.h} rx="8" />
-        <text x=${p.x + 10} y=${p.y + 20} class="node-label">${m.label}${m.spec ? ` · #${m.spec}` : ""}</text>
-        <text x=${p.x + 10} y=${p.y + 36} class="node-title">${clip(m.title, 28)}</text>
-        <text x=${p.x + 10} y=${p.y + 51} class="node-stage">${clip(state, 30)}</text>
+        <rect x=${p.x} y=${p.y} width=${g.w} height=${g.h} rx="8" />
+        <text x=${p.x + 10} y=${p.y + 18} class="node-label">${m.label}${m.spec ? ` · #${m.spec}` : ""}</text>
+        ${twoLines(m.title, chars).map((line, i) => html`<text x=${p.x + 10} y=${p.y + 35 + i * 15} class="node-title">${line}</text>`)}
+        <text x=${p.x + 10} y=${p.y + 66} class="node-stage">${clip(nodeState(m), chars)}</text>
       </g>`;
       return m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${box}</a>` : box;
     })}
