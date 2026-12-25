@@ -25,7 +25,7 @@ import re
 import unicodedata
 
 from quenching.common.frontmatter import (frontmatter_anomalies, frontmatter_block,
-                                          parse_frontmatter, split_key)
+                                          is_list_item, parse_frontmatter, split_key)
 from quenching.knowledge.schema import (
     ACTOR_RE,
     ISO_DATETIME,
@@ -172,14 +172,14 @@ def _read_mapping_list(text: str, key: str) -> list[dict] | None:
         if not raw.strip() or raw.lstrip().startswith("#"):
             j += 1
             continue
-        if raw[:1] not in (" ", "\t"):
+        if raw[:1] not in (" ", "\t") and not is_list_item(raw):
             break
         indent = len(raw) - len(raw.lstrip())
         stripped = raw.strip()
-        if stripped.startswith("- "):
+        if is_list_item(stripped) and stripped != "-":
             if current is not None:
                 items.append(current)
-            content = stripped[2:].strip()
+            content = stripped[1:].strip()
             mapped = _flow_map(content)
             if mapped is not None:
                 current = mapped
