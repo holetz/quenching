@@ -637,8 +637,8 @@ class CompositionCards(unittest.TestCase):
         with mock.patch.object(az_mod, "_az_run", fake):
             client.update(8, cards.card_state(self._info(), self._rows()))
         self.assertEqual(["boards", "work-item", "relation", "add"], calls[-1][:4])
-        self.assertEqual("System.LinkTypes.Dependency-Reverse",
-                         calls[-1][calls[-1].index("--relation-type") + 1])
+        # `az` resolves the displayed name and refuses the reference name
+        self.assertEqual("Predecessor", calls[-1][calls[-1].index("--relation-type") + 1])
         self.assertEqual("9", calls[-1][calls[-1].index("--target-id") + 1])
         self.assertNotIn("Hierarchy-Reverse", " ".join(calls[-1]))
 
