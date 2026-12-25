@@ -11,6 +11,12 @@ import tempfile
 import unittest
 import zipfile
 
+try:
+    import _paths  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[1]
 MANIFEST = ".agents/.quenching-deploy.json"
 PLUGIN = ".opencode/plugins/quenching-guard"
