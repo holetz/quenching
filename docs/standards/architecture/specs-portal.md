@@ -333,8 +333,11 @@ home queue offers no action and the screen says how a person approves: the porta
 clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
 Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
-groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
-inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
+groupings are by step, feature, milestone, team, person and complexity, and the choice persists in `localStorage` as
+`portal-board-group`; `Sem pessoa` and `Sem complexidade` come last. The position is the spec's place in the whole ranking
+of open specs, epics left out, the same number on the board under any filter and on the spec's page: the server counts it.
+A filter nothing matches says so and offers to clear it, speaking only of what was read when the read is incomplete.
+Inline filters and a footer whose counts filter, except the count of decisions, which links to Esperando), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
 Esperando; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
@@ -453,7 +456,7 @@ the focus goes to the key result's heading.
 
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
-when it is no story). The board groups by queue, step, feature, milestone or team, where a spec of two milestones appears
+when it is no story). The board groups by queue, step, feature, milestone, team, person or complexity, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
 and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
