@@ -364,8 +364,8 @@ def _read_block_record(body: list[str], start: int) -> tuple[dict, int]:
                 return {}, start
             rec[last] = f"{rec[last]} {cur}".strip()
         elif indent == base_indent and ":" in cur:
-            k2, _, v2 = cur.partition(":")
-            last = _name(k2)
+            v2 = cur.partition(":")[2]
+            last = sub_key_name(cur)
             rec[last] = _unquote(v2)
         else:
             break
@@ -409,6 +409,12 @@ def _name(raw: str) -> str:
     if raw[0] == '"' and "\\" in re.sub(r'\\["\\]', "", raw[1:-1]):
         return raw
     return _unquote(raw)
+
+
+def sub_key_name(part: str) -> str:
+    """The name of a sub-key, in a block record or a flow map: what stands before the FIRST colon
+    of `part`, unquoted as `_name` does. Not `split_key`, which answers for a top-level line."""
+    return _name(part.partition(":")[0])
 
 
 def split_key(line: str) -> tuple[str, str] | None:
@@ -461,8 +467,7 @@ def _read_value(body: list[str], j: int, at: int,
         rec = {}
         for part in val[1:-1].split(","):
             if ":" in part:
-                k2, _, v2 = part.partition(":")
-                rec[_name(k2)] = _unquote(v2)
+                rec[sub_key_name(part)] = _unquote(part.partition(":")[2])
             elif part.strip():
                 notes.append(("unread-text", part.strip()))
         return rec, j

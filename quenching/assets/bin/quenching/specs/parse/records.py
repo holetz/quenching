@@ -12,6 +12,7 @@ from quenching.common.frontmatter import (
     is_list_item,
     parse_frontmatter,
     split_key,
+    sub_key_name,
 )
 from quenching.specs.schema import load_schema
 
@@ -79,8 +80,8 @@ def _entries(body: list[str]) -> list[tuple[str | None, str, list[str]]]:
 
 
 def _head(line: str) -> str:
-    """The key a line of a record names, by the reader's rule; the text before the first colon for
-    a line that opens none."""
+    """The key a TOP-LEVEL line names, by the reader's rule; the text before the first colon for a
+    line that opens none. A record's sub-key is `sub_key_name`'s."""
     found = split_key(line.strip())
     return found[0] if found else line.partition(":")[0].strip()
 
@@ -105,7 +106,7 @@ def _shaped(held: str, below: str, name: str) -> bool:
     """Whether a value is the record's own form, a map or a field on the line beneath: what tells it
     from prose that only opens with the same word."""
     return (held.startswith("{") and held not in _NOTHING) or (
-        held == "" and _head(below) in _fields(name))
+        held == "" and sub_key_name(below) in _fields(name))
 
 
 def _nested(line: str | None, value: str, run: list[str], name: str) -> str | None:
@@ -145,7 +146,7 @@ def _misread(value: str, run: list[str]) -> bool:
         if any(_indent(ln) < base for ln in run):
             return True
         parts = [ln for ln in run if _indent(ln) == base]
-    keys = [_head(p) for p in parts if ":" in p]
+    keys = [sub_key_name(p) for p in parts if ":" in p]
     return len(keys) != len(parts) or len(set(keys)) != len(keys)
 
 
@@ -193,10 +194,10 @@ def _unindented(entries: list, copies: list, name: str) -> str | None:
             return f"{line.strip()} {after.strip()}"
         below = []
         for nxt, _, _ in entries[at + 1:]:
-            if _head(nxt) not in _fields(name):
+            if sub_key_name(nxt) not in _fields(name):
                 break
             below.append(nxt.strip())
-        if any(_head(b) not in known for b in below):
+        if any(sub_key_name(b) not in known for b in below):
             return " ".join([line.strip(), *below])
     return None
 

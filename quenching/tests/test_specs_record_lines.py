@@ -7,6 +7,7 @@ import importlib
 import io
 import json
 import os
+import random
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.parse import fields
 from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.epics import member_state
+from quenching.specs.parse.records import record_defect
 
 next_module = importlib.import_module("quenching.specs.commands.next")
 read_module = importlib.import_module("quenching.specs.commands.read")
@@ -62,6 +64,9 @@ REFUSED = {
     "unindented list": "branch:\n- base: main\n- work: plan/1-x\n",
     "list on several lines": "branch: [\n  base: main,\n  work: plan/1-x\n]\n",
     "part without a key": "branch: {base: main, work: main, plan/1-x}\n",
+    "sub-keys cut at the first colon": f'{WORK}merge: {{commit: abc1234, "k:x": 1, "k:y": 2}}\n',
+    "a colon with no space after a sub-key": "branch: {base: main, work: plan/1-x, work://b: c}\n",
+    "block sub-keys cut at the first colon": f"{WORK}merge:\n  commit: abc1234\n  k l:x: 1\n  k l:y: 2\n",
 }
 # Text that mentions a record and is not one: the spec archives.
 PROSE = (
@@ -226,6 +231,24 @@ class TheLease(claims_fixture.ClaimFixture):
         for records in (BROKEN_MERGE, "branch: plan/1-x\n", "pr: 42\n"):
             info = derive_info({"id": 1, "phase": "plans"}, _doc(records, "- [ ] 1.1 Open\n"))
             self.assertEqual(member_state(info), "unverified", records)
+
+
+class OddSubKeys(unittest.TestCase):
+    """Generated `merge` records: whatever the reader collapses into one key is reported."""
+
+    SUB_KEYS = ("commit", "k", "k:x", "k:y", "k l:x", "k l:y", "k://a", "k://b", '"k"', "'k'",
+                '"k:x"', '"k:y"', '"k l"', "k l", '"commit"', "commit://c")
+
+    def test_two_parts_that_end_as_one_key_are_reported(self):
+        draw = random.Random(3006)
+        for _ in range(4000):
+            keys = draw.sample(self.SUB_KEYS, draw.randint(2, 4))
+            parts = [f"{key}: v{at}" for at, key in enumerate(keys)]
+            for record in (f"merge: {{{', '.join(parts)}}}\n",
+                           "merge:\n" + "".join(f"  {part}\n" for part in parts)):
+                text = f"---\n{record}---\n"
+                if len(parse_frontmatter(text).get("merge", {})) < len(parts):
+                    self.assertIsNotNone(record_defect(text, "merge"), record)
 
 
 if __name__ == "__main__":
