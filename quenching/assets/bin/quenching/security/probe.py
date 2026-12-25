@@ -49,8 +49,9 @@ def _relative(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-_PERMISSIONS = re.compile(r"^(\s*)permissions\s*:\s*([^#]*?)\s*(?:#.*)?$")
-_SCOPE = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*([A-Za-z-]+)")
+_PERMISSIONS = re.compile(r"""^(\s*)["']?permissions["']?\s*:\s*([^#]*?)\s*(?:#.*)?$""")
+_SCOPE = re.compile(r"""^\s*["']?([A-Za-z-]+)["']?\s*:\s*["']?([A-Za-z-]+)""")
+_QUOTES = "\"'"
 
 
 def _grants(lines: list[str]) -> tuple[list[str], list[str]]:
@@ -64,7 +65,7 @@ def _grants(lines: list[str]) -> tuple[list[str], list[str]]:
             continue
         indent, inline = len(match.group(1)), match.group(2)
         where = "workflow" if indent == 0 else f"job:{number}"
-        if inline == "write-all":
+        if inline.strip(_QUOTES) == "write-all":
             write_all.append(where)
             continue
         if inline.startswith("{"):
@@ -81,8 +82,8 @@ def _grants(lines: list[str]) -> tuple[list[str], list[str]]:
                 scope = _SCOPE.match(below)
                 if scope:
                     pairs.append([scope.group(1), scope.group(2)])
-        write_scopes += [f"{where}:{key.strip()}" for key, value in pairs
-                         if value.strip() == "write"]
+        write_scopes += [f"{where}:{key.strip().strip(_QUOTES)}" for key, value in pairs
+                         if value.strip().strip(_QUOTES) == "write"]
     return write_all, write_scopes
 
 
