@@ -112,6 +112,9 @@ function layout(edges, waves, room) {
 
 const nodeState = (m) => (m.dropped ? "abandonada" : m.waiting_on.length ? "■ espera " + m.waiting_on.join(", ") : m.done ? "✓ concluída" : STEP_WORD[m.lane] || "Sem spec");
 
+// O nó que o teclado alcança entra inteiro na parte visível; com o mouse nada se mexe, para o clique não errar o alvo.
+const reveal = ({ currentTarget: node }) => { if (node.matches(":focus-visible")) node.scrollIntoView({ block: "nearest", inline: "nearest" }); };
+
 // As ondas como colunas, com cada aresta "after" de uma spec até a que espera por ela.
 function EpicGraph({ epic }) {
   const box = useRef(null);
@@ -129,9 +132,9 @@ function EpicGraph({ epic }) {
   const path = epic.critical_path;
   const hot = (e) => path.includes(e.from) && path[path.indexOf(e.from) + 1] === e.to;
   return html`${scrolls ? html`<p class="note graph-cue" data-test="graph-cue">${epic.groups.length > 1 ? `Role para o lado para ver as ${epic.groups.length} ondas →` : "Role para o lado para ver o grafo inteiro →"}</p>` : null}
-    <div class="scroll-x" data-test="graph-scroll" ref=${box}>
+    <div class="scroll-x" data-test="graph-scroll" ref=${box} ...${scrolls ? { tabindex: 0, role: "region", "aria-label": "Grafo de dependências, rola para o lado" } : {}}>
     <svg class="epic-graph" data-test="epic-graph" viewBox=${`0 0 ${g.width} ${g.height}`} width=${g.width} height=${g.height}
-      role="img" aria-label=${`Grafo de dependências da spec ${epic.id}`}>
+      role="group" aria-label=${`Grafo de dependências da spec ${epic.id}`}>
     <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="edge-head" /></marker></defs>
     ${epic.groups.map((wave, i) => html`<text class="wave-title" x=${g.x(i)} y="18"><title>${waveName(wave)}</title>${clip(waveName(wave), Math.floor(g.w / 7.5))}</text>`)}
@@ -139,14 +142,15 @@ function EpicGraph({ epic }) {
       marker-end="url(#arrow)" d=${e.d} />`)}
     ${epic.groups.flatMap((wave) => wave.members).map((m) => {
       const p = g.at(m.label);
-      const box = html`<g class=${"node" + (m.lane === "blocked" ? " blocked" : "") + (m.done ? " done" : "") + (path.includes(m.label) ? " critical" : "")}
+      const node = html`<g class=${"node" + (m.lane === "blocked" ? " blocked" : "") + (m.done ? " done" : "") + (path.includes(m.label) ? " critical" : "")}
           data-member=${m.label}><title>${m.title}</title>
         <rect x=${p.x} y=${p.y} width=${g.w} height=${g.h} rx="8" />
         <text x=${p.x + 10} y=${p.y + 18} class="node-label">${m.label}${m.spec ? ` · #${m.spec}` : ""}</text>
         ${twoLines(m.title, chars).map((line, i) => html`<text x=${p.x + 10} y=${p.y + 35 + i * 15} class="node-title">${line}</text>`)}
         <text x=${p.x + 10} y=${p.y + 66} class="node-stage">${clip(nodeState(m), chars)}</text>
       </g>`;
-      return m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${box}</a>` : box;
+      const name = `${m.label}${m.spec ? ` · #${m.spec}` : ""} ${m.title}, ${nodeState(m).replace("■ ", "").replace("✓ ", "")}`;
+      return m.spec ? html`<a href=${viewHref("spec:" + m.spec)} aria-label=${name} onFocus=${reveal}>${node}</a>` : html`<g role="img" aria-label=${name}>${node}</g>`;
     })}
   </svg></div>`;
 }

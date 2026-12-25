@@ -82,3 +82,29 @@ assert.deepEqual(hot.sort(), ["S1->S3", "S3->S4", "S4->S8"]);
 const skips = await draw(epicOf(four, [["S1", "S3"], ["S3", "S5"], ["S1", "S5"]], { critical_path: ["S1", "S3", "S5"] }), 1200);
 assert.ok(!edges(skips).find((e) => e.attrs["data-edge"] === "S1->S5").attrs.class.includes("critical"));
 """)
+
+    def test_every_node_with_a_spec_is_a_named_link_a_screen_reader_reaches(self):
+        self.graph("""
+const alone = member("S9", 4, { spec: null, lane: "" });
+const svg = await draw(epicOf([...four.slice(0, 2), member("S3", 2, { waiting_on: ["S1"] }), alone], [["S1", "S3"]]), 290);
+assert.equal(svg.attrs.role, "group");          // an image would hide its links
+const links = svg.all((n) => n.localName === "a");
+assert.deepEqual(links.map((a) => a.attrs.href), ["#/tarefas/spec%3A1", "#/tarefas/spec%3A2", "#/tarefas/spec%3A3"]);
+assert.equal(links[2].attrs["aria-label"], "S3 · #3 Uma spec de título comprido S3, espera S1");
+assert.equal(svg.all((n) => n.attrs.role === "img")[0].attrs["aria-label"], "S9 Uma spec de título comprido S9, Sem spec");
+""")
+
+    def test_the_keyboard_scrolls_the_graph_and_brings_a_node_into_view(self):
+        self.graph("""
+const wide = await draw(epicOf(four, ties), 290);
+const at = by("graph-scroll")[0].attrs;
+assert.deepEqual([at.tabindex, at.role], ["0", "region"]);
+assert.ok(at["aria-label"]);
+const link = wide.all((n) => n.localName === "a")[5], [type, focused] = Object.values(link.on)[0];
+const moved = [];
+for (const keyboard of [true, false]) focused.call(link, { type,
+  currentTarget: { matches: () => keyboard, scrollIntoView: () => moved.push(keyboard) } });
+assert.deepEqual(moved, [true]);
+await draw(epicOf(four.slice(0, 2), [["S1", "S2"]]), 900);
+assert.equal(by("graph-scroll")[0].attrs.tabindex, undefined);
+""")
