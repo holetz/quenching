@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from quenching.common.config import config_name, config_path
 from quenching.common.deploy import dumps_hash_manifest, read_manifest
+from quenching.common.frontmatter import key_name
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
                                              OPENCODE_PLUGIN)
 from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet, tasks_snippet
@@ -522,7 +523,7 @@ def _standards_index(target: Path) -> bool:
     except OSError:
         return False
     parts = text.split("---", 2)
-    return len(parts) >= 3 and re.search(r"(?m)^okf_version\s*:", parts[1]) is not None
+    return len(parts) >= 3 and any(key_name(line) == "okf_version" for line in parts[1].splitlines())
 
 
 def generated_surface(tree: dict) -> dict:

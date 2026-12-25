@@ -44,7 +44,7 @@ from quenching.common.io import keep_eol
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse, shell_line
 from quenching.common.prose import mask_code, opens_label, rewrite_prose
 from quenching.common.remote import without_credentials
-from quenching.common.frontmatter import frontmatter_anomalies, parse_frontmatter
+from quenching.common.frontmatter import frontmatter_anomalies, key_name, parse_frontmatter
 from quenching.components.commands.bridge import MANIFEST as BRIDGE_MANIFEST
 from quenching.components.commands.lint import _split_tools
 from quenching.components.families import compute_families
@@ -414,8 +414,12 @@ def with_name(text: str, name: str) -> str:
     if end < 0:
         return text
     head = text[start:end + len(nl)] if end >= start else ""
-    if re.search(r"(?m)^name:", head):
-        head = re.sub(r"(?m)^name:[^\r\n]*", f"name: {name}", head, count=1)
+    lines = head.splitlines(keepends=True)
+    at = next((i for i, line in enumerate(lines) if key_name(line) == "name"), None)
+    if at is not None:
+        eol = lines[at][len(lines[at].rstrip("\r\n")):]
+        head = "".join(f"name: {name}{eol}" if i == at else line for i, line in enumerate(lines)
+                       if i == at or key_name(line) != "name")
     else:
         head = f"name: {name}{nl}" + head
     return "---" + nl + head + text[end + len(nl):]
@@ -672,7 +676,7 @@ def _flow_frontmatter(text: str) -> str:
         return text
     head = text[len("---" + nl):end + len(nl)]
     kept = [line for line in head.splitlines(keepends=True)
-            if not any(line.startswith(key + ":") for key in ROUTER_DROPPED_KEYS)]
+            if key_name(line) not in ROUTER_DROPPED_KEYS]
     return "---" + nl + "".join(kept) + text[end + len(nl):]
 
 

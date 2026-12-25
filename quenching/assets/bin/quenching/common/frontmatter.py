@@ -38,7 +38,6 @@ import re
 # The block-scalar header. Matched before the comment rule is applied, because a header carries no
 # value for a `#` to trail.
 BLOCK_SCALAR_RE = re.compile(r"^([|>])(?:[+-]?)(?:\d*)\s*$")
-FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(.*)$")
 # The name most keys have, read as one with no space after its colon too; `https://x` is a URL.
 PLAIN_KEY_RE = re.compile(r"\w[\w.-]*\s*:(?!//)")
 KNOWN_FRONTMATTER_KEYS = {
@@ -365,8 +364,8 @@ def _read_block_record(body: list[str], start: int) -> tuple[dict, int]:
                 return {}, start
             rec[last] = f"{rec[last]} {cur}".strip()
         elif indent == base_indent and ":" in cur:
-            k2, _, v2 = cur.partition(":")
-            last = k2.strip()
+            v2 = cur.partition(":")[2]
+            last = sub_key_name(cur)
             rec[last] = _unquote(v2)
         else:
             break
@@ -399,6 +398,36 @@ def _key_end(line: str) -> int:
         elif ch == ":" and i and not line[i + 1:i + 2].strip():
             colons.append(i)
     return colons[0] if colons else -1
+
+
+def _name(raw: str) -> str:
+    """The name `raw` spells as a key: a quoted scalar without its quotes, as YAML names it. Any
+    other text, and a double-quoted one holding an escape `_unquote` does not decode, is kept."""
+    raw = raw.strip()
+    if raw[:1] not in ("'", '"') or _quote_end(raw) != len(raw):
+        return raw
+    if raw[0] == '"' and "\\" in re.sub(r'\\["\\]', "", raw[1:-1]):
+        return raw
+    return _unquote(raw)
+
+
+def sub_key_name(part: str) -> str:
+    """The name of a sub-key, in a block record or a flow map: what stands before the FIRST colon
+    of `part`, unquoted as `_name` does. Not `split_key`, which answers for a top-level line."""
+    return _name(part.partition(":")[0])
+
+
+def split_key(line: str) -> tuple[str, str] | None:
+    """`(name, the text after its colon)` of the top-level key this line opens; `None` when it
+    opens none. The one answer to "which key is this line", for readers and writers alike."""
+    at = _key_end(line)
+    return None if at < 0 else (_name(line[:at]), line[at + 1:])
+
+
+def key_name(line: str) -> str | None:
+    """`split_key`'s name alone."""
+    found = split_key(line)
+    return found[0] if found else None
 
 
 def _read_value(body: list[str], j: int, at: int,
@@ -438,8 +467,7 @@ def _read_value(body: list[str], j: int, at: int,
         rec = {}
         for part in val[1:-1].split(","):
             if ":" in part:
-                k2, _, v2 = part.partition(":")
-                rec[k2.strip()] = _unquote(v2)
+                rec[sub_key_name(part)] = _unquote(part.partition(":")[2])
             elif part.strip():
                 notes.append(("unread-text", part.strip()))
         return rec, j
@@ -482,7 +510,7 @@ def parse_frontmatter(text: str) -> dict:
     while j < len(body):
         at = _key_end(body[j])
         if at >= 0:
-            fm[body[j][:at].strip()], j = _read_value(body, j, at, [])
+            fm[_name(body[j][:at])], j = _read_value(body, j, at, [])
         else:
             j += 1
     return fm
@@ -530,7 +558,7 @@ def frontmatter_anomalies(text: str) -> list[dict]:
         if at < 0:
             j += 1
             continue
-        key, val = body[j][:at].strip(), body[j][at + 1:].strip()
+        key, val = _name(body[j][:at]), body[j][at + 1:].strip()
         run, k = _indented_run(body, j + 1)
 
         if key in seen:
@@ -542,10 +570,9 @@ def frontmatter_anomalies(text: str) -> list[dict]:
         block = BLOCK_SCALAR_RE.match(val)
         if block:
             for offset, continuation in enumerate(run):
-                swallowed = FRONTMATTER_KEY_RE.match(continuation.strip())
-                if not swallowed or swallowed.group(1) not in KNOWN_FRONTMATTER_KEYS:
+                swallowed_key = key_name(continuation.strip())
+                if swallowed_key not in KNOWN_FRONTMATTER_KEYS:
                     continue
-                swallowed_key = swallowed.group(1)
                 out.append(_anomaly(
                     swallowed_key, "swallowed-key",
                     f"`{swallowed_key}` is indented under folded `{key}` and was absorbed into "

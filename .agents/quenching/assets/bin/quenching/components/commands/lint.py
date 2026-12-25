@@ -15,7 +15,7 @@ import re
 
 from quenching.common.output import finding, report_findings
 from quenching.common.io import read_text
-from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.frontmatter import key_name, parse_frontmatter, split_key
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
 from quenching.components import mcp_citations
@@ -100,7 +100,6 @@ WORKFLOW_HEADING_RE = re.compile(r"^(#{1,6})\s+(?:Steps|Workflow)\b", re.IGNOREC
 UNNUMBERED_ITEM_RE = re.compile(r"^[-*]\s+\S")
 DONE_WHEN_RE = re.compile(re.escape(DONE_WHEN_MARKER))
 
-FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(.*)$")
 KNOWN_FRONTMATTER_KEYS = {
     "name", "description", "argument-hint", "allowed-tools", "disallowed-tools",
     "user-invocable", "disable-model-invocation", "effort", "context", "agent",
@@ -513,22 +512,22 @@ def _frontmatter_strict_issues(text: str) -> list[dict]:
         if not raw.strip() or raw.lstrip().startswith("#") or raw[:1] in (" ", "\t"):
             i += 1
             continue
-        match = FRONTMATTER_KEY_RE.match(raw)
-        if not match:
+        found = split_key(raw)
+        if not found:
             i += 1
             continue
-        key, value = match.group(1), match.group(2).strip()
+        key, value = found[0], found[1].strip()
         if value in {">", ">-", ">+", "|", "|-", "|+"}:
             j = i + 1
             while j < end and (not lines[j].strip() or lines[j][:1] in (" ", "\t")):
-                swallowed = FRONTMATTER_KEY_RE.match(lines[j].strip())
-                if swallowed and swallowed.group(1) in KNOWN_FRONTMATTER_KEYS:
+                swallowed = key_name(lines[j].strip())
+                if swallowed in KNOWN_FRONTMATTER_KEYS:
                     issues.append({
                         "kind": "swallowed-key",
-                        "key": swallowed.group(1),
+                        "key": swallowed,
                         "parent": key,
                         "line": j + 1,
-                        "remedy": (f"align `{swallowed.group(1)}:` with the top-level keys; "
+                        "remedy": (f"align `{swallowed}:` with the top-level keys; "
                                    "do not indent it under the folded scalar"),
                     })
                 j += 1
