@@ -274,10 +274,14 @@ def cmd_config(args, root: str, out: Emitter) -> int:
 
 # Keys the payload carries only when the repository declares them: asked and absent, they read null.
 _DECLARED_ONLY = ("store", "storeRefusal")
+# What says the configuration could not be read: a narrow answer carries them unasked, or its
+# empty values read as "nothing declared".
+_READ_SIGNALS = ("unparseable", "migrationRefusal", "storeRefusal", "configProviderRefusal")
 
 
 def _config_fields(args, payload: dict, out: Emitter) -> int:
-    """`config --fields`: `ok` and each dotted path as its own key, one line of JSON, as `status`."""
+    """`config --fields`: `ok` and each dotted path as its own key, one line of JSON, as `status`,
+    then any read signal the whole answer carries."""
     fields = list(dict.fromkeys(f for f in args.fields if f))
     valid = [*payload, *(k for k in _DECLARED_ONLY if k not in payload)]
     unknown = [f for f in fields if f.split(".")[0] not in valid]
@@ -292,6 +296,7 @@ def _config_fields(args, payload: dict, out: Emitter) -> int:
         for part in path.split("."):
             value = value.get(part) if isinstance(value, dict) else None
         row[path] = value
+    row.update({k: payload[k] for k in _READ_SIGNALS if payload.get(k)})
     print(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
     return 0
 
