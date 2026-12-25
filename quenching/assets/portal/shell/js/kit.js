@@ -405,6 +405,22 @@ export function StateBadge({ state }) {
     <span aria-hidden="true">${SYMBOL[word]}</span> ${WORD[word]}</span>`;
 }
 
+// ---- o que o papel permite -----------------------------------------------------------------------------------
+
+// Cada leitura traz em `denied` as escritas que o papel da pessoa não permite, `{"painel/escrita": "quem pode"}`, pelo
+// mesmo guarda da escrita: `may` diz se o botão aparece, e `RoleNote` diz quem pode. Quem recusa é sempre o servidor.
+export const may = (data, write) => !((data && data.denied) || {})[write];
+
+// `writes` são `[escrita, o que ela faz]` dos botões que esta tela teria; só as recusadas são ditas.
+export function RoleNote({ data, writes }) {
+  const held = (data && data.denied) || {};
+  const who = new Map();
+  writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
+  if (!who.size) return null;
+  return html`<p class="note role-note" data-test="role-note">O seu papel não permite ${[...who]
+    .map(([roles, words]) => `${words.join(", ")} (quem pode: ${roles})`).join("; ")}.</p>`;
+}
+
 // ---- estados -------------------------------------------------------------------------------------------------
 
 export function Loading({ text = "Carregando…" }) {
@@ -562,8 +578,9 @@ function Cited({ item, tick }) {
     <a href=${d.href}>Abrir a tela do item</a></div>`}<//>`;
 }
 
-// Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra.
-export function NoteItem({ note, writable, readable, agent, onDone, tick, showTarget = true }) {
+// Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
+// falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
+export function NoteItem({ note, writable, readable, agent, onDone, tick, showTarget = true, replies = true }) {
   const [open, setOpen] = useState(null);
   const [replying, setReplying] = useState(false);
   const [error, setError] = useState("");
@@ -595,7 +612,7 @@ export function NoteItem({ note, writable, readable, agent, onDone, tick, showTa
           onClick=${() => setOpen(shown ? null : { key, item: i })}>${i.word}: ${i.label}${i.missing ? " (removido)" : ""}</button>`;
       })}</div>` : null}
       <div class="note-actions">
-        ${writable ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => setReplying(true)}>Responder</button>` : null}
+        ${writable && replies ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => setReplying(true)}>Responder</button>` : null}
         ${writable && readable && note.unread ? html`<button type="button" class="btn btn-small" data-test="note-mark" onClick=${mark}>Marcar como lida</button>` : null}
         ${error ? html`<span class="action-error" role="alert">Não feito: ${error}</span>` : null}
       </div>
@@ -623,7 +640,8 @@ export function NotesCard({ kind, id, tick }) {
   const shown = all ? data.notes : data.notes.slice(0, 10);
   return html`<${Card} title="Notas" flush data-test="notes-card">
     <${Stale} resource=${res} />
+    <${RoleNote} data=${data} writes=${[["revisao/message", "responder notas"]]} />
     <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
-      writable=${data.writable} readable=${data.reader.known} agent=${data.agent} onDone=${res.reload} />`)}</ul>
+      replies=${may(data, "revisao/message")} writable=${data.writable} readable=${data.reader.known} agent=${data.agent} onDone=${res.reload} />`)}</ul>
     ${shown.length < data.notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${data.notes.length}</button>` : null}<//>`;
 }

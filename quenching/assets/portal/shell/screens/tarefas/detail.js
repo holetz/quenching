@@ -2,7 +2,7 @@
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
   html, useState, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
-  plural, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort, minutesText, NO_BASIS, FormDialog, writeNote,
+  plural, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort, minutesText, NO_BASIS, FormDialog, writeNote, may, RoleNote,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -150,7 +150,7 @@ function Marcos({ spec, onLink }) {
   const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
   return html`<${Card} class="card" data-test="spec-marcos">
     <header class="card-head"><h2>Marcos e dependências</h2>
-      ${spec.writable && spec.phase === "plans" && free.length ? html`<button type="button" class="btn btn-small" onClick=${onLink}>Ligar a um marco</button>` : null}</header>
+      ${spec.writable && may(spec, "tarefas/milestone-link") && spec.phase === "plans" && free.length ? html`<button type="button" class="btn btn-small" onClick=${onLink}>Ligar a um marco</button>` : null}</header>
     ${spec.milestones.length ? html`<div class="spec-marcos">${spec.milestones.map((m) => html`<div class="spec-marco" key=${m.id}>
       <span class="marco-head"><strong>${m.name}</strong><strong class="num">${dayMonth(m.due)}</strong></span>
       <span class="muted">${m.why}</span>
@@ -277,7 +277,7 @@ function EffortCard({ spec, tick }) {
   const done = () => res.reload();
   return html`<${Card} class="card" data-test="spec-effort">
     <header class="card-head"><h2>Esforço</h2>
-      ${res.data && res.data.writable && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>Fixar valor</button>` : null}</header>
+      ${res.data && res.data.writable && may(res.data, "tarefas/effort") && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>Fixar valor</button>` : null}</header>
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">Os dois não se somam.</p>
@@ -312,7 +312,7 @@ function Overview({ spec, onDone, onStale, open, onLink, tick }) {
         <div><span>Decisões</span><strong>${unreadOf(spec, "Discoveries") ? "—" : spec.decisions.length}</strong></div>
         ${spec.commits ? html`<div><span>Commits</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>Complexidade</span><strong>${spec.complexity || "—"}</strong></div></div><//>
-      ${spec.writable && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} onStale=${onStale} /><//>` : null}
+      ${spec.writable && may(spec, "tarefas/note") && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} onStale=${onStale} /><//>` : null}
       <code class="command" data-test="view-cli">${spec.cli}</code>
     </aside></div>`;
 }
@@ -333,16 +333,30 @@ function History({ records }) {
       : html`<p class="lane-empty">Nenhum registro ainda.</p>`}<//>`;
 }
 
+// A escrita que o `NoteForm` faz: a resposta quando o que espera é uma nota, senão a descoberta.
+const noteWrite = (wait) => (wait && wait.note ? "revisao/message" : "tarefas/note");
+
+// Os botões que a tela de uma spec teria, para dizer quais o papel não permite.
+function specWrites(s) {
+  const open = s.phase === "plans";
+  return [
+    ...(s.waiting && s.waiting.kind === "approval" ? [["tarefas/approve", "aprovar"]] : []),
+    ...(s.waiting ? [[noteWrite(s.waiting), s.waiting.kind === "approval" ? "pedir mudança" : "registrar a decisão"]] : []),
+    ...(open ? [["tarefas/note", "registrar descoberta"], ["tarefas/effort", "fixar o esforço"]] : []),
+    ...(open && s.all_milestones.some((m) => !s.milestones.some((x) => x.id === m.id)) ? [["tarefas/milestone-link", "ligar a um marco"]] : []),
+  ];
+}
+
 function Decision({ spec, onApprove, onNote }) {
   if (!spec.waiting) return null;
   const approval = spec.waiting.kind === "approval";
   return html`<section class="decision" data-test="decision"><div class="decision-text"><div class="kicker">Espera a sua decisão</div>
       <strong>${approval ? "Aprovar o desenho e liberar a execução?" : "O que destrava esta spec?"}</strong>
       <p>${approval ? `O desenho está completo${unreadOf(spec, "Tasks") ? "" : `, com ${plural(spec.tasks.length, "task", "tasks")}`}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p>
-      ${approval && spec.approve_how ? html`<p data-test="approve-how">${inline(spec.approve_how)}</p>` : null}</div>
+      ${approval && spec.approve_how && may(spec, "tarefas/approve") ? html`<p data-test="approve-how">${inline(spec.approve_how)}</p>` : null}</div>
     ${spec.writable ? html`<div class="page-actions">
-      ${approval && spec.can_approve ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
-      <button type="button" class=${"btn" + (approval ? "" : " primary")} data-test="ask-change" onClick=${onNote}>${approval ? "Pedir mudança" : "Registrar a decisão"}</button></div>` : null}
+      ${approval && spec.can_approve && may(spec, "tarefas/approve") ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
+      ${may(spec, noteWrite(spec.waiting)) ? html`<button type="button" class=${"btn" + (approval ? "" : " primary")} data-test="ask-change" onClick=${onNote}>${approval ? "Pedir mudança" : "Registrar a decisão"}</button>` : null}</div>` : null}
   </section>`;
 }
 
@@ -397,6 +411,7 @@ export function SpecView({ id, tick }) {
         </div>
         <${Trail} steps=${s.trail} /><//>
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => setAsking("note")} />
+      ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
@@ -444,9 +459,9 @@ export function DecideView({ tick }) {
       <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.reason}</span></div>
       ${item.spec ? html`<span class="note" data-test="minutes">atenção: ${minutesText(item.minutes)}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
-      ${d.writable && item.actions.includes("note") ? html`<span class="page-actions">
-        <button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>${item.note ? "Nota" : "Descoberta"}</button>
-        ${d.can_approve && item.actions.includes("approve") ? changed.includes(item.spec)
+      ${d.writable && item.actions.includes("note") && (may(d, noteWrite(item)) || may(d, "tarefas/approve")) ? html`<span class="page-actions">
+        ${may(d, noteWrite(item)) ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? "" : `${group}/${item.id}`)}>${item.note ? "Nota" : "Descoberta"}</button>` : null}
+        ${d.can_approve && may(d, "tarefas/approve") && item.actions.includes("approve") ? changed.includes(item.spec)
           ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>Ler a spec</a>`
           : html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
           onClick=${() => setAsking(item)}>Aprovar</button>` : null}</span>` : null}
@@ -458,7 +473,9 @@ export function DecideView({ tick }) {
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${ResourceView} resource=${decide} isEmpty=${(d) => !d.items.length} empty="Nada espera uma decisão.">${(d) => {
       const byId = Object.fromEntries(d.items.map((item) => [item.id, item]));
-      return html`${d.approve_how && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
+      const asks = [...(d.items.some((i) => i.kind === "approval") ? [["tarefas/approve", "aprovar"]] : []),
+        ...d.items.filter((i) => i.actions.includes("note")).map((i) => [noteWrite(i), i.note ? "responder notas" : "registrar descoberta"])];
+      return html`${d.writable ? html`<${RoleNote} data=${d} writes=${asks} />` : null}${d.approve_how && may(d, "tarefas/approve") && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${d.people ? d.groups.map((g) => html`<${Card} flush title=${g.name} note=${askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${g.person || ""}>
           <ul class="queue">${g.ids.map((id) => row(d, byId[id], g.person || "-"))}</ul><//>`)
         : html`<${Card} flush title="Tudo o que espera" note=${d.groups.length ? askedText(d.groups[0]) : ""} data-test="decide-view">
           <ul class="queue">${d.items.map((item) => row(d, item, "-"))}</ul><//>`}

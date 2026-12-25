@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from quenching.portal.panels import all_panels
+
 SCREENS = Path(__file__).resolve().parent.parent / "assets" / "portal" / "shell" / "screens"
 
 STUBS = """
@@ -279,6 +281,28 @@ assert.equal(alert().value, "conflict");
 assert.equal(text(), "digitado");
 assert.deepEqual(dones, []);
 """)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Roles(unittest.TestCase):
+    """A screen offers no button the read says the person's role is refused (spec 3028)."""
+
+    def test_every_write_under_the_role_policy_is_asked_about_by_a_screen(self):
+        shell = "".join(p.read_text("utf-8") for p in sorted(SCREENS.parent.rglob("*.js")))
+        for panel in all_panels():
+            for name, write in panel.writes().items():
+                if write.action:
+                    with self.subTest(write=f"{panel.id}/{name}"):
+                        self.assertIn(f'"{panel.id}/{name}"', shell)
+
+    def test_the_decision_of_a_spec_offers_only_what_the_role_allows(self):
+        run("tarefas/detail.js", """
+const spec = (denied) => ({waiting: {kind: "approval"}, writable: true, can_approve: true, tasks: [], denied});
+const buttons = (denied) => ["approve", "ask-change"].filter((n) => Decision({spec: spec(denied)}).includes(`data-test="${n}"`));
+assert.deepEqual(buttons(undefined), ["approve", "ask-change"]);
+assert.deepEqual(buttons({"tarefas/approve": "po"}), ["ask-change"]);
+assert.deepEqual(buttons({"tarefas/note": "po"}), ["approve"]);
+""", stubs=STUBS + "const may = (data, write) => !((data && data.denied) || {})[write];\n", own=(*OWN, "may"))
 
 
 if __name__ == "__main__":

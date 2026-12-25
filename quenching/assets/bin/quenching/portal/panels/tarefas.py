@@ -1079,7 +1079,7 @@ class Tarefas(Panel):
                 "capture": Action(self.capture, action="capture"),
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
-                "child-new": Action(self.child_new, action="capture"),
+                "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
 
