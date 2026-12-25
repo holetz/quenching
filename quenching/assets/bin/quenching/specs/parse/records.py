@@ -5,6 +5,7 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from quenching.common.frontmatter import (
     BLOCK_SCALAR_RE,
@@ -150,9 +151,10 @@ def _misread(value: str, run: list[str]) -> bool:
     return len(keys) != len(parts) or len(set(keys)) != len(keys)
 
 
+@lru_cache(maxsize=8192)
 def record_defect(text: str, name: str) -> str | None:
     """The raw lines of a record the document holds and the reader did not return whole, or None
-    when it was read, or there is none."""
+    when it was read, or there is none. Kept per document: every scope a spec is in asks again."""
     if name.casefold() not in text.casefold():
         return None
     body, outside = _block(text)

@@ -15,7 +15,7 @@ import time
 
 from quenching.common.config import find_repo_root, repository_document
 from quenching.common.dates import today
-from quenching.common.git import unattended
+from quenching.common.git import remotes_read_once, unattended
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
@@ -32,14 +32,16 @@ _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting"})
-_ANSWERS: dict = {}    # (root, argv, reader) -> (signature, foreign stores read, payload as JSON)
+# (root, argv, reader) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
+_ANSWERS: dict = {}
+_PAGE: tuple[str, tuple | None] | None = None      # (root, signature) while a page is read, `one_read`
 MAX_ANSWERS = 512
 
 
 def _signature(root: str) -> tuple | None:
     """What a read of the store at `root` depends on: the store's refs, the day, the live
-    reservations, the PR answers received and the config files. None when the backend cannot
-    tell when it changed."""
+    reservations and the config files. None when the backend cannot tell when it changed. The PR
+    answers are not here: only a read that asked for one depends on them (`_ANSWERS`)."""
     backend, err = open_backend(root)
     index = None if err else getattr(backend, "index_signature", None)
     if index is None:
@@ -59,8 +61,30 @@ def _signature(root: str) -> tuple | None:
             config.append(os.stat(os.path.join(root, ".agents", name)).st_mtime_ns)
         except OSError:
             config.append(None)
-    lookups = deferred_lookups()
-    return (refs, today(), tuple(held), lookups.answers if lookups else 0, tuple(config))
+    return (refs, today(), tuple(held), tuple(config))
+
+
+@contextlib.contextmanager
+def one_read(root: str):
+    """One page of the portal: every verb inside answers from the store as the first one found it,
+    asked of git once instead of once per verb. For reads only; a write runs outside it."""
+    global _PAGE
+    with _STDIO, remotes_read_once():
+        if _PAGE is not None:
+            yield
+            return
+        reset_listing_cache()
+        _PAGE = (root, _signature(root))
+        store = open_backend(root)[0]
+        holds = hasattr(store, "hold_heads")
+        try:
+            if holds:
+                store.hold_heads = True
+            yield
+        finally:
+            _PAGE = None
+            if holds:
+                store.hold_heads = False
 
 
 def _reads(argv: list[str]) -> bool:
@@ -78,15 +102,19 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
     from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
     with _STDIO:
-        reset_listing_cache()   # what another process wrote since the last verb is seen
+        paged = _PAGE is not None and _PAGE[0] == root
+        if not paged:
+            reset_listing_cache()   # what another process wrote since the last verb is seen
         reading = stdin is None and _reads(argv)
-        signature = _signature(root) if reading else None
+        signature = None if not reading else _PAGE[1] if paged else _signature(root)
+        lookups = deferred_lookups()
+        answers, asked = (lookups.answers, lookups.reads) if lookups else (0, 0)
         # `notes` answers for one person: another identity never gets the kept answer
         who = _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
         key = (root, tuple(argv), who)
         if signature is not None:
             kept = _ANSWERS.get(key)
-            if kept and kept[0] == signature \
+            if kept and kept[0] == signature and kept[3] in (None, answers) \
                     and all(members.foreign_signature(url) == was for url, was in kept[1].items()):
                 members.used(kept[1])
                 return 0, json.loads(kept[2])
@@ -112,7 +140,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
             if len(_ANSWERS) >= MAX_ANSWERS:
                 _ANSWERS.clear()
-            _ANSWERS[key] = (signature, foreign, out.getvalue())
+            _ANSWERS[key] = (signature, foreign, out.getvalue(),
+                             answers if lookups and lookups.reads != asked else None)
     try:
         payload = json.loads(out.getvalue())
     except ValueError:
