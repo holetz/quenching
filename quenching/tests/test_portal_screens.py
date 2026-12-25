@@ -283,6 +283,42 @@ assert.deepEqual(dones, []);
 """)
 
 
+TASKS = """
+const spec = (checked, total, blocked = []) => ({lane: "build", tasks: Array.from({length: total}, (_, i) =>
+  ({id: `1.${i + 1}`, text: `passo-${i + 1};`, checked: i < checked, ...(blocked.includes(i) ? {blocked: true} : {})}))});
+const shown = (s, limit = 8) => [...Tasks({spec: s, limit}).matchAll(/passo-(\\d+);/g)].map((m) => Number(m[1]));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecTasks(unittest.TestCase):
+    """The summary of a spec shows the tasks around the next open one (spec 3030)."""
+
+    def tasks(self, body: str) -> None:
+        run("tarefas/detail.js", TASKS + body, STUBS + "const inline = (t) => t;\n", (*OWN, "inline"))
+
+    def test_the_summary_shows_the_next_open_task_and_says_how_many_are_left_out(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(11, 20)), [10, 11, 12, 13, 14, 15, 16, 17]);
+assert.match(Tasks({spec: spec(11, 20), limit: 8}), /9 tasks antes · 3 tasks depois/);
+""")
+
+    def test_the_window_stays_inside_the_list(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(0, 10)), [1, 2, 3, 4, 5, 6, 7, 8]);
+assert.match(Tasks({spec: spec(0, 10), limit: 8}), />2 tasks depois ·/);
+assert.deepEqual(shown(spec(13, 14)), [7, 8, 9, 10, 11, 12, 13, 14]);
+assert.deepEqual(shown(spec(10, 10)), [3, 4, 5, 6, 7, 8, 9, 10]);
+assert.doesNotMatch(Tasks({spec: spec(2, 3), limit: 8}), /antes|depois/);
+assert.equal(shown(spec(11, 20), null).length, 20);
+""")
+
+    def test_a_blocked_task_is_not_the_next_one(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(3, 20, [3, 4, 5, 6, 7, 8])), [8, 9, 10, 11, 12, 13, 14, 15]);
+""")
+
+
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Roles(unittest.TestCase):
     """A screen offers no button the read says the person's role is refused (spec 3028)."""

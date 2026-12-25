@@ -113,13 +113,19 @@ function Tasks({ spec: s, limit, more, retry }) {
   if (unreadOf(s, "Tasks")) return html`<${Card} title="Tasks" data-test="tasks-list"><${NotRead} reason=${unreadOf(s, "Tasks")} retry=${retry} /><//>`;
   const done = s.tasks.filter((t) => t.checked).length;
   const next = s.lane === "build" ? s.tasks.findIndex((t) => !t.checked && !t.blocked) : -1;
-  const shown = limit ? s.tasks.slice(0, limit) : s.tasks;
+  // O resumo mostra uma janela em volta da próxima aberta, com duas antes dela quando há.
+  const open = s.tasks.findIndex((t) => !t.checked && !t.blocked);
+  const at = open >= 0 ? open : s.tasks.findIndex((t) => !t.checked);
+  const from = limit ? Math.max(0, Math.min((at >= 0 ? at : s.tasks.length) - 2, s.tasks.length - limit)) : 0;
+  const shown = limit ? s.tasks.slice(from, from + limit) : s.tasks;
+  const left = [[from, "antes"], [s.tasks.length - from - shown.length, "depois"]]
+    .filter(([n]) => n).map(([n, where]) => `${plural(n, "task", "tasks")} ${where}`).join(" · ");
   return html`<${Card} title=${s.tasks.length ? `Tasks · ${done} de ${s.tasks.length}` : "Tasks"} data-test="tasks-list">
     ${s.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
-      const [word, tone] = taskWord(t, i === next);
+      const [word, tone] = taskWord(t, from + i === next);
       return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span></li>`;
     })}</ul>` : html`<p class="muted">Nenhuma task ainda.</p>`}
-    ${shown.length < s.tasks.length ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
+    ${shown.length < s.tasks.length ? html`<p class="sub-head"><span class="note" data-test="tasks-left">${left} · </span><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
     <${Malformed} lines=${s.malformedTasks} /><//>`;
 }
 
