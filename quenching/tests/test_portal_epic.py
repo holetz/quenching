@@ -1,6 +1,8 @@
 """The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
 frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_tarefas as store
+from quenching.portal.panels import tarefas
 from test_portal_honest_read import Screens
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
@@ -108,3 +110,65 @@ assert.deepEqual(moved, [true]);
 await draw(epicOf(four.slice(0, 2), [["S1", "S2"]]), 900);
 assert.equal(by("graph-scroll")[0].attrs.tabindex, undefined);
 """)
+
+
+FEATURE = """---
+title: {title}
+date: 2026-01-01
+level: feature
+---
+
+## Tasks
+
+- [ ] S1 Primeira — spec: #{a}
+- [ ] S2 Segunda — spec: #{b} — after: S1
+"""
+
+
+class Ties(store.StoreCase, Screens):
+    """What a member depends on and what it frees, for any member of the epic."""
+
+    def add(self, text: str) -> str:
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def ties(self, m: dict) -> tuple[list[str], list[str]]:
+        return [t["id"] or t["title"] for t in m["depends_on"]], [t["id"] or t["title"] for t in m["frees"]]
+
+    def test_a_story_names_both_from_the_epic_and_from_the_schedule(self):
+        outside = self.add(store.CAPTURED.format(title="De fora"))
+        self.cli("depends", "--spec", outside, "--add", self.alfa)
+        found = {s["spec"]: self.ties(s) for s in self.panel.epic(self.ctx, {"id": self.epic})["loose_stories"]}
+        self.assertEqual({self.alfa: ([], sorted([self.beta, outside])), self.beta: ([self.alfa], [self.gama]),
+                          self.gama: ([self.beta], [])}, found)
+
+    def test_a_story_of_a_feature_and_the_feature_name_them_too(self):
+        one, two, three = (self.add(store.CAPTURED.format(title=t)) for t in ("Um A", "Dois A", "Solta"))
+        feature = self.add(FEATURE.format(title="Feature A", a=one, b=two))
+        epic = self.add("---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] F1 Feature A — spec: #{feature}\n- [ ] F2 Solta — spec: #{three} — after: F1\n")
+        data = self.panel.epic(self.ctx, {"id": epic})
+        (shown,), (loose,) = data["features"], data["loose_stories"]
+        inside = {s["spec"]: s for s in shown["stories"]}
+        self.assertEqual((([], [two]), ([one], [])), (self.ties(inside[one]), self.ties(inside[two])))
+        self.assertEqual(([], [three]), self.ties(shown))
+        self.assertEqual(([feature], []), self.ties(loose))
+
+    def test_a_member_with_no_spec_is_named_by_its_title_and_has_no_link(self):
+        bare, after = ({"label": f"S{n}", "title": t, "spec": spec, "after": a}
+                       for n, t, spec, a in ((1, "Ainda sem spec", None, []), (2, "Dois", "7", ["S1"])))
+        tarefas.Tarefas._ties([bare, after], [], [bare, after], {})
+        self.assertEqual([[], [{"id": "7", "title": "Dois"}]], [bare["depends_on"], bare["frees"]])
+        self.assertEqual([{"id": "", "title": "Ainda sem spec"}], after["depends_on"])
+
+    def test_any_row_opens_what_it_depends_on_and_what_it_frees(self):
+        self.node(GRAPH + """
+await draw(EPIC, 900);
+const row = (label) => page.all((n) => n.attrs["data-member"] === label && n.localName === "div")[0];
+const fold = row("S2").all((n) => n.localName === "button")[0];
+assert.equal(fold.attrs["aria-label"], "Dependências de Dois");
+assert.equal(page.all((n) => "data-ties" in n.attrs).length, 0);
+fold.click(); await rest();
+const [open] = page.all((n) => "data-ties" in n.attrs);
+assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Gama Bloqueada/);
+""", EPIC=self.panel.epic(self.ctx, {"id": self.epic}))

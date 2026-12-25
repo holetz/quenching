@@ -155,14 +155,25 @@ function EpicGraph({ epic }) {
   </svg></div>`;
 }
 
-function Member({ m, plain }) {
-  return html`<div class="member" data-member=${m.label}>
+// "Depende de" ou "Libera": cada spec com a etapa em que está, quando ela é deste épico.
+function Ties({ title, list, steps, empty }) {
+  return html`<div data-test="ties"><h3>${title}</h3>${list.length ? html`<ul class="ties">${list.map((t) => html`<li>${t.id ? html`<a href=${viewHref("spec:" + t.id)}>${t.title}</a>` : html`<span>${t.title}</span>`}
+    ${steps[t.id] ? html`<${StepPill} step=${steps[t.id]} />` : null}</li>`)}</ul>` : html`<p class="note">${empty}</p>`}</div>`;
+}
+const BOTH = (m, steps) => html`<${Ties} title="Depende de" list=${m.depends_on} steps=${steps} empty="Não depende de nada." />
+  <${Ties} title="Libera" list=${m.frees} steps=${steps} empty="Nada espera por ela." />`;
+
+function Member({ m, steps }) {
+  const [open, setOpen] = useState(false);
+  return html`<div class=${"member" + (open ? " selected" : "")} data-member=${m.label}>
+    <button type="button" class="fold" aria-expanded=${Boolean(open)} aria-label=${`Dependências de ${m.title}`} title="Do que depende e o que libera" onClick=${() => setOpen(!open)}>${open ? "▾" : "▸"}</button>
     <span><span class="marco-id"><code>${m.spec || m.label}</code>${m.level === "release" ? html`<${LevelTag} level="release" />` : null}<${TypeTag} id=${m.type_id} name=${m.type} /></span>${m.spec ? html`<a href=${viewHref("spec:" + m.spec)}>${m.title}</a>` : html`<strong>${m.title}</strong>`}
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
     <span data-test="member-state">${m.dropped ? html`<${Tag} tone="outline">Abandonada<//>` : html`<${StepPill} step=${m.lane} />`}</span>
     <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done || m.dropped || m.lane === "unread" ? "" : "Sem responsável")}</span>
     <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.done ? "done" : "build"} unit="tasks" />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label="concluída" />` : null}</span>
-    <span class="age">${ago(m.age_days)}</span></div>`;
+    <span class="age">${ago(m.age_days)}</span></div>
+    ${open ? html`<div class="member-ties" data-ties=${m.label}>${BOTH(m, steps)}</div>` : null}`;
 }
 
 const daysLeft = (iso) => {
@@ -173,7 +184,7 @@ const daysLeft = (iso) => {
 const range = (a, b) => (a ? (a === b ? dayMonth(a) : `${dayMonth(a)} a ${dayMonth(b)}`) : "");
 
 // Uma feature (ou o grupo das stories sem feature) que abre as suas stories.
-function Feature({ id, kicker, title, lane, stories, team, dates, open, selected, onToggle, onPick, onAdd }) {
+function Feature({ id, kicker, title, lane, stories, steps, team, dates, open, selected, onToggle, onPick, onAdd }) {
   const work = stories.filter((s) => s.level !== "release" && !s.dropped);
   const done = work.filter((s) => s.done).length;
   const share = work.length ? Math.round((done / work.length) * 100) : 0;
@@ -185,10 +196,10 @@ function Feature({ id, kicker, title, lane, stories, team, dates, open, selected
         <span><${SegBar} parts=${parts(work)} thin /><span class="sub">${done} de ${plural(work.length, "story", "stories")} · ${share}%${unreadCount(work) ? ` · ${plural(unreadCount(work), "não lida", "não lidas")}` : ""}</span></span>
         <span class="sub">${team ? html`<strong>${team}</strong><br />` : null}${dates}</span></button>
       ${onAdd ? html`<button type="button" class="btn btn-small" onClick=${onAdd}>+ story</button>` : null}</div>
-    ${open ? stories.map((s) => html`<${Member} m=${s} key=${s.label} />`) : null}`;
+    ${open ? stories.map((s) => html`<${Member} m=${s} steps=${steps} key=${s.label} />`) : null}`;
 }
 
-function FeatureDetail({ feature, number }) {
+function FeatureDetail({ feature, number, steps }) {
   return html`<${Card} data-test="feature-detail"><div class="stack">
     <div><span class="kicker">FEATURE ${String(number).padStart(2, "0")} · ${feature.dropped ? "Abandonada" : STEP_WORD[feature.lane] || "Sem etapa"}</span><h2>${feature.title}</h2>
       <span class="note">${[feature.team, feature.assignee, range(feature.start, feature.end)].filter(Boolean).join(" · ")}</span></div>
@@ -196,7 +207,7 @@ function FeatureDetail({ feature, number }) {
     ${feature.criteria.length || feature.criteria_text ? html`<div><h3>Critérios de aceite</h3>${feature.criteria.length
       ? html`<ul class="criteria">${feature.criteria.map((c) => html`<li><input type="checkbox" checked=${c.done} disabled aria-label=${c.done ? "feito" : "em aberto"} />${inline(c.text)}</li>`)}</ul>`
       : html`<${Markdown} text=${feature.criteria_text} />`}</div>` : null}
-    ${feature.depends_on.length ? html`<div><h3>Depende de</h3><p>${feature.depends_on.map((d, i) => html`${i ? " · " : ""}<a href=${viewHref("spec:" + d.id)}>${d.title}</a>`)}</p></div>` : null}
+    ${BOTH(feature, steps)}
     ${feature.waiting.map((w) => html`<div class="decision"><div class="decision-text"><strong>${w.kind === "question" ? "Responder" : "Decidir"}: ${w.title}</strong><p>#${w.spec} · ${w.reason}</p></div>
       <a class="btn btn-small btn-accent" href=${viewHref("spec:" + w.spec)}>Abrir a story</a></div>`)}
     <p class="note"><a href=${viewHref("spec:" + feature.spec)}>Abrir a feature</a> · <a href=${viewHref("board")}>Ver stories no board</a> · <a href="#/portfolio/gantt">Ver no Gantt</a></p></div><//>`;
@@ -275,6 +286,7 @@ export function EpicView({ id, tick }) {
     ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
   const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done" && !f.dropped) || e.features[0];
   const listed = groups.flatMap((g) => g.stories);
+  const steps = Object.fromEntries([...e.features, ...listed, ...e.releases].filter((s) => s.spec).map((s) => [s.spec, s.lane]));
   const stories = listed.filter((s) => s.level !== "release" && !s.dropped);
   const features = e.features.filter((f) => !f.dropped);
   const releases = new Set([...e.releases, ...listed.filter((s) => s.level === "release")].map((s) => s.spec)).size;
@@ -313,18 +325,18 @@ export function EpicView({ id, tick }) {
         <${Teams} teams=${e.teams} />
         <${Malformed} lines=${e.malformedTasks} />
         <section class="card card-flush" aria-label="Features e stories" data-test="members">
-          <div class="waves-head"><h2>Features e stories</h2><span class="note">clique numa feature para ver o detalhe ao lado · as etiquetas mostram o marco que cada story atende</span>
+          <div class="waves-head"><h2>Features e stories</h2><span class="note">clique numa feature para ver o detalhe ao lado, e na seta de uma spec para ver do que ela depende e o que libera · as etiquetas mostram o marco que cada story atende</span>
             <span class="end"><button type="button" class="btn btn-small" onClick=${() => setClosed([])}>Expandir tudo</button>
               <button type="button" class="btn btn-small" onClick=${() => setClosed(groups.map((g) => g.id))}>Recolher tudo</button></span></div>
-          <div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} open=${!closed.includes(g.id)} selected=${Boolean(g.feature && picked && picked.spec === g.id)}
+          <div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} steps=${steps} open=${!closed.includes(g.id)} selected=${Boolean(g.feature && picked && picked.spec === g.id)}
             onPick=${() => g.feature && setChosen(g.id)}
             onAdd=${adds ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null} onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}
             ${e.releases.length ? html`<div class="wave" data-releases><${LevelTag} level="release" /><span class="note">não contam como story nem feature</span></div>
-              ${e.releases.map((r) => html`<${Member} m=${r} key=${r.label} />`)}` : null}</div></div>
+              ${e.releases.map((r) => html`<${Member} m=${r} steps=${steps} key=${r.label} />`)}` : null}</div></div>
         </section>
         ${e.edges.length ? html`<${Card} title="Dependências" note=${e.critical_path.length ? `caminho crítico ${e.critical_path.join(" → ")}` : ""}><${EpicGraph} epic=${{ ...e, groups: waves }} /><//>` : null}
       </div>
-      <aside class="narrow stack">${picked ? html`<${FeatureDetail} feature=${picked} number=${e.features.indexOf(picked) + 1} />` : null}
+      <aside class="narrow stack">${picked ? html`<${FeatureDetail} feature=${picked} steps=${steps} number=${e.features.indexOf(picked) + 1} />` : null}
         <p class="note"><a href=${viewHref("spec:" + e.id)}>Abrir a spec do épico</a></p>
         <code class="command" data-test="view-cli">${e.cli}</code></aside>
     </div>
