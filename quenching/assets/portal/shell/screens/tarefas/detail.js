@@ -123,7 +123,8 @@ function Tasks({ spec: s, limit, more, retry }) {
   return html`<${Card} title=${s.tasks.length ? `Tasks · ${done} de ${s.tasks.length}` : "Tasks"} data-test="tasks-list">
     ${s.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
       const [word, tone] = taskWord(t, from + i === next);
-      return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span></li>`;
+      return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span>${
+        t.checked && t.commit ? html`<code data-test="task-commit" title="Commit desta task">${t.commit.slice(0, 7)}</code>` : null}</li>`;
     })}</ul>` : html`<p class="muted">Nenhuma task ainda.</p>`}
     ${shown.length < s.tasks.length ? html`<p class="sub-head"><span class="note" data-test="tasks-left">${left} · </span><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
     <${Malformed} lines=${s.malformedTasks} /><//>`;

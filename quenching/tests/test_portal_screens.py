@@ -313,6 +313,17 @@ assert.doesNotMatch(Tasks({spec: spec(2, 3), limit: 8}), /antes|depois/);
 assert.equal(shown(spec(11, 20), null).length, 20);
 """)
 
+    def test_a_done_task_shows_the_short_sha_of_its_commit_as_text(self):
+        self.tasks("""
+const s = spec(1, 2);
+s.tasks[0].commit = "abcdef0123456789";
+s.tasks[1].commit = "9999999999999999";
+const text = Tasks({spec: s});
+assert.match(text, /<code[^>]*data-test="task-commit"[^>]*>abcdef0</);
+assert.doesNotMatch(text, /abcdef01|9999999/);
+assert.doesNotMatch(text, /<a /);
+""")
+
     def test_a_blocked_task_is_not_the_next_one(self):
         self.tasks("""
 assert.deepEqual(shown(spec(3, 20, [3, 4, 5, 6, 7, 8])), [8, 9, 10, 11, 12, 13, 14, 15]);
