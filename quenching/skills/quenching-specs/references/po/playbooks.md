@@ -26,7 +26,7 @@ shown before anything is written:
 - **Write** is a `specs_write` verb from §The writes this agent may propose; **Arguments** are the
   exact arguments that call will carry.
 - **Evidence** quotes the payload field that grounds the row and its value — `reason`, `wsjf`,
-  `missing`, `classVia`, `p85`, `probabilityByDue`, `risk`, `verdict`, `probabilityFits`, `flag`,
+  `missing`, `classVia`, `p85`, `probabilityByDue`, `risk`, `flag`,
   `ageDays` — or the spec section it read. A row with no evidence is not proposed.
 - **Role** is the action the write is guarded by and what `actor.may` (or
   `specs_read(verb="roles", action=<action>)`) says about it: `may`, `agent warning expected`
@@ -163,11 +163,10 @@ For "preparing specs, epics and tracks per team and per person without a PO":
 - **Scope.** Each row proposes `team`, `area`, `owner` and `assignees` from the directory
   (`specs_read(verb="people")`, `specs_read(verb="teams")`, `specs_read(verb="areas")`); a person
   is a directory id, never a name typed by the agent.
-- **The next items of the ranking, made ready.** The work flows continuously (spec 2613; the
-  iterations left quenching): `specs_read(verb="rank", team=<team>)` gives the front in order, and
-  the candidates are its top open items still short of building — captured, in development or
+- **The next items of the ranking, made ready.** The work flows continuously:
+  `specs_read(verb="rank", team=<team>)` gives the front in order, and the candidates are its top open items still short of building — captured, in development or
   ready without the go. For each, propose what would let it start: the scope rows above, a split,
-  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>)` (or `epic=<id>` for a member of an epic; `forecast` with no question is refused), and the next step that is another flow's
+  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>, team=<team>)` (or `epic=<id>` for a member of an epic; `forecast` with no question is refused), and the next step that is another flow's
   (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
   take; the ranking itself stays `/quenching-specs triage`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans", limit=200)` per member, all pages, set
