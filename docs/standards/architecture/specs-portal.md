@@ -103,6 +103,21 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   its data when a reread fails, and says so (§A read that failed or came back incomplete).
 - While a write is being sent the shell asks `GET /api/send`, the state of the sending alone, each second.
 
+Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
+provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s. On a copy of
+this repository's store (1,950 specs, 320 open, 10 epics, 311 writes pending) right after a change:
+`/api/shell` 0.8 s, board 0.6 s and one spec 0.3 s, against 11.0 s, 7.4 s and 6.6 s before the derivation
+and the replay were kept; a screen already seen is drawn in under 0.1 s, a board of 310 cards included.
+On a copy of a consumer's store (1,226 specs, 27 milestones, 10 areas, 62 PRs to ask of Azure DevOps), from
+the start of the process to the answer over HTTP: the board 5.0 to 6.2 s against 171.9 s before spec 2994, on
+the same machine at the same load (about 9 on 12 threads), and 1.5 s after one spec changed. With the machine
+at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
+
+The portal is the interface of configuration and board: the Configuração panel edits every key of
+the registry through `cq config set|unset` in process, with a preview and a confirmation, and
+`cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
+starts it by itself, and no daemon or service keeps it alive.
+
 ## A read that failed or came back incomplete
 
 No screen shows old or partial data as if it were current and whole (spec 3027).
@@ -121,21 +136,6 @@ No screen shows old or partial data as if it were current and whole (spec 3027).
 - **A GET cut by the network is asked once more**, after 200 ms, whether the request or the body was cut. An answer,
   even a 500, is not asked again, and a write never is: the first one may have reached the server. This is no timer:
   nothing is read that a person or a screen did not ask for.
-
-Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
-provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s. On a copy of
-this repository's store (1,950 specs, 320 open, 10 epics, 311 writes pending) right after a change:
-`/api/shell` 0.8 s, board 0.6 s and one spec 0.3 s, against 11.0 s, 7.4 s and 6.6 s before the derivation
-and the replay were kept; a screen already seen is drawn in under 0.1 s, a board of 310 cards included.
-On a copy of a consumer's store (1,226 specs, 27 milestones, 10 areas, 62 PRs to ask of Azure DevOps), from
-the start of the process to the answer over HTTP: the board 5.0 to 6.2 s against 171.9 s before spec 2994, on
-the same machine at the same load (about 9 on 12 threads), and 1.5 s after one spec changed. With the machine
-at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
-
-The portal is the interface of configuration and board: the Configuração panel edits every key of
-the registry through `cq config set|unset` in process, with a preview and a confirmation, and
-`cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
-starts it by itself, and no daemon or service keeps it alive.
 
 ## What the portal writes leaves the clone
 
