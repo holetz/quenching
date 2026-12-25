@@ -13,6 +13,186 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 12.1.0
+
+Release menor: correções. O deploy e o bridge deixam de escrever ou apagar fora do lugar, os guards leem o que
+escapava deles, o portal fica rápido num store grande, e o custo das sessões passa a ser contado direito.
+
+**Antes de atualizar.** Rode `cq deploy --write` a partir desta versão e reabra as sessões de agente, o OpenCode
+e os servidores MCP. O que muda para quem já usa:
+
+- **Hook do git por um deploy** (2990, 2993): antes desta versão, um repositório com um link malicioso podia
+  fazer `cq deploy --write` ou `cq components bridge --write` gravar um script na pasta do git, onde ele roda
+  como hook. Não rode os dois com uma versão anterior em repositórios que você não conhece.
+- **As suas recusas no OpenCode** (2947, 2954): um deploy ou bootstrap anterior pode ter posto um `allow` por
+  cima de um `deny` ou `ask` seu, sem deixar sinal. Confira a ordem em `permission` no `opencode.json` do
+  projeto e no config global.
+- **Lint mais completo** (2987, 2989, 2991, 3002, 3006): `cq components lint` passa a ler os agentes de
+  `.claude/agents/`, as listas YAML, as chaves entre aspas e os arquivos fora de UTF-8. Um repositório pode ver
+  erros que já existiam e ninguém apontava.
+- **Bloqueio aberto** (2913, 2927, 2931): uma linha `blocked: <motivo>` numa spec passa a segurá-la em `next`,
+  no marco, no épico e no arquivamento, até a resposta de uma pessoa (`unblocked: <decisão>`).
+- **`cq git pr merge`** (2937, 2969): só responde que mergeou depois de ler o PR como mergeado; um PR na fila de
+  merge volta como `queued`. Ele recusa o PR de outra spec, também no Azure DevOps.
+- **Custo das sessões** (2982, 2996, 2997): os totais mudam. Os agentes de workflow entram na conta, e o que uma
+  sessão retomada copiou é contado uma vez.
+
+**Deploy e bridge** (2948, 2971, 2972, 2979, 2983, 2985, 2988, 2992, 3000, 3001, 3007, 3008): um deploy
+interrompido não deixa arquivo cortado, e o seguinte conclui. Nenhum dos dois grava através de um link que sai
+do repositório, apaga a skill da pessoa ou sobrescreve um arquivo que não gerou. Uma configuração que não se
+consegue ler é apontada pelo caminho, e nada é gravado por cima dela. Rodar um script Python de uma skill não
+trava mais os dois, e uma rule com a lista de `paths:` sem recuo não bloqueia mais o deploy.
+
+**Guards** (2922, 2926, 2959, 2976, 2980): o Claude Code e o OpenCode reconhecem o checkout primário e as
+worktrees em mais formas, e leem o comando rodado por `/usr/bin/env`, `sudo`, `nohup` e afins como a forma
+direta. Nada que era negado ficou permitido.
+
+**Portal** (2919, 2941, 2942, 2960, 2970, 2973, 2994): numa cópia com 320 specs abertas, o Início passou de 11,0
+s para 0,8 s; em outra, com 1.226 specs, abrir o portal até o Board passou de 171,9 s para cerca de 6 s. O botão
+"Atualizar" substitui o ciclo de 30 s. Aprovar ou gravar é recusado quando a tela não mostra mais o que está no
+store, e reenviar um formulário não duplica a spec.
+
+**Specs** (2892, 2911, 2924, 2928, 2932, 2933, 2934, 2939, 2940, 2943, 2945, 2961, 2962): o número de uma spec
+nova é reservado no remoto, e duas máquinas não recebem o mesmo id. `specs migrate` diz antes o que não pode
+mover e lista o que criou se falhar. `shared.denylistFile` dá a cada repositório a sua lista privada de termos,
+lida pelo store e pelo `cq security leak`. Um clone de rascunho dentro do checkout não grava mais no store de
+fora.
+
+**Worktrees e branches** (2935, 2951, 2952, 2953, 2956, 2957, 2974, 2975, 2981): `shared.worktreeSlots.location:
+inside` põe as vagas em `.worktrees/`, dentro do repositório. Estar na branch de outra spec não conta mais como
+isolamento, e uma vaga nunca troca de commit quando nada mais o guarda.
+
+**Release e configuração** (2977, 2978): `cq git release tag` recusa quando um fragmento novo de `changelog.d/`
+falta na entrada, salvo com `--allow-missing-fragments`, e `cq config set` recusa sem gravar quando o caminho da
+chave passa por algo que não é objeto.
+
+**Medição e provas** (2897, 2904, 2984, 2986, 2995, 2998): o custo reconhece o Opus 5.6 e o Sonnet 5.6. Uma
+mudança de 100 linhas ou mais só é aceita depois de sondas de comportamento. `cq proof` não grava um piso de
+cobertura errado nem altera o README fora do bloco gerado, e um comentário no workflow não conta como portão de
+testes.
+
+**Menos tokens e menos espera** (2914, 2946, 2967, 2968): a lista de ferramentas do servidor MCP cai de 21.662
+para 15.612 caracteres no conjunto básico, a leitura da configuração cai de 53 para 19 ms, e um servidor já
+aberto passa a responder pelo código novo depois de um deploy.
+
+**Segurança** (2898, 2899, 2929, 2930): a revisão de PR trata o texto dos comentários como dado, `cq security
+status` avisa quando a configuração libera um interpretador inteiro, e o `cq git audit` lista o que o OpenCode
+executa ou autoriza.
+
+**Textos das skills** (3003, 3004, 3005, 3009, 3010): dizem o que o código faz, e um teste recusa um código de
+erro que nada emite.
+
+**Limites conhecidos:**
+
+- `cq components session cost`: a cópia de uma sessão cortada no meio de uma mensagem pode ser atribuída à sessão
+  errada (2982, 2997).
+- `cq deploy` corta no ` #` um caminho sem aspas de uma rule, também dentro de chaves (`{a, #b}/**`). Ponha o
+  caminho entre aspas (3008).
+
+### Pull requests
+
+- fix(plugin): Rodar um script Python de uma skill já não trava o bridge nem o deploy (#1471, spec 3007)
+- fix(delivery): O align de delivery cita o código delivery-generated-stale, que nenhum verificador emite (#1474, spec 3010)
+- fix(deploy): Uma lista YAML sem recuo em paths: de uma rule bloqueia o cq deploy inteiro, e em sources: vira aviso falso (#1472, spec 3008)
+- perf(portal): abrir o Board em até 10 s na primeira leitura de um store grande (#1468, spec 2994)
+- fix(specs): Textos citam códigos e campos que o código não tem, e o construtor é orientado a ignorar a resposta que a pessoa deu no chat (#1473, spec 3009)
+- fix(frontmatter): Uma chave entre aspas no frontmatter ("allowed-tools") fica invisível para o lint e para o router (#1470, spec 3006)
+- cq deploy apaga a skill da pessoa quando .claude/skills é um link para .agents/skills (#1465, spec 2993)
+- fix(specs): os modelos instalados mandam a tarefa para /quenching-specs create e saem as sobras das specs 3003 e 3004 (#1469, spec 3005)
+- fix(frontmatter): O leitor de frontmatter perde itens de listas YAML comuns, e um Bash sem escopo passa pelo lint (#1464, spec 3002)
+- fix(specs): a migração deixa as tarefas onde estão e a frente aberta é lida por todas as páginas (#1467, spec 3004)
+- fix(skills): Sete instruções das skills mandam fazer o que o código não faz, e a revisão do autopilot olha a branch errada (#1466, spec 3003)
+- fix(session): session cache --inflow conta duas vezes o que uma sessão retomada ou bifurcada copiou (#1462, spec 2997)
+- fix(bootstrap): O bootstrap libera acesso no OpenCode mesmo quando não conseguiu ler o arquivo em que a pessoa o negou (#1463, spec 3000)
+- fix(deploy): O deploy deixa por um instante uma cópia legível por outros usuários de uma configuração privada (#1461, spec 3001)
+- fix(opensource): cq opensource diz que está limpo com uma lista salva com BOM e ignora o CODEOWNERS que a pessoa já tem (#1458, spec 2995)
+- fix(components): O components bridge apaga e grava fora de .claude/skills quando o manifesto ou um link aponta para fora (#1454, spec 2990)
+- fix(components): As permissões de um comando escritas em lista escapam do lint e quebram a migração (#1460, spec 2991)
+- fix(session): session cache --inflow --since filtra por registro nas sessões do Claude (#1457, spec 2996)
+- fix(plugin): session digest imprime inteiro o argumento de um comando, mesmo com --max-quote (#1459, spec 2998)
+- O doctor --access manda rodar o bootstrap por uma regra que a própria pessoa negou (#1433, spec 2971)
+- fix(access): cq doctor quebra quando um arquivo de configuração do cliente não está em UTF-8 (#1456, spec 2992)
+- fix(components): o lint lê o corpo dos agentes numa superfície `.agents/` (#1455, spec 2989)
+- fix(design): o cq design não sobrescreve arquivo escrito à mão nem apaga componentes no import (#1449, spec 2983)
+- Denylist privada por repositório, não só por máquina (#1439, spec 2962)
+- fix(git): não perder nem repetir mudanças nas notas do release (#1444, spec 2977)
+- fix(session): A medição de custo das sessões deixa agentes de fora, conta pedidos duas vezes e erra preço (#1453, spec 2982)
+- fix(components): O components lint aprova arquivo que não leu, e o hook de teste não reconhece nome com acento (#1451, spec 2987)
+- fix(plugin): um comentário no workflow não conta como portão de testes na CI (#1447, spec 2984)
+- fix(deploy): O cq deploy --remove quebra num __pycache__ que é link e sugere um passo que impede a remoção (#1452, spec 2988)
+- fix(proof): O cq proof grava piso de cobertura errado e altera o README da pessoa fora do bloco gerado (#1450, spec 2986)
+- fix(deploy): O deploy interrompido culpa a pessoa, e a trava contra voltar de versão nunca dispara (#1425, spec 2948)
+- fix(components): O components bridge apaga um arquivo que a pessoa pôs na pasta gerada, e o components read quebra fora de UTF-8 (#1448, spec 2985)
+- fix(git): cq git specs grava na marcação da branch um id que não é número (#1446, spec 2981)
+- fix(guard): O guard deixa passar o git push chamado por /usr/bin/env ou /usr/bin/sudo (#1445, spec 2980)
+- fix(config): O cq config set apaga um valor da pessoa, fecha a leitura do arquivo e quebra com texto que não é UTF-8 (#1443, spec 2978)
+- fix(deploy): O deploy --remove quebra no meio quando a pasta de skills é um link dentro do alvo (#1442, spec 2979)
+- fix(guard): O guard não vê o git clean -ff chamado por /usr/bin/env ou /usr/bin/sudo (#1440, spec 2976)
+- fix(toolchain): O aviso de pacote que leva os slots não vê sdists que empacotam o .env, e acusa quem já excluiu pelo .gitignore (#1441, spec 2975)
+- fix(git): Retomar uma spec empilhada é recusado, em vez de devolver o slot que ela já tem (#1438, spec 2974)
+- fix(deploy): O deploy segue um link simbólico e grava num arquivo fora do repositório (#1437, spec 2972)
+- Um clone de rascunho dentro do repositório grava specs no store real (#1434, spec 2961)
+- Os testes leem a configuração do usuário e falham na máquina que mudou o lugar dos slots (#1422, spec 2958)
+- fix(portal): No portal, uma nota recusada apaga o texto digitado, e o Gantt e o épico mostram dado errado (#1436, spec 2973)
+- feat(toolchain): O alinhamento não aponta pacote que leva os slots internos (#1429, spec 2953)
+- A tela de configuração do portal grava o valor da prévia, e não o que está no campo (#1435, spec 2970)
+- O git clean -ff ainda apaga slots com o diretório do git separado ou com o comando embrulhado (#1426, spec 2959)
+- fix(git): 2969 Recusar no merge do Azure o PR de outra spec e de outro repositório (#1432, spec 2969)
+- perf(mcp): As ferramentas MCP agrupadas repetem cada verbo três vezes, e todo agente paga isso em todo turno (#1431, spec 2967)
+- O spec-runner recarrega o router inteiro a cada fluxo, quando uma carga basta (#1430, spec 2968)
+- fix(portal): reenviar um formulário de criação não cria uma segunda spec (2960) (#1428, spec 2960)
+- fix(git): Retomar uma spec já registrada pega o slot sem conferir dependências e com a trava sem o id (#1427, spec 2957)
+- A simulação do specs migrate aprova o que a gravação recusa ou deixa pela metade (#1423, spec 2940)
+- fix(plugin): o bootstrap por usuário não troca um deny ou ask do OpenCode por allow (2954) (#1424, spec 2954)
+- O CI da develop não escolhe o teste que varre a pasta de testes, e a develop fica vermelha com o CI verde (#1421, spec 2950)
+- fix(tests): O test_access falha quando o TMPDIR fica dentro do HOME (#1420, spec 2955)
+- perf(portal): Navegar no portal de specs sem travar e atualizar só quando a pessoa pedir (#1391, spec 2919)
+- perf(specs): Os testes mais lentos do gate gastam minutos recalculando a mesma leitura (#1392, spec 2914)
+- fix(deploy): O deploy anula um deny que a pessoa escreveu no opencode.json (#1417, spec 2947)
+- fix(guard): No OpenCode, o gitDir do guard erra o gitdir absoluto e a worktree ligada fica sem branch e sem marcador (#1399, spec 2926)
+- fix(portal): Uma captura recusada no portal deixa a spec criada, e corrigir o texto cria outra (#1418, spec 2942)
+- fix(git): O acquire reaproveita um slot livre com commit órfão e o trabalho se perde (#1419, spec 2956)
+- O passo 3 do /quenching-git branch trata o checkout primário em branch de outra spec como já isolado (#1404, spec 2935)
+- fix(mcp): Um servidor MCP mais velho que a instalação grava pelas regras antigas e não avisa ninguém (#1416, spec 2946)
+- fix(specs): O push não diz nada quando não consegue retirar o ref pendente, e o portal segue mostrando escrita não enviada sem motivo (#1412, spec 2945)
+- fix(specs): O specs migrate declara igual uma cópia velha, some com o lado remoto de um conflito e se perde quando é interrompido (#1411, spec 2939)
+- fix(agents): No OpenCode, o comando em segundo plano também morre aos 600 s, e o worker segue a instrução e perde o gate (#1413, spec 2944)
+- fix(git): A limpeza do bootstrap apaga arquivos versionados e impede a retirada do slot (#1415, spec 2952)
+- feat(plugin): Slots de worktree dentro do repositório, em .worktrees (#1414, spec 2951)
+- fix(portal): O teste do envio do portal falhou uma vez com o remoto sem o texto, e a falha não diz por quê (#1410, spec 2936)
+- fix(portal): Aprovar no portal carimba um texto que a pessoa não viu, e uma página velha sobrescreve o esforço e a configuração de outra (#1407, spec 2941)
+- fix(git): o merge de PR só diz mergeado o PR da spec, deste repositório, lido como mergeado (#1406, spec 2937)
+- fix(specs): section_write aceita um verify com pipe que o commit da task recusa depois, com a spec aprovada já congelada (#1409, spec 2943)
+- fix(specs): A criação de spec não tem limite de tempo total, e o aviso de id provisório se contradiz (#1405, spec 2932)
+- O verbo task do MCP não tem add-files, que o contrato do worker manda usar (#1408, spec 2938)
+- fix(git): O audit não lista em grants o que o OpenCode executa ou autoriza fora de .opencode/plugins (#1402, spec 2930)
+- fix(specs): A simulação do reconcile promete arquivar uma spec que a execução recusa (#1403, spec 2933)
+- fix(git): Avisar interpretador liberado em mais duas formas e reconhecer a cópia do guard do OpenCode no audit (#1398, spec 2929)
+- fix(specs): Os textos de conclusão ainda dizem que toda spec mergeada é arquivada (#1401, spec 2931)
+- Criar uma spec reserva só o número no remoto e deixa o texto para o envio (#1397, spec 2928)
+- fix(specs): Um bloqueio aberto ainda escapa pela rodada de marco, pelo arquivamento e por três telas do portal (#1400, spec 2927)
+- fix(guard): O ponteiro do guard no OpenCode manda o subagente construir a spec do checkout primário (#1396, spec 2922)
+- fix(specs): O verbo title muda o frontmatter e deixa o H1 da spec com o título antigo (#1393, spec 2924)
+- fix(tests): Troca feita em setUpModule com addModuleCleanup vaza para os testes seguintes no pytest (#1394, spec 2925)
+- fix(components): O summary.json do run_evals não conta os tokens dos subagentes, e o teto de gasto de uma medição sai subestimado (#1395, spec 2923)
+- perf(ci): Dividir a suíte do Gate light em partes paralelas na CI (#1388, spec 2915)
+- Medir no Sonnet se as proibições críticas funcionam melhor como instrução direta (#1390, spec 2906)
+- feat(agents): Sondas de comportamento no spec-verifier antes do merge nas specs com 100 linhas ou mais (#1389, spec 2904)
+- fix(specs): Uma construção que para esperando uma pessoa não aparece no que espera por alguém, e a próxima rodada a oferece de novo (#1385, spec 2913)
+- fix(evals): No host, o braço sem skill dos evals lê o quenching instalado na máquina (#1387, spec 2918)
+- fix(specs): specs artifact write mascara caminho do projeto no texto gravado sem avisar (#1384, spec 2911)
+- Medir as skills de specs no Sonnet, o modelo que constrói, com e sem a skill (#1386, spec 2902)
+- Duas máquinas com spec ainda não enviada recebem o mesmo id, e a reserva de uma recusa a da outra (#1380, spec 2892)
+- docs(plugin): Medir quanto cada agente auxiliar custa e muda dentro de uma spec (#1383, spec 2907)
+- Conferir se o orçamento de 150 mil tokens do condutor ainda ajuda (#1382, spec 2908)
+- A auditoria de permissões aceita o interpretador Python inteiro liberado, e não sabemos o que o auto mode faz com isso (#1378, spec 2899)
+- Medir as quatro promessas do quenching a um time: consistência, assertividade, documentação e piso com modelo mais fraco (#1381, spec 2903)
+- Sessões em Opus 5.6 e Sonnet 5.6 saem sem preço no custo de sessão (#1376, spec 2897)
+- fix(specs): Em branch fix/ ou feat/ o assunto que o conclude manda usar é recusado pelo commit-msg (#1379, spec 2894)
+- fix(quenching-git): O pr-review não diz que o comentário do PR é dado, e não instrução (#1375, spec 2898)
+- O runner de evals repete as rodadas, mostra a dispersão e separa falha de execução de resposta errada (#1377, spec 2901)
+- feat(agents): Toda pendência deixada para o humano traz recomendação e o próximo passo pronto, também fora dos fluxos de specs (#1374, spec 2909)
+
 ## 12.0.0
 
 Release maior: agentes e PO passam a trocar notas, o esforço e os objetivos entram no dia a dia, o projeto ganha
