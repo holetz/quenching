@@ -123,6 +123,34 @@ class Projection(unittest.TestCase):
         self.assertFalse((self.target / ".agents/.quenching-deploy.json").exists())
         self.assertFalse((self.target / ".claude/rules").exists())
 
+    def test_an_unindented_list_deploys_in_lf_and_crlf(self):
+        for eol in ("\n", "\r\n"):
+            with self.subTest(eol=eol):
+                self.rule().write_bytes(RULE.replace("\n  - ", "\n- ").replace("\n", eol).encode())
+                code, payload = self.deploy("--modules", "specs", "--harness", "claude", "--write")
+                self.assertEqual(0, code, payload)
+                claude = (self.target / ".claude/rules/guard.md").read_text(encoding="utf-8")
+                self.assertIn('paths:\n  - "quenching/skills/**"\n  - "quenching/references/**"\n',
+                              claude)
+
+    def test_a_refused_rule_exits_2_and_the_remedy_names_its_file(self):
+        forms = [
+            "paths: src/**", "paths: [src/{a,b}/*.ts]", "paths: [{a,b}]", "paths: [a,,b]",
+            "paths: [a, , b]", "paths: [a: b]", "paths: [[a], b]", 'paths: ["a"]', "paths: # c",
+            'paths:\n- "a\\\nb"', 'paths:\n  - "a\\\n    b"', "paths:\n  - a\n    b",
+            "paths:\n  -\n    a", "paths:\n- a\n-", 'paths:\n- ""', 'paths:\n- "" # c',
+        ]
+        texts = [f"---\n{form}\n---\n\nBody.\n" for form in forms]
+        texts.append('---\npaths:\n- "src/**"\n---\n\nCLAUDE_PLUGIN_ROOT\n')
+        for text in texts:
+            with self.subTest(text=text):
+                self.rule(text=text)
+                code, payload = self.deploy("--modules", "specs", "--write")
+                self.assertEqual((2, "ct-deploy-source"), (code, payload.get("code")), payload)
+                self.assertEqual("fix `.agents/rules/guard.md` as the message says, then run the "
+                                 "same deploy again", payload["remedy"])
+                self.assertFalse((self.target / ".claude/rules").exists())
+
     def test_an_unknown_frontmatter_key_refuses(self):
         self.rule(text="---\npaths:\n  - \"src/**\"\nalwaysApply: true\n---\n\nBody.\n")
         code, payload = self.deploy("--modules", "specs", "--write")
@@ -187,6 +215,45 @@ class Translation(unittest.TestCase):
             "---\npaths:\n  - \"src/**\"\n---\n\nBody.\n", "guard")
         self.assertIn('  - "src/**"', claude)
         self.assertIn('applyTo: "src/**"', copilot)
+
+    def test_each_item_gives_the_same_glob_indented_or_not_in_lf_and_crlf(self):
+        # item as written -> glob written. All but the trailing comments are what the old
+        # indented-only reader gave.
+        table = [
+            (r'''"src/caf\u00e9/**"''', "src/café/**"),
+            (r'''"lib\/**"''', "lib/**"),
+            (r'''"a\\b/*"''', "a\\b/*"),
+            (r'''"a\"b/*"''', 'a"b/*'),
+            (r'''"a\tb"''', "a\tb"),
+            (r"C:\x\*", "C:\\x\\*"),
+            ("'src/**'", "'src/**'"),
+            ("{a,b}/**", "{a,b}/**"),
+            ("src/{a,b}/*.ts", "src/{a,b}/*.ts"),
+            ("[id]/*.tsx", "[id]/*.tsx"),
+            ("*.md", "*.md"),
+            ("!docs/**", "!docs/**"),
+            ("a#b", "a#b"),
+            ('"a # b"', "a # b"),
+            ("#a", "#a"),
+            ("# c", "# c"),
+            ('"unclosed', '"unclosed'),
+            ("src/** # note", "src/**"),
+            ('"a" # note', "a"),
+            ('"a" # say "hi"', "a"),
+            ("'a' # note", "'a'"),
+            ("{a,b}/** # note", "{a,b}/**"),
+            ("[id]/*.tsx # note", "[id]/*.tsx"),
+        ]
+        for item, glob in table:
+            for indent in ("  ", ""):
+                for eol in ("\n", "\r\n"):
+                    with self.subTest(item=item, indent=indent, eol=eol):
+                        data = f"---\npaths:\n{indent}- {item}\n---\n\nBody.\n".replace("\n", eol)
+                        text = deploy_tree.eol_canonical(data.encode()).decode()
+                        claude, copilot = translate.rule_documents(text, "guard")
+                        quoted = json.dumps(glob, ensure_ascii=False)
+                        self.assertIn(f"paths:\n  - {quoted}\n---\n", claude)
+                        self.assertIn(f"applyTo: {quoted}\n", copilot)
 
     def test_an_empty_paths_list_refuses(self):
         with self.assertRaises(ValueError):

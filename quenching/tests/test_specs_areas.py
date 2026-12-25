@@ -26,6 +26,7 @@ from quenching.specs.areas import (area_of_path, glob_match, infer_area, read_ar
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import activity
+from quenching.specs import areas as areas_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs import contract
 from quenching.specs.commands import create as create_mod
@@ -142,6 +143,21 @@ class TheGlob(unittest.TestCase):
     def test_a_trailing_slash_owns_everything_below(self):
         self.assertTrue(glob_match("site/", "site/standards/x.md"))
         self.assertFalse(glob_match("site/", "sitex/y.md"))
+
+    def test_a_path_asked_again_is_not_matched_again(self):
+        areas = [{"id": "once", "globs": ["only-here/**", "only-here/deep/*.py"]}]
+        with mock.patch.object(areas_mod, "repo_path", side_effect=areas_mod.repo_path) as read:
+            for _ in range(3):
+                self.assertEqual(["once"], area_of_path(areas, "only-here/deep/a.py"))
+            self.assertEqual(1, read.call_count)
+
+    def test_other_areas_or_a_changed_answer_never_reach_the_next_reader(self):
+        first = [{"id": "a", "globs": ["shared/**"]}]
+        area_of_path(first, "shared/x.py").append("edited")
+        self.assertEqual(["a"], area_of_path(first, "shared/x.py"))
+        self.assertEqual(["b"], area_of_path([{"id": "b", "globs": ["shared/**"]}], "shared/x.py"))
+        first[0]["globs"] = ["elsewhere/**"]
+        self.assertEqual([], area_of_path(first, "shared/x.py"))
 
     def test_the_path_is_normalised_and_the_new_annotation_dropped(self):
         self.assertTrue(glob_match("./site/*.md", "site/a.md (new)"))

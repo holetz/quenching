@@ -5,6 +5,7 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from quenching.specs.parse.refs import member_key
 from quenching.specs.parse.sections import parse_sections
@@ -634,18 +635,24 @@ def example_lines(lines: list[str]) -> set[int]:
     return out
 
 
+@lru_cache(maxsize=4096)
+def _malformed_lines(text: str) -> tuple[tuple[int, str], ...]:
+    """What `malformed_tasks` answers, kept per document: every composite asks of each member."""
+    tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
+    if not tasks:
+        return ()
+    lines, first = [ln.expandtabs(4) for ln in tasks["lines"]], tasks["lineno"] + 2
+    hidden = example_lines(lines)
+    return tuple((first + n, tasks["lines"][n].strip()) for n, line in enumerate(lines)
+                 if n not in hidden and TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line))
+
+
 def malformed_tasks(text: str) -> list[dict]:
     """The `## Tasks` lines of a spec document that carry a task box the grammar does not
     read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so
     each reader that reports work as finished asks this first. A commented example is not a
     task, nor one in a closed fence at any indent; a fence never closed hides nothing."""
-    tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
-    if not tasks:
-        return []
-    lines, first = [ln.expandtabs(4) for ln in tasks["lines"]], tasks["lineno"] + 2
-    hidden = example_lines(lines)
-    return [{"line": first + n, "text": tasks["lines"][n].strip()} for n, line in enumerate(lines)
-            if n not in hidden and TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line)]
+    return [{"line": line, "text": raw} for line, raw in _malformed_lines(text)]
 
 
 def malformed_tasks_error(info: dict, refused: str) -> dict | None:

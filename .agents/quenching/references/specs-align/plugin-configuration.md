@@ -75,7 +75,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 
 `specs.azureStates` is the one key whose absence is a refusal rather than a default: a guessed state mapping would read every archived spec as active.
 
-`shared.gitConventions` is read by the `git` pillar and sits in `shared` because the pillar runs inside every front's build loop. Its malformed shapes earn `sp-config-unknown-git-convention` (a sub-key outside the five) and `sp-config-bad-git-convention` (a value that cannot direct anything).
+`shared.gitConventions` is read by the `git` pillar and sits in `shared` because the pillar runs inside every front's build loop. `git_read(verb="conventions")` reports its malformed shapes as `configUnknown` (a sub-key outside the five) and `configBad` (a value that cannot direct anything).
 
 Root-level front-owned keys such as `opsRoot`, `router`, `proofRoot`, `layers`, `hooks` and
 `worktreeSetup` are legacy flat declarations. A flat or mixed document is refused with

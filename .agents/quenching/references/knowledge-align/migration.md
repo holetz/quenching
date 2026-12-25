@@ -151,7 +151,7 @@ OKF v0.13 moved parked work out of the `docs/` bundle into the `specs/` front, a
 carry no OKF `type:`.
 
 **The sweep does not move the task files.** It lists each in the report. Each becomes a spec,
-carrying its `priority`, `tags` and `complexity`, only through `/quenching-specs create`, run by the person —
+carrying its `priority`, `tags` and `complexity` in `## Problem`, only through `/quenching-specs create`, run by the person —
 **never hand-convert a task into a spec here**, which would be this sweep authoring content. A task
 file is deleted only after its spec exists and the person confirms: that deletion is its **own**
 confirmation, blast-radius swept (§3–4).

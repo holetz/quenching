@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-24
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -56,18 +56,34 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
-  the member is unverified, and the Portfólio says how many PRs are still being asked.
+  the member is unverified, and the Portfólio says how many PRs are still being asked. At most three are
+  asked at a time, so a provider CLI does not take the CPU from the page. A `MERGED` answer is also kept for
+  the next run of this machine under the user's cache root (`specs/merged_prs.py`, keyed by the repository):
+  it only spares a lookup of the portal, and no write rests on it.
+- **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
+  `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
+  others answer from the same ones. The next page resolves them again. A write never runs inside it.
 - **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
-  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
-  answer is also kept per reader, below). A
+  live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
+  answer is also kept per reader, below). An answer that asked for a PR state also falls when a PR answer
+  changes; the others stand, and the same state answered again changes nothing. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
 - **Derived once.** A change of the store drops every kept answer, so the next read runs its verbs again, but
   not the parse of the store: while a read verb runs, the git backend keeps the derivation of each document by
   its blob (`keep_derived`) and derives only the ones whose blob changed. A write and the CLI derive every
   document they judge. The replay of the clone's pending writes is kept for the pair of commits it came from,
   and the parser of `cq specs` is built once per process.
+- **Made once per content** (spec 2994). What a verb makes from the whole store (the scope of the milestones,
+  the departures, the feed by spec) goes through `SpecBackend.kept`, whose key is the content it was made
+  from: the phase and blob of each document, the blobs of the feed, the configuration. New content is a new
+  key, so there is nothing to invalidate, and a fetch in the middle of a page cannot leave old content under
+  the new tip. Like `keep_derived`, it is on only while a read verb runs, and who gets it never edits it.
+- **No consolidated file of the specs.** Parsing 1,226 specs costs about 2 s, and reading the parsed result
+  back 0.5 s, so a consolidated file would save little. On the store branch every write would rewrite it: two
+  machines would conflict on it, and two versions of `cq` would disagree on its fields (`spec-backend.md`:
+  a cache lives outside the repository).
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
   foreign store the read opened, and no request fetches such a store after its first read. A refresh renews
   the mirrors an answer needed since the previous one, each repository on its own thread, and waits at most
@@ -91,6 +107,10 @@ provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, o
 this repository's store (1,950 specs, 320 open, 10 epics, 311 writes pending) right after a change:
 `/api/shell` 0.8 s, board 0.6 s and one spec 0.3 s, against 11.0 s, 7.4 s and 6.6 s before the derivation
 and the replay were kept; a screen already seen is drawn in under 0.1 s, a board of 310 cards included.
+On a copy of a consumer's store (1,226 specs, 27 milestones, 10 areas, 62 PRs to ask of Azure DevOps), from
+the start of the process to the answer over HTTP: the board 5.0 to 6.2 s against 171.9 s before spec 2994, on
+the same machine at the same load (about 9 on 12 threads), and 1.5 s after one spec changed. With the machine
+at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and

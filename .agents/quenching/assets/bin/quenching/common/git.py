@@ -177,6 +177,33 @@ def remembered_remote_url(repo: str, name: str) -> str | None:
     return _REMOTE_URLS.get((os.path.abspath(repo), name))
 
 
+# `(repo, remote) -> URL` while one page is being read (`remotes_read_once`), else None.
+_PAGE_REMOTES: dict[tuple[str, str], str] | None = None
+
+
+@contextlib.contextmanager
+def remotes_read_once():
+    """Inside, a remote's URL is asked of git once: one page of the portal runs dozens of verbs,
+    and each resolves the provider. The next page asks again, so a changed remote is seen."""
+    global _PAGE_REMOTES
+    outer, _PAGE_REMOTES = _PAGE_REMOTES, {} if _PAGE_REMOTES is None else _PAGE_REMOTES
+    try:
+        yield
+    finally:
+        _PAGE_REMOTES = outer
+
+
+def read_remote_url(repo: str, name: str) -> str:
+    """The remote's URL as git answers it, or an empty string."""
+    held, key = _PAGE_REMOTES, (os.path.abspath(repo), name)
+    if held is not None and key in held:
+        return held[key]
+    url = _git(repo, "remote", "get-url", name).strip()
+    if held is not None and url:
+        held[key] = url
+    return url
+
+
 _NO_REMOTE: dict[tuple[str, str], tuple[int, int]] = {}
 
 
