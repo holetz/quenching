@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -344,6 +344,17 @@ drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds 
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
 
+**A tela de um épico** (spec 3031). O grafo tem uma onda por coluna: a largura do nó vai de 210 a 150 px conforme o
+espaço, e só abaixo disso ele rola, com um aviso. Uma aresta corre nos vãos, em faixa própria, e nunca cruza um nó que não
+é ponta dela; a crítica liga dois membros seguidos do caminho crítico. Cada nó com spec é um link com nome, e o que o
+teclado alcança entra inteiro na parte visível. Qualquer membro abre na sua linha "Depende de" e "Libera", tirados do
+`after` do épico e das features e do `dependsOn` do cronograma; uma feature responde pelas suas stories.
+
+**A saúde de um épico é uma regra só** (`reading.health`), com a mesma palavra e o mesmo motivo na tela do épico e no
+Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou épico
+vencido), `risk` (spec bloqueada), `unread` (nada disso, mas algo não foi lido: spec de outro store, linha do épico ou
+datas; a tela diz "Não julgada"), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
+
 **A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
 dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store
 guarda, como texto: um link leria o endereço do remoto, fora do store (§Read scope). As abas seguem o padrão do
@@ -365,7 +376,7 @@ list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`
 (one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
 done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
-`health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
+`health` and its `health_reason` (the one rule of `reading.health`, above), the goal and
 the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,

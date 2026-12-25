@@ -399,6 +399,10 @@ export function StepPill({ step, prefix = "" }) {
   return html`<${Pill} tone=${STEP_TONE[step] || "neutral"} data-step=${step}>${prefix}${STEP_WORD[step] || "Sem spec"}<//>`;
 }
 
+// A saúde de um épico, a mesma palavra em toda tela; o motivo vem do painel.
+export const HEALTH = { late: ["Atrasado", "critical"], risk: ["Em risco", "attention"], unread: ["Não julgada", "neutral"],
+  "on-time": ["No prazo", "ok"], undated: ["Sem meta", "neutral"] };
+
 export function StateBadge({ state }) {
   const word = STATES.includes(state) ? state : "unknown";
   return html`<span class=${"state state-" + word} data-state=${word}>
