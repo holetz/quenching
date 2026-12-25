@@ -116,6 +116,39 @@ class SecurityQuestions(unittest.TestCase):
                 self.assertEqual(["job:4:contents", "job:6:id-token"],
                                  result["evidence"][0]["writeScopes"])
 
+    def test_text_inside_a_block_scalar_is_not_a_permission(self):
+        for header in ("|", ">-", "|2+  # why", "&script |"):
+            for q in ("", '"', "'"):
+                key, value = f"{q}permissions{q}", f"{q}write-all{q}"
+                text = ("jobs:\n  t:\n    steps:\n"
+                        f"      - run: {header}\n"
+                        f"          {key}: {value}\n\n"
+                        f"          {key}:\n            {q}contents{q}: {q}write{q}\n"
+                        f"      - name: x\n        run:\n          {header}\n"
+                        f"          {key}: {value}\n")
+                with self.subTest(header=header, quote=q):
+                    result = self._permissions(text)
+                    self.assertEqual("missing", result["state"])
+                    self.assertEqual([], result["evidence"][0]["writeAll"])
+                    self.assertEqual([], result["evidence"][0]["writeScopes"])
+
+    def test_a_permission_declared_after_a_block_scalar_still_counts(self):
+        for q in ("", '"'):
+            key = f"{q}permissions{q}"
+            text = ("jobs:\n  a:\n    steps:\n      - run: |\n          echo\n"
+                    f"  b:\n    name: >\n      text\n    {key}:\n      contents: write\n"
+                    "# not a header: |\n    env:\n      X: cat a |\n"
+                    f"  c:\n    {key}: write-all\n"
+                    f"env:\n  Y: |\n    z\n{key}:\n  contents: read\n")
+            with self.subTest(quote=q):
+                result = self._permissions(text)
+                evidence = result["evidence"][0]
+                self.assertEqual("unbounded", result["state"])
+                self.assertEqual(1, evidence["workflowDeclarations"])
+                self.assertEqual(2, evidence["jobDeclarations"])
+                self.assertEqual(["job:15"], evidence["writeAll"])
+                self.assertEqual(["job:9:contents"], evidence["writeScopes"])
+
     def test_secret_ignore_coverage_groups_known_patterns(self):
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)

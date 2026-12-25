@@ -52,6 +52,37 @@ def _relative(root: Path, path: Path) -> str:
 _PERMISSIONS = re.compile(r"""^(\s*)["']?permissions["']?\s*:\s*([^#]*?)\s*(?:#.*)?$""")
 _SCOPE = re.compile(r"""^\s*["']?([A-Za-z-]+)["']?\s*:\s*["']?([A-Za-z-]+)""")
 _QUOTES = "\"'"
+# A `|` or `>` header: alone on its line, or the value of a `key:` or of a `- ` item.
+_BLOCK_HEADER = re.compile(
+    r"""^(?P<lead>\s*(?:-\s+)*)(?P<key>(?:"[^"]*"|'[^']*'|[^\s"'#{\[|>&!](?:(?!:\s|\s#).)*):\s+)?"""
+    r"""(?:[&!]\S*\s+)*[|>][-+0-9]*\s*(?:\s#.*)?$""")
+
+
+def _without_block_scalars(lines: list[str]) -> list[str]:
+    """`lines` with the content of every block scalar blanked, so a script that spells
+    `permissions:` is not read as one. Line numbers are kept."""
+    kept: list[str] = []
+    parent: int | None = None      # the column a block scalar's lines must exceed
+    previous = 0                   # the column of the last key, for a header alone on its line
+    for line in lines:
+        indent = len(line) - len(line.lstrip())
+        if parent is not None:
+            if not line.strip() or indent > parent:
+                kept.append("")
+                continue
+            parent = None
+        kept.append(line)
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        header = _BLOCK_HEADER.match(line)
+        if header:
+            if header["key"]:
+                parent = len(header["lead"])
+            else:
+                parent = indent if "-" in header["lead"] else previous
+        else:
+            previous = len(line) - len(line.lstrip(" -"))
+    return kept
 
 
 def _grants(lines: list[str]) -> tuple[list[str], list[str]]:
@@ -107,7 +138,7 @@ def workflow_permissions(root: Path) -> QuestionResult:
             evidence.append({"path": relative, "reason": error})
             continue
         assert text is not None
-        lines = text.splitlines()
+        lines = _without_block_scalars(text.splitlines())
         indents = [len(match.group(1)) for match in map(_PERMISSIONS.match, lines) if match]
         workflow_declarations = sum(indent == 0 for indent in indents)
         job_declarations = sum(indent >= 2 for indent in indents)
