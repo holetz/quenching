@@ -114,7 +114,14 @@ const COUNTS = [
 
 const NO_FILTERS = { project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" };
 
-const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"]];
+const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"],
+  ["person", "Pessoa"], ["complexity", "Complexidade"]];
+// Os níveis de complexidade do store, do menor ao maior.
+const LEVELS = { low: "Baixa", medium: "Média", high: "Alta", xhigh: "Muito alta" };
+const ORDER = {
+  person: (a, b) => a.title.localeCompare(b.title),
+  complexity: (a, b) => Object.keys(LEVELS).indexOf(a.key) - Object.keys(LEVELS).indexOf(b.key),
+};
 
 // O agrupamento escolhido fica no navegador; sem escolha, o board abre na Fila.
 const GROUP_KEY = "portal-board-group";
@@ -126,7 +133,7 @@ function storedGroup() {
 }
 const byRank = (a, b) => (a.rank === null) - (b.rank === null) || a.rank - b.rank;
 
-// Colunas por feature, marco ou time: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
+// Colunas por feature, marco, time, pessoa ou complexidade: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
 function grouped(group, cards, data) {
   const columns = new Map();
   const put = (key, title, card) => columns.set(key, { key, title, cards: [...((columns.get(key) || {}).cards || []), card] });
@@ -142,9 +149,11 @@ function grouped(group, cards, data) {
       if (c.level === "release") put("release", "Releases", c);
       else if (!features.length) put("-", "Sem feature", c);
       if (c.level !== "release") features.forEach((f) => put(f.id, f.title, c));
-    } else put(c.team || "-", c.team_name || "Sem time", c);
+    } else if (group === "person") put(c.assignee || "-", c.person_name || "Sem pessoa", c);
+    else if (group === "complexity") put(c.complexity || "-", LEVELS[c.complexity] || c.complexity || "Sem complexidade", c);
+    else put(c.team || "-", c.team_name || "Sem time", c);
   });
-  return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-"));
+  return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-") || (ORDER[group] ? ORDER[group](a, b) : 0));
 }
 
 function Board({ tick, project, capture }) {
@@ -213,7 +222,7 @@ function Board({ tick, project, capture }) {
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
 
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: project }, { text: "Board" }]} title="Board"
-      aside="Stories deste repositório por etapa, feature, marco ou time. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.">
+      aside="Stories deste repositório por etapa, feature, marco, time, pessoa ou complexidade. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.">
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
       <div class="toolbar" data-test="filters">
         <${Segmented} label="Agrupar por" options=${GROUPS} value=${group} onPick=${setGroup} test="board-group" />
@@ -242,7 +251,7 @@ function Board({ tick, project, capture }) {
       : group !== "step" && !columns.length ? html`<p class="lane-empty">${shown.length ? "Aqui as features são só o cabeçalho das colunas, e nenhuma outra spec aparece."
           : d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
-          aria-label=${`${col.title}: ${col.cards.length} specs`}>
+          aria-label=${`${col.title}: ${floor(col.cards.length, d.partial)} specs`}>
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}

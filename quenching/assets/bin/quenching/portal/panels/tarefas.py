@@ -669,7 +669,7 @@ class Tarefas(Panel):
                 **_place(spec_id, row.get("level"), composites),
                 "epic": epics.get(spec_id), "tasks": progress(row.get("tasks")), "tags": _tags(row),
                 "team": row.get("team") or None, "assignee": person_of(row),
-                "age_days": age_days(at)}
+                "complexity": _complexity(row.get("records") or {}), "age_days": age_days(at)}
 
     def _okrs(self, ctx: PortalContext, spec_id: str) -> list[dict[str, Any]]:
         """The key results the spec contributes to, each row as `cq specs okrs` answers it."""
