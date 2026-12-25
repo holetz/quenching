@@ -159,6 +159,27 @@ anything. It covers the manifest, a seed about to be created and a `__pycache__`
 `.py`. A link that resolves inside the target is followed. The files where the deploy only merges
 keys (`.claude/settings.json`, the MCP configs) are the person's and may link to a dotfile.
 
+Two links inside the target are refused all the same, exit 2 with `--force` too, by the plan,
+`--check`, `--write` and `--remove`, before anything is read for a merge or written:
+
+- **`ct-deploy-git-folder`: a path of the run is really in git's own folder**, where a copied script
+  would run as a hook. It covers every path the run may create, change or delete: the generated
+  tree, the harness configs and settings, the manifest, the pending, written and marker files, a
+  seed to create, the bootstrap, leftovers, a linked `__pycache__` and each key a deploy record
+  names. The rule is the bridge's (`_in_git_dir`, in `common/links.py`): the git and common
+  directories by identity, and any `.git` in the path in any letter case. The directories are what
+  one git call per run answers plus, always, what the checkout's own `.git` names (a folder, a link
+  to one, a `gitdir:` file and its `commondir`), so an absent git, one that does not trust the
+  checkout or a `GIT_DIR` naming another repository opens nothing. A checkout cut inside a git
+  folder (a worktree of a bare repository) is an ordinary target; one that is itself the git folder
+  is refused.
+- **`ct-deploy-same-file`: a link puts a path of the run under `.claude/skills` inside
+  `.agents/skills`, under any skill name**, where deleting the copy would delete the person's skill. The
+  bridge refuses the same case (`ct-bridge-escape`). A run with nothing to write or delete in
+  `.claude/skills` leaves the link alone.
+
+Each refusal names the link to remove, or the record entry to delete.
+
 Each file is written to a `.cq-tmp` temporary beside it and swapped in with `os.replace`, keeping
 its mode, so a killed write leaves the old bytes or the new ones; a symlink stays a symlink and the
 file it names is replaced. Before the first file, the write adds the hashes it means to leave to the

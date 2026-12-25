@@ -33,8 +33,8 @@ import os
 from pathlib import Path
 
 from quenching.common.deploy import dumps_hash_manifest
-from quenching.common.git import _git_run, real_git_path
-from quenching.common.links import _linked_part, _outside, _safe_relative
+from quenching.common.links import (_git_folders, _identity, _in_git_dir, _is_link, _linked_part, _outside,
+                                    _safe_relative)
 from quenching.common.output import FINDINGS, OK, emit, refuse
 
 SOURCE = Path(".agents") / "skills"
@@ -162,25 +162,34 @@ def _mode(path: Path) -> int:
     return path.stat().st_mode & 0o111
 
 
-def _in_git_dir(repo: Path, path: str) -> bool:
-    """Whether the real `path` is git's own folder or inside it, where a file can run as a hook. Git
-    names its folders, compared by identity so letter case and short names do not matter; a `.git`
-    in the path counts whatever git answers, for a folder it does not own or that is not there yet."""
-    if ".git" in os.path.relpath(path, os.path.realpath(repo)).casefold().split(os.sep):
-        return True
-    code, out, _ = _git_run(str(repo), "rev-parse", "--git-dir", "--git-common-dir", raw=True)
-    folders = [real_git_path(str(repo), line) for line in out.splitlines()] if code == 0 else []
-    ways = [path, *map(str, Path(path).parents)]
-    return any(os.path.exists(way) and os.path.exists(folder) and os.path.samefile(way, folder)
-               for folder in folders for way in ways)
-
-
 def _utf8(rel: str) -> bool:
     try:
         rel.encode("utf-8")
     except UnicodeEncodeError:  # a lone surrogate, which neither a path nor the output can carry
         return False
     return True
+
+
+def shared_with_source(repo: Path, rels: set[str]) -> dict[str, str]:
+    """`{<name>: <link>}` for each first part of the `rels` under `.claude/skills` that really is in
+    `.agents/skills`, under any name, and the link that takes it there: writing or deleting it would
+    change the source. A source skill that is a link into `.claude/skills` counts too."""
+    source = repo / SOURCE
+    homes = {_identity(str(source)): SOURCE.as_posix()}
+    for skill in source.iterdir() if source.is_dir() else ():
+        if _is_link(str(skill)) and (skill / SKILL_FILE).is_file():
+            homes[_identity(str(skill))] = (SOURCE / skill.name).as_posix()
+    homes.pop(None, None)
+    found: dict[str, str] = {}
+    for rel in sorted(rels):
+        real = os.path.realpath(repo / DESTINATION / rel)
+        home = next((homes[way] for way in map(_identity, (real, *map(str, Path(real).parents)))
+                     if way in homes), None)
+        if home or real == os.path.realpath(source / rel):
+            found.setdefault(rel.split("/", 1)[0],
+                             _linked_part(str(repo), (DESTINATION / rel).as_posix())
+                             or _linked_part(str(repo), (SOURCE / rel).as_posix()) or home)
+    return found
 
 
 def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[list[dict], str]:
@@ -192,7 +201,7 @@ def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[li
     but never the source, where an update would mark it and an orphan would delete it, nor git's own
     folder, where a copied script would run as a hook.
     """
-    source, destination = repo / SOURCE, repo / DESTINATION
+    destination = repo / DESTINATION
     if unsafe := [rel for rel in sorted({*manifest, *touched}) if not (_utf8(rel) and _safe_relative(rel))]:
         return ([{"path": rel.encode("utf-8", "backslashreplace").decode("utf-8"),
                   "why": "not a plain relative path inside .claude/skills/"}
@@ -201,8 +210,7 @@ def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[li
                 "comes from, then rerun")
     if not touched:
         return [], ""
-    if shared := sorted({rel.split("/", 1)[0] for rel in touched
-                         if os.path.realpath(source / rel) == os.path.realpath(destination / rel)}):
+    if shared := shared_with_source(repo, touched):
         return ([{"path": name, "why": "a symlink makes the copy and its source the same files"}
                  for name in shared],
                 "Claude Code already reads these from the source, so they need no bridge; for a "
@@ -211,7 +219,7 @@ def escapes(repo: Path, manifest: dict[str, str], touched: set[str]) -> tuple[li
     home = DESTINATION.as_posix()
     if why := _outside(repo, home):
         found = [{"path": home, "why": why}]
-    elif _linked(repo) and _in_git_dir(repo, os.path.realpath(destination)):
+    elif _linked(repo) and _in_git_dir(str(repo), os.path.realpath(destination), _git_folders(str(repo))):
         found = [{"path": home, "why": "a symlink leads it into git's own folder"}]
     elif blocked := [way for way in (DESTINATION.parent.as_posix(), home)
                      if os.path.lexists(repo / way) and not (repo / way).is_dir()]:

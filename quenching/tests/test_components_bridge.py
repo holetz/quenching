@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401 — must precede the `quenching` import
@@ -463,6 +465,25 @@ class Bridge(unittest.TestCase):
                 self.link(link, self.repo / target)
                 self.assert_untouched("ct-bridge-escape")
                 link.unlink()
+
+    def test_the_checkouts_own_git_entry_counts_whatever_git_answers(self):
+        self.git(self.repo, "init", "-q")
+        self.hook_skill(self.repo, self.repo / ".git" / "hooks")
+        (self.repo / ".git").rename(self.repo / "store")
+        self.link(self.repo / ".git", self.repo / "store")
+        self.link(self.repo / ".claude" / "skills", self.repo / "store")
+        for env in ({"PATH": str(self.repo / "absent")}, {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                self.assert_untouched("ct-bridge-escape")
+
+    def test_a_destination_inside_a_source_skill_is_refused(self):
+        inside = self.repo / ".agents" / "skills" / "mlops-comum" / "old"
+        inside.mkdir()
+        (inside / "SKILL.md").write_text(SKILL)
+        self.link(self.repo / ".claude" / "skills", inside.parent)
+        (inside.parent / ".generated-files.json").write_text(
+            json.dumps({"files": {"old/SKILL.md": hashlib.sha256(SKILL.encode()).hexdigest()}}))
+        self.assert_untouched("ct-bridge-escape")
 
     def test_through_a_link_no_existing_folder_or_file_is_adopted(self):
         mine = self.repo / "mine"
