@@ -1363,6 +1363,19 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> dict | None:
+    """A source without the OpenCode plugin would delete the one the target carries, unannounced."""
+    prefix = deploy_tree.OPENCODE_PLUGIN + "/"
+    if "opencode" not in harnesses or any(rel.startswith(prefix) for rel in built["tree"]) \
+            or not any(rel.startswith(prefix) for rel in (previous or {}).get("files") or {}):
+        return None
+    return {"code": "ct-deploy-guard-missing",
+            "message": "the target carries the quenching-guard plugin and this source does not; "
+                       "the deploy would remove it, so nothing was written",
+            "remedy": "deploy from a complete quenching checkout (`python3 quenching/assets/bin/cq "
+                      "deploy`) or a wheel that carries the plugin"}
+
+
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
     """What `cq deploy` would do for `args`, without writing: `(refusal, None)` or `(None, state)`."""
     unreadable = deploy_rules.config_error(target)
@@ -1448,7 +1461,8 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
         return {"code": "ct-deploy-source", "message": str(exc),
                 "remedy": getattr(exc, "remedy", None)
                 or "run deploy from a complete quenching checkout or wheel"}, None
-    refusal = _link_refusal(target, _destinations(target, built, previous))
+    refusal = (_guard_missing(harnesses, built, previous)
+               or _link_refusal(target, _destinations(target, built, previous)))
     if refusal:
         return refusal, None
     try:

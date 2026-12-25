@@ -775,8 +775,14 @@ bodies read), never by a copy of the values.
   `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's
   `opencode.json` gets no `plugins` entry; the copy is rewritten on every deploy, listed in the
   manifest (`--check` reports drift, `--remove` takes it out), and the deploy warns of the absence
-  only when its own source carries no plugin. The package is read from the copy the payload
-  carries for a target-local deploy, else from `integrations/opencode-guard/`.
+  only when its own source carries no plugin, and then does not tell to run `cq deploy --write`. The
+  package is read from the copy the payload carries for a target-local deploy, else from
+  `integrations/opencode-guard/`. The wheel (`uvx --from …#subdirectory=quenching`) carries
+  `package.json`, `README.md` and `src/` under `assets/opencode-guard/` by `force-include`, from
+  outside its own folder, so only the direct wheel is supported: one built from the sdist fails.
+  A source without the plugin never removes it in silence: with the `opencode` harness selected and
+  the plugin in the target's manifest, the deploy and `--check` refuse `ct-deploy-guard-missing`
+  (exit 2) and write nothing; dropping the harness or `--remove` still takes it out.
 - **The plugin may be missing, and that is reported, never fixed.** With the `opencode` harness
   deployed, `cq doctor` reads the project and the global OpenCode configuration (`plugins` or
   `plugin`) and the plugin directories OpenCode loads (`.opencode/plugins/`,

@@ -83,6 +83,35 @@ class GuardPlugin(unittest.TestCase):
         self.assertEqual(0, self.deploy("--harness", "opencode", "--remove", "--write")[0])
         self.assertFalse((self.target / PLUGIN / "package.json").exists())
 
+    def snapshot(self):
+        return {p.relative_to(self.target).as_posix(): p.read_bytes()
+                for p in self.target.rglob("*") if p.is_file() and ".git" not in p.parts}
+
+    def test_a_source_without_the_plugin_refuses_to_remove_it(self):
+        self.deploy("--harness", "opencode", "--modules", "core", "--write")
+        before = self.snapshot()
+        with mock.patch.object(deploy_tree, "guard_plugin_files", return_value={}):
+            for mode in ("--write", "--check"):
+                code, payload = self.deploy("--modules", "core", mode)
+                self.assertEqual(2, code)
+                self.assertEqual("ct-deploy-guard-missing", payload["code"])
+                self.assertIn("checkout", payload["remedy"])
+        self.assertEqual(before, self.snapshot())
+
+    def test_a_source_without_the_plugin_installs_and_warns_without_recommending_it(self):
+        with mock.patch.object(deploy_tree, "guard_plugin_files", return_value={}):
+            code, payload = self.deploy("--harness", "opencode", "--modules", "core", "--write")
+        self.assertEqual(0, code)
+        warning = next(w for w in payload["warnings"] if "quenching-guard" in w)
+        self.assertIn("does not carry it", warning)
+        self.assertNotIn("cq deploy --write", warning)
+
+    def test_dropping_the_harness_still_removes_it_from_a_source_without_it(self):
+        self.deploy("--harness", "opencode", "--modules", "core", "--write")
+        with mock.patch.object(deploy_tree, "guard_plugin_files", return_value={}):
+            self.assertEqual(0, self.deploy("--harness", "claude", "--modules", "core", "--write")[0])
+        self.assertFalse((self.target / PLUGIN / "package.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
