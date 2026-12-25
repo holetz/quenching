@@ -1,7 +1,7 @@
 // As vistas de uma spec e de Esperando, e as peças que o board e o épico dividem com elas: os links das vistas, o diálogo
 // de confirmação, a linha de aviso e o auxiliar de escrita.
 import {
-  html, useState, api, useResource, ResourceView, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
+  html, useState, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag, LevelTag, StepPill, Dialog, LEVEL_WORD, ago,
   plural, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort, minutesText, NO_BASIS, FormDialog, writeNote,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
@@ -97,15 +97,20 @@ const OVERVIEW = ["Problem", "Proposal", "Tasks"];
 const FIRST_TASKS = 8;
 const FIRST_FINDINGS = 6;
 
-function Sections({ sections, empty }) {
-  const filled = sections.filter((s) => s.body);
+// O motivo de uma parte da spec não ter sido lida, ou nada.
+const unreadOf = (spec, heading) => (spec.unread || {})[heading];
+
+function Sections({ spec, sections, empty, retry }) {
+  const filled = sections.filter((s) => s.body || unreadOf(spec, s.heading));
   if (!filled.length) return html`<${Card}><p class="muted">${empty}</p><//>`;
-  return filled.map((s) => html`<${Card} title=${HEADING[s.heading] || s.heading} key=${s.heading} data-heading=${s.heading}><${Markdown} text=${s.body} level=${3} /><//>`);
+  return filled.map((s) => html`<${Card} title=${HEADING[s.heading] || s.heading} key=${s.heading} data-heading=${s.heading}>${unreadOf(spec, s.heading)
+    ? html`<${NotRead} reason=${unreadOf(spec, s.heading)} retry=${retry} />` : html`<${Markdown} text=${s.body} level=${3} />`}<//>`);
 }
 
 const taskWord = (task, running) => (task.checked ? ["Feito", "ok"] : task.blocked ? ["Bloqueada", "critical"] : running ? ["Em curso", "accent"] : ["A fazer", "neutral"]);
 
-function Tasks({ spec: s, limit, more }) {
+function Tasks({ spec: s, limit, more, retry }) {
+  if (unreadOf(s, "Tasks")) return html`<${Card} title="Tasks" data-test="tasks-list"><${NotRead} reason=${unreadOf(s, "Tasks")} retry=${retry} /><//>`;
   const done = s.tasks.filter((t) => t.checked).length;
   const next = s.lane === "build" ? s.tasks.findIndex((t) => !t.checked && !t.blocked) : -1;
   const shown = limit ? s.tasks.slice(0, limit) : s.tasks;
@@ -124,7 +129,8 @@ function Links({ title, items, none }) {
     : html`<p class="note">${none}</p>`}</div>`;
 }
 
-function Findings({ spec, limit }) {
+function Findings({ spec, limit, retry }) {
+  if (unreadOf(spec, "Discoveries")) return html`<${NotRead} reason=${unreadOf(spec, "Discoveries")} retry=${retry} />`;
   const all = [...spec.decisions.map((text) => ["Decisão", text]), ...spec.discoveries.map((text) => ["Descoberta", text])];
   if (!all.length) return html`<p class="muted">Nenhuma registrada.</p>`;
   return all.slice(0, limit || all.length).map(([kind, text]) => html`<div class="finding" data-test=${kind === "Decisão" ? "decision" : "discovery"}><strong>${kind}</strong> · ${inline(text)}</div>`);
@@ -281,27 +287,29 @@ function EffortCard({ spec, tick }) {
 
 function Overview({ spec, onDone, onStale, open, onLink, tick }) {
   const body = (heading) => (spec.sections.find((s) => s.heading === heading) || {}).body;
+  const text = (heading) => (unreadOf(spec, heading) ? html`<${NotRead} reason=${unreadOf(spec, heading)} retry=${onStale} />`
+    : body(heading) ? html`<${Markdown} text=${body(heading)} level=${3} />` : null);
   const claim = spec.claimed;
   return html`<div class="columns-2">
     <div class="wide stack">
       <${Card} title="Problema e resultado esperado">
-        ${body("Problem") ? html`<${Markdown} text=${body("Problem")} level=${3} />` : html`<p class="muted">O problema ainda não foi escrito.</p>`}
-        ${body("Proposal") ? html`<h3 class="sub-head">Resultado esperado</h3><${Markdown} text=${body("Proposal")} level=${3} />` : null}
-        ${body("Validation") ? html`<h3 class="sub-head">Critérios de aceite</h3><${Markdown} text=${body("Validation")} level=${3} />` : null}<//>
+        ${text("Problem") || html`<p class="muted">O problema ainda não foi escrito.</p>`}
+        ${text("Proposal") ? html`<h3 class="sub-head">Resultado esperado</h3>${text("Proposal")}` : null}
+        ${text("Validation") ? html`<h3 class="sub-head">Critérios de aceite</h3>${text("Validation")}` : null}<//>
       <${Marcos} spec=${spec} onLink=${onLink} />
       <${Okrs} spec=${spec} />
-      <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} />
+      <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} retry=${onStale} />
       <${NotesCard} kind="spec" id=${spec.id} tick=${tick} />
     </div>
     <aside class="narrow stack">
       <${EffortCard} spec=${spec} tick=${tick} />
       ${claim ? html`<${Card} title="Sessão do agente" note=${html`<${Pill} tone="accent">Ativa<//>`}><p data-test="claimed">Reservada por <strong>${claim}</strong>.</p><//>` : null}
-      <${Card} title="Decisões e descobertas" data-test="findings"><${Findings} spec=${spec} limit=${FIRST_FINDINGS} />
+      <${Card} title="Decisões e descobertas" data-test="findings"><${Findings} spec=${spec} limit=${FIRST_FINDINGS} retry=${onStale} />
         ${spec.decisions.length + spec.discoveries.length > FIRST_FINDINGS ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${() => open("decisions")}>Ver todas</button></p>` : null}<//>
       <${Card}><div class="numbers">
         <div><span>Idade</span><strong>${spec.age_days === null ? "—" : `${spec.age_days} d`}</strong></div>
-        <div><span>Tasks</span><strong>${spec.tasks.filter((t) => t.checked).length}/${spec.tasks.length}</strong></div>
-        <div><span>Decisões</span><strong>${spec.decisions.length}</strong></div>
+        <div><span>Tasks</span><strong>${unreadOf(spec, "Tasks") ? "—" : `${spec.tasks.filter((t) => t.checked).length}/${spec.tasks.length}`}</strong></div>
+        <div><span>Decisões</span><strong>${unreadOf(spec, "Discoveries") ? "—" : spec.decisions.length}</strong></div>
         ${spec.commits ? html`<div><span>Commits</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>Complexidade</span><strong>${spec.complexity || "—"}</strong></div></div><//>
       ${spec.writable && spec.phase === "plans" ? html`<${Card}><${NoteForm} spec=${spec.id} onDone=${onDone} onStale=${onStale} /><//>` : null}
@@ -330,7 +338,7 @@ function Decision({ spec, onApprove, onNote }) {
   const approval = spec.waiting.kind === "approval";
   return html`<section class="decision" data-test="decision"><div class="decision-text"><div class="kicker">Espera a sua decisão</div>
       <strong>${approval ? "Aprovar o desenho e liberar a execução?" : "O que destrava esta spec?"}</strong>
-      <p>${approval ? `O desenho está completo, com ${plural(spec.tasks.length, "task", "tasks")}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p>
+      <p>${approval ? `O desenho está completo${unreadOf(spec, "Tasks") ? "" : `, com ${plural(spec.tasks.length, "task", "tasks")}`}. A aprovação fica registrada no store.` : spec.waiting.note ? `Há uma ${spec.waiting.reason}` : `A spec está ${spec.waiting.reason}.`}</p>
       ${approval && spec.approve_how ? html`<p data-test="approve-how">${inline(spec.approve_how)}</p>` : null}</div>
     ${spec.writable ? html`<div class="page-actions">
       ${approval && spec.can_approve ? html`<button type="button" class="btn primary" data-test="approve" onClick=${onApprove}>Aprovar</button>` : null}
@@ -366,8 +374,8 @@ export function SpecView({ id, tick }) {
     <${ResourceView} resource=${spec}>${() => {
       const named = [...OVERVIEW, ...Object.values(TAB_SECTIONS).flat()];
       const of = (key) => s.sections.filter((x) => (key === "design" ? !named.includes(x.heading) : TAB_SECTIONS[key].includes(x.heading)));
-      const tabs = [["overview", "Visão geral"], ["tasks", `Tasks (${s.tasks.length})`], ["impact", "Impacto"], ["design", "Desenho"],
-        ["decisions", `Decisões (${s.decisions.length + s.discoveries.length})`], ["proof", "Evidências"], ["history", "Histórico"]];
+      const tabs = [["overview", "Visão geral"], ["tasks", `Tasks (${unreadOf(s, "Tasks") ? "?" : s.tasks.length})`], ["impact", "Impacto"], ["design", "Desenho"],
+        ["decisions", `Decisões (${unreadOf(s, "Discoveries") ? "?" : s.decisions.length + s.discoveries.length})`], ["proof", "Evidências"], ["history", "Histórico"]];
       return html`
       <${Card} class="card spec-head">
         <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || "Spec").toUpperCase()}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
@@ -394,11 +402,11 @@ export function SpecView({ id, tick }) {
         aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
         ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
-        ${tab === "tasks" ? html`<${Tasks} spec=${s} />` : null}
-        ${tab === "impact" ? html`<${Sections} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
-        ${tab === "design" ? html`<${Sections} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}
-        ${tab === "decisions" ? html`<${Card} title="Decisões e descobertas"><${Findings} spec=${s} /><//>` : null}
-        ${tab === "proof" ? html`<${Sections} sections=${of("proof")} empty="Nenhuma evidência registrada ainda." />` : null}
+        ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}
+        ${tab === "impact" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("impact")} empty="O impacto ainda não foi escrito." />` : null}
+        ${tab === "design" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("design")} empty="O desenho ainda não foi escrito." />` : null}
+        ${tab === "decisions" ? html`<${Card} title="Decisões e descobertas"><${Findings} spec=${s} retry=${spec.reload} /><//>` : null}
+        ${tab === "proof" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("proof")} empty="Nenhuma evidência registrada ainda." />` : null}
         ${tab === "history" ? html`<${History} records=${s.records} />` : null}
       </div>
       ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}

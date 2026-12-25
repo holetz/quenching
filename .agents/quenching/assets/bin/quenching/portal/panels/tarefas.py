@@ -531,8 +531,9 @@ class Tarefas(Panel):
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
         `team`, `person` and `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
         everything = self._open(ctx)
-        comps = compositions(partial(self._verb, ctx), everything)
-        epics = membership(comps, everything)
+        comps, unread = compositions(partial(self._verb, ctx), everything)
+        composites = self._composites(ctx)
+        epics = membership(comps, everything, unread, composites)
         specs = [s for s in everything if not s["is_epic"]]
         epic, tag, text = query.get("epic", ""), query.get("tag", ""), query.get("q", "").strip().lower()
         kind = query.get("type", "")
@@ -540,13 +541,21 @@ class Tarefas(Panel):
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
         waiting_on: dict[str, list[str]] = {}
-        composites = self._composites(ctx)
+        short = False       # the filter's epic was not read whole: what is counted is a floor
         if epic:
-            items = self._composition(ctx, spec_ref(epic, "epic"))["items"]
+            try:
+                comp = self._composition(ctx, spec_ref(epic, "epic"))
+                items, short = comp["items"], bool(comp.get("malformedTasks"))
+            except Refused:
+                if composites is None or spec_ref(epic, "epic") not in {e["id"] for e in unread}:
+                    raise
+                items, short = [], True
             waiting_on = {str(i["spec"]): [str(a) for a in i.get("waitingOn") or ()] for i in items if i.get("spec")}
             # The epic's own members, and the stories of the features among them.
-            inside = set(waiting_on) | {member for member, listed in (composites or {}).items()
-                                        if any(c["epic"] in waiting_on and c["level"] == "feature" for c in listed)}
+            own = set(waiting_on) | {member for member, listed in (composites or {}).items() if short
+                                     and any(str(c["epic"]) == spec_ref(epic, "epic") for c in listed)}
+            inside = own | {member for member, listed in (composites or {}).items()
+                            if any(c["epic"] in own and c["level"] == "feature" for c in listed)}
             specs = [s for s in specs if s["id"] in inside]
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
@@ -607,6 +616,7 @@ class Tarefas(Panel):
             "projects": projetos.listing(self._verb, ctx),
             "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
+            "epics_unread": unread, "partial": short,
             "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
@@ -660,18 +670,36 @@ class Tarefas(Panel):
                 for o in self._verb(ctx, "okrs").get("okrs") or () for r in o.get("keyResults") or ()
                 if isinstance(r, dict) for row in r.get("contributions") or () if str(row.get("spec")) == spec_id]
 
+    def _bodies(self, ctx: PortalContext, spec_id: str, headings: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """`({heading: stored text}, {heading: why it was not read})`. All in one call; only when it is refused is
+        each asked alone, so one section that cannot be read costs its own place and no other."""
+        try:
+            shown = self._verb(ctx, "section", spec_id, ",".join(headings)) if headings else {}
+        except Refused as error:
+            if len(headings) == 1:
+                return {}, {headings[0]: error.message}
+            stored, unread = {}, {}
+            for heading in headings:
+                body, missed = self._bodies(ctx, spec_id, [heading])
+                stored.update(body)
+                unread.update(missed)
+            return stored, unread
+        return {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}, {}
+
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
+        """One spec: sections with their markdown, tasks, discoveries, decisions, records and links. What could not
+        be read is named in `unread`, `{heading: why}`, and the rest is answered."""
         spec_id = spec_ref(query.get("id"))
         status = self._verb(ctx, "status", spec_id)
         states = {s["heading"]: s["state"] for s in status.get("sections") or ()}
         filled = [h for h, state in states.items() if state == "filled"]
-        stored = {}
-        if filled:
-            shown = self._verb(ctx, "section", spec_id, ",".join(filled))
-            stored = {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}
+        stored, missed = self._bodies(ctx, spec_id, filled)
         bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
-        tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+        unread = {h: why for h, why in missed.items() if h != "Tasks"}      # the tasks come from `show`
+        try:
+            tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+        except Refused as error:
+            tasks, unread["Tasks"] = (), error.message
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
         found = bodies.get("Discoveries", "")
@@ -682,13 +710,14 @@ class Tarefas(Panel):
         ready = status.get("ready") or {}
         rows = self._open(ctx)
         ranks = [r["id"] for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0))]
-        epics = membership(compositions(partial(self._verb, ctx), rows), rows)
+        composites = self._composites(ctx)
+        comps, epics_unread = compositions(partial(self._verb, ctx), rows)
+        epics = membership(comps, rows, epics_unread, composites)
         # An approval or a block says more than a note on the same spec.
         mine = [w for w in self._waiting(ctx) if w.get("spec") == str(status["id"])]
         waiting = min(mine, key=lambda w: bool(w.get("note")), default=None)
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
-        composites = self._composites(ctx)
         titles = {r["id"]: str(r.get("title") or "") for r in rows}
         serves = []
         for ident in milestones.by_spec.get(str(status["id"]), ()):
@@ -708,6 +737,10 @@ class Tarefas(Panel):
             if above:
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
+        rights = self._rights(ctx, str(status["id"]))
+        if missed and rights["can_approve"]:
+            rights.update(can_approve=False, approve_how="Uma seção desta spec não foi lida, e só se aprova o texto "
+                                                         "inteiro: leia de novo antes de aprovar.")
         return {
             "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
                     else lane(status.get("stage"), marked(records)),
@@ -732,8 +765,10 @@ class Tarefas(Panel):
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
-            "version": approval_version(status["id"], status.get("title", ""), stored, ctx.root),
-            "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
+            # None when a section was not read: nobody approves a text the screen did not show.
+            "version": None if missed else approval_version(status["id"], status.get("title", ""), stored, ctx.root),
+            "sections": [{"heading": h, "state": "unread" if h in unread else states.get(h, "filled"),
+                          "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
             "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
@@ -745,7 +780,8 @@ class Tarefas(Panel):
             "cli": f"{CQ} show {status['id']} --json",
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
-            **self._rights(ctx, str(status["id"])),
+            **({"unread": unread} if unread else {}),
+            **rights,
         }
 
     @staticmethod

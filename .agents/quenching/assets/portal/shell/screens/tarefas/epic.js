@@ -1,7 +1,7 @@
 // A vista de um épico: selos, título, os números dele, o objetivo e o critério de pronto nas palavras da própria spec,
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
-  html, useState, useResource, ResourceView, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
+  html, useState, useResource, ResourceView, Stale, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
   ago, plural, shortDate, dayMonth, waveName, EffortTotals,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
@@ -188,6 +188,7 @@ export function EpicView({ id, tick }) {
       actions=${html`<a class="btn" href="#/portfolio/gantt">Abrir no Gantt</a>${e.writable ? html`<button type="button" class="btn" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>Nova feature</button>
           <button type="button" class="btn" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>Nova story</button>` : null}
         ${e.command ? html`<button type="button" class="btn primary" onClick=${() => setRunning(true)}>Executar o que está pronto</button>` : null}`}>
+    <${Stale} resource=${epic} />
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
       <${Kpi} label="Stories concluídas" value=${`${stories.filter((s) => s.done).length} de ${stories.length}`} bar=${parts(stories)}

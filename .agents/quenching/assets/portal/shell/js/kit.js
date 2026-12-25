@@ -101,26 +101,45 @@ export function api(path, { method = "GET", body, quiet = false } = {}) {
   return asked.get(path);
 }
 
+// Uma leitura que a rede cortou, no pedido ou no meio do corpo, é pedida mais uma vez depois desta pausa. Uma escrita
+// nunca: a primeira pode ter chegado ao servidor.
+const RETRY_MS = 200;
+const unreachable = () => new ApiError("O servidor do portal não responde.", 0, true);
+
+async function answered(path, init) {
+  const once = async () => {
+    const reply = await fetch(path, init);
+    return { reply, text: init.method === "GET" && reply.status !== 304 ? await reply.text() : "" };
+  };
+  try {
+    return await once();
+  } catch (error) {
+    if (init.method !== "GET") throw error;
+    await new Promise((done) => { setTimeout(done, RETRY_MS); });
+    return once();
+  }
+}
+
 async function request(path, method, body, quiet) {
   const headers = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   const held = method === "GET" ? validated.get(path) : undefined;
   if (held) headers["if-none-match"] = held.etag;
-  let reply;
+  let reply, text;
   try {
-    reply = await fetch(path, {
+    ({ reply, text } = await answered(path, {
       method, credentials: "same-origin", cache: "no-store", headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    }));
   } catch {
-    throw new ApiError("O servidor do portal não responde.", 0, true);
+    throw unreachable();
   }
   if (reply.status === 304 && held) return held.data;
   if (method !== "GET") {
     asked.clear();            // uma leitura pedida antes da escrita não responde por quem pede depois dela
     if (!quiet) changed();    // uma escrita muda o que o shell conta e o que falta enviar
+    try { text = await reply.text(); } catch { throw unreachable(); }
   }
-  const text = await reply.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
@@ -135,7 +154,8 @@ async function request(path, method, body, quiet) {
 }
 
 // Um recurso: carrega quando `path` muda, recarrega em silêncio quando `tick` anda e mantém o dado na tela enquanto isso.
-// Um caminho já lido começa pelo dado guardado, sem esqueleto, e uma resposta igual não redesenha a tela.
+// Um caminho já lido começa pelo dado guardado, sem esqueleto, e uma resposta igual não redesenha a tela. `readAt` é a
+// hora (ms) da última leitura boa: uma releitura que falhou mantém o dado, e `Stale` diz de quando ele é.
 const opened = (path) => {
   const held = validated.get(path);
   return { data: held ? held.data : null, error: null, loading: Boolean(path) && !held };
@@ -143,12 +163,14 @@ const opened = (path) => {
 export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
+  const good = useRef(null);
   const load = useCallback(async (silent) => {
     if (!path) return;
     const mine = ++seq.current;
     const settle = (next) => { if (mine === seq.current) setState(next); };
     try {
       const data = await api(path);
+      if (mine === seq.current) good.current = Date.now();
       settle((old) => (old.data === data && !old.error && !old.loading ? old : { data, error: null, loading: false }));
     } catch (error) {
       settle((old) => ({ data: silent ? old.data : null, error, loading: false }));   // ao abrir, o guardado não esconde a recusa
@@ -160,7 +182,7 @@ export function useResource(path, tick) {
   }, [path]);
   const seen = useRef(tick);      // o `tick` de quando a tela abriu já foi atendido pela abertura
   useEffect(() => { if (tick !== seen.current) { seen.current = tick; load(true); } }, [tick]);
-  return { ...state, reload: () => load(true) };
+  return { ...state, readAt: good.current, reload: () => load(true) };
 }
 
 // ---- datas e idades -------------------------------------------------------------------------------------------
@@ -417,6 +439,22 @@ export function Offline({ retry }) {
     ${retry ? html`<button type="button" class="btn" onClick=${retry}>Tentar de novo</button>` : null}</div>`;
 }
 
+// O dado que ficou na tela depois de uma releitura que falhou: diz isso, de quando ele é, por quê, e tenta de novo.
+export function Stale({ resource }) {
+  const [busy, setBusy] = useState(false);
+  if (!resource.data || !resource.error) return null;
+  const retry = async () => { if (!busy) { setBusy(true); await resource.reload(); setBusy(false); } };
+  return html`<div class="notice notice-stale" role="status" data-test="stale"><p><strong>Pode estar desatualizado.</strong>
+    ${resource.readAt ? ` A última leitura boa foi às ${clock(resource.readAt)}.` : ""} Motivo: ${resource.error.message}</p>
+    <button type="button" class="btn btn-small" aria-disabled=${busy} onClick=${retry}>${busy ? "Lendo…" : "Tentar de novo"}</button></div>`;
+}
+
+// O que fica no lugar de uma parte que não se leu: nunca "vazio" nem zero, e um jeito de pedir de novo.
+export function NotRead({ reason, retry }) {
+  return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>Não foi lido.</strong> Motivo: ${reason}</p>
+    <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
+}
+
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 
 export const NO_BASIS = "sem base";
@@ -457,15 +495,17 @@ export function EffortTotals({ path, tick }) {
     }}<//><//>`;
 }
 
-// Escolhe o estado de um recurso: carregando, offline, erro, vazio, ou os filhos (uma função do dado).
+// Escolhe o estado de um recurso: carregando, offline, erro, vazio, ou os filhos (uma função do dado), com o aviso de
+// `Stale` acima quando o que se vê é de antes de uma falha.
 export function ResourceView({ resource, isEmpty, empty, children }) {
   if (resource.loading && !resource.data) return html`<${Loading} />`;
   if (resource.error && !resource.data) {
     return resource.error.offline ? html`<${Offline} retry=${resource.reload} />`
       : html`<${ErrorState} error=${resource.error} retry=${resource.reload} />`;
   }
-  if (resource.data === null || (isEmpty && isEmpty(resource.data))) return html`<${Empty} text=${empty} />`;
-  return typeof children === "function" ? children(resource.data) : children;
+  const body = resource.data === null || (isEmpty && isEmpty(resource.data)) ? html`<${Empty} text=${empty} />`
+    : typeof children === "function" ? children(resource.data) : children;
+  return html`<${Stale} resource=${resource} />${body}`;
 }
 
 // De onde vem o dado de uma tela e o comando que responde a mesma pergunta; o shell põe isso em toda tela.
@@ -570,14 +610,18 @@ export function NoteItem({ note, writable, readable, agent, onDone, tick, showTa
 }
 
 // As notas de uma spec, de um marco ou de um projeto, dentro da tela dele. Sem notas, ou sem o painel Revisão neste
-// store, não há cartão.
+// store (404), não há cartão; notas que não se leem têm o cartão com o erro.
 export function NotesCard({ kind, id, tick }) {
   const res = useResource(`${NOTES}/notes?${new URLSearchParams({ [kind]: id })}`, tick);
   const [all, setAll] = useState(false);
   const data = res.data;
-  if (!data || !data.notes.length) return null;
+  if (!data || !data.notes.length) {
+    return !res.error || res.error.status === 404 ? null
+      : html`<${Card} title="Notas" data-test="notes-card"><${ResourceView} resource=${{ ...res, data: null }} /><//>`;
+  }
   const shown = all ? data.notes : data.notes.slice(0, 10);
   return html`<${Card} title="Notas" flush data-test="notes-card">
+    <${Stale} resource=${res} />
     <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
       writable=${data.writable} readable=${data.reader.known} agent=${data.agent} onDone=${res.reload} />`)}</ul>
     ${shown.length < data.notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${data.notes.length}</button>` : null}<//>`;

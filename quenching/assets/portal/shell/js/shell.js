@@ -379,6 +379,7 @@ function App() {
   const shownTitle = list.flatMap((p) => p.links.map((l) => [`${p.id}/${l.view}`, l.title])).find(([key]) => key === active);
   const announced = useRouteFocus(route, shownTitle ? shownTitle[1] : "", mainRef);
   const offline = !online || Boolean(shell.error && shell.error.offline);
+  const old = shell.data && shell.error ? `As contagens do menu podem estar desatualizadas. ${shell.error.message}` : "";
 
   let main;
   if (!data) {
@@ -406,7 +407,7 @@ function App() {
         aria-label=${theme === "dark" ? "Usar o tema claro" : "Usar o tema escuro"}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
     </header>
     <div class="layout">
-      ${data ? html`<${Nav} data=${data} active=${active} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error} refresh=${refresh} />`} />`
+      ${data ? html`<${Nav} data=${data} active=${active} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} /></div>` : null}
