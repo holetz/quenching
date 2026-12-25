@@ -276,7 +276,9 @@ and `no-store`.
 **Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
 `/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
 The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
-the open specs and the epics. Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
+the open specs and the epics. A typed query shows 12 results and, when more
+matched, says "Mostrando 12 de M". When the board was not read, or the panel `tarefas` is unavailable, it says
+"As specs não foram buscadas" with the reason, never "Nada encontrado". Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
 folded navigation groups (`portal-nav-closed`) persist in `localStorage`; each panel's screen is imported
 from its `screen` URL. A screen imports `/static/js/kit.js`, which re-exports Preact and htm and carries
 the API client, `useResource`, the icons, the components and the states, and nothing else but the modules
@@ -551,6 +553,12 @@ The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `
 `Progress`, `Pill` (a state), `Tag` (a type), `StepPill`, `Segmented`, `Select`, `SearchField`, `Icon` and the
 states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, `Stale`, `NotRead`, each naming the problem and the way out). A
 new screen composes these before it adds a class.
+
+**A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
+closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.
+Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
+unless the key belongs to an open dialog. "Atualizar" lives inside it, so a refresh that failed, or counts that may
+be old, mark the closed menu's button.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`
