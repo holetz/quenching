@@ -234,7 +234,7 @@ routes["/api/panels/tarefas/spec"] = [data];
 await show(html`<${SpecView} id=${data.id} tick=${0} />`);
 assert.equal(by("spec-title")[0].text, "Beta");
 assert.match(words(), /Problem text\\./);
-assert.match(words(), /Resultado esperado Não foi lido\\. o blob não abre/);
+assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o blob não abre/);
 assert.match(words(), /Tasks \\(\\?\\)/);
 assert.match(words(), /Decisões \\(\\?\\)/);
 assert.doesNotMatch(words(), /Nenhuma task ainda|Nenhuma registrada|0\\/0/);

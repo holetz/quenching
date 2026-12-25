@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -99,8 +99,28 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - After printing its URL the server derives the whole store on a thread (`store_loan.warm`), ahead of the first page.
 - A screen already seen opens with the data the page holds and is checked by a conditional GET: a 304 changes
   nothing on screen, and a refusal or a server that does not answer replaces the data and is said. Two
-  readers of one path share the request in progress; a write starts a new one.
+  readers of one path share the request in progress; a write starts a new one. A screen that was already read keeps
+  its data when a reread fails, and says so (§A read that failed or came back incomplete).
 - While a write is being sent the shell asks `GET /api/send`, the state of the sending alone, each second.
+
+## A read that failed or came back incomplete
+
+No screen shows old or partial data as if it were current and whole (spec 3027).
+
+- **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
+  of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
+  `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+- **What was not read is named where it would be**, with the reason and "Ler de novo" (`NotRead`), never as empty and
+  never as zero. `spec` asks its sections in one call and, only when that is refused, one by one: it answers `unread`,
+  `{heading: reason}`, and the rest of the page. With a section unread, `version` is null and `can_approve` false:
+  nobody approves a text the screen did not show.
+- **An epic that cannot be read is named on the board** (`epics_unread`: `id`, `title`, `reason`). The specs the store's
+  index (`composites`) puts under it keep its name, without the wave. A board filtered by an epic not read whole
+  (refused, or with a member line the grammar does not read) answers `partial`, and its counts read "ao menos N"; a
+  floor of zero is "não se sabe".
+- **A GET cut by the network is asked once more**, after 200 ms, whether the request or the body was cut. An answer,
+  even a 500, is not asked again, and a write never is: the first one may have reached the server. This is no timer:
+  nothing is read that a person or a screen did not ask for.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
 provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s. On a copy of
@@ -529,7 +549,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 
 The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `Card`, `Kpi`, `SegBar`,
 `Progress`, `Pill` (a state), `Tag` (a type), `StepPill`, `Segmented`, `Select`, `SearchField`, `Icon` and the
-states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, each naming the problem and the way out). A
+states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, `Stale`, `NotRead`, each naming the problem and the way out). A
 new screen composes these before it adds a class.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,

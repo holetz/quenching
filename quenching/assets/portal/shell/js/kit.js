@@ -445,13 +445,13 @@ export function Stale({ resource }) {
   if (!resource.data || !resource.error) return null;
   const retry = async () => { if (!busy) { setBusy(true); await resource.reload(); setBusy(false); } };
   return html`<div class="notice notice-stale" role="status" data-test="stale"><p><strong>Pode estar desatualizado.</strong>
-    ${resource.readAt ? ` A última leitura boa foi às ${clock(resource.readAt)}.` : ""} ${resource.error.message}</p>
+    ${resource.readAt ? ` A última leitura boa foi às ${clock(resource.readAt)}.` : ""} Motivo: ${resource.error.message}</p>
     <button type="button" class="btn btn-small" aria-disabled=${busy} onClick=${retry}>${busy ? "Lendo…" : "Tentar de novo"}</button></div>`;
 }
 
 // O que fica no lugar de uma parte que não se leu: nunca "vazio" nem zero, e um jeito de pedir de novo.
 export function NotRead({ reason, retry }) {
-  return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>Não foi lido.</strong> ${reason}</p>
+  return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>Não foi lido.</strong> Motivo: ${reason}</p>
     <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
 }
 
