@@ -4,6 +4,9 @@ Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
+* under `shared.git.worktreeGuard`, a `git switch` or `git checkout` that moves the primary
+  checkout off its branch (`judge_switch`): the default and integration branches, a new branch
+  (`-b`, `-c`), a file restore and any linked worktree pass;
 * `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
   `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
@@ -1092,6 +1095,117 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
                          "applies to a slot.")
 
 
+SHA = re.compile(r"[0-9a-f]{7,40}")
+
+
+def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool] | None:
+    """`(target, detach)` of a `git switch`/`checkout` that moves to an existing commit; None for
+    one that creates a branch (`-b`, `-c`, `--orphan`, `--track`) or restores files."""
+    words, detach, skip = [], False, False
+    creates = "cC" if subcommand == "switch" else "bB"
+    for index, arg in enumerate(args):
+        if skip:
+            skip = False
+        elif arg == "--" and subcommand == "checkout":
+            if args[index + 1:]:
+                return None
+            break
+        elif arg == "--":
+            continue
+        elif arg.startswith("--"):
+            option, equals, _ = arg.partition("=")
+            if option == "--conflict":
+                skip = not equals
+            elif len(option) >= 4 and any(long.startswith(option) for long in (
+                    "--create", "--force-create", "--orphan", "--track", "--patch", "--ours",
+                    "--theirs", "--pathspec-from-file")):
+                return None
+            elif len(option) >= 4 and "--detach".startswith(option):
+                detach = True
+        elif len(arg) > 1 and arg.startswith("-"):
+            if set(arg[1:]) & set(creates + "t" + ("p" if subcommand == "checkout" else "")):
+                return None
+            detach = detach or "d" in arg[1:]
+        else:
+            words.append(arg)
+    if subcommand == "checkout" and len(words) > 1:  # `<tree> <path>...` restores files
+        return None
+    target = words[0] if words else ""
+    return (target, detach) if target or detach else None
+
+
+def git_folder(root: str) -> str:
+    """The git directory of a checkout, following a `.git` file."""
+    git = os.path.join(root, ".git")
+    if os.path.isfile(git):
+        with open(git, encoding="utf-8") as handle:
+            git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+    return git
+
+
+def ref_exists(git: str, name: str) -> bool:
+    """Whether `name` is a local branch, a tag or a remote's branch, read from the files."""
+    if ".." in name or name.startswith("/"):
+        return False
+    try:
+        with open(os.path.join(git, "packed-refs"), encoding="utf-8") as handle:
+            packed = {parts[1] for parts in map(str.split, handle) if len(parts) == 2}
+    except (OSError, ValueError):
+        packed = set()
+    try:
+        remotes = set(os.listdir(os.path.join(git, "refs", "remotes")))
+    except OSError:
+        remotes = set()
+    remotes |= {ref.split("/")[2] for ref in packed if ref.startswith("refs/remotes/")}
+    candidates = [f"refs/heads/{name}", f"refs/tags/{name}", f"refs/remotes/{name}",
+                  *(f"refs/remotes/{remote}/{name}" for remote in remotes)]
+    if name.startswith("refs/"):
+        candidates.append(name)
+    return any(ref in packed or os.path.isfile(os.path.join(git, *ref.split("/"))) for ref in candidates)
+
+
+def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
+    """Whether `name`, which is not a free branch, moves `HEAD`: `switch` takes nothing else, and
+    `checkout` may take a path, so only a commit the files name counts."""
+    if "$" in name or "`" in name:
+        return False
+    if subcommand == "switch" or name == "-" or name.startswith("@{-"):
+        return True
+    if name in ("HEAD", "@"):
+        return False
+    base = re.split(r"[~^]|@\{", name)[0]
+    if base != name and base in ("HEAD", "@"):
+        return True
+    if SHA.fullmatch(base):
+        return not os.path.exists(os.path.join(directory, name))
+    return ref_exists(git_folder(root), base)
+
+
+def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
+    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
+    target = switch_target(subcommand, args)
+    root = repository(directory)
+    if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
+        return
+    homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
+    if os.path.realpath(root) not in homes:
+        return
+    name, detach = target
+    if not detach:
+        settings = git_settings(directory)
+        declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
+        default = remote_default(directory)
+        free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
+        if default is None and not (isinstance(declared[1], str) and declared[1]):
+            free |= {"main", "master"}
+        if name in free or not moves_head(subcommand, name, directory, root):
+            return
+    found["deny"].append(
+        f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
+        "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
+        "acquire`) and switch there (`shared.git.worktreeGuard`).")
+
+
 class Ask(str):
     """A reason that needs a person's confirmation: it travels with the warnings, apart from them."""
 
@@ -1353,6 +1467,8 @@ def judge_git(call, found: dict) -> None:
         judge_worktree(args, directory, found)
     if subcommand == "clean":
         judge_clean(args, directory, found)
+    if subcommand in ("switch", "checkout"):
+        judge_switch(subcommand, args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):

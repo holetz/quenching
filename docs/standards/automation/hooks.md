@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
@@ -510,6 +510,19 @@ plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and 
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
+
+**The branch of the primary checkout.** Under `shared.git.worktreeGuard: true` only, `guard-shell`
+**denies** a `git switch` or `git checkout` that moves the primary checkout (git directory equal to the
+common one, `cd` and `git -C` followed) off what it has checked out, because every session working
+there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
+already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-B`,
+`-c`, `-C`, `--orphan`, `--track`), every file restore and everything in a linked worktree or a
+submodule. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
+denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
+ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
+reftable format included, and so do `gh pr checkout`, `git bisect`, `git stash branch` and a switch
+inside `sh -c`.
 
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
