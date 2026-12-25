@@ -61,14 +61,19 @@ class ConcludeAutonomous(unittest.TestCase):
         self.assertIn("`low`", body)
 
     def test_a_conflict_only_inside_a_generated_zone_is_mechanical(self):
-        # Structure: the citation resolves to the standard's heading, the zone's owner verb is a
-        # valid published call, and the mechanical command is `git merge-file --theirs`.
+        # Structure: the step names every zone of the standard's table itself (the deploy does not
+        # install that standard), each owner verb is a valid published call, and the mechanical
+        # command is `git merge-file --theirs`.
         body = step(7)
-        self.assertIn("§Enumerated generated zones", body)
-        self.assertIn("Enumerated generated zones", heading_titles(
-            ZONES_STANDARD.read_text(encoding="utf-8")))
+        self.assertNotIn("generated-listings.md", body)
+        rows = re.findall(r"^\|.*?\| `<!-- (.+?)(?:-start)? -->` / ",
+                          ZONES_STANDARD.read_text(encoding="utf-8"), re.M)
+        self.assertEqual(len(rows), 3, rows)
+        for marker in rows:
+            self.assertIn(marker, body)
         assert_tool_call(self, body, "proof_write", verb="readme", contains=("write=true",))
         assert_tool_call(self, body, "ops_write", verb="registry", contains=("write=true",))
+        assert_tool_call(self, body, "knowledge_write", verb="listing", contains=("write=true",))
         self.assertIn("git merge-file --theirs", body)
         self.assertIn("git merge --abort", body)
         self.assertIn("needs-human", body)
