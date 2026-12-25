@@ -5,7 +5,7 @@
 // que mudou desde a carga responde 409, mostrado e recarregado.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
-  Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText,
+  Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText, may, RoleNote,
 } from "/static/js/kit.js";
 import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
@@ -218,15 +218,16 @@ function Board({ tick, project, capture }) {
         ${d.teams.length ? html`<${Select} label="Time" value=${filters.team} all="Todos" options=${d.teams.map((t) => [t, d.team_names[t] || t])} onPick=${pick("team")} test="filter-team" />` : null}
         ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}
         <${SearchField} label="Filtrar por título ou #id" value=${text} onInput=${setText} test="filter-text" />
-        ${d.writable ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>Nova story</button>` : null}
+        ${d.writable && may(d, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>Nova story</button>` : null}
         <span class="note end" data-test="shown">${floor(open, d.partial)} de ${d.total} specs abertas</span>
       </div>
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
+      <${RoleNote} data=${d} writes=${[["tarefas/capture", "criar story"], ["tarefas/rank", "mudar a ordem"]]} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
       ${group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
-            index=${i} count=${queue.length} place=${places.get(card.id)} writable=${d.writable} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
+            index=${i} count=${queue.length} place=${places.get(card.id)} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
           : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`}</div>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${`${col.title}: ${col.cards.length} specs`}>
@@ -238,11 +239,11 @@ function Board({ tick, project, capture }) {
           <span class="note num">${floor(lane.count !== undefined && !q && !count ? lane.count : lane.shown.length, d.partial)}</span>
           ${lane.days ? html`<span class="end" title=${`concluídas nos últimos ${lane.days} dias; aparecem as ${lane.shown.length} mais novas`}>${lane.days} dias</span>` : null}</div>
         ${lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
-            writable=${d.writable} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida nesta etapa." : "Nenhuma spec nesta etapa."}</p>`}
+            writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida nesta etapa." : "Nenhuma spec nesta etapa."}</p>`}
       </section>`)}</div>`}`}<//>
     ${asking ? html`<${Confirm} action="Mover" onClose=${() => setAsking(null)} onConfirm=${confirmMove}
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; a etapa segue a mesma.`} />` : null}
-    ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
+    ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
   <//>
   ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => html`<button type="button"
       aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${tell(all.filter(test).length, data.partial)}</button>`)}
