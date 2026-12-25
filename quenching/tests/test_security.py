@@ -70,6 +70,16 @@ class SecurityQuestions(unittest.TestCase):
             workflow.write_text(text, encoding="utf-8")
             return workflow_permissions(root).as_dict()
 
+    def test_a_quoted_permissions_key_counts_like_a_bare_one(self):
+        text = ("permissions:\n  contents: read\njobs:\n  test:\n    permissions:\n"
+                "      contents: write\n")
+        bare = self._permissions(text)
+        self.assertEqual("present", bare["state"])
+        for quote in ("'", '"'):
+            with self.subTest(quote=quote):
+                self.assertEqual(
+                    bare, self._permissions(text.replace("permissions", f"{quote}permissions{quote}")))
+
     def test_write_all_at_either_level_is_unbounded(self):
         for text, where in (
                 ("permissions: write-all\njobs:\n  t:\n    runs-on: x\n", ["workflow"]),

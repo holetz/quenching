@@ -108,8 +108,9 @@ def workflow_permissions(root: Path) -> QuestionResult:
             continue
         assert text is not None
         lines = text.splitlines()
-        workflow_declarations = sum(bool(re.match(r"^permissions\s*:", line)) for line in lines)
-        job_declarations = sum(bool(re.match(r"^\s{2,}permissions\s*:", line)) for line in lines)
+        indents = [len(match.group(1)) for match in map(_PERMISSIONS.match, lines) if match]
+        workflow_declarations = sum(indent == 0 for indent in indents)
+        job_declarations = sum(indent >= 2 for indent in indents)
         write_all, write_scopes = _grants(lines)
         evidence.append({
             "path": relative,
