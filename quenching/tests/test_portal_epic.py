@@ -275,3 +275,7 @@ for (const [key, reason, wanted] of [["late", "1 spec com a data vencida (#1)", 
   assert.equal(by("epic-health")[0].text.replace(/\\s+/g, " ").trim(), wanted);
 }
 """)
+
+
+if __name__ == "__main__":
+    unittest.main()
