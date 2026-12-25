@@ -1,7 +1,7 @@
 ---
 type: decision
 title: The portal is a core that a project extends in place, and quenching does not become a Python package
-description: Why the project portal will accept panels and screens from the project it serves under a versioned contract, why the extension loads the core from the target's own .agents/quenching instead of an installed package, and why a shared or remote portal stays out
+description: Why the project portal will accept panels and screens from the project it serves under a versioned contract, why the extension loads the core from the target's own .agents/quenching instead of an installed package, and why a host may serve it remotely while cq portal serve stays on loopback
 resource: quenching/assets/bin/quenching/portal/**, quenching/assets/portal/**, quenching/pyproject.toml
 tags: [decision, architecture, portal, deploy, distribution]
 timestamp: 2026-12-25
@@ -39,7 +39,12 @@ panels.
   needs, and a mismatch refuses with the way out.
 - **quenching does not become a library package.** `cq deploy` stays the only way into a repository
   ([ADR 0017](0017-install-only-by-deploy.md)), and the wheel stays what it is.
-- **The portal stays local**: loopback, one reader, one project. Docker and any shared portal are out.
+- **`cq portal serve` stays local**: loopback, one reader, one project.
+- **A host may serve the core to more than one person**, as bricksmith does in a Databricks App, which its
+  owner needs. The host answers for the person: on each request it gives who is calling and whether they may
+  write, and it replaces the loopback checks with its own. The core refuses to run without one or the other.
+- **A remote host gets the work screens read-only** and leaves out Configuration and Deploy, which change the
+  installation. No Databricks or Docker code enters quenching.
 
 ## Why not a package
 
@@ -57,6 +62,8 @@ panels.
   passes a security review.
 - The panel and kit contract becomes public: a change that breaks an extension raises its version.
 - The interface needs a second language, English, because an extension may be in English (spec 3079).
-- What would reopen this: a consumer with no quenching in its repository, or a team that needs a shared
-  portal. The second also needs the author of each write, the push before the answer and real access
+- What the core keeps between requests (kept answers, the answered forms, the reader of the notes) has to be
+  separated by person, because today it assumes one.
+- What would reopen this: a consumer with no quenching in its repository, or a need to write to the store from
+  a remote host. The second needs the author of each write, the push before the answer and real access
   control; the role policy is a guard against mistakes, not that.
