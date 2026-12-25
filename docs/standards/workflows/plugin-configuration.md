@@ -446,7 +446,9 @@ plugin refuse the native `worktree_create` tool; absent or `false`, the same cas
 repository without the key already gets the signal without being blocked. For the native tool only
 the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
 and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
-never to refuse it. A worktree cut that way has
+never to refuse it. The same `true` also makes `guard-shell` and the plugin **deny** a `git switch`
+or `git checkout` that moves the primary checkout off its branch (the free forms are listed in
+[hooks.md](../automation/hooks.md), `guard-shell`); without the key nothing is said. A worktree cut that way has
 no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
 `/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
 reads and how is owned by [hooks.md](../automation/hooks.md), in its `guard-shell` entry.

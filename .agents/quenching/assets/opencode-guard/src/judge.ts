@@ -330,6 +330,111 @@ function judgeClean(env: Env, all: string[], directory: string | null, found: Fo
   if (names !== null && !names.some((name) => named.test(name) || homes.some((home) => isSlotPath(home, join(nested, name))))) return
   found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
 }
+const SHA = /^[0-9a-f]{7,40}$/
+const LEAVES_HEAD = ["--create", "--orphan", "--patch", "--ours", "--theirs", "--pathspec-from-file"]
+
+/**
+ * `[alvo, detach, reset]` de um `git switch`/`checkout`: `reset` é o nome para onde `-B`, `-C` ou `--force-create`
+ * levam o `HEAD`, novo ou não. Null no que só cria branch (`-b`, `-c`, `--orphan`, `--track`) ou restaura arquivo.
+ */
+function switchTarget(subcommand: string, args: string[]): [string, boolean, string | null] | null {
+  const words: string[] = []
+  let detach = false
+  let track = false
+  let skip = false
+  let reset: string | null = null
+  const force = subcommand === "switch" ? "C" : "B"
+  const stops = subcommand === "switch" ? "c" : "bp"
+  for (const [index, arg] of args.entries()) {
+    const following = args[index + 1] ?? ""
+    if (skip) skip = false
+    else if (arg === "--" && subcommand === "checkout") {
+      if (following) return null
+      break
+    } else if (arg === "--") continue
+    else if (arg.startsWith("--")) {
+      const equals = arg.indexOf("=")
+      const option = equals < 0 ? arg : arg.slice(0, equals)
+      if (option === "--conflict") skip = equals < 0
+      else if (option.startsWith("--force-") && "--force-create".startsWith(option)) {
+        reset = equals < 0 ? following : arg.slice(equals + 1)
+        skip = equals < 0
+      } else if (option.length >= 4 && "--track".startsWith(option)) track = true
+      else if (option.length >= 4 && LEAVES_HEAD.some((long) => long.startsWith(option))) return null
+      else if (option.length >= 4 && "--detach".startsWith(option)) detach = true
+    } else if (arg.length > 1 && arg.startsWith("-")) {
+      for (let position = 1; position < arg.length; position += 1) {
+        const letter = arg[position]
+        if (letter === force) {
+          const attached = arg.slice(position + 1)
+          reset = attached || following
+          skip = !attached
+          break
+        }
+        if (stops.includes(letter)) return null
+        track ||= letter === "t"
+        detach ||= letter === "d"
+        if (letter === "t" && ["direct", "inherit"].includes(arg.slice(position + 1))) break
+      }
+    } else words.push(arg)
+  }
+  if (reset !== null) return [reset, false, reset]
+  if (track || (subcommand === "checkout" && words.length > 1)) return null // `<tree> <path>...` restaura arquivos
+  const target = words[0] ?? ""
+  return target || detach ? [target, detach, null] : null
+}
+
+/** Se `name` é uma branch local, uma tag ou uma branch de remoto, lido dos arquivos. */
+function refExists(env: Env, git: string, name: string): boolean {
+  if (name.includes("..") || name.startsWith("/")) return false
+  const packed = new Set(
+    (env.probe.read(join(git, "packed-refs")) ?? "").split("\n").map((line) => line.trim().split(/\s+/)).filter((words) => words.length === 2).map((words) => words[1]),
+  )
+  const remotes = new Set(env.probe.list?.(join(git, "refs", "remotes")) ?? [])
+  for (const ref of packed) if (ref.startsWith("refs/remotes/")) remotes.add(ref.split("/")[2])
+  const candidates = [`refs/heads/${name}`, `refs/tags/${name}`, `refs/remotes/${name}`, ...[...remotes].map((remote) => `refs/remotes/${remote}/${name}`)]
+  if (name.startsWith("refs/")) candidates.push(name)
+  return candidates.some((ref) => packed.has(ref) || env.probe.isFile(join(git, ...ref.split("/"))))
+}
+
+/** Se `name`, que não é uma branch livre, move o `HEAD`: o `checkout` também recebe caminho. */
+function movesHead(env: Env, subcommand: string, name: string, directory: string, root: string): boolean {
+  if (name.includes("$") || name.includes("`")) return false
+  if (subcommand === "switch" || name === "-" || name.startsWith("@{-")) return true
+  if (name === "HEAD" || name === "@") return false
+  const base = name.split(/[~^]|@\{/)[0]
+  if (base !== name && (base === "HEAD" || base === "@")) return true
+  if (SHA.test(base)) return !env.probe.exists(resolve(directory, name))
+  return refExists(env, gitDir(env, root), base)
+}
+
+/** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
+function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found): void {
+  const target = switchTarget(subcommand, args)
+  const root = repository(env, directory)
+  if (target === null || directory === null || root === null) return
+  const settings = gitSettings(env, directory)
+  if (settings.worktreeGuard !== true) return
+  const { literal, real } = primariesOf(env, directory)
+  const here = realPath(root)
+  if (![literal, real].some((home) => home !== null && realPath(home) === here)) return
+  const [name, detach, reset] = target
+  if (!detach) {
+    const release = text(settings.releaseBranch)
+    const byRemote = remoteDefault(env, root)
+    const free = [currentBranch(env, directory), byRemote, text(settings.integrationBranch), release]
+    if (byRemote === null && !release) free.push("main", "master")
+    if (free.includes(name)) return
+    // um nome novo só cria; uma branch que já existe também é reescrita
+    if (reset !== null) {
+      if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) return
+    } else if (!movesHead(env, subcommand, name, directory, root)) return
+  }
+  found.deny.push(
+    `\`git ${subcommand}\` here changes what the primary checkout has checked out, under every session working in it: take a worktree with \`/quenching-git branch\` (\`cq git worktree acquire\`) and switch there (\`shared.git.worktreeGuard\`).`,
+  )
+}
+
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
 const SECRET = /^\.env(\..+)?$/
 const SECRET_TEMPLATES = [".example", ".sample", ".template", ".dist"]
@@ -726,6 +831,7 @@ function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "clean") judgeClean(env, args, directory, found)
+  if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push(FORCE_REASON)
   }
