@@ -376,6 +376,21 @@ function Trail({ steps }) {
 
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
+// As abas pelo padrão do WAI-ARIA: setas, Home e End escolhem e levam o foco; só a escolhida fica na ordem do Tab.
+function TabBar({ tabs, current, onPick }) {
+  const keys = (event) => {
+    const buttons = event.currentTarget.children;
+    const at = Array.prototype.indexOf.call(buttons, event.target);
+    const to = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    onPick(tabs[to][0]);
+    buttons[to].focus();
+  };
+  return html`<div class="tabs" role="tablist" aria-label="Seções da spec" onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
+    aria-selected=${current === key} aria-controls="tab-panel" data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
+}
+
 export function SpecView({ id, tick }) {
   const [notice, setNotice] = useState(null);
   const [asking, setAsking] = useState("");
@@ -420,8 +435,7 @@ export function SpecView({ id, tick }) {
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => setAsking("note")} />
       ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-      <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
-        aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
+      <${TabBar} tabs=${tabs} current=${tab} onPick=${setTab} />
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
         ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}

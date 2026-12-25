@@ -330,6 +330,50 @@ assert.deepEqual(shown(spec(3, 20, [3, 4, 5, 6, 7, 8])), [8, 9, 10, 11, 12, 13, 
 """)
 
 
+TABS = """
+const picked = [], focused = [];
+const bar = TabBar({tabs: [["a", "A"], ["b", "B"], ["c", "C"]], current: "a", onPick: (key) => picked.push(key)});
+const value = (node, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || value(part, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => n < node.values.length && p.endsWith(name));
+  return i >= 0 ? {value: node.values[i]} : value(node.values, name);
+};
+const press = (key, at) => {
+  let stopped = false;
+  const children = [0, 1, 2].map((i) => ({focus: () => focused.push(i)}));
+  value(bar, "onKeyDown=").value({key, preventDefault() { stopped = true; }, target: children[at], currentTarget: {children}});
+  return stopped;
+};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecTabs(unittest.TestCase):
+    """The tabs of a spec follow the WAI-ARIA tabs pattern (spec 3030)."""
+
+    def tabs(self, body: str) -> None:
+        run("tarefas/detail.js", TABS + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_the_arrows_home_and_end_pick_the_tab_and_move_the_focus(self):
+        self.tabs("""
+for (const [key, at, to] of [["ArrowRight", 0, 1], ["ArrowRight", 2, 0], ["ArrowLeft", 0, 2], ["Home", 2, 0], ["End", 0, 2]]) {
+  assert.equal(press(key, at), true, key);
+  assert.equal(picked.pop(), "abc"[to], key);
+  assert.equal(focused.pop(), to, key);
+}
+assert.equal(press("ArrowDown", 0), false);
+assert.equal(press("Tab", 0), false);
+assert.deepEqual(picked, []);
+""")
+
+    def test_only_the_picked_tab_is_in_the_tab_order(self):
+        self.tabs("""
+const order = bar.values.filter(Array.isArray).flat().map((button) => value(button, "tabindex=").value);
+assert.deepEqual(order, [0, -1, -1]);
+""")
+
+
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Roles(unittest.TestCase):
     """A screen offers no button the read says the person's role is refused (spec 3028)."""
