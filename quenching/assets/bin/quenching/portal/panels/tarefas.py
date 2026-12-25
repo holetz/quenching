@@ -74,6 +74,14 @@ def _version(rows: list[dict]) -> str:
     return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
 
 
+def _places(rows: list[dict]) -> dict[str, int]:
+    """`{id: n}`: where each open spec that is no epic stands in the whole ranking. The one number a spec has on
+    every screen, whatever the filter."""
+    ranked = sorted((r for r in rows if not r["is_epic"]),
+                    key=lambda r: (r["rank"] is None, r["rank"] or 0, r["id"]))
+    return {r["id"]: n for n, r in enumerate(ranked, 1)}
+
+
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
     if item["kind"] == "step":
@@ -583,10 +591,10 @@ class Tarefas(Panel):
         titles = {s["id"]: str(s.get("title") or "") for s in everything}
         waits = {w.get("spec") for w in self._waiting(ctx)}
         cards = [self._card(s, waiting_on, epics, waits, composites, labels) for s in ordered]
-        names = {m["id"]: m["name"] for m in milestones.list}
+        names, places = {m["id"]: m["name"] for m in milestones.list}, _places(everything)
         for card, row in zip(cards, ordered):
             self._name(card, titles, team_of, people, milestones)
-            card["reason"] = _why(row["placed"], names)
+            card["reason"], card["place"] = _why(row["placed"], names), places[card["id"]]
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
         lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
@@ -709,7 +717,7 @@ class Tarefas(Panel):
         branch, pr = _record(records, "branch"), _record(records, "pr")
         ready = status.get("ready") or {}
         rows = self._open(ctx)
-        ranks = [r["id"] for r in sorted(rows, key=lambda r: (r["rank"] is None, r["rank"] or 0))]
+        places = _places(rows)
         composites = self._composites(ctx)
         comps, epics_unread = compositions(partial(self._verb, ctx), rows)
         epics = membership(comps, rows, epics_unread, composites)
@@ -754,7 +762,7 @@ class Tarefas(Panel):
             "milestones": serves, "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
-            "rank": ranks.index(str(status["id"])) + 1 if str(status["id"]) in ranks else None, "open": len(ranks),
+            "rank": places.get(str(status["id"])), "open": len(places),
             "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),

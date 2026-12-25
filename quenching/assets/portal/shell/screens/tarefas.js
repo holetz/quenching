@@ -172,9 +172,8 @@ function Board({ tick, project, capture }) {
   const lanes = data ? data.lanes.map((lane) => ({ ...lane, shown: laneCards(lane) })).filter((lane) => !count || lane.shown.length) : [];
   const open = lanes.filter((l) => l.lane !== "done").reduce((n, l) => n + l.shown.length, 0);
 
-  // A Fila: as abertas numa lista só, na ordem do ranking; a posição conta todas, com ou sem filtro.
+  // A Fila: as abertas numa lista só, na ordem do ranking; a posição é a que o servidor conta, com qualquer filtro.
   const queue = lanes.filter((l) => l.lane !== "done").flatMap((l) => l.shown).sort(byRank);
-  const places = new Map(Object.values(cards).filter((c) => c.lane !== "done").sort(byRank).map((c, i) => [c.id, i + 1]));
   const ask = (card, target, place) => setAsking({ card, target, place });
   const move = (lane, card, delta) => {
     const target = lane.shown[lane.shown.findIndex((c) => c.id === card.id) + delta];
@@ -227,7 +226,7 @@ function Board({ tick, project, capture }) {
       ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
       ${group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
-            index=${i} count=${queue.length} place=${places.get(card.id)} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
+            index=${i} count=${queue.length} place=${card.place} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
           : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`}</div>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${`${col.title}: ${col.cards.length} specs`}>
