@@ -52,6 +52,32 @@ class LeakVerb(unittest.TestCase):
         self.assertEqual([(f["where"], f["line"], f["label"]) for f in payload["findings"]],
                          [("b.txt", 2, "azure-databricks-host")])
 
+    def test_staged_submodule_added_and_updated_is_skipped_and_the_rest_is_scanned(self):
+        source = str(pathlib.Path(self._tmp.name, "source"))
+        os.mkdir(source)
+        init_repo(source)
+        git(source, "commit", "-q", "--allow-empty", "-m", "one")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "sub")
+        for change in ("added", "updated"):
+            with self.subTest(change=change):
+                pathlib.Path(self.repo, "b.txt").write_text(f"{change} acme-corp\n",
+                                                            encoding="utf-8")
+                git(self.repo, "add", "b.txt", "sub")
+                code, payload = run(["leak", "--staged", "--root", self.repo])
+                self.assertEqual((code, [f["where"] for f in payload["findings"]]), (1, ["b.txt"]))
+                git(self.repo, "commit", "-q", "-m", change)
+                git(str(pathlib.Path(self.repo, "sub")), "-c", "user.name=t", "-c",
+                    "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two")
+
+    def test_staged_blob_git_cannot_show_exits_two_with_its_message(self):
+        pathlib.Path(self.repo, "b.txt").write_text("gone\n", encoding="utf-8")
+        git(self.repo, "add", "b.txt")
+        blob = git(self.repo, "rev-parse", ":b.txt").strip()
+        pathlib.Path(self.repo, ".git", "objects", blob[:2], blob[2:]).unlink()
+        code, payload = run(["leak", "--staged", "--root", self.repo])
+        self.assertEqual((code, payload["code"]), (2, "leak-git-failed"))
+        self.assertIn("fatal:", payload["message"])
+
     def test_clean_tree_exits_zero(self):
         self.assertEqual(run(["leak", "--all", "--root", self.repo])[0], 0)
 
