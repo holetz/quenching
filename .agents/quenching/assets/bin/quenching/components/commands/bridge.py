@@ -32,7 +32,7 @@ import json
 import os
 from pathlib import Path
 
-from quenching.common.deploy import drop_bytecode, dumps_hash_manifest, is_bytecode
+from quenching.common.deploy import COMPILED, drop_bytecode, dumps_hash_manifest, is_bytecode
 from quenching.common.links import (_git_folders, _identity, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
 from quenching.common.output import FINDINGS, OK, emit, refuse
@@ -307,8 +307,12 @@ def plan(repo: Path) -> dict:
             change = "edited" if recorded.get(rel) and sha256(disk) != recorded[rel] else "update"
             changes.append({"path": rel, "change": change})
     for rel in sorted(set(recorded) - set(expected)):
-        if (destination / rel).is_file():
-            changes.append({"path": rel, "change": "orphan"})
+        path = destination / rel
+        if path.is_file():
+            # A file under `__pycache__` that is not compiled, edited since: left, unrecorded.
+            kept = (is_bytecode(Path(rel)) and path.suffix not in COMPILED
+                    and sha256(_canonical(path)) != recorded[rel])
+            changes.append({"path": rel, "change": "unrecorded" if kept else "orphan"})
     for skill in sorted(owned):
         folder = destination / skill
         if folder.is_dir():

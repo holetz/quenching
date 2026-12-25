@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -25,6 +26,7 @@ from quenching.deploy.cli import main as deploy_main
 
 SKILL = "---\nname: tool\ndescription: A tool.\n---\n# Body\n"
 COPIES = (".agents/skills/tool", ".claude/skills/tool")
+NOTE = "tool/scripts/__pycache__/notes.md"
 
 
 class _Target(unittest.TestCase):
@@ -75,13 +77,28 @@ class _Target(unittest.TestCase):
         self.assertEqual(0, result[0], result[1])
         return result[1]
 
-    def record(self, rel):
-        """What an older version left: a `.pyc` copied and recorded, rewritten by Python since."""
+    def record(self, rel, digest="0" * 64):
+        """What an older version left: a file copied and recorded, changed since by default."""
         self.put(f".claude/skills/{rel}", "rewritten since\n")
         path = self.target / bridge.MANIFEST
         document = json.loads(path.read_text(encoding="utf-8"))
-        document["files"][rel] = "0" * 64
+        document["files"][rel] = digest
         path.write_text(json.dumps(document), encoding="utf-8")
+
+    def record_note(self, edited):
+        """A file under `__pycache__` that is no bytecode, as an older version copied it."""
+        self.put(f".agents/skills/{NOTE}", "rewritten since\n")
+        self.record(NOTE, hashlib.sha256(b"rewritten since\n").hexdigest())
+        copy = self.target / ".claude/skills" / NOTE
+        if edited:
+            copy.write_text("mine\n", encoding="utf-8")
+        return copy
+
+    def a_folder_named_like_bytecode(self):
+        folder = self.target / ".claude/skills/tool/scripts/__pycache__/util.cpython-300.pyc"
+        folder.mkdir(parents=True)
+        (self.target / ".agents/skills/tool/scripts/util.py").unlink()
+        return folder
 
 
 class BridgeBytecode(_Target):
@@ -120,6 +137,25 @@ class BridgeBytecode(_Target):
         self.assertEqual([kept], list(kept.parent.iterdir()))
 
 
+    def test_an_edited_note_under_pycache_is_left_and_no_longer_recorded(self):
+        copy = self.record_note(edited=True)
+        self.ok(self.bridge("--write"))
+        self.assertEqual("mine\n", copy.read_text(encoding="utf-8"))
+        self.assertNotIn(NOTE, (self.target / bridge.MANIFEST).read_text(encoding="utf-8"))
+        self.ok(self.bridge("--check"))
+
+    def test_an_unedited_note_under_pycache_leaves(self):
+        copy = self.record_note(edited=False)
+        self.ok(self.bridge("--write"))
+        self.assertFalse(copy.parent.exists())
+
+    def test_a_folder_named_like_bytecode_stays(self):
+        folder = self.a_folder_named_like_bytecode()
+        self.ok(self.bridge("--write"))
+        self.assertTrue(folder.is_dir())
+        self.ok(self.bridge("--check"))
+
+
 class DeployBytecode(_Target):
     def setUp(self):
         super().setUp()
@@ -153,6 +189,36 @@ class DeployBytecode(_Target):
         self.run_copies()
         self.ok(self.deploy("--remove", "--write"))
         self.assertFalse((self.target / ".claude/skills/tool").exists())
+
+
+    def test_an_edited_note_under_pycache_is_still_an_edit(self):
+        copy = self.record_note(edited=True)
+        code, payload = self.deploy("--check")
+        self.assertIn({"path": f".claude/skills/{NOTE}", "change": "edited"}, payload["changes"])
+        self.assertEqual(1, code)
+        code, payload = self.deploy("--write")
+        self.assertEqual((2, "ct-deploy-edited"), (code, payload["code"]))
+        self.ok(self.deploy("--remove", "--write"))
+        self.assertEqual("mine\n", copy.read_text(encoding="utf-8"))
+
+    def test_force_discards_an_edited_note_under_pycache(self):
+        for argv in (("--write", "--force"), ("--remove", "--write", "--force")):
+            with self.subTest(argv=argv):
+                self.ok(self.deploy("--write"))
+                copy = self.record_note(edited=True)
+                self.ok(self.deploy(*argv))
+                self.assertFalse(copy.exists())
+
+    def test_an_unedited_note_under_pycache_leaves(self):
+        copy = self.record_note(edited=False)
+        self.ok(self.deploy("--write"))
+        self.assertFalse(copy.parent.exists())
+        self.ok(self.deploy("--check"))
+
+    def test_a_folder_named_like_bytecode_stays(self):
+        folder = self.a_folder_named_like_bytecode()
+        self.ok(self.deploy("--write"))
+        self.assertTrue(folder.is_dir())
 
 
 class BridgeMarker(_Target):

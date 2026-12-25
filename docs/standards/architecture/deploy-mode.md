@@ -696,9 +696,11 @@ With no skill to copy and none recorded, `--write` writes nothing, the manifest 
 **Python bytecode is never a skill's content.** Running a skill's script writes `.pyc` files
 beside the source and the copy, so neither writer copies, records or refuses anything under
 `__pycache__` or ending in `.pyc` or `.pyo` (`is_bytecode`, one predicate for both), a `.pyc` git
-tracks included. A `.pyc` an older version recorded leaves on the next write and never counts as
-edited; retiring a `.py` takes its bytecode along, and bytecode beside a file the run does not own
-stays.
+tracks included. A `.pyc` or `.pyo` an older version recorded leaves on the next write and never
+counts as edited. Any other file it recorded under `__pycache__` leaves only while it holds the
+recorded bytes: edited, the deploy refuses or keeps it like any edit (`--force` discards it), and
+the bridge leaves it and stops recording it. Retiring a `.py` takes its bytecode files along, and
+bytecode beside a file the run does not own stays.
 
 **The marker alone is no edit.** An older version could write the marked copy through a link into
 `.agents/skills/`. A generated `SKILL.md` there that differs from the recorded bytes only by the

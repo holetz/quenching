@@ -18,7 +18,7 @@ from quenching.common import access
 from quenching.common.git import real_git_path
 from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
-from quenching.common.deploy import (DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
+from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
                                      is_bytecode, read_manifest)
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
@@ -593,9 +593,8 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
         recorded = _written(target).get(rel)
         if recorded is None:
             return True
-    # Python rewrites a recorded `.pyc` on its own, so it is never anyone's edit.
     if (recorded in (None, deploy_tree.SOURCE_DERIVED) or rel in TOOL_REWRITTEN
-            or is_bytecode(Path(rel))):
+            or Path(rel).suffix in COMPILED):
         return False
     data = _without_bridge_marker(rel, (target / rel).read_bytes())
     # The raw hash still matches a manifest a Windows deploy recorded before the tree was canonical.
