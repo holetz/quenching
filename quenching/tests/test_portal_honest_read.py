@@ -108,5 +108,73 @@ for (const how of ["cut", "torn"]) {
 """)
 
 
+class StaleScreen(Screens):
+    """A reread that failed keeps what was read, and says so with the time of the last good read and a way back."""
+
+    def test_a_failed_reread_says_the_screen_may_be_old_and_a_good_one_clears_it(self):
+        self.node("""
+const Screen = ({ tick }) => html`<${ResourceView} resource=${useResource("/r", tick)}>${(d) => html`<p>valor ${d.n}</p>`}<//>`;
+routes["/r"] = [{ n: 1 }, [500, { message: "o store quebrou" }], [500, { message: "de novo" }], { n: 2 }];
+assert.doesNotMatch(await show(html`<${Screen} tick=${0} />`), /desatualizado/);
+await show(html`<${Screen} tick=${1} />`);
+assert.match(words(), /valor 1/);
+assert.match(words(), /Pode estar desatualizado.*última leitura boa foi às \\d\\d:\\d\\d.*o store quebrou/);
+await button("Tentar de novo", by("stale")[0]).click();
+await rest();
+assert.match(words(), /valor 1/);
+assert.match(words(), /de novo/);
+await button("Tentar de novo", by("stale")[0]).click();
+await rest();
+assert.match(words(), /valor 2/);
+assert.equal(by("stale").length, 0);
+""")
+
+    def test_a_first_read_that_fails_is_an_error_not_an_old_screen(self):
+        self.node("""
+const Screen = () => html`<${ResourceView} resource=${useResource("/r", 0)}>${() => html`<p>valor</p>`}<//>`;
+routes["/r"] = [[500, { message: "o store quebrou" }]];
+assert.match(await show(html`<${Screen} />`), /o store quebrou/);
+assert.equal(by("stale").length, 0);
+assert.equal(by("error").length, 1);
+""")
+
+    def test_an_empty_answer_kept_after_a_failure_is_said_too(self):
+        self.node("""
+const Screen = ({ tick }) => html`<${ResourceView} resource=${useResource("/r", tick)} isEmpty=${() => true} empty="Nada espera." />`;
+routes["/r"] = [{}, "cut"];
+await show(html`<${Screen} tick=${0} />`);
+await show(html`<${Screen} tick=${1} />`);
+await rest(300);
+assert.match(words(), /Pode estar desatualizado.*Nada espera/);
+""")
+
+    def test_the_epic_screen_and_the_notes_card_say_it(self):
+        self.node("""
+const { EpicView } = await import(ROOT + "/screens/tarefas/epic.mjs");
+const { NotesCard } = await import(ROOT + "/js/kit.mjs");
+const epic = { id: "4", title: "Programa", level: "epic", tags: [], teams: [], groups: [], members: [], features: [], loose_stories: [],
+  releases: [], waiting: [], edges: [], critical_path: [], criteria: [], malformedTasks: [], cli: "cq" };
+const down = [500, { message: "o store quebrou" }];
+routes["/api/panels/tarefas/epic"] = [epic, down];
+await show(html`<${EpicView} id="4" tick=${0} />`);
+await show(html`<${EpicView} id="4" tick=${1} />`);
+assert.match(words(), /Programa/);
+assert.equal(by("stale").length, 1);
+render(null, page);
+const note = { id: "n", refs: [], text: "olá", at: "2026-01-01T10:00:00", subject_word: "Risco", target: {} };
+routes["/api/panels/revisao/notes"] = [{ notes: [note], reader: {} }, down];
+await show(html`<${NotesCard} kind="spec" id="1" tick=${0} />`);
+await show(html`<${NotesCard} kind="spec" id="1" tick=${1} />`);
+assert.match(words(), /olá/);
+assert.equal(by("stale").length, 1);
+render(null, page);
+routes["/api/panels/revisao/notes"] = [down];
+assert.match(await show(html`<${NotesCard} kind="spec" id="2" tick=${0} />`), /Notas.*o store quebrou/);
+render(null, page);
+routes["/api/panels/revisao/notes"] = [[404, { message: "sem painel" }]];
+assert.equal((await show(html`<${NotesCard} kind="spec" id="3" tick=${0} />`)).trim(), "");
+""")
+
+
 if __name__ == "__main__":
     unittest.main()
