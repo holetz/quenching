@@ -763,6 +763,40 @@ class FindingFixtures(unittest.TestCase):
         )
         self.assertEqual(check_no_router(good_router), [])
 
+    def test_a_module_function_annotated_int_is_a_typed_exit(self):
+        guard = "if __name__ == '__main__':\n    raise SystemExit(run())\n"
+        typed = "def run() -> int:\n    return 0\n\n"
+        silent = (
+            typed + guard,
+            "class Box:\n    def run(self):\n        run = 1\n\n" + typed + guard,
+        )
+        flagged = {
+            "imported": "from tool import run\n" + guard,
+            "unannotated": "def run():\n    return 0\n" + guard,
+            "optional": "def run() -> int | None:\n    return 0\n" + guard,
+            "other type": "def run() -> str:\n    return ''\n" + guard,
+            "method": "class Box:\n    def run(self) -> int:\n        return 0\n" + guard,
+            "attribute": typed + guard.replace("run()", "box.run()"),
+            "rebound": typed + "run = print\n" + guard,
+            "redefined": typed + "def run():\n    return None\n" + guard,
+            "rebound in guard": typed + guard.replace("    raise", "    run = print\n    raise"),
+            "shadowed by import": typed + "from tool import run\n" + guard,
+            "star import": typed + "from tool import *\n" + guard,
+            "global": typed + "def swap():\n    global run\n    run = print\n" + guard,
+            "int rebound": "int = str\n" + typed + guard,
+            "decorated": "@wrap\n" + typed + guard,
+            "async": "async " + typed + guard,
+            "conditional": "if True:\n    def run() -> int:\n        return 0\n" + guard,
+            "defined after": guard + typed,
+        }
+        for source in silent:
+            with self.subTest(source=source):
+                self.assertEqual(check_untyped_exit(self._inventory(source)), [])
+        for name, source in flagged.items():
+            with self.subTest(name):
+                self.assertEqual([f.code for f in check_untyped_exit(self._inventory(source))],
+                                 ["op-untyped-exit"])
+
     def test_a_bom_changes_no_finding(self):
         source = (
             b"import requests\n"

@@ -200,13 +200,46 @@ def _call_name(node: ast.AST) -> str | None:
     return None
 
 
-def _valid_exit_value(node: ast.AST | None) -> bool:
+def _module_bindings(tree: ast.Module) -> list[str]:
+    """Every binding of a module-scope name; a star import binds `*`."""
+    names = [name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names]
+    pending: list[ast.AST] = list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.append(node.name)
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names += [alias.asname or alias.name.split(".")[0] for alias in node.names]
+            continue
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            names.append(node.id)
+        names += [name for name in (getattr(node, "name", None), getattr(node, "rest", None)) if name]
+        pending.extend(ast.iter_child_nodes(node))
+    return names
+
+
+def _int_functions(tree: ast.Module, guard: ast.stmt) -> set[str]:
+    """Names that, at the guard, can only be a module `def` annotated `-> int`."""
+    bindings = _module_bindings(tree)
+    if "*" in bindings or "int" in bindings:
+        return set()
+    return {
+        node.name for node in tree.body[:tree.body.index(guard)]
+        if isinstance(node, ast.FunctionDef) and not node.decorator_list
+        and isinstance(node.returns, ast.Name) and node.returns.id == "int"
+        and bindings.count(node.name) == 1
+    }
+
+
+def _valid_exit_value(node: ast.AST | None, int_functions: set[str]) -> bool:
     if node is None:
         return True
     if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
         return True
     if isinstance(node, ast.Call):
-        return _call_name(node.func) == "main"
+        return _call_name(node.func) == "main" \
+            or isinstance(node.func, ast.Name) and node.func.id in int_functions
     return False
 
 
@@ -222,6 +255,7 @@ def check_untyped_exit(inventory: Inventory) -> list[Finding]:
         for statement in tree.body:
             if not _is_main_guard(statement):
                 continue
+            int_functions = _int_functions(tree, statement)
             for child in statement.body:
                 if isinstance(child, ast.Expr) and isinstance(child.value, ast.Call):
                     if _call_name(child.value.func) == "main":
@@ -232,7 +266,7 @@ def check_untyped_exit(inventory: Inventory) -> list[Finding]:
                         ))
                 elif isinstance(child, ast.Call):
                     if _call_name(child.func) in {"exit", "SystemExit"} and not _valid_exit_value(
-                            child.args[0] if child.args else None):
+                            child.args[0] if child.args else None, int_functions):
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` exits with a non-contractual value",
@@ -240,7 +274,7 @@ def check_untyped_exit(inventory: Inventory) -> list[Finding]:
                         ))
                 elif isinstance(child, ast.Raise) and isinstance(child.exc, ast.Call):
                     if _call_name(child.exc.func) == "SystemExit" and not _valid_exit_value(
-                            child.exc.args[0] if child.exc.args else None):
+                            child.exc.args[0] if child.exc.args else None, int_functions):
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` raises SystemExit with a non-contractual value",
