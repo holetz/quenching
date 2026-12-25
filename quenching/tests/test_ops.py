@@ -30,6 +30,7 @@ from quenching.ops.checks import (
     check_registry_stale,
     check_unarmed_write,
     check_undocumented,
+    check_unreadable_script,
     check_untyped_exit,
     run_checks,
 )
@@ -689,7 +690,7 @@ class FindingFixtures(unittest.TestCase):
                                             router=router, registry=registry)
                 self.assertEqual([finding.code for finding in check(inventory)], [code])
 
-    def test_a_conformant_fixture_is_silent_for_all_eight_checks(self):
+    def test_a_conformant_fixture_is_silent_for_all_nine_checks(self):
         source = (
             "from argparse import ArgumentParser\n"
             "def main():\n"
@@ -761,6 +762,36 @@ class FindingFixtures(unittest.TestCase):
             router=Router("pyproject.toml", "python-console-script", True),
         )
         self.assertEqual(check_no_router(good_router), [])
+
+    def test_a_bom_changes_no_finding(self):
+        source = (
+            b"import requests\n"
+            b"def main():\n"
+            b"    requests.write('payload')\n\n"
+            b"if __name__ == '__main__':\n"
+            b"    main()\n"
+        )
+        script = pathlib.Path(self.raw.name) / "run.py"
+        inventory = self._inventory("")
+        found = []
+        for prefix in (b"", b"\xef\xbb\xbf"):
+            script.write_bytes(prefix + source)
+            found.append(sorted(finding.code for finding in run_checks(inventory)))
+        self.assertEqual(found[0], found[1])
+        self.assertIn("op-unarmed-write", found[1])
+        self.assertIn("op-untyped-exit", found[1])
+
+    def test_a_script_python_cannot_load_is_named(self):
+        script = pathlib.Path(self.raw.name) / "run.py"
+        inventory = self._inventory("")
+        for name, content in (("syntax", b"def (:\n"), ("encoding", b"X = '\xff'\n"),
+                              ("cookie", b"# -*- coding: nope -*-\n"), ("nul", b"X = 1\0\n")):
+            with self.subTest(name):
+                script.write_bytes(content)
+                self.assertEqual([(f.code, f.path) for f in check_unreadable_script(inventory)],
+                                 [("op-unreadable-script", "run.py")])
+        script.write_bytes(b"# -*- coding: latin-1 -*-\nX = '\xff'\n")
+        self.assertEqual(check_unreadable_script(inventory), [])
 
     def test_doctor_never_imports_or_executes_target_code(self):
         with tempfile.TemporaryDirectory() as raw:
