@@ -104,13 +104,15 @@ function EpicsUnread({ epics, retry }) {
     <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
 }
 
-// As contagens do rodapé: cada uma filtra o board pelo que conta.
+// As contagens do rodapé: cada uma filtra o board pelo que conta; a de quem espera decisão leva à fila.
 const COUNTS = [
   ["waits", told("decisão espera por você", "decisões esperam por você"), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", told("reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
   ["blocked", told("spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
   ["build", told("em execução", "em execução"), (c) => c.lane === "build", "specs em execução"],
 ];
+
+const NO_FILTERS = { project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" };
 
 const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"]];
 
@@ -151,7 +153,7 @@ function Board({ tick, project, capture }) {
     try { localStorage.setItem(GROUP_KEY, next); } catch { /* uma janela privada guarda só para a página */ }
     setGroupState(next);
   };
-  const [filters, setFilters] = useState({ project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" });
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [text, setText] = useState("");
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
@@ -174,6 +176,12 @@ function Board({ tick, project, capture }) {
 
   // A Fila: as abertas numa lista só, na ordem do ranking; a posição é a que o servidor conta, com qualquer filtro.
   const queue = lanes.filter((l) => l.lane !== "done").flatMap((l) => l.shown).sort(byRank);
+  // O que este agrupamento desenha. Sobre uma leitura incompleta, o vazio fala só do que foi lido.
+  const shown = lanes.flatMap((l) => l.shown);
+  const columns = data && group !== "fila" && group !== "step" ? grouped(group, shown, data) : [];
+  const filtered = Boolean(q || count || Object.values(filters).some(Boolean));
+  const none = filtered && !(group === "fila" ? queue : shown).length;
+  const clear = () => { setFilters(NO_FILTERS); setText(""); setOnly(""); };
   const ask = (card, target, place) => setAsking({ card, target, place });
   const move = (lane, card, delta) => {
     const target = lane.shown[lane.shown.findIndex((c) => c.id === card.id) + delta];
@@ -223,12 +231,17 @@ function Board({ tick, project, capture }) {
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${RoleNote} data=${d} writes=${[["tarefas/capture", "criar story"], ["tarefas/rank", "mudar a ordem"]]} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-      ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
+      ${count && !none ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${told("cartão", "cartões")(open, d.partial)}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
-      ${group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
+      ${none ? html`<div class="lane-empty board-none" role="status" data-test="board-none">
+          <span>${d.partial ? "Nenhuma spec lida combina com o filtro." : "Nenhuma spec combina com o filtro."}</span>
+          <button type="button" class="btn btn-small" data-test="clear-filters" onClick=${clear}>Limpar filtro</button></div>`
+      : group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
             index=${i} count=${queue.length} place=${card.place} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
           : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`}</div>`
-      : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
+      : group !== "step" && !columns.length ? html`<p class="lane-empty">${shown.length ? "Aqui as features são só o cabeçalho das colunas, e nenhuma outra spec aparece."
+          : d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`
+      : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${`${col.title}: ${col.cards.length} specs`}>
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
@@ -244,8 +257,11 @@ function Board({ tick, project, capture }) {
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; a etapa segue a mesma.`} />` : null}
     ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
   <//>
-  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => html`<button type="button"
-      aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${tell(all.filter(test).length, data.partial)}</button>`)}
+  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => {
+      const said = tell(all.filter(test).length, data.partial);
+      return id === "waits" ? html`<a data-count=${id} href=${viewHref("decide")}>${said}</a>`
+        : html`<button type="button" aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${said}</button>`;
+    })}
     <span class="end">${data.writable ? "escritas ligadas" : "só leitura"}</span></div>` : null}`;
 }
 
