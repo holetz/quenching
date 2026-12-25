@@ -180,7 +180,7 @@ codes and one disposition for each code; its three bands are:
 
 | Band | Examples | Disposition |
 | --- | --- | --- |
-| Mechanical | generated workflow metadata or a deterministic manifest is stale | Regenerate the owned artifact and rerun the verifier. |
+| Mechanical | none today: no delivery finding code is mechanical | None. |
 | Structural | an unreachable stage, missing setup or checkout, contradictory runtime, or unreachable release path | Apply a bounded shape repair under the run authorization and rerun the verifier. |
 | Judgement | provider, environment, promotion policy, publish scope or permission choice | Report evidence and the owning decision; do not choose or apply the policy automatically. |
 

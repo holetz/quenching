@@ -14,7 +14,6 @@ COMPOSED = re.compile(r'finding_code\("([a-z]+)",\s*"([a-z0-9-]+)"')
 # Cited, shaped like a code, and emitted nowhere.
 NOT_EMITTED = {
     "git-commit",                # a command name in the naming examples, not a finding
-    "delivery-generated-stale",  # open gap: the delivery align names it and no check emits it
 }
 
 
