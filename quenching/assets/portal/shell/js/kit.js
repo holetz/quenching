@@ -101,26 +101,45 @@ export function api(path, { method = "GET", body, quiet = false } = {}) {
   return asked.get(path);
 }
 
+// Uma leitura que a rede cortou, no pedido ou no meio do corpo, é pedida mais uma vez depois desta pausa. Uma escrita
+// nunca: a primeira pode ter chegado ao servidor.
+const RETRY_MS = 200;
+const unreachable = () => new ApiError("O servidor do portal não responde.", 0, true);
+
+async function answered(path, init) {
+  const once = async () => {
+    const reply = await fetch(path, init);
+    return { reply, text: init.method === "GET" && reply.status !== 304 ? await reply.text() : "" };
+  };
+  try {
+    return await once();
+  } catch (error) {
+    if (init.method !== "GET") throw error;
+    await new Promise((done) => { setTimeout(done, RETRY_MS); });
+    return once();
+  }
+}
+
 async function request(path, method, body, quiet) {
   const headers = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   const held = method === "GET" ? validated.get(path) : undefined;
   if (held) headers["if-none-match"] = held.etag;
-  let reply;
+  let reply, text;
   try {
-    reply = await fetch(path, {
+    ({ reply, text } = await answered(path, {
       method, credentials: "same-origin", cache: "no-store", headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    }));
   } catch {
-    throw new ApiError("O servidor do portal não responde.", 0, true);
+    throw unreachable();
   }
   if (reply.status === 304 && held) return held.data;
   if (method !== "GET") {
     asked.clear();            // uma leitura pedida antes da escrita não responde por quem pede depois dela
     if (!quiet) changed();    // uma escrita muda o que o shell conta e o que falta enviar
+    try { text = await reply.text(); } catch { throw unreachable(); }
   }
-  const text = await reply.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
