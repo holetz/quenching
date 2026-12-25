@@ -200,30 +200,25 @@ def _call_name(node: ast.AST) -> str | None:
     return None
 
 
-def _module_bindings(tree: ast.Module) -> list[str]:
-    """Every binding of a module-scope name; a star import binds `*`."""
-    names = [name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names]
-    pending: list[ast.AST] = list(tree.body)
-    while pending:
-        node = pending.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.append(node.name)
-            # Defaults, decorators, bases and annotations run in the module; the body does not.
-            pending += [child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.stmt)]
-            continue
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            names += [alias.asname or alias.name.split(".")[0] for alias in node.names]
-            continue
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+def _bound_names(tree: ast.Module) -> list[str]:
+    """Every binding of a name, in any scope of the file; a star import binds `*`."""
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.alias):
+            names.append(node.asname or node.name.split(".")[0])
+        elif isinstance(node, ast.arg):
+            names.append(node.arg)
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
             names.append(node.id)
-        names += [name for name in (getattr(node, "name", None), getattr(node, "rest", None)) if name]
-        pending.extend(ast.iter_child_nodes(node))
+        else:
+            # def, class, except and match names; `rest` is a match mapping's.
+            names += filter(None, (getattr(node, "name", None), getattr(node, "rest", None)))
     return names
 
 
 def _int_functions(tree: ast.Module, guard: ast.stmt) -> set[str]:
-    """Names that, at the guard, can only be a module `def` annotated `-> int`."""
-    bindings = _module_bindings(tree)
+    """Module `def`s annotated `-> int`, above the guard, whose name the file binds only once."""
+    bindings = _bound_names(tree)
     if "*" in bindings or "int" in bindings:
         return set()
     return {

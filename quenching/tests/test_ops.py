@@ -768,10 +768,12 @@ class FindingFixtures(unittest.TestCase):
         typed = "def run() -> int:\n    return 0\n\n"
         silent = (
             typed + guard,
-            "class Box:\n    def run(self):\n        run = 1\n\n" + typed + guard,
-            typed + "def z(run):\n    pass\n\ndef y():\n    run = 1\n" + guard,
+            "def z(other):\n    local = print(end=other)\n\n" + typed + guard,
         )
         flagged = {
+            "local elsewhere": typed + "def y():\n    run = 1\n" + guard,
+            "parameter elsewhere": typed + "def z(run):\n    pass\n" + guard,
+            "method elsewhere": "class Box:\n    def run(self):\n        pass\n" + typed + guard,
             "imported": "from tool import run\n" + guard,
             "unannotated": "def run():\n    return 0\n" + guard,
             "optional": "def run() -> int | None:\n    return 0\n" + guard,
