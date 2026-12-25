@@ -392,6 +392,7 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 .palette li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
 .palette li.active { background: var(--sunken); }
 .palette li.none { color: var(--muted); cursor: default; }
+.palette-note { padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .dialog {
   display: flex; flex-direction: column; gap: 12px; width: min(520px, 92vw); max-height: 76vh; padding: 18px 20px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--lift);

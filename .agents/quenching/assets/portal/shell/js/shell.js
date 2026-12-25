@@ -193,7 +193,8 @@ function Palette({ data, close }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const input = useRef(null);
-  const board = useResource(data.panels.some((p) => p.id === "tarefas" && !p.summary.reason) ? "/api/panels/tarefas/board" : "", 0);
+  const tarefas = data.panels.find((p) => p.id === "tarefas");
+  const board = useResource(tarefas && !tarefas.summary.reason ? "/api/panels/tarefas/board" : "", 0);
   // antes do paint: nenhuma tecla se perde; ao fechar, o foco volta para onde estava
   useLayoutEffect(() => {
     const before = document.activeElement;
@@ -212,11 +213,15 @@ function Palette({ data, close }) {
       ...cards.map((c) => ({ id: "spec-" + c.id, title: c.title, text: "#" + c.id, group: "Spec", href: link("tarefas", "spec:" + c.id) })),
     ] };
   }, [data, board.data]);
-  const found = useMemo(() => {
+  const matched = useMemo(() => {
     const q = plain(query.trim());
     if (!q) return entries.pages;
-    return [...entries.pages, ...entries.specs].filter((e) => plain(`${e.title} ${e.text} ${e.group}`).includes(q)).slice(0, MAX_FOUND);
+    return [...entries.pages, ...entries.specs].filter((e) => plain(`${e.title} ${e.text} ${e.group}`).includes(q));
   }, [query, entries]);
+  const typed = Boolean(query.trim());
+  const found = typed ? matched.slice(0, MAX_FOUND) : matched;
+  // as specs que não se leram não são "nada encontrado": a busca diz que não as procurou, e por quê
+  const unread = typed && tarefas ? tarefas.summary.reason || (board.error && board.error.message) : "";
   const go = (entry) => { if (entry) { location.hash = entry.href; close(); } };
   const keys = (event) => {
     if (event.key === "Escape") { event.preventDefault(); close(); }
@@ -236,8 +241,11 @@ function Palette({ data, close }) {
         ${found.length ? found.map((e, i) => html`<li role="option" id=${domId(e)} aria-selected=${i === index} key=${e.id}
             class=${i === index ? "active" : ""} onClick=${() => go(e)} onMouseEnter=${() => setIndex(i)}>
             <span class="menu-text"><strong>${e.title}</strong>${e.text ? html`<span>${e.text}</span>` : null}</span><span class="menu-age">${e.group}</span></li>`)
-          : html`<li class="none" role="option" aria-disabled="true">${board.loading ? "Buscando…" : `Nada encontrado para “${query}”.`}</li>`}
+          : html`<li class="none" role="option" aria-disabled="true">${board.loading ? "Buscando…"
+            : unread ? `Nenhuma tela encontrada para “${query}”.` : `Nada encontrado para “${query}”.`}</li>`}
       </ul>
+      ${found.length < matched.length ? html`<p class="palette-note" role="status" data-test="palette-more">Mostrando ${found.length} de ${matched.length}</p>` : null}
+      ${unread ? html`<p class="palette-note" role="status" data-test="palette-unread">As specs não foram buscadas: ${unread}</p>` : null}
     </div></div>`;
 }
 
