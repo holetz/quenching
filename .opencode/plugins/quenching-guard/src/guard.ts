@@ -84,7 +84,7 @@ const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
 const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
-  gate: "files changed since the last test run: run `python3 -m scripts.toolchain.test --affected`",
+  gate: "files changed since the last test run: run your repository's tests",
 }
 
 export interface GuardContext {
