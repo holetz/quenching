@@ -2,7 +2,7 @@
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
   html, useState, useRef, useLayoutEffect, useResource, ResourceView, Stale, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
-  ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote,
+  ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote, HEALTH,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
@@ -263,8 +263,6 @@ function NewChild({ ask, epic, onClose, onDone }) {
       <button type="submit" class="btn primary" disabled=${busy || written || !ready}>Criar</button></div></form><//>`;
 }
 
-const EPIC_HEALTH = (e) => (e.members.some((m) => m.lane === "blocked") ? ["Em risco", "attention"] : null);
-
 export function EpicView({ id, tick }) {
   const [closed, setClosed] = useState([]);
   const [chosen, setChosen] = useState(null);
@@ -280,7 +278,7 @@ export function EpicView({ id, tick }) {
     return { ...g, members, due: members.map((m) => m.due).filter(Boolean).sort().pop() || "" };
   });
   const isDone = (w) => w.members.length > 0 && w.members.every((m) => m.done || m.dropped);
-  const health = EPIC_HEALTH(e);
+  const [health, tone] = HEALTH[e.health.key];
   const adds = e.writable && may(e, "tarefas/child-new");
   const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: `FEATURE ${String(n + 1).padStart(2, "0")}`, title: f.title, lane: f.lane, stories: f.stories, team: f.team, dates: range(f.start, f.end), feature: f })),
     ...(e.loose_stories.length ? [{ id: "none", kicker: "SEM FEATURE", title: "Stories soltas do épico", lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
@@ -294,7 +292,7 @@ export function EpicView({ id, tick }) {
   const doneFeatures = features.filter((f) => f.done).length;
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
       badges=${html`<${Tag} tone="dark" data-test="epic-level">${(LEVEL_WORD[e.level] || "Épico").toUpperCase()}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
-        ${health ? html`<${Pill} tone=${health[1]}>${health[0]}<//>` : null}
+        <${Pill} tone=${tone} class=${`pill tone-${tone} wrap`} data-test="epic-health" data-health=${e.health.key}>${health} · ${e.health.reason}<//>
         ${e.tags.map((t) => html`<${Tag}>${t}<//>`)}${e.team ? html`<${Tag} tone="dark">${e.team} lidera<//>` : null}
         ${e.teams.filter((t) => !t.lead).map((t) => html`<${Tag} tone="outline">${t.name}<//>`)}`}
       lead=${[e.assignee ? `Responsável ${e.assignee}` : "", plural(features.length, "feature", "features"), plural(stories.length, "story", "stories"), releases ? plural(releases, "release", "releases") : "", e.created ? `criado em ${shortDate(e.created)}` : "", "aberto a novas features e stories"].filter(Boolean).join(" · ")}

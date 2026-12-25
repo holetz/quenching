@@ -157,7 +157,8 @@ assert.match(words(), /Pode estar desatualizado.*Nada espera/);
 const { EpicView } = await import(ROOT + "/screens/tarefas/epic.mjs");
 const { NotesCard } = await import(ROOT + "/js/kit.mjs");
 const epic = { id: "4", title: "Programa", level: "epic", tags: [], teams: [], groups: [], members: [], features: [], loose_stories: [],
-  releases: [], waiting: [], edges: [], critical_path: [], criteria: [], malformedTasks: [], cli: "cq" };
+  releases: [], waiting: [], edges: [], critical_path: [], criteria: [], malformedTasks: [], cli: "cq",
+  health: { key: "undated", reason: "" } };
 const down = [500, { message: "o store quebrou" }];
 routes["/api/panels/tarefas/epic"] = [epic, down];
 await show(html`<${EpicView} id="4" tick=${0} />`);

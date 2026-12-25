@@ -26,7 +26,7 @@ from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
 
@@ -877,7 +877,7 @@ class Tarefas(Panel):
             m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
-        nodes = self._schedule_nodes(ctx)
+        nodes, undated = self._dates(ctx)
         self._detail(ctx, features, loose_stories, nodes, waits)
         self._ties(members, features, [*loose_stories, *releases], nodes)
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
@@ -887,11 +887,16 @@ class Tarefas(Panel):
         ready_rows = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
         config = self._verb(ctx, "config")
         who, team = person_of(status), status.get("team")
+        due = (status.get("service") or {}).get("due") or None
+        lines = _malformed(comp.get("malformedTasks"))
+        judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
+                  for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         return {
+            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else [])]),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
-            "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
+            "assignee": marcos.people_names(config).get(who, who) if who else None, "due": due,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in ready_rows if m],
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
@@ -910,7 +915,7 @@ class Tarefas(Panel):
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
             "critical_path": [str(c) for c in comp.get("criticalPath") or ()],
-            "malformedTasks": _malformed(comp.get("malformedTasks")),
+            "malformedTasks": lines,
             "cli": f"{CQ} status {status['id']} --json",
         }
 
@@ -976,9 +981,15 @@ class Tarefas(Panel):
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
+    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
+        """The schedule's nodes by id and, in words, why there are none (a dependency cycle leaves it without any)."""
+        code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
+        why = f"dependências em ciclo, {' → '.join('#' + str(i) for i in payload['cycle'])}" if payload.get("cycle") else \
+            str(payload.get("message") or payload.get("error") or "o cronograma não respondeu")
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [f"datas não lidas: {why}"] if code else []
+
     def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
-        _code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
-        return {str(n["id"]): n for n in payload.get("nodes") or ()}
+        return self._dates(ctx)[0]
 
     def _detail(self, ctx: PortalContext, features: list[dict], loose: list[dict], nodes: Mapping[str, dict],
                 waits: list[dict]) -> None:

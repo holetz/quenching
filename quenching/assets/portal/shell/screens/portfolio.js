@@ -4,14 +4,13 @@
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
   html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
-  Select, StepPill, plural, shortDate, dayMonth, waveName, may, RoleNote,
+  Select, StepPill, plural, shortDate, dayMonth, waveName, may, RoleNote, HEALTH,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
 import { ProjetoView } from "/static/screens/portfolio/projeto.js";
 import { BASE, write, FormDialog } from "/static/screens/portfolio/common.js";
 const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
-const HEALTH = { "on-time": ["No prazo", "ok"], risk: ["Em risco", "attention"], late: ["Atrasado", "critical"], undated: ["Sem meta", "neutral"] };
 const FIRST = 10;
 
 const segments = (row) => [...["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]),
@@ -55,7 +54,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
       <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${row.segments.done} de ${all} concluídas${row.segments.blocked ? ` · ${plural(row.segments.blocked, "bloqueada", "bloqueadas")}` : ""}${unreadText(row)}</span></span></td>
       <td data-test="epic-dates">${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? `e mais ${row.next_milestone.more}` : ""].filter(Boolean).join(" · ")}</span>`
         : row.due ? html`<span class="muted">Sem marco</span><span class="sub num">previsto ${shortDate(row.due)}</span>` : html`<span class="muted">Sem marco</span>`}</td>
-      <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//></td>
+      <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//><span class="sub" data-test="health-reason">${row.health_reason}</span></td>
       <td>${row.next.spec ? html`<a class="next" href=${taskHref("spec:" + row.next.spec)}>${row.next.text}</a>` : row.next.text || "—"}</td>
     </tr>${open ? html`<${Waves} row=${row} span=${span} />` : null}`;
 }

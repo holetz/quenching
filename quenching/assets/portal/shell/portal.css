@@ -561,6 +561,7 @@ h3 + .rows { margin-top: 6px; }
 .member.selected { background: var(--accent-soft); }
 .member-ties { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 16px 12px 46px; background: var(--accent-soft); }
 .member-ties h3 { font-size: 12px; }
+@media (max-width: 720px) { .member-ties { grid-template-columns: 1fr; } }   /* the list scrolls: one under the other stays in view */
 .ties { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .ties li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .member a { font-weight: 600; line-height: 1.35; text-decoration: none; }

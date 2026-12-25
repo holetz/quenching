@@ -1,8 +1,13 @@
 """The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
 frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
+import unittest
+from unittest import mock
+
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as store
-from quenching.portal.panels import tarefas
+from quenching.portal import panel as pm
+from quenching.portal.panels import portfolio, reading, tarefas
+from quenching.specs import store_loan
 from test_portal_honest_read import Screens
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
@@ -16,7 +21,7 @@ const member = (label, group, extra) => ({ label, group, title: "Uma spec de tí
 const wave = (n) => ({ wave: n, title: `Parte ${n}` });
 const epicOf = (members, edges, extra) => ({ id: "99", title: "Programa", level: "epic", tags: [], teams: [], features: [], releases: [], waiting: [],
   groups: [...new Set(members.map((m) => m.group))].map(wave), members, loose_stories: members, edges: edges.map(([from, to]) => ({ from, to })),
-  critical_path: [], criteria: [], malformedTasks: [], cli: "cq", ...extra });
+  critical_path: [], criteria: [], malformedTasks: [], cli: "cq", health: { key: "undated", reason: "" }, ...extra });
 const draw = async (epic, width) => { room = width; render(null, page); routes["/api/panels/tarefas/epic"] = [epic];
   await show(html`<${EpicView} id="99" tick=${0} />`); return by("epic-graph")[0]; };
 const nodes = (svg) => svg.all((n) => (n.attrs.class || "").split(" ")[0] === "node").map((n) => { const r = n.all((c) => c.localName === "rect")[0].attrs;
@@ -172,3 +177,101 @@ fold.click(); await rest();
 const [open] = page.all((n) => "data-ties" in n.attrs);
 assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Gama Bloqueada/);
 """, EPIC=self.panel.epic(self.ctx, {"id": self.epic}))
+
+
+class Health(unittest.TestCase):
+    """The rule itself: what weighs more, the reason in words and what could not be judged."""
+
+    def judge(self, items, nodes=None, due=None, missed=()):
+        with mock.patch.object(reading, "today", lambda: "2026-06-15"):
+            found = reading.health(items, nodes or {}, due, list(missed))
+        return found["key"], found["reason"]
+
+    def test_each_reason_is_said_with_the_specs_it_comes_from(self):
+        nodes = {"1": {"target": "2026-06-10"}, "2": {"target": "2026-07-01", "end": "2026-07-09", "slipDays": 8},
+                 "3": {"target": "2026-07-01"}, "4": {"target": "2026-07-02", "end": "2026-07-03", "slipDays": 1}}
+        for items, due, wanted in (
+                (["1", "3"], None, ("late", "1 spec com a data vencida (#1)")),
+                (["2"], None, ("late", "1 spec escorregando 8 dias (#2)")),
+                (["2", "4"], None, ("late", "2 specs escorregando até 8 dias (#2, #4)")),
+                (["3"], "2026-06-01", ("late", "o épico venceu em 01.06.2026")),
+                (["3", "5"], None, ("on-time", "nada atrasado nem bloqueado; 1 sem data")),
+                (["5"], None, ("undated", "nenhuma spec em aberto tem data")),
+                ([], "2026-06-01", ("on-time", "nenhuma spec em aberto"))):
+            with self.subTest(items=items, due=due):
+                self.assertEqual(wanted, self.judge([(i, "design") for i in items], nodes, due))
+        self.assertEqual(("late", "1 spec com a data vencida (#1); 1 spec bloqueada (#5)"),
+                         self.judge([("1", "build"), ("5", "blocked")], nodes))
+        self.assertEqual(("risk", "4 specs bloqueadas (#5, #6, #7 e mais 1)"),
+                         self.judge([(i, "blocked") for i in "5678"]))
+
+    def test_what_is_done_dropped_or_archived_is_never_late(self):
+        nodes = {i: {"target": "2026-06-10", "slipDays": 3} for i in "123"}
+        nodes["3"]["phase"] = "archive"
+        self.assertEqual(("undated", "nenhuma spec em aberto"),
+                         self.judge([("1", "done"), ("2", "dropped"), ("3", "design")], nodes))
+
+    def test_an_incomplete_read_could_not_be_judged_and_is_said_under_any_word(self):
+        self.assertEqual(("unread", "1 spec não lida (owner/other#5)"),
+                         self.judge([("owner/other#5", "unread"), ("1", "design")], {"1": {"target": "2026-07-01"}}))
+        self.assertEqual(("unread", "datas não lidas: x"), self.judge([("1", "design")], missed=["datas não lidas: x"]))
+        self.assertEqual(("risk", "1 spec bloqueada (#1); 1 linha do épico não lida"),
+                         self.judge([("1", "blocked")], missed=[reading.lines_unread(1)]))
+
+
+class HealthOnTheScreens(store.StoreCase, Screens):
+    """The epic and the Portfólio say the same word and the same reason."""
+
+    def both(self, epic: str) -> tuple[str, str]:
+        shown = self.panel.epic(self.ctx, {"id": epic})["health"]
+        rows = portfolio.Portfolio(loan=store_loan).portfolio(pm.PortalContext(self.root, "p"), {})["rows"]
+        row = next(r for r in rows if r["id"] == epic)
+        self.assertEqual((shown["key"], shown["reason"]), (row["health"], row["health_reason"]))
+        return shown["key"], shown["reason"]
+
+    def test_a_blocked_member_then_a_past_date_then_a_slip(self):
+        self.assertEqual(("risk", f"1 spec bloqueada (#{self.gama})"), self.both(self.epic))
+        self.cli("target", self.alfa, "2999-01-01")
+        self.cli("end", self.alfa, "2999-01-03")
+        self.assertEqual(("late", f"1 spec escorregando 2 dias (#{self.alfa}); 1 spec bloqueada (#{self.gama})"),
+                         self.both(self.epic))
+        self.cli("target", self.beta, "2020-01-01")
+        key, reason = self.both(self.epic)
+        self.assertEqual("late", key)
+        self.assertTrue(reason.startswith(f"1 spec com a data vencida (#{self.beta})"), reason)
+
+    def test_a_blocked_story_of_a_feature_is_seen_on_both(self):
+        self.backend.create_spec("plans", FEATURE.format(title="Feature A", a=self.alfa, b=self.gama))
+        feature = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                 f"- [ ] F1 Feature A — spec: #{feature}\n")
+        self.assertEqual(("risk", f"1 spec bloqueada (#{self.gama})"), self.both(str(self.backend.list_specs("plans")[-1]["id"])))
+
+    def test_a_member_of_a_store_that_does_not_answer_leaves_it_unjudged(self):
+        self.backend.create_spec("plans", "---\ntitle: Longe\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                 "- [ ] S1 Fora — spec: owner/other#5\n")
+        self.assertEqual(("unread", "1 spec não lida (owner/other#5)"),
+                         self.both(str(self.backend.list_specs("plans")[-1]["id"])))
+
+    def test_dates_that_could_not_be_read_are_said_on_the_epic(self):
+        class Cycle:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                code, payload = store_loan.verb(root, argv, stdin)
+                return (1, {**payload, "ok": False, "nodes": [], "cycle": ["1", "2", "1"]}) if argv[0] == "schedule" else (code, payload)
+
+        found = tarefas.Tarefas(loan=Cycle()).epic(self.ctx, {"id": self.epic})["health"]
+        self.assertEqual({"key": "risk", "reason": f"1 spec bloqueada (#{self.gama}); "
+                          "datas não lidas: dependências em ciclo, #1 → #2 → #1"}, found)
+
+    def test_the_epic_screen_writes_the_word_and_the_reason(self):
+        self.node(GRAPH + """
+for (const [key, reason, wanted] of [["late", "1 spec com a data vencida (#1)", "Atrasado · 1 spec com a data vencida (#1)"],
+  ["unread", "1 spec não lida (S1)", "Não julgada · 1 spec não lida (S1)"]]) {
+  await draw(epicOf(four, [], { health: { key, reason } }), 900);
+  assert.equal(by("epic-health")[0].text.replace(/\\s+/g, " ").trim(), wanted);
+}
+""")
