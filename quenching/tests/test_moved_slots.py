@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 
+import _paths  # noqa: F401
 from test_session_lock_e2e import CQ, Repo, _clean_env, _git
 
 

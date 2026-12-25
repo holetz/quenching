@@ -766,7 +766,7 @@ def acquire(args) -> int:
         print(f"warning: {unread['stepsUnread']['message']}", file=sys.stderr)
     view = survey(cwd)
     # Merged into `unread` so every payload that reports the pool carries it.
-    if moved := moved_slots(cwd):
+    if moved := moved_slots(cwd, view["primary"]):
         unread["movedSlots"] = moved
         if not args.json:
             print(f"warning: {moved['message']}", file=sys.stderr)
@@ -1542,7 +1542,7 @@ def slots(args) -> int:
         human.append(f"  {o['kind']:<9} {o['path']}  {o['branch'] or '(detached)'}  (not counted)")
         if "migrate" in o:
             human.append(f"    migrate: {o['migrate']}")
-    if moved := moved_slots(os.getcwd()):
+    if moved := moved_slots(os.getcwd(), view["primary"]):
         payload["movedSlots"] = moved
         human.append(f"WARNING {moved['message']}")
     emit(args.json, payload, "\n".join(human))

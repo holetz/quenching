@@ -54,13 +54,16 @@ def _found(entry: str, primary: str) -> str | None:
     return None
 
 
-def moved_slots(cwd: str) -> dict | None:
-    """`{slots: [{path}], repair, message}` of the slots a folder move broke, else None."""
-    trees = worktree_list(cwd)
+def moved_slots(cwd: str, primary: str | None = None) -> dict | None:
+    """`{slots: [{path}], repair, message}` of the slots a folder move broke, else None.
+    `primary` is the caller's, when it already listed the worktrees."""
+    if primary is None:
+        trees = worktree_list(cwd)
+        primary = trees[0]["path"] if trees else None
     code, out, _err = _git_run(cwd, *SAFE, "rev-parse", "--git-common-dir")
-    if not trees or code != 0:
+    if primary is None or code != 0:
         return None
-    primary = os.path.realpath(trees[0]["path"])
+    primary = os.path.realpath(primary)
     registry = os.path.join(real_git_path(cwd, out.strip()), "worktrees")
     try:
         names = sorted(os.listdir(registry))
@@ -71,8 +74,8 @@ def moved_slots(cwd: str) -> dict | None:
     if not paths:
         return None
     repair = shell_line(["git", "-C", primary, "worktree", "repair", *paths])
-    message = (f"{len(paths)} slot(s) broken because the folder moved (git cannot reach "
-               f"{', '.join(paths)}); repair with: {repair}")
+    message = (f"{len(paths)} slot(s) unreachable because the folder moved: {', '.join(paths)}; "
+               f"repair with: {repair}")
     own = re.compile(re.escape(os.path.basename(primary)) + r"-slot-\d+$")
     if renamed := [p for p in paths if not own.match(os.path.basename(p))]:
         message += (f" — the repository folder was renamed, so after the repair {', '.join(renamed)} "
