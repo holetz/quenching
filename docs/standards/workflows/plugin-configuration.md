@@ -787,7 +787,7 @@ arbiter row under
 Defaults apply only after the document has passed the envelope boundary. In particular:
 
 - `ops` refuses `op-config-missing` when either `opsRoot` or `router` is absent; it never guesses
-  `scripts/` or a router;
+  `scripts/` or a router, and refuses `op-config-invalid`, naming the key, when either is not text;
 - `proof` keeps its documented proof-root and ratchet defaults, and refuses malformed declarations
   at its own boundary;
 - `specs` keeps its provider, Azure, catalogue, hook and profile semantics without
