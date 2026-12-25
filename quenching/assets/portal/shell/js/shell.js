@@ -4,7 +4,7 @@
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
   useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural, api,
-  refusalText,
+  refusalText, may,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé.
@@ -110,7 +110,7 @@ function Nav({ data, active, status, open, onPick }) {
     setClosed(next);
   };
   const awaited = new Set(data.inbox.map((i) => i.panel));
-  const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only;
+  const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only && may(data, "tarefas/capture");
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
       ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, overlap: i ? 0 : p.summary.overlap || 0, hot: awaited.has(p.id),
