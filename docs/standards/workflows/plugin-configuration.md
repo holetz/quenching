@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744
@@ -684,6 +684,14 @@ say which store the specs live in; it never carries anything that authenticates.
 - Every refusal is an exit-2 `BackendRefusal` with nothing read or written; the leak gate stays in
   force on every write.
 
+## A narrow read keeps the read signals
+
+`cq specs config --fields` (`specs_read(verb="config", fields=[…])`) answers only the asked paths,
+except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal` or
+`configProviderRefusal`: each one with a value follows the asked paths, so empty values never read
+as "nothing declared" over a file that could not be read. The exit code stays 0, and a sound
+configuration adds no key.
+
 ## No flat fallback and no merge
 
 The old root-level front keys are migration evidence, not a compatibility API. If a configuration
@@ -771,11 +779,10 @@ leave the average and the total: they come in a separate `bots` field of `--json
 line of the text, with their own count. It reads only, sends nothing, and refuses (exit 2) when no
 `subjectPatterns` is declared. The examples are subjects from the repository's own history.
 
-Two `doctor` findings exist so that a directive which never applies is named rather than silent:
-`sp-config-unknown-git-convention` for a sub-key outside the five, and
-`sp-config-bad-git-convention` for a recognised sub-key whose value is not a non-empty string. Both
-are `warn`. A `gitConventions` declared at the root instead is neither — it is the envelope's own
-`sp-config-unscoped` refusal, which names `shared` as its destination.
+`git_read(verb="conventions")` reports the two shapes of a directive which never applies, so it is
+named rather than silent: `configUnknown` for a sub-key outside the five, and `configBad` for a
+value that cannot direct anything. A `gitConventions` declared at the root instead is neither — it
+is the envelope's own `sp-config-unscoped` refusal, which names `shared` as its destination.
 
 **No command writes `gitConventions` into a target.** A directive the plugin authored stops being
 the target's, which is the prohibition the `git` pillar's own `conventions.md` already carries for

@@ -59,6 +59,22 @@ class ConfigFields(unittest.TestCase):
                 self.assertIn("sharedPaths", payload["fields"])
                 self.assertNotIn("fileDeclared", payload["fields"])
 
+    def test_a_file_that_cannot_be_read_is_named_without_being_asked(self):
+        cases = (('{"backend": "git",}', "unparseable"),
+                 ('{"worktreeSetup": "make"}', "migrationRefusal"))
+        config = pathlib.Path(self.tmp) / ".agents" / "quenching.json"
+        for text, signal in cases:
+            with self.subTest(signal=signal):
+                config.write_text(text, encoding="utf-8")
+                code, out = self.run_cq("--fields", "hooks,sharedPaths")
+                self.assertEqual(code, 0, out)
+                row = json.loads(out)
+                self.assertEqual(list(row), ["ok", "hooks", "sharedPaths", signal])
+                whole = json.loads(self.run_cq("--json")[1])
+                self.assertEqual(row[signal], whole[signal])
+                asked = json.loads(self.run_cq("--fields", f"{signal},hooks")[1])
+                self.assertEqual(list(asked), ["ok", signal, "hooks"])
+
     def test_without_fields_the_answer_is_the_whole_one(self):
         code, out = self.run_cq("--json")
         self.assertEqual(code, 0, out)
