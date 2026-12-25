@@ -660,18 +660,36 @@ class Tarefas(Panel):
                 for o in self._verb(ctx, "okrs").get("okrs") or () for r in o.get("keyResults") or ()
                 if isinstance(r, dict) for row in r.get("contributions") or () if str(row.get("spec")) == spec_id]
 
+    def _bodies(self, ctx: PortalContext, spec_id: str, headings: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """`({heading: stored text}, {heading: why it was not read})`. All in one call; only when it is refused is
+        each asked alone, so one section that cannot be read costs its own place and no other."""
+        try:
+            shown = self._verb(ctx, "section", spec_id, ",".join(headings)) if headings else {}
+        except Refused as error:
+            if len(headings) == 1:
+                return {}, {headings[0]: error.message}
+            stored, unread = {}, {}
+            for heading in headings:
+                body, missed = self._bodies(ctx, spec_id, [heading])
+                stored.update(body)
+                unread.update(missed)
+            return stored, unread
+        return {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}, {}
+
     def spec(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """One spec: sections with their markdown, tasks, discoveries, decisions, records and links."""
+        """One spec: sections with their markdown, tasks, discoveries, decisions, records and links. What could not
+        be read is named in `unread`, `{heading: why}`, and the rest is answered."""
         spec_id = spec_ref(query.get("id"))
         status = self._verb(ctx, "status", spec_id)
         states = {s["heading"]: s["state"] for s in status.get("sections") or ()}
         filled = [h for h, state in states.items() if state == "filled"]
-        stored = {}
-        if filled:
-            shown = self._verb(ctx, "section", spec_id, ",".join(filled))
-            stored = {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}
+        stored, missed = self._bodies(ctx, spec_id, filled)
         bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
-        tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+        unread = {h: why for h, why in missed.items() if h != "Tasks"}      # the tasks come from `show`
+        try:
+            tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+        except Refused as error:
+            tasks, unread["Tasks"] = (), error.message
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
         found = bodies.get("Discoveries", "")
@@ -708,6 +726,10 @@ class Tarefas(Panel):
             if above:
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
+        rights = self._rights(ctx, str(status["id"]))
+        if missed and rights["can_approve"]:
+            rights.update(can_approve=False, approve_how="Uma seção desta spec não foi lida, e só se aprova o texto "
+                                                         "inteiro: leia de novo antes de aprovar.")
         return {
             "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
                     else lane(status.get("stage"), marked(records)),
@@ -732,8 +754,10 @@ class Tarefas(Panel):
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
-            "version": approval_version(status["id"], status.get("title", ""), stored, ctx.root),
-            "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
+            # None when a section was not read: nobody approves a text the screen did not show.
+            "version": None if missed else approval_version(status["id"], status.get("title", ""), stored, ctx.root),
+            "sections": [{"heading": h, "state": "unread" if h in unread else states.get(h, "filled"),
+                          "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
             "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
@@ -745,7 +769,8 @@ class Tarefas(Panel):
             "cli": f"{CQ} show {status['id']} --json",
             **({"malformedTasks": lines} if (lines := _malformed((status.get("promote") or {}).get("malformedTasks")))
                else {}),
-            **self._rights(ctx, str(status["id"])),
+            **({"unread": unread} if unread else {}),
+            **rights,
         }
 
     @staticmethod

@@ -8,6 +8,10 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_tarefas as store
+from quenching.portal import panel as pm
+from quenching.portal.panels import tarefas
+from quenching.specs import store_loan
 from test_portal_shell import _as_files
 
 DOM = """
@@ -174,6 +178,77 @@ render(null, page);
 routes["/api/panels/revisao/notes"] = [[404, { message: "sem painel" }]];
 assert.equal((await show(html`<${NotesCard} kind="spec" id="3" tick=${0} />`)).trim(), "");
 """)
+
+
+class Refusing:
+    """The store loan, refusing each read `refuse(argv)` names."""
+
+    def __init__(self, refuse):
+        self.refuse = refuse
+
+    def __getattr__(self, name):
+        return getattr(store_loan, name)
+
+    def verb(self, root, argv, stdin=None):
+        if self.refuse(argv):
+            return 2, {"ok": False, "code": "sp-git-read", "message": "o blob não abre"}
+        return store_loan.verb(root, argv, stdin)
+
+
+class UnreadSection(store.StoreCase, Screens):
+    """One section that cannot be read is named in its place, and the rest of the spec opens."""
+
+    def read(self, *headings, tasks=False):
+        def refuse(argv):
+            return argv[0] == "section" and set(argv[2].split(",")) & set(headings) or tasks and argv[0] == "show"
+        self.panel = tarefas.Tarefas(loan=Refusing(refuse))
+        return self.panel.spec(self.ctx, {"id": self.beta})
+
+    def test_the_rest_of_the_spec_is_answered(self):
+        whole = self.panel.spec(self.ctx, {"id": self.beta})
+        self.assertNotIn("unread", whole)
+        data = self.read("Design", "Discoveries")
+        self.assertEqual({"Design": "o blob não abre", "Discoveries": "o blob não abre"}, data["unread"])
+        self.assertEqual([{**s, "state": "unread", "body": ""} if s["heading"] == "Design" else s
+                          for s in whole["sections"]], data["sections"])
+        self.assertEqual(whole["tasks"], data["tasks"])
+
+    def test_a_spec_not_read_whole_is_not_approved_from_the_screen(self):
+        self.assertTrue(self.panel.spec(self.ctx, {"id": self.beta})["can_approve"])
+        data = self.read("Design")
+        self.assertEqual((False, None), (data["can_approve"], data["version"]))
+        self.assertIn("não foi lida", data["approve_how"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.approve(self.ctx, {"spec": self.beta, "version": data["version"]})
+        self.assertEqual("sp-approve-version-missing", caught.exception.code)
+
+    def test_a_spec_that_does_not_exist_is_still_refused(self):
+        with self.assertRaises(pm.Refused) as caught:
+            tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": "999"})
+        self.assertEqual(404, caught.exception.status)
+
+    def test_the_screen_names_each_one_and_calls_none_empty(self):
+        self.node("""
+const { SpecView } = await import(ROOT + "/screens/tarefas/detail.mjs");
+routes["/api/panels/tarefas/spec"] = [data];
+await show(html`<${SpecView} id=${data.id} tick=${0} />`);
+assert.equal(by("spec-title")[0].text, "Beta");
+assert.match(words(), /Problem text\\./);
+assert.match(words(), /Resultado esperado Não foi lido\\. o blob não abre/);
+assert.match(words(), /Tasks \\(\\?\\)/);
+assert.match(words(), /Decisões \\(\\?\\)/);
+assert.doesNotMatch(words(), /Nenhuma task ainda|Nenhuma registrada|0\\/0/);
+assert.equal(by("approve").length, 0);
+const tab = async (key) => { page.all((n) => n.attrs["data-tab"] === key)[0].click(); await rest(); return words(); };
+assert.match(await tab("design"), /Desenho Não foi lido/);
+assert.match(await tab("impact"), /Impact text\\./);
+assert.doesNotMatch(await tab("tasks"), /Nenhuma task ainda/);
+assert.doesNotMatch(await tab("decisions"), /Nenhuma registrada/);
+calls.length = 0;
+button("Ler de novo").click();
+await rest();
+assert.ok(calls.some((c) => c.startsWith("GET /api/panels/tarefas/spec")));
+""", data=self.read("Proposal", "Design", "Discoveries", tasks=True))
 
 
 if __name__ == "__main__":

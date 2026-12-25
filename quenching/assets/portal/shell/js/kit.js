@@ -449,6 +449,12 @@ export function Stale({ resource }) {
     <button type="button" class="btn btn-small" aria-disabled=${busy} onClick=${retry}>${busy ? "Lendo…" : "Tentar de novo"}</button></div>`;
 }
 
+// O que fica no lugar de uma parte que não se leu: nunca "vazio" nem zero, e um jeito de pedir de novo.
+export function NotRead({ reason, retry }) {
+  return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>Não foi lido.</strong> ${reason}</p>
+    <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
+}
+
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 
 export const NO_BASIS = "sem base";
