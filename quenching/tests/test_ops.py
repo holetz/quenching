@@ -880,6 +880,18 @@ class MalformedRegistry(unittest.TestCase):
                     self.assertIn("unpaired", err)
                 self.assertEqual(readme.read_bytes(), text.encode())
 
+    def test_a_non_text_path_key_refuses_with_its_name_and_exit_2(self):
+        root = self._target(b"")
+        for key in ("opsRoot", "router"):
+            with self.subTest(key):
+                declared = {"opsRoot": "scripts", "router": "pyproject.toml", key: ["scripts"]}
+                (root / ".claude" / "quenching.json").write_text(
+                    json.dumps({"ops": declared}), encoding="utf-8")
+                for command in ("doctor", "registry"):
+                    code, _, err = self._cq(root, command)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"`{key}` must be", err)
+
     def test_invalid_utf8_refuses_registry_with_exit_2(self):
         root = self._target(b"\xff\xfe not utf-8\n")
         for args in (("registry",), ("registry", "--write")):
