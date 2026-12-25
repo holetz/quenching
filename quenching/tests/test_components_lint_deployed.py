@@ -96,11 +96,8 @@ class DefaultDeploy(DeployedLint):
         return code, [(f["severity"], f["message"]) for f in found
                       if f["code"] == "sk-agent-grant-gap" and f["command"] == f"agent:{agent}"]
 
-    def test_the_shipped_orchestrator_is_warned_and_the_lint_exits_0(self):
-        code, found = self.lint(".claude")
-        self.assertEqual((0, [("sk-agent-grant-gap", "warn", "agent:quenching-spec-orchestrator")]),
-                         (code, [(f["code"], f["severity"], f["command"]) for f in found]))
-        self.assertIn("type `.agents/quenching/bin/cq git worktree adopt", found[0]["message"])
+    def test_the_shipped_agents_lint_clean_on_both_surfaces(self):
+        self.assertEqual((0, []), self.lint(".claude"))
         self.assertEqual((0, []), self.lint(".agents"))
 
     def warned(self, launcher: str, verb: str) -> None:

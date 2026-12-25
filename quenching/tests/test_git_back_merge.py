@@ -54,7 +54,7 @@ class Provider:
             git(work, "push", "-q", "origin", "develop")
             self.state = "MERGED"
             return 0, "", ""
-        return 0, json.dumps({"state": self.state, "headRefOid": "abc", "baseRefName": "develop",
+        return 0, json.dumps({"state": self.state, "url": URL, "headRefOid": "abc", "baseRefName": "develop",
                               "mergeStateStatus": self.merge_state}), ""
 
 

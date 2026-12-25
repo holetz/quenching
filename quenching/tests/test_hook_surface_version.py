@@ -1,6 +1,7 @@
 """The surface-version warning: the body runs as the deployment runs it (a process, stdin JSON)."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

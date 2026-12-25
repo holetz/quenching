@@ -4,6 +4,8 @@ Denies:
 
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
+* `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
+  `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
   whose head the command does not say, and `gh pr create --base <release>` (or its alias `pr new`)
   and `az repos pr create --target-branch <release>` from any branch but the integration one;
@@ -67,6 +69,8 @@ HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # th
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
             "command", "exec", "while", "until")
+# The programs among them, with `timeout`: also read when called by path or as `.exe`.
+WRAPPERS = ("time", "sudo", "env", "nohup", "command", "timeout")
 SEPARATORS = ";&|()\n"
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
@@ -602,10 +606,18 @@ def segments(tokens: list[str]) -> list[list[str]]:
     return [words for words in found if words]
 
 
-def command_words(words: list[str]) -> list[str]:
-    """The segment from its program on: assignments, shell keywords and wrappers skipped."""
+def program(word: str) -> str:
+    return os.path.basename(word).lower().removesuffix(".exe")
+
+
+def command_words(words: list[str], by_path: bool = True) -> list[str]:
+    """The segment from its program on: assignments, shell keywords and wrappers skipped. `by_path`
+    also reads a wrapper by its program name (`/usr/bin/env`, `env.exe`); a caller that would allow
+    more because of it (a `cd`, a `timeout`) reads the bare form only."""
     while words:
         head = words[0]
+        if by_path and not ASSIGNMENT.match(head) and program(head) in WRAPPERS:
+            head = program(head)
         if ASSIGNMENT.match(head) or head in PREFIXES:
             words = words[1:]
         elif head == "timeout":
@@ -924,32 +936,84 @@ def matches_any(patterns, text: str) -> bool:
         return True
 
 
-def primary_of(directory) -> str | None:
+def in_modules(git: str) -> bool:
+    """Whether a git directory is a submodule's: under the `modules/` of another git directory."""
+    path = os.path.realpath(git)
+    while os.path.dirname(path) != path:
+        path, name = os.path.split(path)
+        if name == "modules" and os.path.exists(os.path.join(path, "HEAD")):
+            return True
+    return False
+
+
+def primaries_of(directory) -> tuple[str | None, str | None]:
     """The primary checkout of the repository holding `directory`, read from `.git` and its
-    `commondir` without a process; None when the files do not say."""
+    `commondir` without a process, as `(literal, resolved)`: by the path as written and with its
+    links followed, which differ when `.git` or a folder above it is a link. A `.git` file whose git
+    directory has no `commondir` (`--separate-git-dir`) is in the primary itself, unless it is a
+    submodule's. None where that reading does not end in a `.git`."""
     root = repository(directory)
     if root is None:
-        return None
+        return None, None
     git = os.path.join(root, ".git")
     try:
         if os.path.isfile(git):
             with open(git, encoding="utf-8") as handle:
                 git = os.path.join(root, handle.read().partition("gitdir:")[2].strip())
+            if not os.path.exists(os.path.join(git, "commondir")):
+                own = os.path.exists(os.path.join(git, "HEAD")) and not in_modules(git)
+                return (root, os.path.realpath(root)) if own else (None, None)
             with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
                 git = os.path.join(git, handle.read().strip())
     except OSError:
-        return None
-    common = os.path.realpath(git)
-    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+        return None, None
+    literal, resolved = (os.path.dirname(common) if os.path.basename(common) == ".git" else None
+                         for common in (os.path.normpath(git), os.path.realpath(git)))
+    return literal, resolved
 
 
 def is_slot_path(primary: str, path: str) -> bool:
     """The same rule as `quenching.git.slots._slot_pattern`, copied because a hook body imports
-    nothing of `cq`: a sibling of the primary named `<primary>-slot-N`."""
+    nothing of `cq`: `<primary>-slot-N`, beside the primary or in its `.worktrees/`."""
     primary, path = os.path.realpath(primary), os.path.realpath(path)
     pattern = re.escape(os.path.basename(primary)) + r"-slot-(\d+)$"
+    parents = (os.path.dirname(primary), os.path.realpath(os.path.join(primary, ".worktrees")))
     return (re.match(pattern, os.path.basename(path)) is not None
-            and os.path.dirname(path) == os.path.dirname(primary))
+            and os.path.dirname(path) in parents)
+
+
+def judge_clean(args: list[str], directory, found: dict, wrapped: bool = False) -> None:
+    """Denies a doubly forced `git clean` in a primary checkout that holds slots: a single `-f`
+    skips a nested checkout, two delete `.worktrees/` with every slot in it, locked or not. A
+    `wrapped` one (`judge_wrapped`) is also denied where its directory is not known."""
+    args = args[:args.index("--")] if "--" in args else args
+    short = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
+    if short.count("f") + args.count("--force") < 2 or "n" in short or "--dry-run" in args:
+        return
+    if wrapped and directory is None:
+        found["deny"].append(UNREAD_CLEAN)
+        return
+    root = repository(directory)
+    homes = [home for home in primaries_of(directory) if home]
+    if root is None or os.path.realpath(root) not in map(os.path.realpath, homes):
+        return
+    nested = os.path.join(root, ".worktrees")
+    try:
+        names = os.listdir(nested)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError:
+        names = None  # it cannot be told that there is no slot
+    # A slot may be named after the link the primary is reached through, or after its own folder.
+    called = "|".join(re.escape(os.path.basename(path))
+                      for home in homes for path in (home, os.path.realpath(home)))
+    if names is None or any(
+            re.match(rf"(?:{called})-slot-\d+$", name)
+            or any(is_slot_path(home, os.path.join(nested, name)) for home in homes)
+            for name in names):
+        found["deny"].append("`git clean` with `-f` twice deletes the worktree slots in "
+                             "`.worktrees/`, held ones included: use a single `-f`, which skips "
+                             "them, or `-n` to see what would go.")
 
 
 def worktree_add(args: list[str]) -> tuple[str | None, bool]:
@@ -979,7 +1043,8 @@ def judge_worktree(args: list[str], directory, found: dict) -> None:
     if detached:
         problems.append("`git worktree add --detach` leaves a worktree with no branch and no "
                         "`branch:` record")
-    primary = primary_of(directory)
+    literal, resolved = primaries_of(directory)
+    primary = resolved or literal
     if primary and target and not is_slot_path(primary, target):
         problems.append(f"`{destination}` is not a `{os.path.basename(primary)}-slot-N` slot "
                         "of this repository")
@@ -1131,10 +1196,6 @@ SEARCHERS = ("grep", "egrep", "fgrep", "rg", "ag", "ack")  # `xargs grep git pus
 NESTING = 4  # how deep `sh -c` inside `sh -c` is read
 
 
-def program(word: str) -> str:
-    return os.path.basename(word).lower().removesuffix(".exe")
-
-
 def inner_text(name: str, args: list[str]) -> str | None:
     """The command line a shell, PowerShell, `cmd` or `eval` call runs, else None."""
     if name == "eval":
@@ -1185,10 +1246,113 @@ def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
         found["warn"].append(Ask(DELETE_ASK))
 
 
+UNREAD_CLEAN = ("a wrapped `git clean` with `-f` twice, whose directory or text cannot be read, may delete "
+                "the worktree slots in `.worktrees/`: run it directly in its checkout, with a single "
+                "`-f`, or with `-n` to see what would go.")
+WRAPPED_LIMIT = 32  # how many programs of one wrapped segment are read
+WRAPPER_MOVES = {"env": re.compile(r"-[iv0]*C(.*)", re.S), "sudo": re.compile(r"-[ABbEeHiKklNnPSsVv]*D(.*)", re.S)}
+ENV_SPLIT = re.compile(r"-[iv0]*S.*|--s[a-z-]*(=.*)?", re.S)
+XARGS_REPLACE = re.compile(r"-[0oprtx]*[Ii].*|--replace(=.*)?", re.S)
+CHANGES_DIRECTORY = ("cd", "chdir", "pushd", "popd", "sl", "set-location", "push-location", "pop-location")
+
+
+def hides_clean(text: str) -> bool:
+    """Whether a text that cannot be read as a command names a `git clean` with `-f` twice."""
+    after = text.partition("clean")[2]
+    return "git" in text and sum(option.count("f") for option in re.findall(r"-[A-Za-z]+", after)) >= 2
+
+
+def judge_wrapped(words: list[str], directory, found: dict, depth: int = 0) -> None:
+    """Denies the `git clean` of `judge_clean` run by another program: `env`, `sudo`, `xargs` and
+    their like, or the text of a shell or `eval`, each read from the directory it moves to. What cannot
+    be read is denied when it names one (`UNREAD_CLEAN`)."""
+    inner = command_words(words, by_path=False)
+    if not inner or (depth == 0 and os.path.basename(inner[0]) == "git"):  # `judge_git` read this one
+        return
+    # a wrapper called by path, or a script named like a keyword (`./do`), which `command_words` leaves alone
+    while inner and not command_words([program(inner[0])]):
+        inner = command_words([program(inner[0]), *inner[1:]])
+    if not inner:
+        return
+    if not (inner[0].startswith("-") or program(inner[0]) in RUNNERS):
+        words, last = inner, 1  # only the program of the segment runs
+    else:
+        last = len(words)
+    base, wrapper, index, seen = directory, "", 0, 0
+    while index < last:
+        word, following = words[index], words[index + 1:index + 2]
+        name = program(word)
+        index += 1
+        if name in SEARCHERS:
+            return
+        if name in ("env", "sudo") or name in RUNNERS:
+            wrapper, base = name, directory
+        elif name in ("git", "eval", "cmd", *SHELLS, *POWERSHELLS):
+            seen += 1
+            if seen > WRAPPED_LIMIT:
+                if hides_clean(" ".join(words[index - 1:])):
+                    found["deny"].append(UNREAD_CLEAN)
+                return
+            if name == "git":
+                call = git_call(["git", *words[index:]], directory)
+                if call and call[0] == "clean":
+                    judge_clean(call[1], call[2], found, wrapped=True)
+                    return
+                continue
+            text = inner_text(name, words[index:])
+            if text:
+                judge_wrapped_text(text, directory, found, depth)
+                return
+        elif wrapper == "env" and ENV_SPLIT.fullmatch(word):
+            if hides_clean(" ".join(words[index - 1:])):
+                found["deny"].append(UNREAD_CLEAN)
+            return
+        elif wrapper == "xargs" and XARGS_REPLACE.fullmatch(word):
+            directory = None  # the words come from its input
+        elif wrapper in WRAPPER_MOVES:
+            option, equals, value = word.partition("=")
+            short = WRAPPER_MOVES[wrapper].fullmatch(word)
+            if len(option) > 2 and "--chdir".startswith(option):
+                target = value if equals else None
+            elif short:
+                target = short.group(1) or None
+            else:
+                continue
+            if target is None and following:
+                target = following[0]
+                index += 1
+            directory = moved(base, target or "")
+
+
+def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
+    """The text a shell or `eval` runs, for `judge_wrapped`, its `cd` followed."""
+    try:
+        parts = segments(tokens_of(text)) if depth < NESTING else None
+    except ValueError:
+        parts = None
+    if parts is None:
+        if hides_clean(text):
+            found["deny"].append(UNREAD_CLEAN)
+        return
+    for script in indirect_scripts(text, False, False):
+        judge_wrapped_text(script, directory, found, depth + 1)
+    for part in parts:
+        part = without_redirects(part)
+        words = command_words(part, by_path=False)  # `/usr/bin/env cd` moves nothing
+        words = words[1:] if words[:1] == ["builtin"] else words
+        if words and words[0].lower() in CHANGES_DIRECTORY:
+            operands = [word for word in words[1:] if not (len(word) > 1 and word[0] == "-")]
+            directory = moved(directory, operands[0]) if len(operands) == 1 else None
+        else:
+            judge_wrapped(part, directory, found, depth + 1)
+
+
 def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
+    if subcommand == "clean":
+        judge_clean(args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
@@ -1219,12 +1383,14 @@ def judge_git(call, found: dict) -> None:
 def judge_background(tokens: list[str], found: dict) -> None:
     loops, sleeps, bounded, detached = False, False, False, False
     for words in segments(tokens):
-        program = command_words(words)
-        wrappers = words[:len(words) - len(program)]
+        runs = command_words(words)
+        wrappers = words[:len(words) - len(runs)]
+        bare = words[:len(words) - len(command_words(words, by_path=False))]
         loops = loops or "while" in wrappers or "until" in wrappers
-        detached = detached or "nohup" in wrappers
-        bounded = bounded or "timeout" in wrappers
-        sleeps = sleeps or program[:1] == ["sleep"]
+        detached = detached or any(program(word) == "nohup" for word in wrappers
+                                   if not ASSIGNMENT.match(word))
+        bounded = bounded or "timeout" in bare  # by path it does not lift the warning
+        sleeps = sleeps or runs[:1] == ["sleep"]
     last = next((token for token in reversed(tokens) if token.strip("\n;")), "")
     ending = last.replace("\n", "").replace(";", "")
     final = is_separator(last) and ending.endswith("&") and not ending.endswith(("&&", "|&"))
@@ -1897,7 +2063,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
         words = command_words(stripped)
-        if words[:1] == ["cd"] and len(words) > 1:
+        if words[:1] == ["cd"] and len(words) > 1 and command_words(stripped, by_path=False) == words:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
             if len(operands) < 2 and not any(CR_MARK in word for word in words):
@@ -1908,6 +2074,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         if call:
             judge_git(call, found)
         judge_consent(stripped, found)
+        judge_wrapped(stripped, directory, found)
         judge_braces(words, directory, found)
         args = gh_call(words)
         if args:

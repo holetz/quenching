@@ -247,8 +247,9 @@ class PushVerb(GitStoreFixture):
 
     def test_a_merge_syncs_after_its_stamp(self):
         def gh(*argv):
-            if "state" in argv:
-                return 0, json.dumps({"state": "MERGED"}), ""
+            if argv[-1] == "state,url":
+                return 0, json.dumps({"state": "MERGED",
+                                      "url": "https://github.com/o/r/pull/7"}), ""
             return 0, json.dumps({"number": 7, "headRefName": "plan/1-x"}), ""
         order = []
         real_sync = push_mod.sync_store

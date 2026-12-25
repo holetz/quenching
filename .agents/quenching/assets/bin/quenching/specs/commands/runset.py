@@ -21,14 +21,14 @@ from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import (member_state, parse_items, presentation_level,
-                                         still_open)
+from quenching.specs.parse.epics import (member_state, open_block, parse_items,
+                                         presentation_level, still_open, unblock_command)
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
 from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
-from quenching.specs.steps import said
+from quenching.specs.steps import reach, said
 
 
 def _descend(index: ScopeIndex, root: str) -> list[str]:
@@ -57,6 +57,21 @@ def _holders(index: ScopeIndex, within: set[str]) -> set[str]:
     their `dependsOn` still holds what they list."""
     return {c for c in index.members
             if c not in within and index.passes(c) and within.intersection(_descend(index, c))}
+
+
+def block_holders(index: ScopeIndex) -> dict[str, str]:
+    """`{spec: the composite whose open block holds it}`: every composite of the store that lists
+    it, at any depth, by the walk a human step takes. No scope narrows it."""
+    def read(ids: list[str]) -> dict:
+        return {i: index.infos[i] for i in ids if i in index.infos}
+
+    found: dict[str, str] = {}
+    for holder in sorted(index.members):
+        if open_block(index.infos[holder]) is not None:
+            for key in reach([holder], read) - {holder}:
+                if not index.moved(holder, key):
+                    found.setdefault(key, holder)
+    return found
 
 
 def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[str, str],
@@ -106,6 +121,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         return [m for m in _descend(index, dep)
                 if m not in index.members and state(m) != "done"]
 
+    # A composite's open block holds what it reaches, as a step linked to it does.
+    asked = block_holders(index)
     left: dict[str, tuple[str, list[str]]] = {}
     candidates = []
     for k in stories:
@@ -113,7 +130,7 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         approved = bool(info["frontmatter"].get("approved"))
         if got == "unmerged" or (got == "unverified" and info["phase"] == "archive"):
             left[k] = ("waiting", [])
-        elif got in ("blocked", "unverified"):
+        elif got in ("blocked", "unverified") or k in asked:
             left[k] = ("blocked", [])
         elif not (approved or info["stage"] == "executing" or autonomous):
             left[k] = ("needs-approval" if ready_report(info)["ok"] else "needs-design", [])
@@ -157,6 +174,11 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
            for k, (reason, waiting) in sorted(left.items(), key=lambda kv: keys[kv[0]])]
     for row in out:
         _say_abandoned(index, above, row)
+        held = row["spec"] if open_block(index.infos[row["spec"]]) is not None \
+            else asked.get(row["spec"])
+        if held is not None:
+            row["why"] = (f"blocked: {open_block(index.infos[held])} — once answered: "
+                          f"`{unblock_command(held)}`")
         if steps and row["spec"] in steps:
             row["waitsFor"] = steps[row["spec"]]
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],
@@ -305,6 +327,7 @@ def emit(args, out: Emitter, head: dict, built: dict, scoped: bool) -> int:
         print(f"  left out spec {row['spec']}: {row['reason']}"
               + (f" on {', '.join(row['waitingOn'])}" if row["waitingOn"] else "")
               + (f" for {'; '.join(map(said, row['waitsFor']))}" if row.get("waitsFor") else "")
+              + (f" — {row['why'].removeprefix(row['reason'] + ': ')}" if "why" in row else "")
               + (f" — {row['exit']}" if "exit" in row else ""))
     return 0
 

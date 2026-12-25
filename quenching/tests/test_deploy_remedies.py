@@ -3,6 +3,7 @@
 Every target is disposable, with its own HOME and no remote; the person's command must survive."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

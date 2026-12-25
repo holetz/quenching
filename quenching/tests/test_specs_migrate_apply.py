@@ -212,7 +212,8 @@ class PersonalLayer(Fixture):
             with self.subTest(layer):
                 self.setUp()
                 self.personal(layer)
-                said = self.run_cli("github",
+                # The fixture's `origin` is a local path, where the printed backend has no effect.
+                said = self.run_cli("github", takes_effect=lambda root, backend: None,
                                     open_github_backend=lambda root: (GitHubDouble(), None))
                 for key in self.MINE:
                     self.assertEqual(1, said.count(f"`{key}` is also in the personal layer"), said)

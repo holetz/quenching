@@ -10,17 +10,22 @@ carries the board `version` it was made on, and a board that moved since answers
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
+from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import partial
 from typing import Any, Mapping
 from urllib.parse import quote
 
 from quenching.common.dates import today
+from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
+from quenching.specs.effort import version_of as effort_version
+from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
@@ -40,6 +45,14 @@ MAX_TEXT = 20_000
 CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
 #: A checklist or bullet line of an acceptance section.
 _CHECK = re.compile(r"^\s*[-*]\s+(?:\[([ xX])\]\s+)?(\S.*)$")
+#: The words a refused approval names a change with.
+CHANGED = {"spec": "outra spec", "title": "Título", "Problem": "Problema", "Proposal": "Proposta",
+           "Out of Scope": "Fora do escopo", "Impact": "Impacto", "Validation": "Critérios de aceite",
+           "Design": "Desenho", "Alternatives Considered": "Alternativas consideradas",
+           "Open Decisions": "Decisões em aberto", "Risks": "Riscos", "Tasks": "Tasks", "Handoff": "Passagem",
+           "Outcome": "Resultado"}
+#: How many times a write is sent again when another process wrote the document in between.
+ATTEMPTS = 3
 #: Epics one person holds in a week before the epic screen says so.
 WEEK_LIMIT = 2
 #: How far back the Concluída step looks, and how many of its cards carry their detail.
@@ -81,6 +94,9 @@ def _wait(item: Mapping[str, Any]) -> dict:
         target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = "pronta e sem aprovação"
+        target.update(version=item.get("version"))
+    elif item.get("openBlock"):
+        reason = f"bloqueada: {item['openBlock']}"
     elif item.get("malformed"):
         line = item["malformed"]
         reason = f"linha {line['line']} não é lida como tarefa: {line['text']}"
@@ -165,6 +181,13 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
     if len(text) > limit:
         raise Refused(422, "sp-portal-bad-input", f"`{name}` is longer than {limit} characters")
     return text
+
+
+def text_fields(body: Mapping[str, Any], *names: str) -> None:
+    """Refuse a field that came with another type than text; an absent or null one passes."""
+    for name in names:
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise Refused(400, "sp-portal-bad-type", f"`{name}` é texto")
 
 
 def _slug(title: str) -> str:
@@ -293,6 +316,12 @@ def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | N
         loose = "Sem feature" if epics else "Avulsa"
     return {"level": level, "features": features, "epics": epics, "loose": loose}
 
+def blocked(row: Mapping[str, Any]) -> bool:
+    """The one answer the panels give to "is it blocked?", over a `list` or a `status` row: a `[!]` task, an open
+    block or a task line the grammar does not read (`malformedTasks`, spec 2563)."""
+    lines = row.get("malformedTasks") or (row.get("promote") or {}).get("malformedTasks")
+    return bool((row.get("tasks") or {}).get("blocked") or row.get("openBlock") or _malformed(lines))
+
 
 class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
@@ -360,7 +389,7 @@ class Tarefas(Panel):
 
     def _open(self, ctx: PortalContext) -> list[dict]:
         """Every open spec: the full list's row, with the ranking's rank and priority. A spec with a
-        blocked task (`- [!]`) or a task line the grammar does not read (`malformedTasks`, spec 2563)
+        blocked task (`- [!]`), an open block or a task line the grammar does not read (`malformedTasks`, spec 2563)
         stands in the `blocked` column, as the verbs derive no such stage."""
         ranks = {str(r["id"]): r for r in self._ranked(ctx)}
         rows = []
@@ -369,9 +398,8 @@ class Tarefas(Panel):
                 continue
             ranked = ranks.get(str(row["id"]), {})
             malformed = _malformed(row.get("malformedTasks"))
-            stuck = int((row.get("tasks") or {}).get("blocked") or 0) > 0 or bool(malformed)
             derived = row.get("stage") or ranked.get("stage")
-            stage = "blocked" if stuck else derived
+            stage = "blocked" if blocked(row) else derived
             records = marked(row.get("records"))
             rows.append({**row, "id": str(row["id"]), "stage": stage, "malformed": malformed,
                          "rank": ranked.get("rank"), "priority": ranked.get("priority"),
@@ -384,7 +412,7 @@ class Tarefas(Panel):
         """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
         rule is the verb's; a screen about some specs picks theirs out."""
         found: dict[tuple, dict] = {}
-        for group in (payload or self._verb(ctx, "waiting"))["groups"]:
+        for group in (payload or self._verb(ctx, "waiting", "--versions"))["groups"]:
             for item in group["items"]:
                 wait = _wait(item)
                 found.setdefault((item["kind"], wait["id"]), wait)
@@ -489,7 +517,7 @@ class Tarefas(Panel):
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
                       href=_where(w)[1], since=w["since"], kind=w["kind"],
-                      action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"]}}
+                      action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"], "version": w["version"]}}
                       if w["kind"] == "approval" and not agent else {})
             for w in self._waiting(ctx)
         ]
@@ -612,6 +640,7 @@ class Tarefas(Panel):
             "blocked": spec["stage"] == "blocked" or bool(after), "waiting_on": after,
             "waits_for": [str(s["name"]) for s in spec.get("waitsFor") or ()],
             "approved": "approved" in spec["records"], "malformed": spec.get("malformed") or [],
+            **({"block_reason": spec["openBlock"]["reason"]} if spec.get("openBlock") else {}),
         }
 
     def _done_card(self, row: Mapping[str, Any], at: str, epics: Mapping[str, dict],
@@ -637,10 +666,11 @@ class Tarefas(Panel):
         status = self._verb(ctx, "status", spec_id)
         states = {s["heading"]: s["state"] for s in status.get("sections") or ()}
         filled = [h for h, state in states.items() if state == "filled"]
-        bodies = {}
+        stored = {}
         if filled:
             shown = self._verb(ctx, "section", spec_id, ",".join(filled))
-            bodies = {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
+            stored = {s["heading"]: str(s.get("body") or "") for s in shown.get("sections") or ()}
+        bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
         tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
@@ -679,7 +709,8 @@ class Tarefas(Panel):
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         return {
-            "lane": "dropped" if gone else lane(status.get("stage"), marked(records)),
+            "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
+                    else lane(status.get("stage"), marked(records)),
             "trail": self._trail(status, records, gone),
             "epic": epic, "created": str(status.get("date") or ""),
             "commits": len({c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}),
@@ -700,6 +731,8 @@ class Tarefas(Panel):
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
+            # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
+            "version": approval_version(status["id"], status.get("title", ""), stored, ctx.root),
             "sections": [{"heading": h, "state": states.get(h, "filled"), "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
             "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
@@ -795,6 +828,7 @@ class Tarefas(Panel):
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
+            m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
         nodes = self._schedule_nodes(ctx)
@@ -884,7 +918,8 @@ class Tarefas(Panel):
                 inside.append(story({
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
                     "stage": item.get("stage"), "done": done, "tasks": None,
-                    "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))),
+                    "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))
+                                             or bool(row.get("openBlock"))),
                     "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
@@ -973,7 +1008,7 @@ class Tarefas(Panel):
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
         the attention it asks, as the verb answers them."""
-        found = self._verb(ctx, "waiting")
+        found = self._verb(ctx, "waiting", "--versions")
         rights = self._rights(ctx)
         approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
@@ -991,6 +1026,7 @@ class Tarefas(Panel):
         got = self._verb(ctx, "effort", spec_id)
         agent = {k: v for k, v in got["effort"]["agent"].items() if k != "backtest"}
         return {"id": spec_id, "effort": {**got["effort"], "agent": agent}, "concluded": got["concluded"],
+                "version": effort_version(got["effort"]),
                 "bands": got["bands"], "agent_run": bool(self.loan().agent_run()), "names": marcos.people_names(self._verb(ctx, "config")),
                 "cli": f"{CQ} effort {spec_id} --json", **self._rights(ctx)}
 
@@ -1032,7 +1068,17 @@ class Tarefas(Panel):
                 flags.append(f"--{name}={value}")
         if not flags:
             raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
-        code, payload = self.loan().verb(ctx.root, ["effort", spec_id, *flags, f"--why={why}"])
+        version = body.get("version")
+        if version is None:
+            raise Refused(409, "sp-effort-version-missing", "esta tela não informa o esforço que mostrou, e nada "
+                          "foi gravado: recarregue a página, confira o valor e fixe de novo")
+        if not isinstance(version, str):
+            raise Refused(422, "sp-portal-bad-input", "`version` é o texto que a leitura do esforço respondeu")
+        code, payload = self._write_over_read(ctx, ["effort", spec_id, *flags, f"--why={why}",
+                                                    f"--expect={version}"])
+        if payload.get("code") == "sp-effort-changed":
+            raise Refused(409, "sp-effort-changed", f"o esforço da #{spec_id} mudou depois que esta tela o leu, e "
+                          "nada foi gravado: feche, confira o valor atual e fixe de novo")
         if payload.get("code") == "sp-effort-pinned":
             raise Refused(422, "sp-effort-pinned",
                           f"fixado por uma pessoa ({payload.get('by')}, {payload.get('date')}): {payload.get('why')}. "
@@ -1040,6 +1086,28 @@ class Tarefas(Panel):
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}
+
+    def _write_over_read(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
+        """A verb that compares what a screen showed with what is stored: fetch first, so another clone's change
+        is seen, and send again when another process wrote the document between its read and its write."""
+        self._fetch(ctx)
+        return self._retried(ctx, argv)
+
+    def _fetch(self, ctx: PortalContext) -> None:
+        try:
+            self.loan().fetch(ctx.root)
+        except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
+            if not (payload := getattr(refused, "err", None)):
+                raise
+            raise Refused(409, str(payload.get("code")), "o remoto do store não respondeu, e sem ele não dá para "
+                          "conferir o que mudou: nada foi gravado") from None
+
+    def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
+        for _ in range(ATTEMPTS):
+            code, payload = self.loan().verb(ctx.root, argv)
+            if payload.get("code") != "sp-git-stale-write":
+                break
+        return code, payload
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:
@@ -1081,10 +1149,36 @@ class Tarefas(Panel):
         return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Create a spec holding only its title and problem; the problem keeps its indentation (an
-        indented first line is a code block), only the blank lines around it go. A `subject` must be
-        one the store declares; without one the verb takes the declared default, or refuses."""
+        """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
+        argv, stdin = self._new_spec(ctx, body)
+        with self._naming_leak(ctx, body, (("title", "Título"), ("problem", "Problema"))):
+            return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+
+    @staticmethod
+    @contextmanager
+    def _naming_leak(ctx: PortalContext, body: Mapping[str, Any], fields):
+        """A leak refusal that wrote nothing, said with the form's field and the kind of content, never the
+        content: the same guard, run over each of `fields` (`(name in the body, label on the screen)`)."""
+        try:
+            yield
+        except Refused as error:
+            if error.code != "sp-leak" or error.extra.get("created"):
+                raise
+            for name, word in fields:
+                _, found = guard_text(str(body.get(name) or ""), ctx.root)
+                if found:
+                    label = found[0].label
+                    kind = "um termo da lista privada" if label.startswith("denylist:") else f"conteúdo do tipo `{label}`"
+                    raise Refused(422, "sp-leak", f"o campo {word} traz {kind}, que o store não grava: remova e "
+                                  "envie de novo; nada foi gravado") from None
+            raise
+
+    def _new_spec(self, ctx: PortalContext, body: Mapping[str, Any]) -> tuple[list[str], str]:
+        """The `new` call of a capture. The problem keeps its indentation (an indented first line is a code block),
+        only the blank lines around it go. A `subject` must be one the store declares; without one the verb takes the
+        declared default, or refuses."""
+        text_fields(body, "title", "problem", "subject", "level")
         title = " ".join(_text(body, "title", MAX_TITLE).split())
         _text(body, "problem", MAX_TEXT)
         problem = str(body["problem"]).strip("\r\n").rstrip()
@@ -1102,62 +1196,99 @@ class Tarefas(Panel):
             if subject not in {s["id"] for s in self._subjects(ctx)[0]}:
                 raise Refused(422, "sp-portal-bad-input", f"o assunto `{subject}` não está declarado no store")
             flags.append(f"--subject={subject}")
+        else:
+            subjects, default = self._subjects(ctx)
+            if subjects and not default:
+                raise Refused(422, "sp-no-subject", "escolha um assunto: o store declara assuntos e nenhum é o padrão")
         if body.get("level") == "epic":
             flags.append("--level=epic")
-        created = self._verb(ctx, "new", _slug(title), *flags)
-        spec_id = str(created["id"])
-        try:
-            self._verb(ctx, "section", spec_id, "Problem", "--write", stdin=problem.rstrip() + "\n")
-        except Refused as error:
-            raise unfinished(error, f"a #{spec_id}, sem o problema") from None
-        return {"spec": spec_id}
+        return ["new", _slug(title), *flags], f"## Problem\n\n{problem}\n"
 
     def child_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A new story, or a new feature, listed by `parent`. A feature is a spec that lists members, so it is born
-        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created."""
+        with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created,
+        and both specs of a feature pass the checks of `new` before the first one is."""
         self._writable(ctx)
-        parent = spec_ref(body.get("parent"), "parent")
-        feature = body.get("kind") == "feature"
-        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         guard = getattr(self.loan(), "guard", None)
         if guard is not None:
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
                 raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+        text_fields(body, "kind", "title", "story", "problem", "subject")
+        parent = spec_ref(body.get("parent"), "parent")
+        feature = body.get("kind") == "feature"
+        first = " ".join(_text(body, "story", MAX_TITLE).split()) if feature else ""
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
-        made = self.capture(ctx, fields)["spec"]
-        written = [f"a #{made}"]
+        calls = [self._new_spec(ctx, fields)]
+        words = [("title", "Título"), ("problem", "Problema")]
+        if feature:
+            calls.append(self._new_spec(ctx, {**fields, "title": first}))
+            words.insert(1, ("story", "Primeira story"))
+            with self._naming_leak(ctx, body, words):
+                for argv, stdin in calls:
+                    self._verb(ctx, *argv, "--check", stdin=stdin)
+        made, listed, written = [], False, []
         try:
+            for argv, stdin in calls:
+                with self._naming_leak(ctx, body, () if made else words):
+                    made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
+                written.append(f"a #{made[-1]}")
             if feature:
-                story = self.capture(ctx, {**fields, "title": first})["spec"]
-                written.append(f"a #{story}")
-                self._verb(ctx, "link", "add", made, story)
-                written.append(f"a #{story} listada na #{made}")
-            self._verb(ctx, "link", "add", parent, made)
+                self._verb(ctx, "link", "add", made[0], made[1])
+                listed = True
+                written.append(f"a #{made[1]} listada na #{made[0]}")
+            self._verb(ctx, "link", "add", parent, made[0])
         except Refused as error:
-            raise unfinished(error, f"{', '.join(written)}; a #{made} não foi ligada à #{parent}") from None
-        return {"spec": made}
+            if not made:
+                raise
+            left = f"a #{made[0]} não foi ligada à #{parent}"
+            if feature and len(made) == 2 and not listed:
+                left = f"a #{made[1]} não foi listada na #{made[0]}, e {left}"
+            failed = unfinished(error, f"{', '.join(written)}; {left}")
+            failed.extra = {**failed.extra, "created": made}
+            raise failed from None
+        return {"spec": made[0]}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Append one discovery line to `spec`."""
         self._writable(ctx)
+        text_fields(body, "text")
         spec_id = spec_ref(body.get("spec"), "spec")
         text = " ".join(_text(body, "text", MAX_TEXT).split())
         self._verb(ctx, "discover", spec_id, "--", text)
         return {"spec": spec_id}
 
     def approve(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Stamp the human approval of `spec`; a spec that is not ready refuses."""
+        """Stamp the human approval of `spec`, only over the title and sections of `version`, the one the
+        screen read; a spec that is not ready refuses."""
         self._writable(ctx)
         spec_id = spec_ref(body.get("spec"), "spec")
         if self._agent_run():
             raise Refused(403, "sp-portal-agent-approve", self._approve_how(spec_id))
-        ready = self._verb(ctx, "status", spec_id).get("ready") or {}
-        if not ready.get("ok"):
+        version = body.get("version")
+        if version is None:
+            raise Refused(409, "sp-approve-version-missing", "esta tela não informa o texto que mostrou, e nada foi "
+                          "aprovado: recarregue a página, leia a spec e aprove de novo")
+        if not is_approval_version(version):
+            raise Refused(422, "sp-portal-bad-input", "`version` é o objeto que a leitura da spec respondeu")
+        code, payload = self._write_over_read(ctx, ["record", spec_id, "approved", f"--set=date={today()}",
+                                                    "--set=by=human", f"--expect={json.dumps(version)}"])
+        if payload.get("code") == "sp-approve-changed":
+            changed = [CHANGED.get(c, c) for c in payload["changed"]]
+            raise Refused(409, "sp-approve-changed", f"a #{spec_id} mudou depois que a tela a leu "
+                          f"({', '.join(changed)}), e nada foi aprovado. Leia o texto atual e aprove de novo.",
+                          {"changed": payload["changed"]})
+        if payload.get("code") == "sp-record-write-once":
+            held = payload.get("current") if isinstance(payload.get("current"), dict) else {}
+            who = {"human": "uma pessoa", "orchestrator-forced": "o orquestrador"}.get(held.get("by"), held.get("by"))
+            said = (f" por {who}" if who else "") + (f" em {held['date']}" if held.get("date") else "")
+            raise Refused(409, "sp-record-write-once", f"a #{spec_id} já está aprovada{said}; nada foi gravado")
+        if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
-                          "a spec não está pronta; faltam: " + (", ".join(ready.get("missing") or ()) or "?"))
-        self._verb(ctx, "record", spec_id, "approved", f"--set=date={today()}", "--set=by=human")
+                          "a spec não está pronta; faltam: " + (", ".join(payload.get("missing") or ()) or "?"))
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
         return {"spec": spec_id}
 
 

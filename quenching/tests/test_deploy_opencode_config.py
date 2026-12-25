@@ -1,6 +1,7 @@
 """The OpenCode extras the deploy merges into `opencode.json`: the subagent depth and the
 `external_directory` allows for the slots and the store, and the global `experimental` read."""
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib

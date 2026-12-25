@@ -143,6 +143,7 @@ GIT_OTHER = {
     "workarea": (LOCAL, ["workarea", "specs", "--spec", "1"]),
     "worktree workspace": (LOCAL, ["worktree", "workspace"]),
     "worktree link": (LOCAL, ["worktree", "link"]), "worktree adopt": (LOCAL, ["worktree", "adopt"]),
+    "worktree migrate": (CODE, ["worktree", "migrate"]),
     "worktree release": (CODE, ["worktree", "release", "--path", "{wt}"]),
     "worktree retire": (CODE, ["worktree", "retire", "--path", "{wt}"]),
     "commit": (CODE, ["commit", "--subject", "x"]), "refresh": (CODE, ["refresh"]),
@@ -337,12 +338,21 @@ class ReadOnlyStore(GitStoreFixture):
 
     def test_without_spec_the_verbs_act_as_before(self):
         head = _sh(self.path, "rev-parse", "HEAD").strip()
-        self.gh = {("pr", "create"): (0, URL + "\n"), ("pr", "merge"): (0, ""),
-                   ("pr", "checks"): (0, json.dumps([{"name": "g", "bucket": "pass"}])),
-                   ("pr", "view"): (0, json.dumps({
-                       "state": "OPEN", "headRefOid": head, "mergeStateStatus": "CLEAN",
-                       "baseRefName": "main", "headRefName": "plan/1-x",
-                       "isCrossRepository": False}))}
+        view = {"state": "OPEN", "headRefOid": head, "mergeStateStatus": "CLEAN",
+                "baseRefName": "main", "headRefName": "plan/1-x", "isCrossRepository": False,
+                "url": URL}
+        calls = self.calls
+
+        class MergedOnceMerged(dict):
+            def get(self, key, default=None):
+                if key == ("pr", "view") and any(tuple(c[:2]) == ("pr", "merge") for c in calls):
+                    return 0, json.dumps({**view, "state": "MERGED"})
+                return super().get(key, default)
+
+        self.gh = MergedOnceMerged({
+            ("pr", "create"): (0, URL + "\n"), ("pr", "merge"): (0, ""),
+            ("pr", "checks"): (0, json.dumps([{"name": "g", "bucket": "pass"}])),
+            ("pr", "view"): (0, json.dumps(view))})
         _sh(self.path, "push", "--quiet", "origin", "HEAD:refs/heads/plan/1-x")
         store = self.refs(store_only=True)
         with mock.patch.dict(os.environ, ENV):

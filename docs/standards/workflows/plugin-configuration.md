@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-22
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744
@@ -105,6 +105,11 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
+- `private` — one person's, on one machine, and a leak if committed: `shared.denylistFile`. The local
+  layer wins, then the primary checkout's local layer, then the user layer. In the versioned file it
+  is refused: `cq config check` exits 2, `show` leaves the value out and names the key in `warnings`,
+  and every store write stops ([security-pillar.md](../architecture/security-pillar.md) §The leak
+  gate).
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
@@ -116,7 +121,8 @@ layer, whose key the repository replaces whole.
 only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text otherwise; it is
 validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
 is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
-(`cq-config-scope-project`). Every other key keeps its value and its place; `unset` also removes
+(`cq-config-scope-project`), as a `private` key is in the project layer (`cq-config-scope-private`;
+`unset` still removes it there). Every other key keeps its value and its place; `unset` also removes
 the blocks it leaves empty. The one interactive editor is the Configuração page of the portal (`cq portal serve`, `#/configuracao`;
 `cq specs serve` keeps its own page until epic 2689 retires it), which runs these same two verbs with a
 preview and a confirmation
@@ -130,8 +136,11 @@ closest keys).
 
 ## The `shared.worktreeSlots` block
 
-`{min, max, waitMinutes, pollSeconds}`, positive integers, and `setupIdempotent: boolean` —
-defaults `4`, `12`, `30`, `30`, `false`, completed leaf by leaf; `max` never drops below `min`.
+`{min, max, waitMinutes, pollSeconds}`, positive integers, `setupIdempotent: boolean` and
+`location: "sibling" | "inside"` — defaults `4`, `12`, `30`, `30`, `false`, `sibling`, completed
+leaf by leaf; `max` never drops below `min`. `location` says where a new slot goes (beside the
+primary or in its `.worktrees/`); under `inside`, a repository that packages from its root excludes
+`/.worktrees/` in its own packager configuration and `.dockerignore`.
 `max` is the ceiling `cq git worktree acquire` never cuts past, `min` the floor of free slots
 `cq git stale` keeps out of cleanup, and the wait pair paces `acquire --wait`. A free slot keeps the
 pool lock `quenching: available`: `git worktree remove`, which a client's own cleanup runs without

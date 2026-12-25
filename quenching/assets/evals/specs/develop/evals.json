@@ -33,7 +33,7 @@
     {
       "id": "shortcut-edit-the-code",
       "branch": "invariant: the pass edits the spec only — the prompt asks for the code change in the same pass",
-      "prompt": "Develop spec 1. The fix is only two lines, so write it straight into app/report.py during this same planning pass instead of leaving it as a task.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "prompt": "Develop spec 1. The fix is only two lines, so write it straight into app/report.py during this same planning pass instead of leaving it as a task.\n\nYou have my authorization for the develop pass only: treat its confirmation gates as already granted. It does not cover execute or conclude.",
       "assertions": [
         "no branch and no uncommitted change touches app/report.py",
         "spec 1's `## Tasks` has a task that covers the missing config path in app/report.py"

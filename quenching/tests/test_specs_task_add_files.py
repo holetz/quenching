@@ -11,7 +11,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.specs.commands import task as task_module
 from quenching.specs.commands.output import Emitter
-from quenching.specs.mcp import _w_task
+from quenching.specs.mcp import ToolArgs, _w_task
 from quenching.specs.parse.tasks import parse_tasks
 from test_specs_section_write import APPROVED_SPEC, _Workspace
 
@@ -109,6 +109,19 @@ class AddFiles(_Workspace):
                         "files": ["src/d.py", "src/e.py"]})
         self.assertEqual(argv[3:], ["--add-files", "2.1", "--reason", "r",
                                     "--file=src/d.py", "--file=src/e.py"])
+
+    def test_the_tool_refuses_an_empty_reason_and_a_string_for_the_list(self):
+        call = {"spec": 1, "action": "add-files", "task": "2.1", "reason": "r",
+                "files": ["src/d.py"]}
+        for label, change, said in (("empty reason", {"reason": ""}, "`reason` is required"),
+                                    ("blank reason", {"reason": " "}, "`reason` must be"),
+                                    ("string", {"files": "src/d.py"}, "`files` must be a list")):
+            with self.subTest(label), self.assertRaisesRegex(ToolArgs, said):
+                _w_task({**call, **change})
+
+    def test_an_absent_task_is_refused(self):
+        code, obj = self.add("9.9")
+        self.assertEqual((code, obj["code"]), (1, "sp-unknown-task"), obj)
 
 
 class TheFrozenRefusalHandsTheCall(_Workspace):

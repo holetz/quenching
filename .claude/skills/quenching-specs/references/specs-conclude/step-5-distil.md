@@ -53,7 +53,7 @@ only correct moment for it: the whole branch is written, so what the release *is
 Nothing is invented. A repo whose standards attach nothing to a merge gets nothing, silently, and
 so does a repo with no bundle. What a standard *does* require is presented as ONE plan with the
 standard quoted, taken on one confirmation (or the `autonomous` answer of this step), and committed on the branch as
-`<branch>: conclude release: <what>` (the distillation above as `<branch>: conclude distil: <what>`; both in the semantic form of step 2 where declared). A requirement the diff
+`conclude release: <what>` (the distillation above as `conclude distil: <what>`; both behind step 2's prefix). A requirement the diff
 already satisfies is reported as already done, never redone.
 
 For `abandoned`, **no release obligation is settled** — a version nobody adopted is a claim the

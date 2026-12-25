@@ -7,6 +7,7 @@ it prints `{}` for everything else — including a human co-author and a malform
 crashed guard must never block a session.
 """
 
+import _paths  # noqa: F401
 import atexit
 import json
 import os

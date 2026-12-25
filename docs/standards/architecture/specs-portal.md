@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139, 2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572, 2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -42,39 +42,75 @@ exit 2) when nothing is lent. A new cross-pillar capability takes the same route
 No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
 `serve_in_background`; the CLI and the MCP server keep asking inline.
 
-- **Fetch.** A daemon thread fetches the store branch and the reservations every 30 s (`keep_fresh`);
-  the git backend's `fetch_on_read` is off and `claims.keep` answers the snapshot held, however old.
-  The new snapshot is taken first and only then replaces the old one, a failed fetch keeps what is
-  held, and a claim write of this process still invalidates at once. The first page reads the last
-  local mirror; only a clone with no local copy of the store fetches before serving. A page may be
-  30 s behind, and a write still carries its version check (409).
+- **Fetch.** Only a person brings the store up to date: "Atualizar", at the foot of the navigation, posts
+  `/api/refresh`, which fetches the store branch, the reservations and the foreign stores in use
+  (`store_loan.refresh`) and waits for them; the page reads its screen again when it answers. No timer, in the
+  server or in the page, fetches or reads anything. One refresh runs at a time and who asks meanwhile waits
+  for that one; it holds no lock a read needs, so navigation goes on over what is held. The server runs one
+  refresh by itself, when it starts, and a page that opened before its end waits for it and reads again. The
+  git backend's `fetch_on_read` is off and `claims.keep` answers the snapshot held, however old. The new
+  snapshot is taken first and only then replaces the old one, a failed fetch keeps what is held and the
+  button says why, and a claim write of this process still invalidates at once. The first page reads the last
+  local mirror; only a clone with no local copy of the store fetches before serving. A page is as old as
+  "Atualizado há …" says, and a write still carries its version check (409).
 - **PR states of epic members.** A `merge:` record naming the member's PR answers `MERGED` with no
   lookup. The rest are asked on background threads (`defer_lookups`) and answered from memory:
   `MERGED` is final, an open or failed answer is asked again after 10 minutes. Until the first answer
-  the member is unverified, and the Portfólio says how many PRs are still being asked.
+  the member is unverified, and the Portfólio says how many PRs are still being asked. At most three are
+  asked at a time, so a provider CLI does not take the CPU from the page. A `MERGED` answer is also kept for
+  the next run of this machine under the user's cache root (`specs/merged_prs.py`, keyed by the repository):
+  it only spares a lookup of the portal, and no write rests on it.
+- **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
+  `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
+  others answer from the same ones. The next page resolves them again. A write never runs inside it.
 - **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
-  live reservations, the count of PR answers and the `.agents/quenching*.json` mtimes stand (a `notes`
-  answer is also kept per reader, below). A
+  live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
+  answer is also kept per reader, below). An answer that asked for a PR state also falls when a PR answer
+  changes; the others stand, and the same state answered again changes nothing. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
+- **Derived once.** A change of the store drops every kept answer, so the next read runs its verbs again, but
+  not the parse of the store: while a read verb runs, the git backend keeps the derivation of each document by
+  its blob (`keep_derived`) and derives only the ones whose blob changed. A write and the CLI derive every
+  document they judge. The replay of the clone's pending writes is kept for the pair of commits it came from,
+  and the parser of `cq specs` is built once per process.
+- **Made once per content** (spec 2994). What a verb makes from the whole store (the scope of the milestones,
+  the departures, the feed by spec) goes through `SpecBackend.kept`, whose key is the content it was made
+  from: the phase and blob of each document, the blobs of the feed, the configuration. New content is a new
+  key, so there is nothing to invalidate, and a fetch in the middle of a page cannot leave old content under
+  the new tip. Like `keep_derived`, it is on only while a read verb runs, and who gets it never edits it.
+- **No consolidated file of the specs.** Parsing 1,226 specs costs about 2 s, and reading the parsed result
+  back 0.5 s, so a consolidated file would save little. On the store branch every write would rewrite it: two
+  machines would conflict on it, and two versions of `cq` would disagree on its fields (`spec-backend.md`:
+  a cache lives outside the repository).
 - **Members of another repository** (spec 2774). A kept answer also holds the signature of each
-  foreign store the read opened, and no request fetches such a store after its first read. A mirror
-  is renewed every 30 s only while some answer needed it in the last 90 s (three of the page's 30 s
-  polls), each repository on its own thread; with no such request nothing is fetched. Any open,
-  visible page counts as use, whatever its screen: it polls `/api/shell`, whose Portfólio summary
-  reads every epic (120 fetches an hour per repository an epic names); a hidden tab polls nothing. With a
-  remote that answers in a few seconds, a push shows at the second page poll (60 s) at the latest,
-  and at the first only when a renewal ran between the push and that poll: 120 fetches an hour leave
-  no room to renew ahead of it. The first request after an idle time answers what
-  the mirror holds, **unmarked**, and starts the renewal. One still running after 25 s over a mirror
-  older than 60 s answers `unreadable`, as does one that failed, never `missing`. A repository no
-  epic names any more ages out the same way.
-- **`QUENCHING_SPECS_NO_FETCH`** stops the portal's renewal of its own store and of the foreign
-  mirrors. It does not cover the reservations, which are still fetched every 30 s.
+  foreign store the read opened, and no request fetches such a store after its first read. A refresh renews
+  the mirrors an answer needed since the previous one, each repository on its own thread, and waits at most
+  25 s for them. A renewal still running after that over a mirror older than 60 s answers `unreadable`, as
+  does one that failed, never `missing`. A repository no epic names any more is not renewed.
+- **`QUENCHING_SPECS_NO_FETCH`** stops the refresh of the portal's own store and of the foreign
+  mirrors. It does not cover the reservations, which a refresh still fetches.
+
+## The first paint and the way back
+
+- `GET /api/frame` answers what `/api/shell` answers with nothing counted (no summary, inbox or events): it
+  runs no verb and takes no lock, so the navigation is drawn while the store is read for the first time.
+- After printing its URL the server derives the whole store on a thread (`store_loan.warm`), ahead of the first page.
+- A screen already seen opens with the data the page holds and is checked by a conditional GET: a 304 changes
+  nothing on screen, and a refusal or a server that does not answer replaces the data and is said. Two
+  readers of one path share the request in progress; a write starts a new one.
+- While a write is being sent the shell asks `GET /api/send`, the state of the sending alone, each second.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
-provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s.
+provider that takes 1 s per call: first `/api/shell` 0.9 s, board under 0.1 s, one move 0.4 s. On a copy of
+this repository's store (1,950 specs, 320 open, 10 epics, 311 writes pending) right after a change:
+`/api/shell` 0.8 s, board 0.6 s and one spec 0.3 s, against 11.0 s, 7.4 s and 6.6 s before the derivation
+and the replay were kept; a screen already seen is drawn in under 0.1 s, a board of 310 cards included.
+On a copy of a consumer's store (1,226 specs, 27 milestones, 10 areas, 62 PRs to ask of Azure DevOps), from
+the start of the process to the answer over HTTP: the board 5.0 to 6.2 s against 171.9 s before spec 2994, on
+the same machine at the same load (about 9 on 12 threads), and 1.5 s after one spec changed. With the machine
+at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
@@ -97,7 +133,7 @@ other clones without `cq specs push`.
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
   so it survives a restart; the reason of the last failure lives in the process.
 - **The portal's git asks nobody** (`common.git.unattended`): every request (`Portal.handle`), the background push
-  and the background fetches run with no
+  and every refresh run with no
   terminal prompt, no askpass, no interactive credential manager and ssh in batch mode over the person's own ssh
   command. A credential helper or an ssh agent that answers alone keeps working.
 - **What the banner says.** How many writes wait, "Enviando ao remoto…" once a push runs past `SLOW_AFTER` (5 s), and
@@ -137,10 +173,11 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 
 - `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
   --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
-  layer, action, value, confirm}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
+  layer, action, value, confirm, expected}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
-  (`dryRun`, `previous`, `value`, `path`) and writes nothing, with it the key is written. Registry
-  refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`
+  (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
+  showed) the key is written, and a layer holding another value by then is `409 cq-config-changed` (below). Registry
+  refusals keep their code (`cq-config-key-unknown`, `cq-config-value-invalid`, `cq-config-scope-project`, `cq-config-scope-private`
   are 400, the rest 409) and their `remedy`. The summary is `ok` with the key count.
 - `deploy` (`#/deploy`): the read `modules` lists the registry's owning modules, the installed set and
   versions, and `compatible`; the read `plan[?modules=a,b]` is the carrier of `cq deploy --json` plus
@@ -155,12 +192,40 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
 
+**A write names what the screen showed** (spec 2941; first promised by 2578, lost when spec 2695 removed the old
+portal and its test). A write that states what a person read, or replaces a value they saw, sends that value back
+and is refused with `409`, nothing written, when the store says something else. The comparison is made inside the
+verb that writes, on the document it writes, never on an earlier read.
+
+- **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
+  without `## Discoveries`. One function (`approval_version`) makes it on every side, from the STORED bodies the
+  answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
+  of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
+  `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
+  `409 sp-approve-version-missing` is a call without one, `422` a wrong shape. A record, event or note alone refuses
+  nothing. The spec screen reloads and the person approves the current text; a queue shows no text, so the refused
+  row offers "Ler a spec" in place of the button.
+- **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
+  out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
+- **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
+- **Epic team.** `epic-team` takes `shown`, the team the table showed for each chosen epic (empty: none):
+  `409 sp-team-changed` or `sp-team-shown-missing`. Every choice is compared before the first write, and each write
+  runs `team <id> <team> --expect=<shown>`. A second approval of an approved spec is `409 sp-record-write-once`,
+  saying who approved it and when.
+- Approval, effort and epic team fetch the store first, so another clone's change is seen; a remote that does not answer
+  refuses the write. A write that lost to another process in between is judged again, up to three times.
+- The command line without `--expect` compares nothing: there is no screen whose read it could answer for.
+
 **Routes.**
 
 - `GET /` — the shell page, with the token; the `?nonce=` trade as below.
 - `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
 - `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
-- `GET /api/shell` — `project`, `root`, `sections`, `refresh_seconds`, `read_only`, every panel's
+- `GET /api/frame` — the same shell with nothing counted (§The first paint and the way back).
+- `POST /api/refresh` — brings the store up to date and waits; no write, so `--read-only` and the role policy do not
+  refuse it, and the token, `Origin` and `application/json` do. `storeRead` in the answer says the remote did not answer.
+- `GET /api/send` — `unsent` alone; `POST /api/send` tries the sending again.
+- `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
   declaration with its `summary`, `inbox`, the items of every available panel, `today`, the 7 newest
   events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
@@ -172,8 +237,7 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   check and keeps every other gate.
 
 `/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
-`If-None-Match` with a bodyless 304; the shell polls `/api/shell` every `refresh_seconds` (30) and
-the kit reuses the held data on a 304. An unknown panel, read, write or route is a 404
+`If-None-Match` with a bodyless 304, on which the kit reuses the held data. An unknown panel, read, write or route is a 404
 (`sp-portal-not-found`); a root that vanished is a 410 (`sp-portal-root-missing`).
 
 **Gates.** The codes of §Security guarantees: loopback
@@ -181,7 +245,9 @@ only (`sp-serve-host`); the token in the `qtoken` cookie or the `X-Quenching-Tok
 URL (`sp-portal-token`); the printed URL holds a one-use nonce that `GET /?nonce=` trades for the
 cookie; `Host` must name the bound address (`sp-portal-bad-host`); `Origin`, when sent, must be this
 server and every POST sends it (`sp-portal-bad-origin`); writes need `application/json` (415),
-at most `MAX_BODY` bytes (413), a JSON object (400), and are refused `403 sp-read-only` under
+at most `MAX_BODY` bytes (413, and the connection closes: what was not read would be taken for the next request),
+a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a text field of another type being
+`400 sp-portal-bad-type`, and are refused `403 sp-read-only` under
 `--read-only` or a read-only store before the body is read. Every page, asset and screen carries
 `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';
 img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
@@ -227,9 +293,10 @@ level, so a move below unlevelled specs levels them. A move the class of service
 the milestone order or the WSJF would undo is `422 sp-portal-rank-group`, naming which, and writes
 nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
-undeclared one being 422, then `section Problem --write`, the problem keeping its indentation), `note` (`capture`;
+undeclared one being 422, the problem on its stdin and keeping its indentation: one write, so a refused text
+creates nothing), `note` (`capture`;
 `discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
-holds, then `record <id> approved` with `by: human`). Where the server runs inside an agent, `approve` answers
+holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
 `403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
 home queue offers no action and the screen says how a person approves: the portal they open themselves, or
 `cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
@@ -312,8 +379,19 @@ screen sends `was`, the date it showed), `milestone-link` (`milestone <spec> --a
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
 `child-new` (Tarefas: a story, or a feature with its first story, listed by the parent; `capture`, and the `plan` role
 is checked before anything is created, because it links). A feature is a spec that lists members, so none is created
-empty. A write of several verbs is not atomic: what can be checked is checked before the first one (a problem line that
-would open a section, a chosen spec that is no open epic), and a later failure says what was already recorded.
+empty. A write of several verbs is not atomic: what can be checked is checked before the first one (both specs of a
+feature pass `new --check`, the checks of `new` that writes nothing; a chosen spec that is no open epic), and a later
+failure says what was already recorded. Where specs were created, the answer lists them in `created` and the form
+keeps the typed text but does not send it again.
+
+**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`) makes a
+`form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
+write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
+`409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
+keys are held; a restarted portal knows none. Text is never compared across keys, so two forms with the same text
+are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
+a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
+screen's words.
 
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
@@ -444,7 +522,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
 | Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme |
-| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store and the age of the last read at the foot |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
 | State | a word or a number always comes with the color |

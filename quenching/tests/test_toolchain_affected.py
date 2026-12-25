@@ -67,9 +67,12 @@ class Selection(unittest.TestCase):
                 self.assertTrue(got.complete)
                 self.assertIn("fail-open", got.reasons[0])
 
-    def test_a_changed_test_selects_itself_and_the_guard_of_the_test_files(self):
+    def test_a_changed_test_selects_itself_and_the_scans_of_the_test_folder(self):
         got = self.selected(f"{TESTS}/test_deploy.py")
-        self.assertEqual((f"{TESTS}/test_deploy.py", f"{TESTS}/test_run_as_script.py"), got.tests)
+        names = ("test_deploy", "test_no_global_sleep_patch", "test_run_as_script", "test_suite",
+                 "test_toolchain_affected", "test_toolchain_affected_tree",
+                 "test_toolchain_check_tmp", "test_toolchain_layers", "test_toolchain_shard")
+        self.assertEqual(tuple(f"{TESTS}/{name}.py" for name in names), got.tests)
         self.assertFalse(got.complete)
 
     def test_a_change_under_bin_or_hooks_selects_the_scan_of_suggested_commands(self):
@@ -173,7 +176,14 @@ class Selection(unittest.TestCase):
         root = self._fixture({f"{TESTS}/test_base_case.py": "",
                               f"{TESTS}/test_importer.py": "import test_base_case\n",
                               f"{TESTS}/test_loner.py": "import unittest\n",
-                              f"{TESTS}/test_run_as_script.py": ""})
+                              f"{TESTS}/test_run_as_script.py": "",
+                              f"{TESTS}/test_no_global_sleep_patch.py": "",
+                              f"{TESTS}/test_suite.py": "",
+                              f"{TESTS}/test_toolchain_check_tmp.py": "",
+                              f"{TESTS}/test_toolchain_affected.py": "",
+                              f"{TESTS}/test_toolchain_affected_tree.py": "",
+                              f"{TESTS}/test_toolchain_layers.py": "",
+                              f"{TESTS}/test_toolchain_shard.py": ""})
         got = affected.select(root, files=[f"{TESTS}/test_base_case.py"])
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_importer.py", got.tests)
@@ -332,6 +342,7 @@ class SourceCitations(unittest.TestCase):
             "test_plain.py": "X = 'plain'\n",
         }
         root = self._with(bodies)
+        affected._FACTS.clear()
         parse = affected.ast.parse
         seen: list[str] = []
 
@@ -345,6 +356,20 @@ class SourceCitations(unittest.TestCase):
         self.assertIn(f"{TESTS}/test_imports.py", got.tests)
         for name, body in bodies.items():
             self.assertEqual(1, seen.count(body), name)
+
+    def test_a_file_changed_between_two_calls_in_one_process_is_read_again(self):
+        test = f"{TESTS}/test_reader.py"
+        root = self._with({"test_reader.py": "import quenching.git.slots\n"})
+        changed = f"{self.PKG}/git/slots.py"
+        self.assertIn(test, self.select(root, changed).tests)
+        (root / test).write_text("X = 1\n", encoding="utf-8")
+        self.assertNotIn(test, self.select(root, changed).tests)
+        (root / test).write_text("import quenching.git.audit\n", encoding="utf-8")
+        self.assertNotIn(test, self.select(root, changed).tests)
+        # A shipped module is re-read too: the new import is a new edge of the graph.
+        (root / self.PKG / "git" / "audit.py").write_text("from quenching.git import slots\n",
+                                                          encoding="utf-8")
+        self.assertIn(test, self.select(root, changed).tests)
 
     def test_the_text_filter_never_drops_a_real_citation(self):
         for path in sorted((REPO_ROOT / TESTS).glob("test_*.py")):

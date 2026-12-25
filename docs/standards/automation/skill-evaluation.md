@@ -4,10 +4,10 @@ title: Skill evaluation
 description: What it takes to claim a skill works — with/without runs in isolated processes, assertions graded on quoted evidence, a rate reported with its fixture, and a delta reported even when it is zero
 resource: quenching/assets/evals/**, quenching/skills/quenching-components/references/command-eval.md, scripts/run_evals.py, scripts/eval_images/**
 tags: [automation, skills, evaluation, testing, benchmark]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
-source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate: /quenching-components agent-new and /quenching-components hook-new each carry a committed evals.json + grading.json + benchmark.json with a non-zero stated delta (2026-07-27)"
+source: "instrument-and-extend-skill-front plan — formats adopted from Anthropic's skill-creator. Graduated to current on its own stated gate on 2026-07-27, with the benchmarks of /quenching-components agent-new and /quenching-components hook-new committed then and removed from the repository since"
 maintainer: quenching
 ---
 
@@ -22,10 +22,10 @@ that a skill is *shaped* correctly. Nothing checks that the shape *works*. This 
 "works" has to mean before anyone says it.
 
 Born `authority: background` and **graduated to `current` on 2026-07-27**, on its own stated gate:
-`/quenching-components command-eval` implements the contract, and two commands have now been measured against it with the
-artifacts committed — `/quenching-components agent-new` and `/quenching-components hook-new`, each with a non-zero stated delta.
-The gate was *at least one committed benchmark*, and every rule below was either exercised by those
-two runs or written from what they measured.
+`/quenching-components command-eval` implements the contract, and the gate was *at least one committed benchmark*: two
+commands met it then, `/quenching-components agent-new` and `/quenching-components hook-new`, each with a non-zero stated delta.
+**Those artifacts are not kept**: a later cleanup removed them, and no `benchmark.json` or `grading.json` of any run is in the
+repository or in the spec store. What a measurement leaves behind is set out in [Artifacts](#artifacts).
 
 ## The claim a run is allowed to make
 
@@ -157,6 +157,26 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
 - **An `unknown` never counts as an approval**, whatever caused it. A declared escalation grader
   (`--escalate-grader-harness`, `--escalate-grader-model`) regrades it and is recorded; if that one
   fails, the grades already made stand.
+- **Rounds.** `--rounds N` repeats every case and arm. The default, 1, is for writing a case; **a number cited in a spec
+  takes 3 or more**. Rounds run one after the other over the whole selection, and `summary.json` gives, per suite, per case
+  and per arm, the pass rate, its lowest and highest value across rounds (`min`, `max`) and `noise`, their distance.
+- **A run that did not execute is not a wrong answer.** A fixture that could not be provisioned, a harness that exited
+  non-zero (a turn cap included), a timeout or a grader that did not answer counts in `errors`, out of every rate;
+  `validRuns` and `assertions` say what the rate was computed over, and `runs` how many were attempted. An `unknown` from
+  a grader that did answer stays in the rate and is never an approval. **Cite `errors` beside the rate, per arm**: a skill
+  that makes the agent hit its turn cap loses those runs from its rate, not from its record.
+- **The noise is measured on the suite itself, never assumed.** A delta (`delta`, `deltaVsBaseline`) carries `noise`, the
+  larger of the two arms', and `inconclusive`: true when the delta does not exceed it, when fewer than 2 rounds gave a
+  rate, or when the run did not finish. An inconclusive delta is reported as such, never as a gain or a loss. A range over
+  3 rounds is a coarse reading, not a confidence interval.
+- **`passRate` changed meaning with spec 2901.** The numbers of specs 2588 and 2601 count a failed run as not approved; to
+  compare, add the assertions of the failed runs back to the denominator. On 2588's `repeticao.md`, `with` reads 43/60 the
+  old way and 43/54 with the two turn-cap runs apart.
+- **The summary records what moves a number without the skill moving**: `harnessVersion` (the profile's `version`
+  command, read where the arms run; `null` when it gives none), `machine` (cores and memory of the machine that ran) and
+  `limits` (timeout and turn cap). Two rates compare only when these are read side by side.
+- **An interrupted run keeps what it measured.** The result files are rewritten after every arm; `complete: false`, with
+  `stopped` when the runner stopped itself, marks a run that did not finish.
 - **The fixture lives beside the case set, by convention.** `evals.json` keeps the shape
   `evaluation.md` owns; a sibling `fixture/` tree is copied into a disposable directory and
   committed as a git repository, an optional `setup.sh` prepares it per case (it receives the case
@@ -172,6 +192,23 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   `--host` asks for it directly. A container that was asked for and cannot run for another reason
   (two credentials, a profile with no `container` block, a runtime that fails) stays an error. A
   project turns the fallback off with `shared.evalHostFallback: false`, and the run then refuses.
+- **On the host, the `without` arm's `PATH` offers no `cq`.** A directory that holds one is replaced by links to the rest
+  of its content (dropped on Windows), so an installed `cq` does not reach that arm by name. It still can by absolute
+  path, or from a shell profile that puts the directory back; only the container isolates it.
+- **`tokens` is the arm's agent, sub-agents included; `tokensFloor` says when it is only a floor.** It sums the `usage` of
+  the main session and every sub-agent in the transcripts of a host `claude` run, each request (`message.id`) once, and
+  never reads below what the harness reported for the main session. `tokensFloor: true`, per run, arm and delta, marks no
+  transcript (a container, a profile with no `transcript`), a broken or cut one, a sub-agent call with no file, a timeout
+  or a run with no count. A spend ceiling read from a floor is underestimated. The grader is not counted. **A stored file
+  without `tokensFloor` counted the main session only** (spec 2923): its `tokens` is not comparable with a newer one.
+- **`outsideFixture` counts who left the fixture; it fails nothing.** A run counts when a tool call names, outside the
+  run's disposable directory, a path holding `quenching` or a `cq`: listing the installed plugins' parent folder does not
+  count, naming a quenching folder does, whether or not content came back. `summary.json` gives it per arm, beside
+  `errors`. It is read from Claude Code's transcripts of a host run; a container run, a profile with no `transcript`, or
+  one run whose transcript is missing, broken or has no answer (and no counted call) make the arm's count `null`, never
+  0. It is a floor: anything whose text does not name quenching or `cq` from a root (glob, symlink, `../`, bare name,
+  variable) is not seen. A delta against a `without` arm with a count above 0 measures the skill against a
+  quenching within reach, not against none; which way and how far that moves the number is not measured.
 - **The permission is the arm's, in both places.** The profile's `container.permission` (`--auto`
   for `opencode`, `--permission-mode bypassPermissions` for `claude`) applies in the container and on
   the host. **On the host the tested agent can read, write and run anything the user can**: the fixture
@@ -184,7 +221,7 @@ with `--harnesses`). It keeps both arms: the `with` arm loads the quenching modu
   config home, project config off and a deny-all agent, so only providers known without that config
   can grade; `gateway` is one chat completion. `--grader-extra-arg` can undo this.
 - **A grader that cannot answer stops the run early.** `opencode`'s model is checked against its free
-  listing (no variants); otherwise the first grader call that fails stops the run with its message.
+  listing (no variants); otherwise a grader's first call, when it fails, stops the run with its message.
   `claude` has no free check, so a misspelled model is found after one arm.
 - **A custom grader profile** adds `grader.argv` (and optionally `stdin`, `env`, `unsetEnv`, `list`)
   to a `--harnesses` file, which replaces the built-in one:
@@ -254,7 +291,10 @@ Rewriting a body is authoring, and authoring needs the human whose intent the sk
 ## Artifacts
 
 `evals/evals.json` beside the skill, and a timestamped run directory holding `grading.json` and
-`benchmark.json`. The shapes are adopted verbatim from Anthropic's `skill-creator` and owned by
+`benchmark.json`. The run directory is scratch: it stays on the machine that ran it. **A measurement a spec cites keeps
+its `summary.json` as an artifact of that spec** (`specs_write(verb="artifact_write", spec=<id>, name="eval-<run-id>.json",
+from_path=<run dir>/summary.json)`); a number with no such artifact cannot be checked later. The full outputs of each
+run are not kept. The shapes are adopted verbatim from Anthropic's `skill-creator` and owned by
 `quenching/skills/quenching-components/references/components-command-eval/evaluation.md`; this
 standard states what they must contain, not how they are keyed.
 

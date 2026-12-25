@@ -4,7 +4,7 @@ title: Design front
 description: The single DTCG source, its portable and editorial projections, explicit arbitration with Impeccable, and the boundary between web and non-web drift
 resource: quenching/assets/bin/quenching/design/**, quenching/assets/design/**, quenching/skills/**
 tags: [architecture, design, dtcg, impeccable, projections]
-timestamp: 2026-11-03
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: design-front architecture proposal revision 2, confirmed by the implementation and quenching/tests/test_design.py
@@ -64,7 +64,10 @@ string; the adapter never converts wide-gamut color on its own.
 eight properties — the closed set is in
 [model.py](../../../quenching/assets/bin/quenching/design/model.py):29. Motion, shadows,
 breakpoints, ramps, and complete snippets stay in DTCG and sidecar schema 2. An import never
-removes DTCG tokens omitted by the projection; it names them as retained.
+removes DTCG tokens or components omitted by the projection, an empty `components` map included; it
+starts from what the source has, updates what `DESIGN.md` cites and names the rest as retained. A
+color is compared as the projection prints it (hex precision), so an untouched project imports
+nothing.
 
 `PRODUCT.md` comes from canonical headings in the OKF homes. `## Platform` must be the plain value
 `web`, `ios`, `android`, or `adaptive`; the generator refuses to infer it. The three portable
@@ -78,9 +81,21 @@ portable subset into `tokens.json`; `cq design build` makes the current source w
 reports byte-level divergence and does not choose taste — the fold implementation is in
 [importer.py](../../../quenching/assets/bin/quenching/design/importer.py):27.
 
-The GENERATED header declares provenance, not arbitration. A first align preserves an external
-`DESIGN.md` until it creates and imports the source; only then does it build the projections
-([align.py](../../../quenching/assets/bin/quenching/design/align.py):68).
+The GENERATED header declares provenance, not arbitration. `build`, `genre new` and `align` refuse,
+before writing any output, when a destination exists, has some non-blank text, differs from what
+they would write and carries no generated mark (a first `align`, with nothing to compare yet, blocks
+on every non-blank unmarked one); the refusal names each file and the ways out
+([build.py](../../../quenching/assets/bin/quenching/design/build.py), `persons_outputs`). The mark is
+the opening comment in its first lines, so a file an older version wrote is still regenerated, and a
+marked file edited by hand is overwritten (the source wins). `.impeccable/design.json` is JSON with
+no mark, and a person writes it through `/impeccable document`: it is a person's only when a
+non-blank `DESIGN.md` without the mark stands beside it.
+
+Only `align` gives up an unmarked file, on the person's word: `--design-winner` for `DESIGN.md` and
+the sidecar, `--product-reviewed` (or `--product-json`) for `PRODUCT.md`. An `import` leaves
+`DESIGN.md` unmarked, so the rebuild after it is `align --write --design-winner build`. A first
+align preserves an external `DESIGN.md` until it creates and imports the source; only then does it
+build the projections ([align.py](../../../quenching/assets/bin/quenching/design/align.py)).
 
 ## Verification split by competence
 

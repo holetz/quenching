@@ -3,8 +3,8 @@
 <!-- rules -->
 
 The toolchain finding codes, their disposition bands and the manifest, lock,
-runtime and shared-key-specific closure shapes. The common axis is defined in
-[`front-align/mold.md`](.agents/quenching/references/front-align/mold.md) §Disposition bands. No judgement finding exists today; the boundary is below.
+runtime, shared-key and packaging closure shapes. The common axis is defined in
+[`front-align/mold.md`](.agents/quenching/references/front-align/mold.md) §Disposition bands. The judgement boundary is below.
 
 ## Mechanical findings
 
@@ -31,8 +31,12 @@ shape repair per affected declaration and re-runs the verifier before reporting 
 
 ## The judgement boundary
 
-There are no judgement-band `tc-*` findings in this initial vocabulary. Policy choices remain
-outside the verifier until a target contract makes the decision statically decidable:
+| Code | Severity | Owner action |
+| --- | --- | --- |
+| `tc-slots-packaged` | `warn` | Exclude `/.worktrees/` in the file the finding names; the align edits no packager unasked. |
+
+These policy choices also stay outside the verifier until a target contract makes the decision
+statically decidable:
 
 - formatter and ruleset selection;
 - upgrade cadence and dependency policy;
@@ -44,13 +48,13 @@ one. A future judgement code is added to the standard and to this mapping togeth
 
 ## The complete mapping
 
-The seven codes have one and only one disposition:
+The eight codes have one and only one disposition:
 
 | Band | Codes |
 | --- | --- |
 | Mechanical | `tc-lock-stale`, `tc-config-duplicate`, `tc-generated-stale` |
 | Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered` |
-| Judgement | none |
+| Judgement | `tc-slots-packaged` |
 
 A closure names a concrete regeneration, bounded repair or handoff; "fix the lock" without an available action is not a closure.
 

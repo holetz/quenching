@@ -16,7 +16,7 @@ from quenching.common.changelog import (
     entry_body, has_entry, insert_entry, tag_message, unreleased_body,
 )
 from quenching.git import main as git_main
-from quenching.git.release import merge_line
+from quenching.git.release import merge_line, notes_for
 
 CQ = str(Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq")
 
@@ -35,6 +35,50 @@ class ChangelogEntry(unittest.TestCase):
     def test_a_subheading_stays_inside_the_body(self):
         text = "## 2.0.0\n\n### Added\n\n- x\n\n## 1.0.0\n"
         self.assertEqual(entry_body(text, "2.0.0"), "### Added\n\n- x")
+
+    def test_dated_and_bracketed_headings_are_the_entry_of_their_version(self):
+        for heading in ("## 1.0.0 - 2026-01-01", "## [1.0.0] - 2026-01-01", "## [1.0.0]",
+                        "## 1.0.0 \u2013 2026-01-01"):
+            text = f"## Unreleased\n\n- new\n\n{heading}\n\nFirst.\n"
+            self.assertEqual((unreleased_body(text), entry_body(text, "1.0.0"),
+                              has_entry(text, "1.0.0")), ("- new", "First.", True), heading)
+        self.assertEqual(unreleased_body("## [Unreleased]\n\n- new\n\n## [1.0.0]\n"), "- new")
+
+    def test_a_heading_line_inside_a_fence_or_a_comment_ends_nothing(self):
+        fences = {
+            "backticks": "```sh\n## install the deps\nmake\n```",
+            "tildes": "~~~\n## Unreleased\nmake\n~~~~",
+            "nested": "- b\n\n  ```sh\n  ## install the deps\n  ```",
+            "bulleted": "- ```sh\n  ## install the deps\n  ```",
+            "deep": "- b\n  - c\n\n        ```\n        ## install the deps\n        ```",
+            "outer": "````md\n```sh\n## install the deps\n```\n## still inside\n````",
+            "comment": "<!--\n## template heading\n-->",
+        }
+        for name, fence in fences.items():
+            body = f"- a (22)\n\n{fence}\n\n- after fence"
+            for text in (f"## Unreleased\n\n{body}\n\n## 1.0.0\n\nFirst.\n",
+                         f"## Unreleased\n\n{body}\n\n## 1.0.0\n\nFirst.\n".replace("\n", "\r\n")):
+                self.assertEqual((unreleased_body(text).replace("\r", ""), entry_body(text, "1.0.0")),
+                                 (body, "First."), name)
+                out = insert_entry(text, "1.1.0", unreleased_body(text) + "\n- new")
+                self.assertEqual(entry_body(out, "1.1.0").replace("\r", ""), body + "\n- new", name)
+
+    def test_a_fence_that_never_closes_is_ordinary_text(self):
+        for opener in ("```sh", "~~~", "- a\n\n  ```", "<!--", "``` not `a fence`"):
+            text = f"## 2.0.0\n\n{opener}\n\n## 1.0.0\n\nFirst.\n"
+            self.assertEqual((entry_body(text, "2.0.0"), entry_body(text, "1.0.0")), (opener, "First."), opener)
+        # an item's open fence ends with the item, so a later block does not close it
+        text = "## 2.0.0\n\n- a\n\n  ```\n\n## 1.0.0\n\n```\nx\n```\n"
+        self.assertEqual((entry_body(text, "2.0.0"), entry_body(text, "1.0.0")), ("- a\n\n  ```", "```\nx\n```"))
+
+    def test_any_level_two_line_ends_an_entry(self):
+        text = "## 2.0.0\n\n- x\n\n## Older releases\n\nSee git.\n"
+        self.assertEqual(entry_body(text, "2.0.0"), "- x")
+
+    def test_insert_goes_before_the_first_version_whatever_its_heading(self):
+        for heading in ("## 1.0.0 - 2026-01-01", "## [1.0.0](https://x) (2026-01-01)"):
+            out = insert_entry(f"## About this file\n\nx\n\n{heading}\n\nFirst.\n", "1.1.0", "- y")
+            self.assertEqual(out, f"## About this file\n\nx\n\n## 1.1.0\n\n- y\n\n{heading}\n\nFirst.\n")
 
     def test_insert_promotes_unreleased_in_place(self):
         out = insert_entry(LOG, "1.1.0", "- a fix (2601)\n- #12 merged")
@@ -162,6 +206,18 @@ class ReleaseVerbs(unittest.TestCase):
         self.assertIn("## 1.1.0\n\n- a fix\n- ninth (9)", self.changelog())
         self.assertTrue(Path(self.repo, "changelog.d", "10.md").exists())
 
+    def test_draft_starts_at_the_last_version_tag_and_ignores_the_others(self):
+        self._commit_files(**{"3.md": "- third (3)\n"})
+        _run(self.repo, "tag", "deploy-prod")
+        _run(self.repo, "tag", "-a", "2024-deploy", "-m", "x")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertEqual(got["since"], "1.0.0")
+        self.assertIn("third (3)", got["body"])
+        _run(self.repo, "tag", "-d", "1.0.0")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertIsNone(got["since"])
+        self.assertIn("third (3)", got["body"])
+
     def test_draft_without_a_previous_tag_takes_every_fragment(self):
         _run(self.repo, "tag", "-d", "1.0.0")
         self._commit_files(**{"3.md": "- third (3)\n"})
@@ -214,6 +270,82 @@ class ReleaseVerbs(unittest.TestCase):
         self.assertTrue(message.startswith("release: 1.1.0\n\n- a fix"))
         self.assertIn("### Pull requests", message)
         self.assertEqual(_run(self.repo, "rev-list", "-n1", "1.1.0"), _run(self.repo, "rev-parse", "HEAD"))
+
+    def test_tag_refuses_a_new_fragment_the_entry_does_not_carry(self):
+        self.cq("draft", "1.1.0", "--write")
+        _run(self.repo, "commit", "-qam", "entry")
+        self._commit_files(**{"31.md": "- late   fix\n"})
+        head = _run(self.repo, "rev-parse", "HEAD")
+        code, got = self.cq("tag", "1.1.0")
+        self.assertEqual((2, "git-release-fragment-missing", ["changelog.d/31.md"]),
+                         (code, got.get("code"), got.get("paths")), got)
+        self.assertEqual((head, "1.0.0\n"), (_run(self.repo, "rev-parse", "HEAD"), _run(self.repo, "tag", "-l")))
+        text = self.changelog()
+        for added, code in (("see 1.31.0 and #310", 2), ("- late fix", 0), ("reworded (31)", 0)):
+            Path(self.repo, "CHANGELOG.md").write_text(
+                text.replace("## 1.1.0\n\n", f"## 1.1.0\n\n{added}\n"), encoding="utf-8")
+            got = self.cq("tag", "1.1.0")
+            self.assertEqual(got[0], code, (added, got))
+            if not code:
+                _run(self.repo, "tag", "-d", "1.1.0")
+                _run(self.repo, "reset", "-q", "--hard", head.strip())
+
+    def test_tag_takes_an_entry_without_a_fragment_under_the_flag(self):
+        self.cq("draft", "1.1.0", "--write")
+        _run(self.repo, "commit", "-qam", "entry")
+        self._commit_files(**{"31.md": "- late fix\n"})
+        self.assertEqual(self.cq("tag", "1.1.0", "--allow-missing-fragments")[0], 0)
+
+    def test_a_fence_in_an_entry_reaches_the_tag_and_the_publish_body_whole(self):
+        entry = "- a (22)\n\n```sh\n## install the deps\nmake\n```\n\n- after fence"
+        Path(self.repo, "CHANGELOG.md").write_text(f"## Unreleased\n\n{entry}\n\n## 1.0.0\n\nFirst.\n",
+                                                   encoding="utf-8")
+        _run(self.repo, "commit", "-qam", "log")
+        self._commit_files(**{"31.md": "- fragment (31)\n"})
+        self.cq("draft", "1.1.0", "--write")
+        whole = f"{entry}\n- fragment (31)"
+        self.assertTrue(entry_body(self.changelog(), "1.1.0").startswith(whole), self.changelog())
+        self.assertEqual(self.cq("tag", "1.1.0")[0], 0)
+        self.assertIn(whole, _run(self.repo, "tag", "-l", "--format=%(contents)", "1.1.0"))
+        self.assertTrue(notes_for(self.repo, "1.1.0").startswith(whole))
+
+    def test_a_maintenance_tag_does_not_bring_released_fragments_back(self):
+        _run(self.repo, "branch", "maintenance")
+        self._commit_files(**{"3.md": "- released (3)\n"})
+        _run(self.repo, "tag", "-a", "1.0.1", "-m", "1.0.1")
+        _run(self.repo, "checkout", "-q", "maintenance")
+        Path(self.repo, "m.txt").write_text("m\n", encoding="utf-8")
+        _run(self.repo, "add", "m.txt")
+        _run(self.repo, "commit", "-q", "-m", "maintenance")
+        _run(self.repo, "tag", "-a", "0.9.1", "-m", "0.9.1")
+        _run(self.repo, "checkout", "-q", "main")
+        _run(self.repo, "merge", "-q", "--no-ff", "-m", "merge maintenance", "maintenance")
+        got = self.cq("draft", "1.1.0")[1]
+        self.assertEqual(got["since"], "0.9.1")
+        self.assertNotIn("released (3)", got["body"])
+        self.assertIn("released (3)", self.cq("draft", "1.1.0", "--since", "0.9.1")[1]["body"])
+        self.cq("draft", "1.1.0", "--write")
+        self.assertEqual(self.cq("tag", "1.1.0")[0], 0)
+
+    def test_an_explicit_since_is_honoured_across_later_version_tags(self):
+        for name, tag in (("10", "1.0.5"), ("20", "1.1.0-rc.1"), ("21", "1.1.0")):
+            self._commit_files(**{f"{name}.md": f"- change ({name})\n"})
+            if name != "21":
+                _run(self.repo, "tag", "-a", tag, "-m", tag)
+
+        def listed(version, *argv):
+            got = self.cq("draft", version, *argv)[1]
+            return got["since"], [n for n in ("10", "20", "21", "22") if f"({n})" in got["body"]]
+
+        since = ("--since", "1.0.5")
+        self.assertEqual(listed("1.1.0", *since), ("1.0.5", ["20", "21"]))
+        self.assertEqual(listed("1.1.0"), ("1.1.0-rc.1", ["21"]))
+        _run(self.repo, "tag", "-a", "1.1.0", "-m", "1.1.0")
+        self.assertEqual(listed("1.1.0", *since, "--to", "1.1.0"), ("1.0.5", ["20", "21"]))
+        self.assertEqual(listed("1.2.0", "--to", "1.1.0"), ("1.1.0", []))   # nothing follows the tag
+        self._commit_files(**{"22.md": "- change (22)\n"})
+        self.assertEqual(listed("1.2.0", *since), ("1.0.5", ["20", "21", "22"]))
+        self.assertEqual(listed("1.2.0"), ("1.1.0", ["22"]))
 
     def test_tag_refusals_write_nothing(self):
         self.assertEqual(self.cq("tag", "1.x")[1]["code"], "git-release-bad-version")

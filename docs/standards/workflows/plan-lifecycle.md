@@ -269,8 +269,7 @@ change is proven by the pass that runs after it.
 
 ## The v2→v3 migration
 
-`cq specs migrate` performs the fold exactly once per workspace: every file in `backlog/` and
-`ready/` moves to `plans/` with its basename unchanged, `archive/**` is never touched, and an
-already-v3 workspace exits 2. Nothing is renamed, so every recorded slug, date and cross-reference
-survives; the completeness `ready/` used to imply is recomputed on the next read, and the human OK
-it used to carry is whatever `approved` records say.
+The fold happened once, through a converter since removed: every file in `backlog/` and `ready/`
+moved to `plans/` with its basename unchanged, and `archive/**` was not touched. Nothing was renamed,
+so every recorded slug, date and cross-reference survived; the completeness `ready/` used to imply is
+recomputed on each read, and the human OK it used to carry is whatever `approved` records say.

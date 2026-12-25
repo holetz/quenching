@@ -163,8 +163,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("worktree", help="take or give back a reusable worktree slot, adopt a "
                                           "linked worktree, materialise declared shared paths, or "
                                           "cut and retire a worktree")
-    sp.add_argument("action", choices=("acquire", "release", "slots", "workspace", "link",
-                                       "adopt", "add", "retire"),
+    sp.add_argument("action", choices=("acquire", "release", "slots", "workspace", "migrate",
+                                       "link", "adopt", "add", "retire"),
                     help="acquire: lock a free slot (or a new one under shared.worktreeSlots.max), "
                          "switch it to --branch, link and run `worktreeSetup`; release: detach a "
                          "clean slot at the remote base and re-lock it as free; slots: list "
@@ -174,7 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "and run the declared `worktreeSetup` in a one-off worktree; retire: "
                          "remove a merged spec's worktree and `branch -d` its branch; "
                          "workspace: project the active slots into a machine-local "
-                         "`.code-workspace`")
+                         "`.code-workspace`; migrate: under shared.worktreeSlots.location "
+                         "inside, retire the free sibling slots (a dry run without --write)")
     sp.add_argument("--path", metavar="PATH", help="adopt: the checkout to prepare (default: the "
                                                     "current directory); add: the new worktree's "
                                                     "directory; retire/release: the worktree to "
@@ -189,7 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "that does not exist falls back to the local base")
     sp.add_argument("--spec", metavar="ID",
                     help="acquire/add/release: the spec taking the worktree, or the one the slot "
-                         "given back must hold. acquire/add stamp its `branch` record; refused before any write when the spec does not own --branch")
+                         "given back must hold. acquire/add stamp its `branch` record (acquire leaves one that already names --branch); refused before any write when the spec does not own --branch")
     sp.add_argument("--allow-open-deps", action="store_true", dest="allow_open_deps",
                     help="acquire: go on past an open `dependsOn`; needs --reason")
     sp.add_argument("--reason", metavar="TEXT",
@@ -212,7 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="retire: remove the worktree despite ignored files that are not "
                          "symlinks")
     sp.add_argument("--write", action="store_true",
-                    help="workspace: write the `.code-workspace` file (default: print it)")
+                    help="workspace: write the `.code-workspace` file (default: print it); "
+                         "migrate: remove the slots it lists (default: a dry run)")
     sp.add_argument("--all", action="store_true",
                     help="workspace: include the free slots and every other registered worktree")
     sp.add_argument("--output", metavar="PATH",
@@ -238,6 +240,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("state", help="the checkout's branch, porcelain status, staged paths, stash "
                                        "entries and remotes — read with a fixed argv")
+    sp.add_argument("--spec", metavar="ID", help="answer `isolation` for this spec").spec_id = True
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("history", help="read-only: a range's log, one commit's show, or a diff — "

@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-23
+timestamp: 2026-12-24
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2097 — leak guard on store writes; spec 2123 — pending writes; spec 2138 — artifacts and handoff sync; spec 2586 — a capture reports its own sync; spec 2613
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
 maintainer: quenching
 ---
 
@@ -101,10 +101,32 @@ the shared guard (`quenching/common/leak.py`) before the first byte is stored:
    not judged again, so a spec that predates the guard stays writable while what the write adds is
    still refused.
 
+**The names a person chooses are judged like the text**: an artifact's name and the id of a
+milestone, project, objective or step reach the store's tree and the commit subject. The refusal
+(`sp-leak`) masks the name, and a name the store already holds is not judged again. The commit
+subject a sync sends masks whatever an operation name matches, since it also lists writes undone
+or removed since.
+
 The guard uses the denylist when it exists and the generic patterns always; unlike the hooks of
-[`security-pillar.md`](security-pillar.md) §The leak gate, it never requires the denylist. In the
-git store the `user.email` that signs the store commit is judged too. The guard runs before the
-commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
+[`security-pillar.md`](security-pillar.md) §The leak gate, it requires the denylist only in a
+repository that declares one (`shared.denylistFile`): there a list that cannot be read refuses the
+write. In the git store the `user.email` that signs the store commit is judged too. The guard runs
+before the commit is built, because the store pushes with `--no-verify` and no `pre-push` hook ever sees it.
+
+**With `shared.denylistFile` declared, the sync judges the pending names and texts again before it sends them**
+(`cq specs push`, and the sync at the end of `cq git push`, `pr create` and `pr merge`). A pending
+write is the whole clone's: another worker may have made it without the list. Lines the remote
+already holds in the same spec are not judged. A hit refuses with `sp-leak`, naming the spec, the label
+and the line, sends nothing and keeps every write pending. It lists what a drop
+would delete, as a conflict does, and names the way out of each kind:
+`cq specs push --drop <id>` for a spec's writes and the notes on it, `cq specs artifact rm` for an
+artifact of no spec. A pending note on a milestone, project, objective or step has no command that
+discards it, and the message says so. Without the key the sync judges nothing again.
+
+**A `cq specs` write in which the guard replaced local paths says so.** Its JSON carries `masked`, the
+number of excerpts replaced in the document as it was stored, which may include text already there
+and its copies in the history, and stderr one `warning:` line; neither repeats what was replaced. A
+write with nothing replaced prints neither.
 
 `cq specs scrub` applies the same patterns to the documents already stored. It writes nothing by
 default; `--apply` writes only the path normalization and never removes a denylist or generic hit,
@@ -208,7 +230,9 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
 - **A conflict refuses at the sync, never at the write.** A spec changed both locally and on the
   remote since the pending base refuses with `sp-git-stale-write`, naming each spec with its local
   and remote blob, and keeps the pending ref. It lists each write `cq specs push --drop <id>`
-  deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. A conflict
+  deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. The drop
+  takes the unsent notes whose target is that spec too, by their lines: a note the remote holds, a
+  note on anything else and every read mark stay. A conflict
   seen on a cached tip is judged again on a fresh fetch, once, before the sync refuses. While a
   conflict holds the pending commit on its old base, a local write to a spec the remote changed
   refuses naming that spec and the conflicting ones. A document whose blob differs from the one
@@ -227,6 +251,11 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   Known limit: if a second sync from the same clone, or a fetch followed by a write, rebases a late
   write onto the pushed commit before the first sync's close runs, a late write back to the base
   text reads as remote drift and is lost. It takes three overlapping processes within milliseconds.
+- **A pending ref that does not close.** The push stands: it answers `unclosed`
+  (`sp-git-pending-unclosed`, with the ref and git's reason) and says it on stderr. After five
+  losses the close goes on only while the ref keeps changing, within the push's deadline, and a
+  push that needed that sends again what was written meanwhile. A `.lock` is named for a person to
+  delete, never removed. The next push of writes the remote already holds only clears the ref.
 - **Visibility.** `cq specs status` reports how many specs hold unsent local writes, and since
   when, and names the standalone artifacts among them, which belong to no spec. Other clones and
   the board see a change only at the next sync point. `/handoff` is one: it pushes as its last act,
@@ -252,11 +281,26 @@ and discuss under. The spec on the branch stays the source of truth.
   and the card is rewritten at once to point at that spec; every later transition updates the
   number the record names. A pending spec that conflicts with the remote refuses the creation before the
   card exists; any other refusal after the card was created names it as an orphan to close by hand.
-  **Capturing is a local write, sending is the sync:** `cq specs new` on the `git` backend lands the
-  document and the counter in the clone's pending commit, with no push, so a creation costs no
-  network beyond the card request and a fetch when the cache expired. The id is allocated over the
-  remote tip and the pending commit; two clones that create the same id inside the fetch cache
-  window collide at the push, which refuses with both blobs and overwrites nothing. `cq specs new --card <n>` adopts an existing issue or work item instead: its
+  **A capture reserves its number and sends nothing else.** An id the counter allocates is handed
+  out once, so `cq specs new` on the `git` backend fetches the tip and pushes `specs/.next-id`
+  alone, under a leased commit whose message carries only that number and a nonce, allocating above
+  every id the tip and the clone's pending commit hold. The document (title, text, events) stays in
+  the pending commit for the sync, and a pending conflict does not block the capture. Each network
+  step waits 10 s, and a push that gets no answer asks for the next number, once: a skipped number,
+  never a spec sent twice. One limit of 30 s covers the whole `specs new`, the configuration read
+  included: every network command waits no longer than what is left of it, and the local write
+  happens either way. With the remote unreachable, without an answer again, or with the 30 s spent,
+  the capture is kept and the answer says the spec is saved on this machine, its id provisional
+  (`idProvisional`), and why: two clones offline can still take the same id, which the push refuses
+  with both blobs, overwriting nothing. A network command of the store that hits its limit, or is
+  interrupted, also ends the processes git started (`taskkill /T` on Windows); a process that
+  detached itself, such as an ssh ControlMaster, is left running.
+  A fetch that fails while the remote answers and has the branch lost the tracking ref to another
+  writer of the same `.git`: it is repeated with a short jittered wait for up to 5 s, inside the
+  creation's limit, so contention does not leave a creation provisional. A ref that cannot be
+  written at all (a stale `.lock` file, a read-only `.git`) refuses at that bound with git's reason.
+  A creation whose card gave the id, or a repository with no remote, is a local write.
+  `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
   the thin card after the spec is written. A tracker backend refuses `--card`.
 - **Body.** A `<!-- quenching-card -->` marker (never the tracker backends' spec marker), the
@@ -289,16 +333,39 @@ and discuss under. The spec on the branch stays the source of truth.
   every difference. `--thin-open-cards` rewrites only open items to the thin card; closed ones
   are never touched. The tracker backends stay supported, and `cq specs doctor` flags them as
   deprecated.
+  **One function judges the specs for the dry run and the write, in both directions**: what the
+  write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
+  its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already
+  holds (`--to git`), no `title:`, a reference that does not resolve, or a document or dependency
+  count over the destination's limit (to a tracker). The refusal carries the code of the first kind and
+  the whole list. `rewritten` names the text the destination converts, CRLF to LF and a local path to
+  its short form; it stops nothing, and the equality compares the converted text. Tags compare as a
+  set. A `— spec: #<id>` inside a closed code block is neither resolved nor rewritten.
   `cq specs migrate --to azure` moves a `git` store onto Azure Boards the other way. It is a dry
   run unless `--write`, and it refuses a source that is not `git`. It creates every spec through
   the destination's own `create_spec` in dependency order over numeric `dependsOn`, so each
   predecessor link is born with its item, then rewrites a composite's `— spec: #<id>` lines with a
   second write. The destination must list no spec before a write (a tracker create is not
-  idempotent) and nothing is created when a spec is unreadable, a reference does not resolve
+  idempotent). Three preconditions refuse the dry run and the write alike, before anything is
+  created: the printed `{"backend": ...}` would have no effect here, because the provider of
+  `origin` wins over the declared backend (`sp-migrate-config-no-effect`); the remote does not
+  answer the fetch every move makes before reading (`sp-git-fetch-failed`); or an unsent write
+  conflicts with the branch (`sp-git-stale-write`, with its `--drop` remedy). Unsent writes with no
+  conflict move and are named in `unsent`; an element value they replace on the remote is named in
+  `elementConflicts`. After the creations the remote is read again: a
+  document, element, artifact or configuration that changed meanwhile is named in
+  `changedDuringRun`, and a read that fails in `recheck`; neither is an equal result.
+  Nothing is created either when a spec is unreadable, a reference does not resolve
   (missing id, self, cycle, missing member) or a document passes `AZ_DESCRIPTION_MAX`; the
   dry run reports the same conditions. Azure assigns new ids, so the printed id map is the only
-  record of the old ones, and prose or other keys naming an old id are not scanned. A failure
-  halfway leaves the created items listed in the report; no delete primitive exists. Every spec
+  record of the old ones, and prose or other keys naming an old id are not scanned. Each
+  `old -> new` pair goes to stderr as it is created. A failure, SIGINT or SIGTERM leaves a report
+  that lists every item created (`idMap`, counted in `created`), names the one that may also exist
+  (`uncertain`), and prints no backend change; so does any other unproved result. A create that
+  ended in a timeout, a 5xx, a broken connection or an unreadable answer may have happened:
+  `uncertain` carries the source spec, its title, the command that looks for it and, as
+  candidates only, the items with that exact title created since the run began. A request the
+  tracker turned down is not uncertain. No delete primitive exists and a run is not resumed. Every spec
   is then read back and compared modulo the native-field keys, and the `.agents/quenching.json`
   change is printed, never applied. The git store is left untouched.
   A tracker holds less than the store. The report counts, by kind in `loss`, what would stay

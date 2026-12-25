@@ -14,11 +14,14 @@ survives is task 6.3's to decide, and re-adding it is one subparser and one `DIS
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import importlib
 import os
 import re
 import sys
 
+from quenching.common.leak import DenylistRefused
 from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at)
 from quenching.common.version import VERSION
@@ -224,6 +227,8 @@ def _add_new(sub) -> None:
                     help="adopt issue / work item N as this spec's card: its text becomes "
                          "`## Problem` when none is supplied, N becomes the spec's ID and the "
                          "item is rewritten to the thin card (the branch store only)")
+    sp.add_argument("--check", action="store_true",
+                    help="run the checks of the capture and write nothing")
 
 
 def _add_contract(sp) -> None:
@@ -378,6 +383,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
+        if field == "team":
+            sp.add_argument("--expect", metavar="TEAM",
+                            help="write only if the effective team is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
@@ -452,6 +460,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--by", choices=["human-in-context"],
                     help="a person said it in the conversation")
     sp.add_argument("--clear", action="store_true", help="withdraw the fixed values")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="write only if the fixed values are still the ones that version names")
     sp.add_argument("--only", choices=["agent", "human"], help="withdraw one of the two")
 
     sp = add_json(sub.add_parser("type", help="read or set ONE spec's `workItemType` — a key of "
@@ -615,6 +625,9 @@ def _add_record_promote_task(sub) -> None:
                     help="branch only: move a recorded `work` to a rebuilt branch (with --set "
                          "work=<new>), keeping the previous head in `supersedes` and REASON in "
                          "`reason`")
+    sp.add_argument("--expect", metavar="VERSION",
+                    help="approved only: stamp only if the title and sections still have this "
+                         "version")
 
     sp = add_json(sub.add_parser("promote", help="the gated close-out: plans/ → archive/"))
     sp.add_argument("spec")
@@ -627,7 +640,8 @@ def _add_record_promote_task(sub) -> None:
                          "a merged PR the git does not back")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run")
 
-    sp = add_json(sub.add_parser("reconcile", help="close every merged spec: archive it after the merge"))
+    sp = add_json(sub.add_parser("reconcile", help="archive each merged spec that passes the `promote` checks; "
+                                            "the others stay, with the reason (--write applies)"))
     sp.add_argument("--write", action="store_true")
     sp.add_argument("--remote", default="origin")
 
@@ -777,7 +791,8 @@ def _add_inspection(sub) -> None:
     sp = add_json(sub.add_parser("push", help="send the git store's pending local writes in "
                                               "one push; the store branch keeps one commit"))
     sp.add_argument("--drop", action="append", type=int, metavar="ID",
-                    help="discard this spec's pending local writes before the push (repeatable)")
+                    help="discard this spec's pending local writes, the unsent notes on it "
+                         "included, before the push (repeatable)")
 
     sp = add_json(sub.add_parser("artifact", help="the text a spec carries beside its document, "
                                                  "on the store branch: list, read, write or rm"))
@@ -849,6 +864,8 @@ def _add_inspection(sub) -> None:
                                                  "task, open question or decision) and its "
                                                  "attention minutes"))
     sp.add_argument("--person", help="a person id, handle or @me")
+    sp.add_argument("--versions", action="store_true",
+                    help="each approval also answers the version of its title and sections")
 
     sp = add_json(sub.add_parser("rank", help="the open front in class-of-service order, with "
                                               "the WSJF drafted from the cost of delay"))
@@ -997,7 +1014,11 @@ def _claim_parser(sub, add_json) -> None:
             cp.add_argument("--label", help="an optional label the user declares; never inferred")
 
 
+@functools.cache
 def build_parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
+    """The whole verb tree, built once per process and shared by every call: parsing never
+    changes it, and a caller must not either. Building it costs tens of milliseconds, which the
+    MCP server paid twice on every call."""
     p = CQArgumentParser(prog="cq specs",
                          description="deterministic trail for the specs front")
     p.add_argument("--root", help="the repository directory (default: current repository)")
@@ -1158,9 +1179,16 @@ def _force_utf8_output() -> None:
             pass
 
 
+@functools.lru_cache(maxsize=1)
+def _parser() -> tuple[argparse.ArgumentParser, argparse._SubParsersAction]:
+    """The parser `main` reads every argv with: parsing leaves it as it was, and a server that runs
+    many verbs in one process (the portal, the MCP) builds it once."""
+    return build_parser()
+
+
 def main(argv: list[str]) -> int:
     _force_utf8_output()
-    parser, sub = build_parser()
+    parser, sub = _parser()
     argv = _read_aliases(argv, parser)
     argv = _second_positional(_record_pairs(argv, parser), parser)
     args = parser.parse_args(fold_option(argv, parser, _id_first(sub), "--spec", r"\d+"))
@@ -1189,7 +1217,13 @@ def main(argv: list[str]) -> int:
     out = Emitter()
     overridden = False
     # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
-    with said_store_read(root, args.json and args.cmd != "mcp"):
+    limit = contextlib.nullcontext()
+    if args.cmd == "new":
+        # One limit on the whole creation, from the role check's read of the store on.
+        from quenching.common.git import deadline
+        from quenching.specs.backends.git import CREATE_DEADLINE_S
+        limit = deadline(CREATE_DEADLINE_S)
+    with limit, said_store_read(root, args.json and args.cmd != "mcp"):
         try:
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
             warning, refusal = roles.guard(args.cmd, args, root)
@@ -1206,6 +1240,8 @@ def main(argv: list[str]) -> int:
             # fail in the middle of a primitive that has no error channel, and the contract is
             # a legible refusal and never a traceback — so the failure is raised where it
             # happens, carrying the message already built, and converted exactly once here.
+            return out.emit_err(args.json, e.err)
+        except DenylistRefused as e:
             return out.emit_err(args.json, e.err)
         except UnclosedFence as e:
             return out.emit_err(args.json, {"ok": False, "code": "sp-unclosed-fence", "exit": 2,

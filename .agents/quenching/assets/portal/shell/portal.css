@@ -204,10 +204,17 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .nav-foot > div { display: flex; justify-content: space-between; gap: 10px; }
 .nav-foot span { white-space: nowrap; }
 .nav-foot strong { min-width: 0; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fresh {
-  display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 0; border: 0; background: transparent; color: #d9d9d9; cursor: pointer;
+.nav-foot > .fresh { flex-direction: column; align-items: stretch; gap: 6px; margin-top: 4px; }
+.fresh-button {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 0 10px; border: 1px solid var(--chrome-line);
+  border-radius: 6px; background: var(--chrome-field); color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.fresh:hover { color: #ffffff; }
+.fresh-button:hover { background: var(--chrome-active); }
+.fresh-button[aria-busy="true"] { color: var(--chrome-text); cursor: progress; }
+.fresh-button[aria-busy="true"] .icon { animation: turn 1s linear infinite; }
+.fresh-state { display: flex; align-items: center; gap: 6px; }
+.nav-foot .fresh-error { color: #ffffff; white-space: normal; }
+@keyframes turn { to { transform: rotate(360deg); } }
 
 .content {
   flex: 1; min-width: 0; min-height: calc(100vh - 56px); display: flex; flex-direction: column; margin: 0 8px 8px 0;

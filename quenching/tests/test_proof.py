@@ -6,6 +6,8 @@ import json
 import importlib
 import os
 import random
+import re
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -16,7 +18,7 @@ from unittest import mock
 import _paths  # noqa: F401 — must precede the `quenching` import
 from _surface import assert_done_when, assert_step_order, assert_tool_call, workflow_steps
 from quenching.proof.ci import discover_ci
-from quenching.proof.checks import conditional_status, run_checks
+from quenching.proof.checks import check_readme_stale, conditional_status, run_checks
 from quenching.proof.inventory import build_inventory
 from quenching.proof.model import CostContract, Fixture, Layer, ProofInventory, TestModule
 from quenching.proof.ratchet import evaluate, measured_percentages
@@ -263,6 +265,56 @@ class TheRatchetHumanOutput(unittest.TestCase):
             self.assertNotIn("checked", text)
 
 
+class RatchetInputsItCannotTrust(unittest.TestCase):
+    def _config(self, root: Path) -> dict:
+        return {"repoRoot": str(root), "proofRoot": str(root / "tests"),
+                "ratchetPath": str(root / ".coverage-floor.json"),
+                "measuredRoots": [{"relative": "src"}]}
+
+    def test_a_binary_database_with_branch_data_is_refused_and_nothing_is_written(self):
+        for label, has_arcs, arcs in (("rows in arc", "0", 1), ("has_arcs", "1", 0)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                database = sqlite3.connect(root / ".coverage")
+                database.executescript(
+                    "create table meta (key text, value text);"
+                    "create table file (id integer, path text);"
+                    "create table line_bits (file_id integer, numbits blob);"
+                    "create table arc (file_id integer, fromno integer, tono integer);")
+                database.execute("insert into meta values ('has_arcs', ?)", (has_arcs,))
+                if arcs:
+                    database.execute("insert into arc values (1, -1, 1)")
+                database.commit()
+                database.close()
+                for mode in ("check", "raise"):
+                    payload, code = evaluate(self._config(root), mode=mode)
+                    self.assertEqual((2, "pf-coverage-invalid"), (code, payload["code"]))
+                    self.assertIn(str(root / ".coverage"), payload["message"])
+                    self.assertIn("coverage json", payload["message"])
+                self.assertFalse((root / ".coverage-floor.json").exists())
+
+    def test_a_floor_that_is_not_a_finite_number_is_refused_and_kept(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "coverage.json").write_text(json.dumps({
+                "files": {"src/app.py": {"covered_lines": 50, "num_statements": 100}},
+                "totals": {"percent_covered": 50.0},
+            }), encoding="utf-8")
+            floor = root / ".coverage-floor.json"
+            for value in ('"90"', "true", "null", "NaN", "Infinity", "1" + "0" * 400):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                before = floor.read_bytes()
+                for mode in ("check", "raise"):
+                    with self.subTest(value=value[:8], mode=mode):
+                        payload, code = evaluate(self._config(root), mode=mode)
+                        self.assertEqual((2, "pf-floor-invalid", "src"),
+                                         (code, payload["code"], payload.get("root")))
+                        self.assertEqual(before, floor.read_bytes())
+            for value in ("40", "40.5"):
+                floor.write_text('{"floors": {"src": %s}}' % value, encoding="utf-8")
+                self.assertEqual(0, evaluate(self._config(root), mode="check")[1])
+
+
 class GeneratedProofReadme(unittest.TestCase):
     def _inventory(self, root: Path) -> ProofInventory:
         return ProofInventory(
@@ -291,6 +343,50 @@ class GeneratedProofReadme(unittest.TestCase):
             self.assertTrue(first.startswith(authored + "\n"))
             self.assertIn("\n<!-- quenching-proof-readme-end -->\n", first)
             self.assertEqual(first, render_readme_document(first, inventory))
+
+    def test_write_keeps_the_line_endings_of_a_crlf_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            path = root / "tests" / "README.md"
+            head = b"# Policy\r\n\r\nKept.\r\n\r\n"
+            tail = b"\r\nAfter\nmixed.\r\n"
+            path.write_bytes(head + b"<!-- quenching-proof-readme-start -->\r\n"
+                             b"<!-- quenching-proof-readme-end -->" + tail)
+            inventory = self._inventory(root)
+
+            self.assertTrue(write_readme(inventory))
+            first = path.read_bytes()
+            self.assertTrue(first.startswith(head), first[:80])
+            self.assertTrue(first.endswith(b"<!-- quenching-proof-readme-end -->" + tail))
+            self.assertNotIn(b"\n", first[len(head):-len(tail)].replace(b"\r\n", b""))
+            self.assertFalse(write_readme(inventory))
+            self.assertEqual(first, path.read_bytes())
+
+    def test_an_unreadable_or_doubled_readme_is_refused_and_kept(self):
+        from quenching.proof.cli import main
+
+        zone = b"<!-- quenching-proof-readme-start -->\n<!-- quenching-proof-readme-end -->\n"
+        for label, content in (("latin-1", b"ol\xe1\n"), ("two zones", zone * 2)):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tests").mkdir()
+                path = root / "tests" / "README.md"
+                path.write_bytes(content)
+                inventory = self._inventory(root)
+                for flag in ("--check", "--write"):
+                    with self.subTest(label, flag=flag):
+                        out = io.StringIO()
+                        with mock.patch("quenching.proof.cli.build_inventory",
+                                        return_value=(inventory, {})), \
+                                contextlib.redirect_stdout(out):
+                            code = main(["--root", str(root), "readme", flag, "--json"])
+                        payload = json.loads(out.getvalue())
+                        self.assertEqual((2, "pf-readme-invalid"), (code, payload["code"]))
+                        self.assertIn(str(path), payload["message"])
+                        self.assertEqual(content, path.read_bytes())
+                findings = check_readme_stale(inventory)
+                self.assertEqual(["pf-readme-invalid"], [item.code for item in findings])
 
     def test_a_new_test_module_leaves_the_block_unchanged(self):
         # Every PR adds tests; a count or a path in the block makes two open PRs conflict on it.
@@ -618,6 +714,44 @@ class ProofFixtureTrees(unittest.TestCase):
                              {row.provider for row in rows})
             self.assertTrue(all(row.runs_gate for row in rows))
 
+    def test_a_ci_comment_is_not_an_invocation_of_the_gate(self):
+        cases = {
+            "comment only": ("# TODO: run pytest --random-order here\njobs: {}\n", "", False),
+            "shell comment in a block": ("run: |\n  # pytest --random-order\n  make\n", "", False),
+            "trailing comment": ("run: pytest -q  # not --random-order\n", "run: pytest -q", False),
+            "hash in quotes": ("run: pytest -k 'a #b' --random-order\n",
+                               "run: pytest -k 'a #b' --random-order", True),
+            "hash in a word and a url": ("run: echo a#b http://x/#c && pytest\n",
+                                         "run: echo a#b http://x/#c && pytest", False),
+            "note after the command": ("run: pytest # note\n", "run: pytest", False),
+        }
+        for name, (source, command, randomized) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                workflow = Path(directory) / ".github" / "workflows" / "ci.yml"
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(source, encoding="utf-8")
+                [row] = discover_ci(directory)
+                self.assertEqual((command, bool(command), randomized),
+                                 (row.command, row.runs_gate, row.randomizes_order))
+
+    def test_a_line_whose_quoting_is_uncertain_keeps_its_gate(self):
+        cases = {
+            "double quote over two lines": 'run: |\n  git commit -m "first\n  second # tail" && pytest\n',
+            "single quote over two lines": "run: |\n  echo 'first\n  x # y' && pytest\n",
+            "ansi c quoting": "run: |\n  echo $'a # b' && pytest\n",
+            "quote after a separator": "run: |\n  echo a;' # ' ; pytest\n",
+            "quote after a parenthesis":
+                "run: |\n  python -c 'x' && (\"echo\" ' # ') ; f=(\" # \") && pytest\n",
+            "flow mapping": '{env: {K: [v=", " #x"]}, steps: [{run: pytest}]}\n',
+        }
+        for name, source in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                workflow = Path(directory) / ".github" / "workflows" / "ci.yml"
+                workflow.parent.mkdir(parents=True)
+                workflow.write_text(source, encoding="utf-8")
+                [row] = discover_ci(directory)
+                self.assertTrue(row.runs_gate)
+
     def test_an_azure_pipeline_in_any_folder_proves_with_what_its_templates_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -793,6 +927,34 @@ class PytestDiscoveryAndSurfaces(unittest.TestCase):
             "setup.cfg": "[tool:pytest]\naddopts = -ra\n"})
         self.assertEqual(".pytest.ini", inventory.gate.path)
         self.assertTrue(inventory.gate.strict_markers)
+
+
+class BandsMappingCoverage(unittest.TestCase):
+    def test_every_emitted_code_has_exactly_one_band(self):
+        root = HERE.parent
+        checks = (root / "assets/bin/quenching/proof/checks.py").read_text(encoding="utf-8")
+        bands = (root / "references/proof-align/bands.md").read_text(encoding="utf-8")
+        mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
+        rows = [line for line in mapping.splitlines()
+                if line.startswith(("| Mechanical |", "| Structural |", "| Judgement |"))]
+        emitted = set(re.findall(r'_error\(\s*"(pf-[a-z-]+)"', checks))
+        self.assertIn("pf-readme-stale", emitted)
+        for code in sorted(emitted):
+            # the order finding is the one the mapping splits, by a stated condition
+            expected = 2 if code == "pf-order-unproven" else 1
+            self.assertEqual(expected, sum(f"`{code}`" in row for row in rows), code)
+
+    def test_status_lists_the_same_codes_per_band(self):
+        root = HERE.parent / "references/proof-align"
+        bands = (root / "bands.md").read_text(encoding="utf-8")
+        mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
+        status = (root / "status.md").read_text(encoding="utf-8")
+        for band in ("Mechanical", "Structural", "Judgement"):
+            listed = [set(re.findall(r"`(pf-[a-z-]+)`", line))
+                      for text in (mapping, status) for line in text.splitlines()
+                      if line.startswith(f"| {band} |")]
+            self.assertEqual(2, len(listed), band)
+            self.assertEqual(listed[0], listed[1], band)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ title: Agent ephemeral writes
 description: Where an agent puts a file it creates — the three destinations, the one question that sorts them, and the session-start declaration that makes the durable-ignored path present before the first write
 resource: AGENTS.md
 tags: [agents, files, ephemeral, scratchpad, harness]
-timestamp: 2026-10-17
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: spec 1058 — declare where an agent's ephemeral writes live and put the contract in session context; the plugin's fixed `.quenching/*` paths named by spec 1912; the work area (`shared.workArea`) by spec 2351; its guard exemption by spec 2538
@@ -35,6 +35,12 @@ Ask **can I make it again?** first. A reproducible file belongs in the session s
 someone else must read it from a clean clone; that audience makes it a versioned artifact. An
 irreproducible file belongs in the durable-ignored area when the target declares one, and in the
 versioned tree when it must travel with the repository or be reviewed there.
+
+**A draft that holds a git repository** (a clone, a `git init`, a bare remote for a test) goes outside
+every real repository, whichever row it falls in: a new `mktemp -d` directory, checked with
+`git -C <dir> rev-parse --git-dir`, which must fail. Inside a checkout, the work area included, tools
+that walk up the tree can take the enclosing repository for the draft's own. `cq` stops at the draft's
+own top and refuses its store there (`sp-store-nested-repository`); other tools may not.
 
 ## Declaring the durable-ignored area
 

@@ -7,6 +7,10 @@ It also deletes the build reservation (`refs/quenching/claims/<id>`) of every te
 archived, or carrying an `outcome` or `merge` record — by compare-and-swap with the sha it read, so
 a lease re-acquired in between is never deleted. A spec whose merge is not proven keeps its
 lease. Reading the leases never fails the reconcile.
+
+Without `--write` each spec passes the same `promote` gates, in the same order, so the rows are
+the ones `--write` answers; only what a write itself meets (a refused write, a slot that stays
+held, a lease that moved) is left unsaid.
 """
 from __future__ import annotations
 
@@ -25,9 +29,34 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
+from quenching.specs.parse.derive import derive_info
+from quenching.specs.parse.epics import open_block, unblock_command
+from quenching.specs.parse.fields import set_frontmatter_key
 from quenching.specs.parse.records import (record_of, terminal, unreadable_evidence,
                                            unreadable_reason)
 from quenching.specs.parse.sections import section_state
+
+
+class _Rehearsal:
+    """The store as `--write` would have left it so far: a spec the dry run would archive reads
+    as archived `done`, so a composite or a lease judged after it gets the same answer."""
+
+    def __init__(self, backend):
+        self._backend = backend
+        self._archived: dict[str, dict] = {}
+
+    def __getattr__(self, name):
+        return getattr(self._backend, name)
+
+    def archive(self, info: dict) -> None:
+        moved = {**{key: info[key] for key in ("id", "legacy", "path") if key in info},
+                 "phase": "archive", "folder": "archive"}
+        self._archived[str(info["id"])] = derive_info(
+            moved, set_frontmatter_key(info["text"], "outcome", "done"))
+
+    def read_specs(self, spec_ids: list) -> dict:
+        got = self._backend.read_specs(spec_ids)
+        return {key: self._archived.get(key, info) for key, info in got.items()}
 
 
 def _release_slot(root: str, branch: dict, remote: str, spec: str) -> dict | None:
@@ -200,6 +229,7 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
     undecided = len(rows)
     unproven = {str(row["id"]) for row in rows}
     contradicted = short = 0
+    store = backend if args.write else _Rehearsal(backend)
     for info in isolated:
         merged, reason = promote.merge_evidence(info, root, remote, fetch=False)
         if not merged:
@@ -216,28 +246,35 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                              "work": record_of(info, "branch").get("work"), "reason": reason,
                              "action": "needs-human",
                              "why": _why(reason, promote.merge_exit(
-                                 info, remote, promote.tasks_exit(info, backend, root), reason))})
+                                 info, remote, promote.tasks_exit(info, store, root), reason))})
             continue
         fm = info["frontmatter"]
         row = {"id": info["id"], "title": fm.get("title") or "",
                "work": fm["branch"]["work"], "reason": reason,
                "action": "would-archive", "why": ""}
-        if section_state(info["sections"], "Outcome") != "filled":
-            row.update(action="needs-human",
-                       why=_why("merged but ## Outcome is not written",
-                                promote.tasks_exit(info, backend, root)))
-        elif args.write:
+        blocked = open_block(info)
+        unwritten = section_state(info["sections"], "Outcome") != "filled"
+        if blocked is not None or unwritten:
+            row.update(action="needs-human", why=_why(
+                f"merged but blocked: {blocked} — once answered: `{unblock_command(info['id'])}`"
+                if blocked is not None else "",
+                "merged but ## Outcome is not written" if unwritten else "",
+                promote.tasks_exit(info, store, root)))
+        else:
             close_args = argparse.Namespace(json=True, spec=info["id"], to="archive",
-                                            outcome="done", force=False, dry_run=False,
+                                            outcome="done", force=False,
+                                            dry_run=not args.write, fetch=bool(args.write),
                                             remote=remote)
             buf = io.StringIO()
             try:
                 with contextlib.redirect_stdout(buf):
-                    code = promote.cmd_promote(close_args, root, Emitter())
+                    code = promote.cmd_promote(close_args, root, Emitter(), backend=store)
                 result = json.loads(buf.getvalue())
             except BackendRefusal as refusal:
                 code, result = 2, refusal.err
-            if code == 0:
+            if code == 0 and not args.write:
+                store.archive(info)
+            elif code == 0:
                 row["action"] = "archived"
                 row["slot"] = _release_slot(root, fm["branch"], remote, str(info["id"]))
             else:
@@ -247,9 +284,9 @@ def cmd_reconcile(args, root: str, out: Emitter) -> int:
                 refusal = ("merged" if result.get("code") == "sp-open-tasks"  # it offers `--force`
                            else result["message"])
                 row.update(action="needs-human",
-                           why=_why(refusal, promote.tasks_exit(info, backend, root)))
+                           why=_why(refusal, promote.tasks_exit(info, store, root)))
         rows.append(row)
-    leases = _release_terminal_claims(backend, root, remote, bool(args.write), unproven)
+    leases = _release_terminal_claims(store, root, remote, bool(args.write), unproven)
     archived_slots = _release_archived_holders(backend, root, remote, bool(args.write))
     payload = {"ok": True, "remote": without_credentials(remote), "write": bool(args.write),
                "count": len(rows), "specs": rows, "claims": leases, "slots": archived_slots}

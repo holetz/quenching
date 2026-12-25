@@ -654,7 +654,9 @@ its cwd inside it. Any missing or contrary fact keeps it `preserved` with a name
 `process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
 <id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
-available`, its merged branch deleted with `-d` — and never removes the directory. A free slot keeps
+available`, its merged branch deleted with `-d` — and never removes the directory. A slot whose
+`HEAD` no branch, remote-tracking branch or tag reaches is freed without that switch, and neither
+`release` nor `acquire` moves it until a ref names the commit. A free slot keeps
 that pool lock: `git worktree remove` without `-f -f` refuses a locked tree, so a client's own
 cleanup never deletes the warm `.venv`. The removal `cq git prune --worktree` performs unlocks a
 free slot first, on the fresh report, and puts the pool lock back if the removal fails; a free slot

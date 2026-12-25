@@ -27,6 +27,7 @@ from _surface import (
     assert_tool_call,
     heading_titles,
 )
+from _tools import WINDOWS, bash
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = ROOT / "quenching/skills/quenching-specs/references/execute.md"
@@ -495,6 +496,32 @@ class TaskExecutionContractTests(unittest.TestCase):
                         reader="a later run reading the recorded decisions")
         assert_contract(self, runner, "needs-human: <the real block and the question>",
                         reader="the spec-orchestrator reading the runner's NOTE")
+
+
+@unittest.skipIf(WINDOWS or not bash(), "the probe is a POSIX bash snippet")
+class HookProbe(unittest.TestCase):
+    def test_quotes_and_braces_resolve_and_only_a_missing_script_is_reported(self):
+        section = REFERENCE.read_text(encoding="utf-8").split("## The hook probe", 1)[1]
+        snippet = section.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        present = [
+            'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/x.py',
+            "python3 $CLAUDE_PROJECT_DIR/.claude/hooks/x.py",
+            'python3 "${CLAUDE_PROJECT_DIR}/.claude/hooks/x.py"',
+            "python3 '.claude/hooks/x.py'",
+        ]
+        missing = ['python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.py']
+        for commands, expected in ((present, "none"), (present + missing, "gone.py")):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as directory:
+                hooks = Path(directory, ".claude/hooks")
+                hooks.mkdir(parents=True)
+                (hooks / "x.py").write_text("", encoding="utf-8")
+                Path(directory, ".claude/settings.json").write_text(json.dumps(
+                    {"hooks": {"PreToolUse": [{"hooks": [{"command": c} for c in commands]}]}}),
+                    encoding="utf-8")
+                out = subprocess.run([bash(), "-c", snippet], cwd=directory, check=True,
+                                     text=True, stdout=subprocess.PIPE).stdout
+                self.assertIn(expected, out)
+                self.assertNotIn("x.py", out)
 
 
 if __name__ == "__main__":

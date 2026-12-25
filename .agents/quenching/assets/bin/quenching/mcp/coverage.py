@@ -39,6 +39,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                       "operator chooses; `cq doctor` names the command",
     ("git", "worktree", "workspace"): "writes a machine-local editor file for the operator; the tasks "
                                       "seed runs it and no agent grant needs it",
+    ("git", "worktree", "migrate"): "removes this machine's free sibling slots once, after the "
+                                    "operator turned `location: inside` on",
 }
 
 # The bodies the coverage holds for, relative to the plugin root (`quenching/`): the references
@@ -215,6 +217,8 @@ OMITTED = {
     ("specs", "next", "table"): "human rendering; the tool answers JSON",
     ("specs", "promote", "force"): "archives past the open-task and merge gates: a person's call",
     ("specs", "push", "drop"): "discards unpushed writes: a person's call",
+    ("specs", "record", "expect"): "the version a portal screen showed; a session has no screen",
+    ("specs", "new", "check"): "the portal's dry run before a write of two captures; `create` refuses alone",
     ("specs", "section", "clear"): "lets an empty body through the guard against erasing a section",
     ("specs", "section", "fold"): "repairs a malformed spec by hand, on the CLI",
     ("specs", "status", "no-fetch"): _NO_FETCH,

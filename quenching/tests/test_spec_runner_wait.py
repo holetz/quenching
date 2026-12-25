@@ -10,6 +10,7 @@ background on return — moves to evals (spec 2618 task 1.5).
 """
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import re
 import unittest
 from pathlib import Path

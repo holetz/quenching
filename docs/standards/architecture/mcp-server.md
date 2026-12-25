@@ -4,7 +4,7 @@ title: The quenching MCP server
 description: A closed parser-derived tool catalog over the cq core, three tool classes, bounded reference resources and a stdio launcher packaged with the plugin layout intact
 resource: quenching/assets/bin/quenching/mcp/**, quenching/assets/bin/quenching/specs/mcp.py, quenching/assets/bin/quenching/components/mcp_citations.py, quenching/pyproject.toml
 tags: [architecture, mcp, distribution, tooling]
-timestamp: 2026-12-22
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: specs 2110, 1020213, 309, 417, 429 and 2366, 2749, 2751 and 2826; protocol, catalog, resources and installed-launcher tests
@@ -47,6 +47,30 @@ repair, in the `initialize` `instructions`, which stay exactly the default text 
 failed. An exception that still escapes to the stdio loop answers `-32603` as
 `internal error: <Class>: <message>`, on one line and never with a traceback.
 
+## A server older than the code on disk
+
+A running server keeps the modules it loaded, so an install made after it started would leave it
+writing by the old rules. `mcp/stale.py` holds the whole answer, for both mounts.
+
+- **One snapshot.** At start the server takes a `stat` of `cq` and of every `.py` of its package,
+  hashes them, and imports the whole package, so no later import reads a changed tree.
+- **The check.** Each `tools/call` repeats the `stat` (about 1 ms over 306 files) and compares
+  content only where it differs: a file rewritten with the same bytes is not stale. A hand-edited
+  module is.
+- **Stale.** The call goes to a fresh server started with the same command line, directory and
+  environment: `initialize`, that one `tools/call`, exit. Its answer comes back with `serverStale`
+  in the payload, asking to reopen the session, which alone shows new tools and arguments in
+  `tools/list`. Its `elicitation/create` is relayed to the client. A call costs one server start
+  more (about 0.3 s).
+- **No child, no write.** While `assets/bin/.deploying` exists (`cq deploy --write` creates it
+  before the first file and removes it after the manifest), when the new server does not start, or
+  when the server is already a child (`QUENCHING_MCP_CHILD`), a write is refused with
+  `mcp-server-stale` and the CLI form in `cli`; a `_read` or `help` is answered by the code in
+  memory, with `serverStale`. A child that ends after receiving the call says the write may have
+  happened.
+- `cq deploy --write` over an earlier install that changes the payload's code warns to reopen the
+  sessions.
+
 ## Closed catalog, parser-derived arguments
 
 `quenching/mcp/catalog.py` owns the explicit `CATALOG`: each row names a pillar, fixed verb path
@@ -65,8 +89,14 @@ to 8 tools and 11,276 bytes. The published schema carries `verb` (an enum of the
 `help`), `of` and `root`, and admits the verb's own arguments flat beside `verb`; each verb keeps
 its own `inputSchema` and validation in the inner tables. `verb="help"` answers the group's verbs
 and their schemas (`of=<verb>` narrows it to one), a bad argument is refused with that verb's
-`inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs. The description
-names every verb with its summary cut to 60 characters (`SUMMARY_CHARS`).
+`inputSchema`, and an unknown verb with `mcp-unknown-verb` and the group's verbs.
+
+**The description repeats no verb that explains itself.** The `enum` and the signature already name
+every verb, so the description carries one line, whole, only for a verb whose name and signature do
+not say when to pick it: a sibling answers to a near name, the name points elsewhere, or the effect
+is not in it. The lines are written by hand in `grouped.WHEN`; a verb left out keeps its full text in
+`verb="help"`. On 2026-12-24 this took the `core` mount's `tools/list` from 21,662 to 15,612
+characters, and the whole server's to 26,323. The `core` mount stays at or below 17,200.
 
 **A string is read by the verb's schema.** The grouped schema types no argument, so a client may send
 an object, a list, a boolean or a number as a string. `grouped.decode` converts it, inside lists and
@@ -92,7 +122,7 @@ reads it off the schema that validates the call and nothing is written by hand; 
 descriptions stay with `verb="help"`. The plumbing in `grouped.PLUMBING` (`root`, `contract`,
 `as_role`, `reason`, `opencode_db`, `copilot_home`, `usd`, `remote`, `allow_no_checks`,
 `gate_exit`) appears only where the verb requires it. The whole `tools/list` stays at or below
-37,000 characters and below a third of the one-tool-per-verb list.
+30,000 characters and below a third of the one-tool-per-verb list.
 
 **A name that varies is a synonym, never a second published name.** A small table per verb
 (`catalog.SYNONYMS`, and `specs/mcp.py`'s `SYNONYMS`) reads `spec` as `claim_id` on the claim verbs,
@@ -201,8 +231,9 @@ not answer, never the answer itself. The rule follows the class, in both halves 
 - **`write` and `external`** are also errors on `ok: false`: a commit with an empty index, a red
   check, a moved base, an open window.
 - **A wait is not an error.** A catalog row names in `waits` the `reason`s that only say "not yet";
-  today that is `git_external(verb="pr_merge")` with `pending`, checks still running or a
-  completion still queued.
+  today that is `git_external(verb="pr_merge")` with `pending` (checks still running or a
+  completion still queued), `queued` (`gh` exited 0 and the PR is not read as merged) and `unknown`
+  (merged or mergeable could not be told yet).
 
 A refused argument (`mcp-bad-arguments`), a refusal or a transport failure (exit 2) and a core that
 crashed or answered no JSON are always errors. The payload and the exit codes are the CLI's,

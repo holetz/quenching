@@ -1,6 +1,6 @@
 """What waits for each person: one rule for `cq specs waiting` and the portal (spec 2802).
 
-Five things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task or a task line nothing
+Five things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task, an open block or a task line nothing
 reads (`blocked`), and a `question` or `decision` note no person has replied to — what closes one is
 `notes.open_ids`, not a rule of this module. An approval waits for who holds a role that approves;
 everything else for the spec's owner, else every assignee (a milestone's owner for a note on it).
@@ -14,7 +14,7 @@ from quenching.common.output import shell_line
 from quenching.specs.areas import resolve_person, spec_scope
 from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
-from quenching.specs.parse.epics import presentation_level
+from quenching.specs.parse.epics import open_block, presentation_level, unblock_command
 from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
@@ -44,15 +44,20 @@ def _approvers(cfg: dict) -> list[str]:
 
 def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
     """`(kind, reason, extra)` an open spec's own document asks for; a blocked one asks for
-    nothing else."""
+    nothing else, and an open block is said beside whatever else blocks it."""
     malformed = malformed_tasks(info.get("text") or "")
     blocked = [t for t in info.get("tasks") or [] if t.get("blocked")]
+    reasons, extra = [], {}
     if malformed:
         line = {"line": malformed[0]["line"], "text": _text(malformed[0]["text"])}
-        return [("blocked", f"line {line['line']} is not read as a task: {line['text']}",
-                 {"malformed": line})]
-    if blocked:
-        return [("blocked", f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}", {})]
+        reasons, extra = [f"line {line['line']} is not read as a task: {line['text']}"], {"malformed": line}
+    elif blocked:
+        reasons = [f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}"]
+    if (why := open_block(info)) is not None:
+        reasons.append(f"blocked: {why} — once answered: `{unblock_command(info['id'])}`")
+        extra["openBlock"] = _text(why)
+    if reasons:
+        return [("blocked", "; ".join(reasons), extra)]
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":

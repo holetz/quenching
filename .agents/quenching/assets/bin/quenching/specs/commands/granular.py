@@ -27,7 +27,8 @@ from quenching.specs.parse.handoff import current_handoff_section, parse_handoff
 from quenching.specs.parse.sections import (section_state, section_version, stray_headings,
                                             versions_answer)
 from quenching.specs.parse.tasks import (TAIL_RE, malformed_field, malformed_lines,
-                                         malformed_tasks_error, parse_tasks, spec_label_tasks)
+                                         malformed_tasks_error, parse_tasks, spec_label_tasks,
+                                         task_contract, verify_pipe_write_error)
 from quenching.specs.parse.text import body_after_frontmatter, section_text, strip_comments
 from quenching.specs.schema import canonical_headings, headings_for_moment, section_guidance
 
@@ -200,7 +201,7 @@ def _refuse_nested_heading(args, out: Emitter, heading: str, line: str) -> int:
     return 2
 
 
-def _refuse_unclosed_fence(args, out: Emitter, heading: str, line: str) -> int:
+def refuse_unclosed_fence(args, out: Emitter, heading: str, line: str) -> int:
     msg = (f"the body of `## {heading}` opens `{line}` and never closes it — written, the fence "
            "would swallow every section after it; close the block and write again")
     out.emit(args.json, {"ok": False, "code": "sp-write-unclosed-fence", "heading": heading,
@@ -274,7 +275,7 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
     # mismatch it causes is a symptom and the open fence is what the writer must fix.
     for heading, body in (blocks or ([(headings[0], content)] if singular else [])):
         if opener := unclosed_fence(body):
-            return _refuse_unclosed_fence(args, out, heading, opener)
+            return refuse_unclosed_fence(args, out, heading, opener)
     if not singular and set(carried) != set(headings):
         out.emit(args.json,
                  {"ok": False, "code": "sp-write-set-mismatch", "declared": headings,
@@ -306,13 +307,6 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
     return new_text, results
 
 
-def _task_contract(t: dict) -> tuple:
-    """What an approved task promises: its words, its proof and its scope. State and `subject:`
-    are the task verbs' to write, so they are not part of it."""
-    return (TAIL_RE.sub("", t["text"]).strip(), t["verify"], t["files"], t["operational"],
-            t["cwd"])
-
-
 def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
     """Ids of approved tasks the new `## Tasks` dropped or rewrote; appending is not one."""
     # Grouped per id and paired by occurrence, so two tasks sharing an id are each compared with
@@ -328,7 +322,7 @@ def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
             continue
         nth = seen[t["id"]] = seen.get(t["id"], 0) + 1
         peers = now.get(t["id"], [])
-        if nth > len(peers) or _task_contract(t) != _task_contract(peers[nth - 1]):
+        if nth > len(peers) or task_contract(t) != task_contract(peers[nth - 1]):
             if t["id"] not in changed:
                 changed.append(t["id"])
     return changed
@@ -347,7 +341,7 @@ def _add_files_calls(info: dict, new: dict, ids: list[str], root: str) -> list[d
         if len(old) != 1 or len(now) != 1:
             return []
         before, after = ((_INLINE_FILES_RE.sub("", c[0]).strip(), c[1], *c[3:])
-                         for c in map(_task_contract, (old[0], now[0])))
+                         for c in map(task_contract, (old[0], now[0])))
         added = [f for f in now[0]["files"] if f not in old[0]["files"]]
         if (before != after or set(old[0]["files"]) - set(now[0]["files"])
                 or add_files_refusal(old[0], added, root)):
@@ -454,7 +448,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if refusal:
             return _refuse_nested_heading(args, out, headings[0], refusal)
     if scope and (opener := unclosed_fence(content)):
-        return _refuse_unclosed_fence(args, out, headings[0], opener)
+        return refuse_unclosed_fence(args, out, headings[0], opener)
     if scope and not content.strip() and not getattr(args, "clear", False):
         return _refuse_empty_body(args, out, headings)
     expect = getattr(args, "expect", None)
@@ -478,6 +472,9 @@ def cmd_section(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, malformed)
         if "Tasks" in headings and (bad := spec_label_tasks(parse_tasks(new_text))):
             return _refuse_label_shape(args, out, bad)
+        if "Tasks" in headings and (masked := verify_pipe_write_error(
+                info["tasks"], parse_tasks(new_text), "nothing was written")):
+            return out.emit_err(args.json, masked)
     if not unchanged:
         backend.write_spec(info, new_text)
     # A task appended to an approved spec is grown scope.

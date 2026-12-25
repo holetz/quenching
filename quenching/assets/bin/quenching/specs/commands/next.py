@@ -34,7 +34,8 @@ from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
 from quenching.specs.parse.epics import (given_up, has_links, is_declared_epic,
-                                         parse_items, task_after_problems, still_open)
+                                         open_block, parse_items, task_after_problems,
+                                         still_open, unblock_command)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
@@ -217,6 +218,9 @@ def _rank_reason(c: dict) -> str:
 
 def _dominant(c: dict) -> str:
     t = c["tasks"]
+    if c.get("openBlock"):
+        return (f"blocked: {c['openBlock']} — once answered: "
+                f"`{unblock_command(c['id'])}`")
     if c.get("waitsFor"):
         return f"waits for {'; '.join(map(said, c['waitsFor']))}"
     if c["branch"]["current"]:
@@ -361,11 +365,14 @@ def _next_front(args, root: str, out: Emitter) -> int:
     cands = [c for c in cands if not is_declared_epic(c["_info"])]
     cands.sort(key=_order_key(getattr(args, "order", "rank")))
     # What waits for a person stays in the list, named, after everything that can start.
+    for c in cands:
+        if (why := open_block(c["_info"])) is not None:
+            c.update(openBlock=why, state=c["state"] or "blocked")
     if waits := waits_by_spec(backend, {str(c["id"]): c["_info"] for c in cands}):
         for c in cands:
             if held := waits.get(str(c["id"])):
                 c.update(waitsFor=held, state=c["state"] or f"waits for {held[0]['name']}")
-        cands.sort(key=lambda c: "waitsFor" in c)
+    cands.sort(key=lambda c: "waitsFor" in c or "openBlock" in c)
     unread = unread_note(backend, args.json)
     ranked = []
     merged_not_archived = []
@@ -408,7 +415,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
     needs_triage = bool(ranked) and not prioritized and not in_flight and len(ranked) > 1
 
     obj = {"ok": True, **front_fields(root), "count": len(ranked),
-           "top": ranked[0]["id"] if ranked and "waitsFor" not in ranked[0] else None,
+           "top": ranked[0]["id"] if ranked and not {"waitsFor", "openBlock"} & set(ranked[0]) else None,
            "needsTriage": needs_triage,
            "mergedNotArchived": merged_not_archived,
            "claimsAvailable": claim_snap["available"], **unread,
@@ -494,6 +501,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
             "approved": info["frontmatter"].get("approved") or None,
             "blocked": [{"id": t["id"], "text": t["text"], "reason": t["reason"]}
                         for t in info["tasks"] if t["blocked"]]}
+    if (why := open_block(info)) is not None:
+        base["openBlock"] = why
 
     if info["phase"] == "plans":
         epic = is_declared_epic(info)
@@ -511,6 +520,12 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         # Read as no task at all, such a line would leave the ladder at "all tasks complete".
         if malformed := malformed_tasks_error(info, f"no next action for '{info['id']}'"):
             return out.emit_err(args.json, malformed)
+        if "openBlock" in base:
+            obj = {"ok": True, "action": "blocked", **base,
+                   "message": f"blocked: {base['openBlock']} — once a person answers: "
+                              f"`{unblock_command(info['id'])}`"}
+            out.emit(args.json, obj, obj["message"])
+            return 0
         # A composite needs its member states before deciding which tasks are ready: a task
         # may wait `after:` a spec item (`- [ ] 2.1 Wire — after: S2`).
         derived = None

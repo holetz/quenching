@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import threading
 import contextlib
+import functools
 import os
+import signal
+import time
 
 from quenching.common.remote import without_credentials
 
@@ -25,6 +28,106 @@ def git_timeout_s() -> float:
     return value if value > 0 and value != float("inf") else COMMAND_TIMEOUT_S
 
 
+_DEADLINE = threading.local()
+
+
+@contextlib.contextmanager
+def deadline(seconds: float):
+    """One time limit for everything this thread does inside: a network command waits no longer
+    than what is left of it (`time_left`). A limit already running that ends sooner stands."""
+    held = getattr(_DEADLINE, "at", None)
+    at = time.monotonic() + seconds
+    _DEADLINE.at = at if held is None else min(at, held)
+    try:
+        yield
+    finally:
+        _DEADLINE.at = held
+
+
+def time_left() -> float | None:
+    """Seconds left of this thread's `deadline`, never below zero; None with none running."""
+    at = getattr(_DEADLINE, "at", None)
+    return None if at is None else max(0.0, at - time.monotonic())
+
+
+def _children(pid: int) -> list[int]:
+    """The processes whose parent is `pid`, from `/proc`, else from `ps`; [] when neither says."""
+    import subprocess
+    pairs = []
+    try:
+        if os.path.isdir("/proc/self"):
+            for name in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    with open(f"/proc/{name}/stat", "rb") as handle:
+                        # The command name is in parentheses and may hold spaces.
+                        pairs.append((int(name), int(handle.read().rpartition(b")")[2].split()[1])))
+                except (OSError, ValueError, IndexError):
+                    continue
+        else:
+            listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, timeout=10)
+            pairs = [tuple(map(int, line.split())) for line in listed.stdout.splitlines()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    return [child for child, parent in pairs if parent == pid]
+
+
+def _kill_tree(process) -> None:
+    """Kill `process` and every process it started that still descends from it. One that detached
+    itself (an ssh ControlMaster, a credential daemon) no longer does, and is left alone; no
+    process group is made, so the terminal's Ctrl-C and ssh's prompt keep working."""
+    import subprocess
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                           capture_output=True, timeout=10)
+        process.kill()
+        return
+    found = [process.pid]
+    with contextlib.suppress(OSError):
+        os.kill(process.pid, signal.SIGSTOP)     # stopped first, so none forks during the walk
+    for pid in found:
+        for child in _children(pid):
+            with contextlib.suppress(OSError):
+                os.kill(child, signal.SIGSTOP)
+                found.append(child)
+    for pid in found:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def run_network(argv: list[str], *, timeout: float, input: bytes | None = None,
+                cwd: str | None = None, env: dict | None = None):
+    """`subprocess.run(capture_output=True)` for a git command that reaches a remote: a timeout or
+    an interrupt also ends what git started (ssh, a remote helper, a hook), and nothing waits on a
+    pipe a detached process still holds."""
+    import subprocess
+    process = subprocess.Popen(argv, stdin=None if input is None else subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    except BaseException:
+        _kill_tree(process)
+        try:
+            process.communicate(timeout=1)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            if os.name != "nt":                  # closing under Windows' reader threads blocks
+                for pipe in (process.stdin, process.stdout, process.stderr):
+                    if pipe:
+                        with contextlib.suppress(OSError):
+                            pipe.close()
+            with contextlib.suppress(subprocess.SubprocessError):
+                process.wait(timeout=1)
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
+def network_command(argv: tuple) -> bool:
+    """Whether this git command reaches a remote."""
+    return not _NETWORK.isdisjoint(argv)
+
+
 def timeout_message(argv: list[str] | tuple[str, ...], seconds: float) -> str:
     """What a timed-out command says: the limit in force and how to raise it."""
     verb, rest = "command", iter(argv)
@@ -36,6 +139,13 @@ def timeout_message(argv: list[str] | tuple[str, ...], seconds: float) -> str:
             break
     return (f"git {verb} timed out after {seconds:g}s; "
             f"set {TIMEOUT_ENV}=<seconds> to raise the limit")
+
+
+# The variables by which git takes a repository, index or work tree over the directory it runs in.
+# A hook or a parent process leaks them: in the MCP server they would beat a call's `root`.
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+                    "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE")
 
 
 def _git(cwd: str, *argv: str) -> str:
@@ -65,6 +175,33 @@ def remember_remote_url(repo: str, name: str, url: str) -> None:
 def remembered_remote_url(repo: str, name: str) -> str | None:
     """The URL `remember_remote_url` kept for this repository and remote, or None."""
     return _REMOTE_URLS.get((os.path.abspath(repo), name))
+
+
+# `(repo, remote) -> URL` while one page is being read (`remotes_read_once`), else None.
+_PAGE_REMOTES: dict[tuple[str, str], str] | None = None
+
+
+@contextlib.contextmanager
+def remotes_read_once():
+    """Inside, a remote's URL is asked of git once: one page of the portal runs dozens of verbs,
+    and each resolves the provider. The next page asks again, so a changed remote is seen."""
+    global _PAGE_REMOTES
+    outer, _PAGE_REMOTES = _PAGE_REMOTES, {} if _PAGE_REMOTES is None else _PAGE_REMOTES
+    try:
+        yield
+    finally:
+        _PAGE_REMOTES = outer
+
+
+def read_remote_url(repo: str, name: str) -> str:
+    """The remote's URL as git answers it, or an empty string."""
+    held, key = _PAGE_REMOTES, (os.path.abspath(repo), name)
+    if held is not None and key in held:
+        return held[key]
+    url = _git(repo, "remote", "get-url", name).strip()
+    if held is not None and url:
+        held[key] = url
+    return url
 
 
 _NO_REMOTE: dict[tuple[str, str], tuple[int, int]] = {}
@@ -204,9 +341,11 @@ def _git_run(cwd: str, *argv: str, stdin: str | None = None,
         return 127, "", f"not a directory: {cwd}"
     seconds = git_timeout_s()
     try:
-        out = subprocess.run(["git", *argv], capture_output=True, timeout=seconds, cwd=cwd,
-                             input=None if stdin is None else stdin.encode("utf-8"),
-                             env=unattended_env(["git"], argv, env, cwd))
+        run = run_network if network_command(argv) else functools.partial(subprocess.run,
+                                                                          capture_output=True)
+        out = run(["git", *argv], timeout=seconds, cwd=cwd,
+                  input=None if stdin is None else stdin.encode("utf-8"),
+                  env=unattended_env(["git"], argv, env, cwd))
         text = out.stdout.decode("utf-8", "surrogateescape") if raw else _text(out.stdout)
         return out.returncode, text, without_credentials(_text(out.stderr))
     except subprocess.TimeoutExpired:

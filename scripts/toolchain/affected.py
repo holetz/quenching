@@ -28,12 +28,13 @@ from __future__ import annotations
 import argparse
 import ast
 import dataclasses
+import functools
 import json
 import pathlib
 import re
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 TESTS_DIR = "quenching/tests"
 BIN_DIR = "quenching/assets/bin"
@@ -161,8 +162,12 @@ SWEEPS: tuple[Rule, ...] = (
           "test_toolchain_affected_tree")),
     # The scan of suggested commands walks every shipped module and imports only a few of them.
     Rule(("quenching/assets/bin/", "quenching/assets/hooks/"), ("test_suggested_commands",)),
-    # The guard of the test files reads each one by path.
-    Rule((TESTS_DIR + "/",), ("test_run_as_script",)),
+    # The guards of the test files read each one by path, and the selector, layer and shard tests
+    # read the real test folder.
+    Rule((TESTS_DIR + "/",),
+         ("test_run_as_script", "test_no_global_sleep_patch", "test_suite",
+          "test_toolchain_check_tmp", "test_toolchain_affected", "test_toolchain_affected_tree",
+          "test_toolchain_layers", "test_toolchain_shard")),
 )
 
 
@@ -240,6 +245,12 @@ def _module_of(path: str) -> str | None:
     return ".".join(parts) or None
 
 
+# What was derived from a test's tree, keyed by the derivation and the file CONTENT: every call reads
+# the file again, so a changed one is a new entry. The trees themselves are not kept: hundreds of
+# megabytes of them cost the process more to free on exit than parsing them had.
+_FACTS: dict[tuple[Callable, str], frozenset[str]] = {}
+
+
 class _TestUnreadable(Exception):
     """A test file cannot be read, so which prose it cites is unknown."""
 
@@ -279,6 +290,13 @@ class _Tests:
         if isinstance(tree, Exception):
             raise _TestUnreadable(f"{path.name} is unreadable: {tree}") from tree
         return tree
+
+    def fact(self, path: pathlib.Path, derive: Callable) -> frozenset[str]:
+        """`derive(tree)` of `path`; only a content never seen by `derive` is parsed."""
+        key = (derive, self.text(path))
+        if key not in _FACTS:
+            _FACTS[key] = derive(self.tree(path))
+        return _FACTS[key]
 
 
 _STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
@@ -325,13 +343,26 @@ def _shipped_modules(root: pathlib.Path) -> dict[str, pathlib.Path]:
 
 def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -> set[str]:
     """The known modules `path` imports, absolute and relative, `from pkg import sub` included."""
+    package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        targets = _import_targets(path.read_text(encoding="utf-8"), tuple(package))
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError) as exc:
         raise _GraphUndecided(f"{path.name} does not parse: {exc}") from exc
-    package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     edges: set[str] = set()
-    for node in ast.walk(tree):
+    for target in targets:
+        # `import a.b.c` runs a, a.b and a.b.c; each known one is a dependency.
+        parts = target.split(".")
+        edges.update(".".join(parts[:i]) for i in range(1, len(parts) + 1)
+                     if ".".join(parts[:i]) in known)
+    edges.discard(module)
+    return edges
+
+
+@functools.cache
+def _import_targets(text: str, package: tuple[str, ...]) -> frozenset[str]:
+    """Every dotted name the imports of `text`, written inside `package`, may load."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Import):
             targets = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -347,13 +378,8 @@ def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -
             targets = [base, *(f"{base}.{alias.name}" for alias in node.names)]
         else:
             continue
-        for target in targets:
-            # `import a.b.c` runs a, a.b and a.b.c; each known one is a dependency.
-            parts = target.split(".")
-            edges.update(".".join(parts[:i]) for i in range(1, len(parts) + 1)
-                         if ".".join(parts[:i]) in known)
-    edges.discard(module)
-    return edges
+        found.update(targets)
+    return frozenset(found)
 
 
 def _dependents(root: pathlib.Path, modules: set[str]) -> set[str]:
@@ -380,7 +406,7 @@ def _tests_importing(tests: _Tests, modules: set[str]) -> set[str]:
     found: set[str] = set()
     for path in tests.paths:
         try:
-            imports = _imports_of(tests.tree(path))
+            imports = tests.fact(path, _imports_of)
         except _TestUnreadable:
             continue
         if any(_imports_module(imported, module) for imported in imports for module in modules):
@@ -446,7 +472,7 @@ def _may_cite_source(text: str) -> bool:
     return "assets" in text and "bin" in text
 
 
-def _source_citations(tree: ast.AST) -> set[str]:
+def _source_citations(tree: ast.AST) -> frozenset[str]:
     """Every path under `assets/bin/` a test's literals name, as strings or `pathlib` chains."""
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -461,7 +487,7 @@ def _source_citations(tree: ast.AST) -> set[str]:
                 if match:
                     found.add(match.group(0).rstrip("/."))
                 start = run.find(SOURCE_ANCHOR, start + 1)
-    return found
+    return frozenset(found)
 
 
 def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
@@ -474,8 +500,8 @@ def _tests_citing_source(tests: _Tests, targets: set[str]) -> set[str]:
         return set()
     found: set[str] = set()
     for path in tests.paths:
-        tree = tests.tree(path)
-        if _may_cite_source(tests.text(path)) and _source_citations(tree) & targets:
+        tests.fact(path, _imports_of)     # raises for a test that does not parse
+        if _may_cite_source(tests.text(path)) and tests.fact(path, _source_citations) & targets:
             found.add(tests.name(path))
     return found
 
@@ -498,7 +524,7 @@ def _path_targets(path: str) -> tuple[str, ...]:
     return tuple("/".join(parts[:end]) for end in range(len(parts), 1, -1))
 
 
-def _path_tokens(tree: ast.AST) -> set[str]:
+def _path_tokens(tree: ast.AST) -> frozenset[str]:
     """Every path-like token a module's literals name, as a string or a `pathlib` chain."""
     tokens: set[str] = set()
     for node in ast.walk(tree):
@@ -508,10 +534,10 @@ def _path_tokens(tree: ast.AST) -> set[str]:
         joined = "/".join(segment.strip("/") if segment is not None else "\0" for segment in chain)
         for run in joined.split("\0"):
             tokens.update(token.lstrip("/").rstrip("/.") for token in _PATH_TOKEN.findall(run))
-    return tokens
+    return frozenset(tokens)
 
 
-def _names_target(tokens: set[str], targets: tuple[str, ...]) -> bool:
+def _names_target(tokens: frozenset[str], targets: tuple[str, ...]) -> bool:
     return any(token == target or token.endswith("/" + target)
                for token in tokens for target in targets)
 
@@ -528,10 +554,10 @@ def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> se
     leaves = {target.rsplit("/", 1)[-1] for targets in wanted.values() for target in targets}
     found: set[str] = set()
     for path in tests.paths:
-        tree = tests.tree(path)
+        tests.fact(path, _imports_of)     # raises for a test that does not parse
         if not any(leaf in tests.text(path) for leaf in leaves):
             continue
-        tokens = _path_tokens(tree)
+        tokens = tests.fact(path, _path_tokens)
         if any(_names_target(tokens, targets) for targets in wanted.values()):
             found.add(tests.name(path))
     return found

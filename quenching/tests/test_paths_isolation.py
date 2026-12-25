@@ -1,5 +1,6 @@
 """`_paths` isolates the client's session selectors, so a suite run directly measures the tree and
 never the operator's own Copilot session."""
+import _paths  # noqa: F401
 import os
 import pathlib
 import subprocess

@@ -16,8 +16,9 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.commands import fields as fields_module
 from quenching.specs.commands.fields import cmd_field, cmd_record, cmd_title
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.fields import (SCALAR_LINE_BREAKS, scalar_break, set_frontmatter_key,
-                                          set_frontmatter_record, set_frontmatter_title)
+from quenching.specs.parse.fields import (SCALAR_LINE_BREAKS, drop_frontmatter_record, scalar_break,
+                                          set_frontmatter_key, set_frontmatter_record,
+                                          set_frontmatter_title, strip_frontmatter_keys)
 
 FORGE = "approved: {date: 2026-10-08, by: human}"
 DOC = "---\nid: 7\ntitle: old\nstatus: draft\n---\n# x\n"
@@ -57,6 +58,46 @@ class TheKeyWriter(unittest.TestCase):
         out = set_frontmatter_key(text, "tags", '["c"]')
         self.assertEqual(parse_frontmatter(out)["tags"], ["c"])
         self.assertNotIn("  - a", out)
+
+
+class TheExtent(unittest.TestCase):
+    """What a writer replaces is what the reader reads: no line of the old value is left."""
+
+    VALUES = {
+        "unindented": "tags:\n- a\n- b: c\n",
+        "unindented with gaps": "tags:\n# why\n\n- a\n-\n\n- b\n",
+        "wrapped item": "tags:\n- a: 1\n  b: 2\n- c: 3\n",
+        "indented": "tags:\n  - a\n\n  - b # c\n",
+        "brackets at the margin": "tags: [\na,\nBash(git log:*)\n]\n",
+        "brackets with comments": "tags: [ # why\n  a, # ]\n\n  b\n] # end\n",
+        "addresses at the margin": "tags: [\nhttps://a.b/x,\nhttps://a.b/y\n]\n",
+        "text after the bracket": "tags: [\na\n], x\n",
+        "never closed": "tags: [\n  a,\n  b\n",
+    }
+
+    def test_every_writer_leaves_only_the_other_lines(self):
+        head, tail = "---\ntitle: x\n", "# kept\nlevel: story\n---\n\n- body\n"
+        new = "tags: [z]\n"
+        rec = "tags: {by: z}\n"
+        for label, value in self.VALUES.items():
+            for nl in ("\n", "\r\n"):
+                with self.subTest(value=label, nl=nl):
+                    top, end = head.replace("\n", nl), tail.replace("\n", nl)
+                    text = top + value.replace("\n", nl) + end
+                    out = set_frontmatter_key(text, "tags", "[z]")
+                    self.assertEqual(out, top + new + end)
+                    self.assertEqual(parse_frontmatter(out),
+                                     {"title": "x", "tags": ["z"], "level": "story"})
+                    self.assertEqual(set_frontmatter_record(text, "tags", {"by": "z"}),
+                                     top + rec + end)
+                    self.assertEqual(drop_frontmatter_record(text, "tags"), top + end)
+                    self.assertEqual(strip_frontmatter_keys(text, ("tags",)), top + end)
+                    self.assertEqual(set_frontmatter_key(text, "date", "d", after="tags"),
+                                     top + value.replace("\n", nl) + "date: d\n" + end)
+
+    def test_strip_keeps_a_field_of_a_record_with_the_same_name(self):
+        text = "---\nmerge:\n  start: a\nstart: b\n---\n"
+        self.assertEqual(strip_frontmatter_keys(text, ("start",)), "---\nmerge:\n  start: a\n---\n")
 
 
 class TheRecordWriter(unittest.TestCase):

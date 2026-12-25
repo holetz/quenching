@@ -14,9 +14,11 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from test_specs_git_backend import GitStoreFixture
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, store_loan
+from quenching.specs import claims, forecast, milestone_scope, store_loan
+from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
@@ -142,6 +144,33 @@ class DeferredPr(StoreCase):
             self.assertEqual(self._states(), ["done", "done"])
         self.assertEqual([str(n) for n in asked], ["7"])
 
+    def _settle(self, answer):
+        """The states once the provider gave `answer` in the background, by a new process."""
+        asked = []
+        with mock.patch.object(epic_mod, "_pr_view", lambda m, *_: asked.append(m) or answer), \
+                mock.patch.object(epic_mod, "_DEFERRED", None):
+            lookups = epic_mod.defer_lookups()
+            self._states()
+            deadline = time.monotonic() + 10
+            while lookups.unanswered() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            return self._states(), len(asked)
+
+    def test_a_merged_pr_is_not_asked_again_by_the_next_run_and_an_open_one_is(self):
+        cache = tempfile.mkdtemp(prefix="quenching-pr-")
+        self.addCleanup(shutil.rmtree, cache, True)
+        subprocess.run(["git", "-C", self.root, "remote", "add", "origin", "https://github.com/o/r"], check=True)
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache}):
+            for _ in range(2):
+                self.assertEqual((["unverified", "done"], 1), self._settle(None))
+            self.assertEqual((["unmerged", "done"], 1), self._settle(("OPEN", "", "")))
+            self.assertEqual((["done", "done"], 1), self._settle(("MERGED", "", "")))
+            self.assertEqual((["done", "done"], 0), self._settle(None))
+            for name in os.listdir(os.path.join(cache, "quenching", "pr")):
+                with open(os.path.join(cache, "quenching", "pr", name), "w", encoding="utf-8") as fh:
+                    fh.write("[1]")
+            self.assertEqual((["unverified", "done"], 1), self._settle(None))
+
 
 class Signed(StoreCase):
     """A memory store that can tell when it changed, as the git store does."""
@@ -190,6 +219,34 @@ class ReadCache(Signed):
             self._read()
         self.assertEqual(self.main.call_count, 5)
 
+    def test_a_pr_answer_runs_again_only_the_read_that_asked_for_one(self):
+        self.addCleanup(setattr, epic_mod, "_DEFERRED", None)
+        lookups = epic_mod.defer_lookups()
+        real = self.main.side_effect or self.main._mock_wraps
+
+        def main(argv):
+            if "status" in argv:
+                lookups.reads += 1
+            return real(argv)
+
+        self.main.side_effect = main
+        ask = lambda: (self._read(), store_loan.verb(self.root, ["status", self.ids[0]]))  # noqa: E731
+        ask(), ask()
+        self.assertEqual(self.main.call_count, 2)
+        lookups.answers += 1
+        ask(), ask()
+        self.assertEqual(self.main.call_count, 3)
+
+    def test_one_page_asks_the_store_and_the_remote_once_and_the_next_page_again(self):
+        with mock.patch.object(store_loan, "_signature", side_effect=store_loan._signature) as signed:
+            with store_loan.one_read(self.root):
+                self._read()
+                store_loan.verb(self.root, ["okrs"])
+            self.assertEqual((1, 2), (signed.call_count, self.main.call_count))
+            with store_loan.one_read(self.root):
+                self._read()
+            self.assertEqual((2, 2), (signed.call_count, self.main.call_count))
+
     def test_a_write_is_never_answered_from_memory(self):
         argv = ["discover", self.ids[0], "--", "a line"]
         store_loan.verb(self.root, argv)
@@ -216,26 +273,160 @@ class EffortCache(Signed):
 
 
 class SlowRemote(Signed):
-    def test_no_read_waits_for_the_fetch(self):
-        release, fetched = threading.Event(), threading.Event()
+    def setUp(self):
+        super().setUp()
+        self.release, self.fetched, self.laps = threading.Event(), threading.Event(), []
 
         def slow():
-            fetched.set()
-            release.wait(10)
+            self.laps.append(1)
+            self.fetched.set()
+            self.release.wait(10)
 
         self.backend.fetch_on_read = True
         self.backend.has_local_ref = lambda: True
         self.backend.refresh_remote = slow
-        stop = store_loan.keep_fresh(self.root, self.backend)
+        store_loan.hold(self.root, self.backend)
         self.addCleanup(claims.release, self.root)
-        self.addCleanup(release.set)
-        self.addCleanup(stop.set)
-        self.assertTrue(fetched.wait(5))
+        self.addCleanup(self.release.set)
+        for held in (store_loan._REFRESHES, store_loan._REFRESHED):
+            self.addCleanup(held.clear)
+
+    def test_nothing_is_fetched_until_somebody_asks(self):
+        self.assertFalse(self.backend.fetch_on_read)
+        store_loan.verb(self.root, ["rank"])
+        self.assertEqual([], self.laps)
+        self.assertEqual({"refreshing": False, "refreshedAt": None}, store_loan.refresh_state(self.root))
+
+    def test_no_read_waits_for_the_fetch(self):
+        asking = threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True)
+        asking.start()
+        self.assertTrue(self.fetched.wait(5))
         started = time.monotonic()
         code, _ = store_loan.verb(self.root, ["rank"])
         self.assertEqual(code, 0)
         self.assertLess(time.monotonic() - started, 5)
-        self.assertFalse(self.backend.fetch_on_read)
+        self.assertTrue(asking.is_alive(), "the refresh waits for the network, the read does not")
+        self.assertTrue(store_loan.refresh_state(self.root)["refreshing"])
+        self.release.set()
+        asking.join(10)
+        self.assertFalse(asking.is_alive())
+        self.assertIsNotNone(store_loan.refresh_state(self.root)["refreshedAt"])
+
+    def test_who_asks_while_one_runs_waits_for_that_one(self):
+        asking = [threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True) for _ in range(3)]
+        for thread in asking:
+            thread.start()
+        self.assertTrue(self.fetched.wait(5))
+        time.sleep(0.2)
+        self.release.set()
+        for thread in asking:
+            thread.join(10)
+        self.assertEqual([1], self.laps)
+
+
+class DerivedOnce(GitStoreFixture):
+    """A change of one spec derives that spec alone, whatever the store holds beside it."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = find_repo_root(self.clone("a"))
+        self.backend = git_mod.GitBackend(self.root)
+        for n in range(4):
+            self.backend.create_spec("plans", SPEC.format(title=f"S{n}"))
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        counted = mock.patch("quenching.specs.backends.git.derive_info", side_effect=git_mod.derive_info)
+        self.derived = counted.start()
+        self.addCleanup(counted.stop)
+
+    def full(self):
+        self.derived.reset_mock()
+        code, payload = store_loan.verb(self.root, ["list", "--full"])
+        self.assertEqual(0, code, payload)
+        return [s["title"] for s in payload["specs"]]
+
+    def test_only_the_changed_document_is_derived_again(self):
+        self.assertEqual(["S0", "S1", "S2", "S3"], self.full())
+        self.assertEqual(4, self.derived.call_count)
+        info, _ = self.backend.read_spec(2)
+        self.backend.write_spec(info, info["text"].replace("title: S1", "title: Moved"))
+        self.assertEqual(["S0", "Moved", "S2", "S3"], self.full())
+        self.assertEqual(1, self.derived.call_count)
+
+    def test_a_reader_that_edits_its_answer_changes_nobody_elses(self):
+        self.backend.keep_derived = True
+        self.addCleanup(setattr, self.backend, "keep_derived", False)
+        first = self.backend.read_specs(["1"])["1"]
+        first["frontmatter"]["title"], first["stage"] = "edited", "edited"
+        again = self.backend.read_specs(["1"])["1"]
+        self.assertEqual("S0", again["frontmatter"]["title"])
+        self.assertNotEqual("edited", again["stage"])
+
+    def test_a_write_and_the_cli_derive_every_document_they_read(self):
+        self.full()
+        self.derived.reset_mock()
+        self.backend.read_specs(["1", "2"])
+        self.assertEqual(2, self.derived.call_count)
+
+    def test_the_scope_and_the_departures_are_made_once_per_content(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as fh:
+            json.dump({"backend": "git"}, fh)
+        self.backend.write_config({"milestones": [{"id": "m1", "due": "2099-01-01"},
+                                                  {"id": "m2", "due": "2099-02-01"}]})
+        asks = [["milestones", "m1"], ["milestones", "m2"], ["forecast", "--milestone", "m1", "--seed", "1"],
+                ["forecast", "--milestone", "m2", "--seed", "1"]]
+
+        def ask():
+            store_loan._ANSWERS.clear()
+            return [store_loan.verb(self.root, argv) for argv in asks]
+
+        with mock.patch.object(milestone_scope, "ScopeIndex", side_effect=milestone_scope.ScopeIndex) as scope, \
+                mock.patch.object(forecast, "departures", side_effect=forecast.departures) as left, \
+                mock.patch.object(forecast, "events_by_spec", side_effect=forecast.events_by_spec) as feed:
+            first = ask()
+            self.assertEqual([0] * 4, [code for code, _ in first], first)
+            self.assertEqual(first, ask())
+            self.assertEqual((1, 1, 1), (scope.call_count, left.call_count, feed.call_count))
+            info, _ = self.backend.read_spec(1)
+            self.backend.write_spec(info, info["text"].replace("title: S0", "title: S0\nmilestones: m1"))
+            changed = ask()
+            self.assertEqual(["1"], [str(r["id"]) for r in changed[0][1]["specs"]])
+            self.assertEqual(2, scope.call_count)
+
+    def test_a_page_reads_one_tip_and_the_next_page_the_new_one(self):
+        other = git_mod.GitBackend(self.root)
+        with store_loan.one_read(self.root):
+            self.assertEqual(4, len(self.full()))
+            other.create_spec("plans", SPEC.format(title="Late"))
+            with mock.patch.object(git_mod, "TIP_MEMO_S", 0.0):
+                self.assertEqual(4, len(self.full()))
+        with store_loan.one_read(self.root):
+            self.assertIn("Late", self.full())
+        self.assertFalse(self.backend.hold_heads)
+
+    def test_nothing_is_kept_for_a_write_or_the_cli(self):
+        made = []
+        for _ in range(2):
+            self.backend.kept("x", "same", lambda: made.append(1))
+        self.assertEqual(2, len(made))
+        self.backend.keep_derived = True
+        self.addCleanup(setattr, self.backend, "keep_derived", False)
+        for key in ("same", "same", "other", None, None):
+            self.backend.kept("x", key, lambda: made.append(1))
+        self.assertEqual(6, len(made))
+
+    def test_the_pending_writes_are_replayed_once_per_change(self):
+        self.backend.create_spec("plans", SPEC.format(title="Pending"), push=False)
+        with mock.patch.object(self.backend, "_replay", side_effect=self.backend._replay) as replay:
+            for _ in range(3):
+                self.backend._tip_memo = None
+                self.assertEqual(5, len(self.backend.list_specs()))
+            self.assertEqual(1, replay.call_count)
+            info, _ = self.backend.read_spec(5)
+            self.backend.write_spec(info, info["text"].replace("title: Pending", "title: Again"))
+            self.assertIn("title: Again", self.backend.read_spec(5)[0]["text"])
 
 
 class KeptReservations(unittest.TestCase):

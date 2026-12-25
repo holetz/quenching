@@ -304,6 +304,11 @@ gate. Measured 2026-12-22 with up to eight specs closing on one machine: a 219�
 2354–2395 s waiting for slots, while the same affected gate ran in CI on the merged tree in 6–11
 minutes, in parallel between PRs.
 
+Where it holds, the whole affected suite is that check's, not the task's: a task runs its own tests, and a
+`verify:` that is the whole suite and cannot finish under the runtime's command ceiling is narrowed to the
+tests of the task's `files:`, recorded as a `decision:` line. Measured 2026-12-24 on OpenCode: a background
+`sleep 660` was killed at 600 s both without `timeout` and with `timeout: 2400000`.
+
 ## A blocked task is a visible marker, not a hidden counter
 
 On failure the code is fixed and the check is run again. Two bounds:

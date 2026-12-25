@@ -9,8 +9,8 @@ repository's store reads `— spec: <owner>/<repo>#<id>`, and its key keeps that
 repo lower-cased) so it never collides with a local id. The `### N.` headings above the items
 are its waves. The item's state is DERIVED from the member document: done when the member is
 archived with `outcome: done` (and, when its PR is known, merged: `unmerged` otherwise),
-blocked when one of its tasks is `[!]`. The box written in the composite is never read as
-state, which is why `task` refuses a spec item.
+blocked when one of its tasks is `[!]` or it holds an open block. The box written in the composite
+is never read as state, which is why `task` refuses a spec item.
 
 Composition is a PROPERTY, not a type: any spec with at least one spec item is a composite,
 may nest, and may belong to several composites. `workItemType: epic` does not define it. The
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 
+from quenching.common.output import shell_line
 from quenching.specs.parse.records import unreadable_record
 from quenching.specs.parse.refs import is_remote, local_key, member_key, split_ref
 from quenching.specs.parse.sections import ready_report
@@ -125,12 +126,38 @@ def pr_number(member: dict) -> str | None:
     return n or None
 
 
+_BLOCK = re.compile(r"^- (un)?blocked:(.*)$")
+
+
+def open_block(info: dict) -> str | None:
+    """The reason of an open spec's last `- blocked:` line of `## Discoveries`, or None once a later
+    `- unblocked: <answer>` closes it; one with no answer closes nothing. Only a top-level bullet counts: a quoted or fenced one is a citation
+    (spec 2913)."""
+    if info.get("phase") != "plans":
+        return None
+    found, fenced = None, False
+    for line in ((info.get("sections") or {}).get("Discoveries") or {}).get("body", "").splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and (m := _BLOCK.match(line)):
+            if not m.group(1):
+                found = m.group(2).strip() or "no reason given"
+            elif m.group(2).strip():
+                found = None
+    return found
+
+
+def unblock_command(spec_id) -> str:
+    """The one way to close an open block, for every message that names it."""
+    return shell_line(["cq", "specs", "discover", str(spec_id), "unblocked: <what was decided>"])
+
+
 def member_state(member: dict | None, pr_state: str | None = None,
                  looked_up: bool = False) -> str:
     """`missing`, `done`, `unmerged` (archived `done` whose PR is explicitly not `MERGED`),
     `unverified` (archived `done` with a `pr:` record whose state the caller tried and failed to
     read, or whose `pr:` record itself cannot be read), `dropped` (archived without `done`, unless it carries a `merge` record and no `outcome`),
-    `blocked` (a `[!]` task, or a malformed line `next` refuses) or `open`. A member still in `plans` whose `branch`, `merge` or `pr` cannot be read is
+    `blocked` (a `[!]` task, a malformed line `next` refuses, or an `open_block`) or `open`. A member still in `plans` whose `branch`, `merge` or `pr` cannot be read is
     `unverified` too, so it is never offered as ready. `pr_state` is the member's PR state when the caller could read it; `looked_up` says the caller tried at all. A caller
     that never looked keeps `done`; one that looked and got nothing never claims a delivery."""
     if member is None:
@@ -147,7 +174,8 @@ def member_state(member: dict | None, pr_state: str | None = None,
         return "done"
     if any(unreadable_record(member, k) is not None for k in ("branch", "merge", "pr")):
         return "unverified"
-    return "blocked" if task_progress(member["tasks"])[1] or member.get("malformed") else "open"
+    held = task_progress(member["tasks"])[1] or member.get("malformed") or open_block(member)
+    return "blocked" if held else "open"
 
 
 def find_cycle(items: list[dict]) -> list[str] | None:

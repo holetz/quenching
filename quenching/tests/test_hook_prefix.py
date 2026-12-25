@@ -8,6 +8,7 @@ hash seeds and timezones, with no per-call token in the answer. The live prompt-
 is the VS Code cache explorer, recorded in the spec's `prompt-prefix.md` artifact.
 """
 
+import _paths  # noqa: F401
 import json
 import os
 import pathlib
@@ -24,7 +25,6 @@ sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 from quenching.deploy import settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import _paths  # noqa: E402,F401
 from _hook_rules import install  # noqa: E402
 
 BODIES = ("deny-claude-coauthor", "warn-git-add-all", "guard-edits")

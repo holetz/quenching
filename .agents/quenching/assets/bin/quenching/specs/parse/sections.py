@@ -136,6 +136,36 @@ def section_version(sections: dict, heading: str, root: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
+def filled_bodies(sections: dict) -> dict[str, str]:
+    """The stored body of each filled section of a parsed document."""
+    return {h: s["body"] for h, s in sections.items() if s["filled"]}
+
+
+def approval_version(spec_id: object, title: object, bodies: dict[str, str], root: str) -> dict:
+    """What an approval covers: the spec, the title and the version of each filled section.
+    `## Discoveries` collects notes, not what a person approves. `bodies` are the STORED ones
+    (`filled_bodies`, or what `section` answers), never a text trimmed to be shown: the reader
+    and the write both come here, so one text has one version."""
+    filled = {h: {"body": body} for h, body in bodies.items()}
+    return {"spec": str(spec_id), "title": str(title or ""),
+            "sections": {h: section_version(filled, h, root)
+                         for h in canonical_headings() if h in filled and h != "Discoveries"}}
+
+
+def approval_changes(read: dict, now: dict) -> list[str]:
+    """What differs between two `approval_version`s: `spec`, `title` and section headings."""
+    changed = [k for k in ("spec", "title") if read.get(k) != now[k]]
+    held = read.get("sections") or {}
+    return changed + [h for h in canonical_headings() if held.get(h) != now["sections"].get(h)]
+
+
+def is_approval_version(value: object) -> bool:
+    """Whether `value` has the shape `approval_version` answers."""
+    return (isinstance(value, dict) and isinstance(value.get("spec"), str) and isinstance(value.get("title"), str)
+            and isinstance(value.get("sections"), dict)
+            and all(isinstance(v, str) for v in value["sections"].values()))
+
+
 def versions_answer(args, info: dict, new_text: str, heading: str, root: str) -> dict:
     """The versions a write left and reached, and the text it stored, for the portal alone: it is
     the one caller that sets `expect`, so the command line's answer is unchanged."""

@@ -73,7 +73,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         project = assert_tool_call(self, verify, "knowledge_write", verb="project",
                                    contains=("check=true",))
         self.assertLess(verify.index(validate), verify.index(project))
-        self.assertIn("--glossary-term", verify)
+        self.assertNotIn("--glossary-term", verify)
 
     def test_align_asks_per_family_and_applies_the_router(self):
         # Structure: the payload fields the family decision reads, the `--router` flag, and the

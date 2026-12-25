@@ -29,6 +29,14 @@ python3() { "$GATE_PYTHON" "$@"; }
 export GATE_PYTHON
 export -f python3  # the bash checks this gate starts (citation-check) call `python3` too
 
+# `QUENCHING_GATE_PART=i/n` runs one part of the suite (CI only, `ci-develop.yml`): every part runs
+# its share of the selected test files, part 1 also runs every step that is not pytest, and
+# `QUENCHING_GATE_PART_MANIFEST` receives what the parts are checked against. Unset, the gate is
+# whole. Both are unexported, so a test that starts a gate of its own never inherits a part.
+GATE_PART="${QUENCHING_GATE_PART:-}"
+GATE_PART_MANIFEST="${QUENCHING_GATE_PART_MANIFEST:-}"
+unset QUENCHING_GATE_PART QUENCHING_GATE_PART_MANIFEST
+
 # `cq git pr merge` accepts a relaxed-CI merge only on this record: HEAD, the exit this gate ends
 # with, its scope and whether the tree was clean. It is cleared now and written by the EXIT trap, so
 # a gate that never finishes leaves none, and a caller's claim of a green gate proves nothing.
@@ -54,7 +62,10 @@ finish_gate() {
     printf '\nslowest steps (total %ss):\n' "$SECONDS"
     printf '%s\n' "${GATE_STEP_TIMES[@]}" | sort -t$'\t' -k2 -nr | head -n 5 | awk -F'\t' '{printf "  %5ss  %s\n", $2, $1}' || true
   fi
-  python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "${TEST_SCOPE:-unknown}" || true
+  # A part is a subset of the gate: its record says so, and no merge accepts it as proof.
+  local scope="${TEST_SCOPE:-unknown}"
+  if [ -n "$GATE_PART" ]; then scope=part; fi
+  python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
 }
@@ -220,6 +231,28 @@ for test in doc["tests"]:
   fi
 fi
 
+# Split the selection: the parts are disjoint and add up to it (`scripts/toolchain/shard.py`). A
+# coverage floor cannot be proved on a piece of the suite, so a measured run stays whole in part 1.
+# A part with no file says so and skips pytest; a part with files keeps every pytest exit, 5 included.
+SKIP_SCOPE=" (QUENCHING_TEST_SCOPE=affected)"
+if [ -n "$GATE_PART" ]; then
+  shard_args=(split --part "$GATE_PART" --seed "${PYTEST_RANDOMLY_SEED:-}")
+  if [ -n "$GATE_PART_MANIFEST" ]; then shard_args+=(--manifest "$GATE_PART_MANIFEST"); fi
+  if [ "$WITH_COVERAGE" = 1 ]; then shard_args+=(--whole); fi
+  if [ -z "$SUITE_SKIP" ]; then shard_args+=("${TARGETS[@]}"); fi
+  PART_LINES="$(python3 -m scripts.toolchain.shard "${shard_args[@]}")"
+  TARGETS=()
+  while IFS= read -r value; do
+    if [ -n "$value" ]; then TARGETS+=("${value%$'\r'}"); fi
+  done <<< "$PART_LINES"
+  printf 'part %s: %d test file(s)\n' "$GATE_PART" "${#TARGETS[@]}"
+  if [ "${#TARGETS[@]}" -eq 0 ] && [ -z "$SUITE_SKIP" ]; then
+    SUITE_SKIP="part $GATE_PART holds no test file of the selection"
+    SKIP_SCOPE=""
+  fi
+fi
+# end split
+
 pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
 pytest_args+=(-p scripts.toolchain.quiet_progress)
 pytest_args+=(--durations=15)
@@ -238,8 +271,12 @@ if [ -n "${PYTEST_RANDOMLY_SEED:-}" ]; then
   pytest_args+=("--randomly-seed=$PYTEST_RANDOMLY_SEED")
 fi
 if [ -n "$SUITE_SKIP" ]; then
-  printf '\n==> unit tests\nSKIPPED: %s (QUENCHING_TEST_SCOPE=affected).\n' "$SUITE_SKIP"
-  printf '\n==> coverage floor\nSKIPPED: QUENCHING_TEST_SCOPE=affected runs a subset; the full gate checks the floor.\n'
+  printf '\n==> unit tests\nSKIPPED: %s%s.\n' "$SUITE_SKIP" "$SKIP_SCOPE"
+  if [ "$WITH_COVERAGE" = 1 ]; then
+    printf '\n==> coverage floor\nSKIPPED: part 1 measures the whole suite and checks the floor.\n'
+  else
+    printf '\n==> coverage floor\nSKIPPED: QUENCHING_TEST_SCOPE=affected runs a subset; the full gate checks the floor.\n'
+  fi
 elif [ "$WITH_COVERAGE" = 1 ] && uv run python -c "import pytest, pytest_randomly, xdist, pytest_cov" >/dev/null 2>&1; then
   run_check "unit tests (randomized order, parallel, measured)" \
     uv run python -m pytest "${pytest_args[@]}"
@@ -265,6 +302,18 @@ else
   run_check "unit tests" \
     python3 -m unittest discover -s quenching/tests
 fi
+# The steps that are not pytest run once, in part 1.
+if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
+  printf '\n==> other steps\nSKIPPED: part 1 runs the steps that are not pytest.\n'
+  if [ -z "${FAILED_STEPS[*]-}" ]; then
+    printf '\nRepository verification passed (part %s).\n' "$GATE_PART"
+    exit 0
+  fi
+  printf '\nRepository verification FAILED (part %s): %s\n' "$GATE_PART" "${FAILED_STEPS[*]}" >&2
+  exit 1
+fi
+# end part
+
 # The CI `lint` job runs this exact command; the local gate must not pass what the CI refuses.
 run_check "ruff" \
   uv run ruff check .

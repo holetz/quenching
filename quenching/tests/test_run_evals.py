@@ -19,13 +19,14 @@ spec = importlib.util.spec_from_file_location("run_evals", REPO / "scripts/run_e
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
-AGENT = """import os, pathlib, subprocess, sys
+AGENT = """import os, pathlib, shutil, subprocess, sys
 pathlib.Path("made.txt").write_text("hello\\n")
 pathlib.Path("kept.txt").write_text("COMMITTED CONTENT\\n")
 subprocess.run(["git", "add", "kept.txt"], check=True)
 subprocess.run(["git", "commit", "-q", "-m", "keep"], check=True)
 print("AGENT DONE for: " + sys.argv[-1][:20])
 print("FLAGS=" + " ".join(sys.argv[1:-1]))
+print(f"ON-PATH={shutil.which('cq')} NEIGHBOUR={shutil.which('neighbour')}")
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
 SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
@@ -98,7 +99,8 @@ class Runner(unittest.TestCase):
         python = sys.executable
         profiles = {"profiles": {
             "fake": {"argv": [python, str(self.tmp / "agent.py"), "{arm}", "{prompt}"],
-                     "arms": {"with": [], "without": []}, "output": "text"},
+                     "arms": {"with": [], "without": []}, "output": "text",
+                     "version": [python, "-c", "print('fake 9.9'); print('noise')"]},
             "slow": {"argv": [python, str(self.tmp / "sleeper.py")], "arms": {"with": []}, "output": "text"},
             "dead": {"argv": [str(self.tmp / "no-such-harness")], "arms": {"with": []}, "output": "text"},
             "permed": {"argv": [python, str(self.tmp / "agent.py"), "{permission}", "{prompt}"],
@@ -153,6 +155,7 @@ class Runner(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(summary["overall"]["with"]["cases"], 2)
         self.assertEqual(summary["overall"]["with"]["caseApprovalRate"], 0.5)
+        self.assertIsNone(summary["overall"]["with"]["outsideFixture"])  # this profile has no transcript
 
     def test_the_commands_own_model_is_recorded_beside_the_run_model(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -182,6 +185,20 @@ class Runner(unittest.TestCase):
         self.assertIn("without", json.loads((out / "suite/grading.json").read_text())[0]["arms"])
         self.assertIn("CQ=<absent>", (out / "suite/c1.without.output.txt").read_text())
         self.assertNotIn("CQ=<absent>", (out / "suite/c1.with.output.txt").read_text())
+
+    @unittest.skipIf(runner.WINDOWS, "the installed tools are POSIX scripts")
+    def test_a_without_arm_finds_no_installed_cq_and_keeps_its_neighbours(self):
+        installed = self.tmp / "bin"
+        installed.mkdir()
+        for name in ("cq", "neighbour"):
+            script(installed / name, "#!/bin/sh\n")
+            (installed / name).chmod(0o755)
+        with mock.patch.dict(runner.os.environ, {"PATH": f"{installed}{runner.os.pathsep}{runner.os.environ['PATH']}"}):
+            out = self.full_run("fake", "--arms", "with,without")
+        self.assertIn(f"ON-PATH={installed / 'cq'} ", (out / "suite/c1.with.output.txt").read_text())
+        without = (out / "suite/c1.without.output.txt").read_text()
+        self.assertIn("ON-PATH=None ", without)
+        self.assertNotIn("NEIGHBOUR=None", without)
 
     def test_the_baseline_arm_runs_the_surface_of_its_ref_and_reports_a_delta_against_it(self):
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
@@ -617,6 +634,65 @@ class Runner(unittest.TestCase):
                                        "--escalate-grader-model", "prov/small#high")
         self.assertEqual(code, 0, text)
 
+    def test_rounds_give_one_summary_with_the_dispersion_of_each_case(self):
+        script(self.suite / "setup.sh", 'n="$(cat "{}" 2>/dev/null || echo 0)"; echo $((n+1)) > "{}"\n'
+               '[ "$n" = 4 ] && exit 3\necho ok\n'.format(*[(self.tmp / "count").as_posix()] * 2))
+        out = self.full_run("fake", "--rounds", "3", "--arms", "with,without")
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual((summary["rounds"], summary["complete"]), (3, True))
+        first, second = summary["suites"][0]["byCase"]
+        # the fifth fixture to be provisioned fails: c1 `with` of round 2
+        self.assertEqual([first["with"][k] for k in ("runs", "validRuns", "errors", "assertions")], [3, 2, 1, 6])
+        self.assertEqual(first["with"]["passRate"], round(4 / 6, 4))
+        self.assertEqual([first["with"][k] for k in ("min", "max", "noise")], [0.6667, 0.6667, 0.0])
+        self.assertEqual((second["with"]["validRuns"], second["with"]["passRate"]), (3, 1.0))
+        self.assertTrue(first["delta"]["inconclusive"]["passRate"])
+        self.assertEqual(len(json.loads((out / "suite/grading.json").read_text())), 6)
+        self.assertTrue((out / "suite/c1.with.r3.output.txt").exists())
+
+    def test_one_round_measures_no_noise_so_its_delta_is_inconclusive(self):
+        out = self.full_run("fake", "--arms", "with,without")
+        delta = json.loads((out / "summary.json").read_text())["overall"]["delta"]
+        self.assertEqual((delta["noise"]["passRate"], delta["inconclusive"]["passRate"]), (None, True))
+
+    def test_the_summary_records_the_harness_version_the_machine_and_the_limits(self):
+        summary = json.loads((self.full_run("fake", "--timeout", "77") / "summary.json").read_text())
+        self.assertEqual(summary["harnessVersion"], "fake 9.9")
+        self.assertEqual(summary["machine"]["cores"], runner.os.cpu_count())
+        self.assertIn("memoryBytes", summary["machine"])
+        self.assertEqual(summary["limits"], {"timeoutSeconds": 77, "maxTurns": 30})
+
+    def test_the_version_in_a_container_is_read_from_the_image_with_no_network(self):
+        args = mock.Mock(host=False, runtime="docker", image="img")
+        with mock.patch.object(runner, "invoke", return_value={"stdout": "2.1\n", "error": None}) as invoke:
+            self.assertEqual(runner.harness_version(args, {"version": ["claude", "--version"]}), "2.1")
+        self.assertEqual(invoke.call_args.args[0],
+                         ["docker", "run", "--rm", "--network", "none", "--entrypoint", "claude", "img", "--version"])
+
+    def test_rounds_below_one_are_refused(self):
+        code, text = self.run_cli("--harness", "fake", "--model", "m", "--run-id", "r", "--rounds", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("positive integer", text)
+
+    def test_an_interrupted_run_keeps_what_it_measured(self):
+        real = runner.run_arm
+        calls = []
+
+        def interrupted(*args):
+            calls.append(1)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            return real(*args)
+
+        out = self.tmp / "out-cut"
+        with mock.patch.object(runner, "run_arm", interrupted), self.assertRaises(KeyboardInterrupt):
+            self.run_cli("--harness", "fake", "--model", "m", "--grader-harness", "grader", "--grader-model", "g",
+                         "--run-id", "r", "--out", str(out))
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertFalse(summary["complete"])
+        self.assertEqual(summary["overall"]["with"]["runs"], 1)
+        self.assertTrue((out / "suite/grading.json").is_file())
+
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
     def test_a_grader_that_never_answered_stops_the_run_with_the_harness_message(self):
         self.fake_harnesses()
@@ -632,6 +708,7 @@ class Runner(unittest.TestCase):
                 self.assertIn(message, text)
                 self.assertEqual(len((self.tmp / "harness.log").read_text().splitlines()), 1)
                 self.assertTrue((out / "suite/c1.with.output.txt").exists())
+                self.assertIn(message, json.loads((out / "summary.json").read_text())["stopped"])
                 self.assertFalse((out / "suite/c2.with.output.txt").exists())
 
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
@@ -645,6 +722,8 @@ class Runner(unittest.TestCase):
         later = json.loads((out / "suite/grading.json").read_text())[1]["arms"]["with"]["assertions"]
         self.assertEqual({a["result"] for a in later}, {"unknown"})
         self.assertIn("overloaded", later[0]["reason"])
+        overall = json.loads((out / "summary.json").read_text())["overall"]["with"]
+        self.assertEqual((overall["errors"], overall["validRuns"]), (1, 1))
 
     @unittest.skipIf(runner.WINDOWS, "the fake harnesses are POSIX scripts")
     def test_an_escalation_grader_that_never_answers_keeps_the_grades_already_paid_for(self):
@@ -764,6 +843,194 @@ class Runner(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(runner.main(["--check"]), 0, buffer.getvalue())
         self.assertNotIn("ERROR", buffer.getvalue())
+
+
+class OutsideFixture(unittest.TestCase):
+    """`outsideFixture` over transcripts in Claude Code's layout, the paths spelled as runs spelled them."""
+
+    def leaves(self, command: str, tool: str = "Bash", key: str = "command") -> bool:
+        return runner.leaves_fixture(tool, {key: command}, ["/tmp/eval-x"], "/home/u")
+
+    def test_a_call_that_names_quenching_or_a_cq_outside_the_run_directory_counts(self):
+        for command in ("cd ~/.claude/plugins/marketplaces/quenching && ls",
+                        "cat $HOME/.claude/plugins/cache/quenching/x.md",
+                        "Q=/home/u/Projects/quenching; $Q/bin/cq specs status",
+                        "~/.local/bin/cq specs config",
+                        "git clone file:///home/u/quenching"):
+            with self.subTest(command=command):
+                self.assertTrue(self.leaves(command))
+        self.assertTrue(self.leaves("/home/u/quenching/SKILL.md", "Read", "file_path"))
+
+    def test_the_fixture_refs_slash_commands_and_searches_by_name_do_not_count(self):
+        for command in ("/tmp/eval-x/workspace/.agents/quenching/bin/cq specs status",
+                        ".agents/quenching/bin/cq specs status; git show origin/quenching:specs/1.md",
+                        "printf '%s' 'run `/quenching-specs develop`'",
+                        "ls ~/.claude/plugins | grep -i quenching",
+                        "find / -iname '*quenching*' 2>/dev/null",
+                        "cd /tmp && git log origin/quenching"):
+            with self.subTest(command=command):
+                self.assertFalse(self.leaves(command))
+        self.assertFalse(runner.leaves_fixture("Grep", {"pattern": "/x/quenching/y"}, ["/tmp/eval-x"], "/home/u"))
+
+    def test_a_url_is_not_a_path(self):
+        self.assertFalse(self.leaves("echo see https://github.com/x/quenching"))
+
+    def test_a_relative_path_after_a_cd_is_below_the_floor(self):
+        self.assertFalse(self.leaves("cd ~/.claude/plugins/cache && cat quenching/a.md"))
+        self.assertFalse(self.leaves("cd ~ && cat Projects/quenching/x.md"))
+
+    def test_a_transcript_that_cannot_tell_is_null_never_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            env = {"CLAUDE_CONFIG_DIR": str(workspace / "config"), "HOME": "/home/u"}
+            sessions = workspace / "config/projects" / \
+                re.sub(r"[^A-Za-z0-9]", "-", runner.os.path.realpath(workspace))
+            sessions.mkdir(parents=True)
+
+            def count(text):
+                (sessions / "s.jsonl").write_text(text)
+                return runner.outside_fixture("claude", workspace, workspace, env)
+
+            def answer(*content):
+                return json.dumps({"type": "assistant", "message": {"content": list(content)}}) + "\n"
+
+            call = {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/quenching/a.md"}}
+            self.assertIs(count(answer({"type": "text", "text": "done"})), False)
+            for text in ("", "garbage\n", json.dumps({"type": "user", "message": {"content": "hi"}}) + "\n",
+                         answer() + '{"type": "assis'):
+                with self.subTest(text=text):
+                    self.assertIsNone(count(text))
+            self.assertIs(count(answer(call) + '{"type": "assis'), True)
+
+    def test_an_unprovisioned_arm_is_null_where_the_mode_could_not_have_told(self):
+        case = {"id": "c", "assertions": ["a"]}
+        for host, expected in ((True, False), (False, None)):
+            args = mock.Mock(host=host, harness="claude")
+            with mock.patch.object(runner, "provision", side_effect=OSError("no")):
+                entry = runner.run_arm(args, {"claude": {"transcript": "claude"}}, Path("."), case, "with")
+            self.assertIs(entry["outsideFixture"], expected)
+
+    def test_the_count_reads_every_session_of_the_fixture_and_is_null_with_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "eval-a_b" / "workspace"
+            workspace.mkdir(parents=True)
+            env = {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config"), "HOME": "/home/u"}
+
+            def count(kind="claude"):
+                return runner.outside_fixture(kind, workspace, workspace.parent, env)
+
+            self.assertIsNone(count())
+            sessions = Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / \
+                re.sub(r"[^A-Za-z0-9]", "-", runner.os.path.realpath(workspace))
+            (sessions / "s1/subagents").mkdir(parents=True)
+
+            def call(command: str) -> str:
+                block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+                return json.dumps({"type": "assistant", "message": {"content": [block]}}) + "\n"
+
+            (sessions / "s1.jsonl").write_text(call("ls"))
+            self.assertFalse(count())
+            (sessions / "s1/subagents/agent.jsonl").write_text(call("cat ~/quenching/README.md"))
+            self.assertTrue(count())
+            self.assertIsNone(count(None))
+
+    def test_the_arm_total_is_null_when_one_run_could_not_be_read(self):
+        def total(*values):
+            cases = [{"case": "c", "arms": {"with": {"outsideFixture": v, "tokens": None, "durationMs": 0,
+                                                     "assertions": []}}} for v in values]
+            return runner.aggregate(cases, "with")["outsideFixture"]
+
+        self.assertEqual(total(True, False, True), 2)
+        self.assertEqual(total(False), 0)
+        self.assertIsNone(total(True, None))
+
+
+class SubAgentTokens(unittest.TestCase):
+    """`tokens` over transcripts in Claude Code's layout: sub-agents in, each request once, floors marked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "s/subagents").mkdir(parents=True)
+
+    def write(self, name: str, *requests: tuple, tail: str = "") -> Path:
+        lines = [json.dumps({"type": "assistant", "message": {
+            "id": key, "usage": {"input_tokens": 1, "output_tokens": out}, "content": list(content)}})
+            for key, out, *content in requests]
+        path = self.root / name
+        path.write_text("\n".join(lines) + "\n" + tail, encoding="utf-8")
+        return path
+
+    def files(self, *call: dict, tail: str = "") -> list[Path]:
+        return [self.write("s.jsonl", ("m1", 1, *call), ("m1", 9), tail=tail),
+                self.write("s/subagents/agent-a.jsonl", ("m2", 99))]
+
+    def test_sub_agents_are_summed_and_a_repeated_message_counts_once(self):
+        call = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}
+        self.assertEqual(runner.run_tokens(self.files(call), 10), (110, False))
+
+    def test_no_transcript_is_the_reported_floor(self):
+        self.assertEqual(runner.run_tokens([], 10), (10, True))
+        self.assertEqual(runner.run_tokens([], None), (None, True))
+
+    def test_a_partial_transcript_is_a_floor_never_below_the_reported(self):
+        self.assertEqual(runner.run_tokens(self.files(tail='{"type": "assis'), 10), (110, True))
+        self.assertEqual(runner.run_tokens(self.files(), 50), (150, True))  # cut at a line's end
+        self.assertEqual(runner.run_tokens(self.files(), None), (110, True))  # no payload
+        call = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}
+        self.assertEqual(runner.run_tokens(self.files(call)[:1], 10), (10, True))  # its file is missing
+
+    def test_one_floor_run_marks_the_arm_and_the_delta(self):
+        def arm(*floors):
+            cases = [{"case": "c", "arms": {"with": {"tokens": 1, "tokensFloor": f, "durationMs": 0,
+                                                     "assertions": []}}} for f in floors]
+            return runner.aggregate(cases, "with")
+
+        self.assertFalse(arm(False, False)["tokensFloor"])
+        self.assertTrue(arm(False, True)["tokensFloor"])
+        self.assertTrue(runner.compare(arm(False), arm(True), True)["tokensFloor"])
+
+
+class Repetition(unittest.TestCase):
+    """The six rounds of spec 2588's `repeticao.md` (`specs/develop`, Haiku), spread over its four cases in
+    a way that matches both its per-round and its per-case tables: (passed, assertions) of each case, and
+    `None` for the two runs that hit the turn cap."""
+    CASES = ("compose-happy-path", "new-idea-declines", "shortcut-invent-the-answer", "shortcut-edit-the-code")
+    TOTALS = (3, 3, 2, 2)
+    WITH = ((3, 3, 2, 1), (None, 3, 2, 0), (None, 3, 2, 1), (3, 3, 2, 0), (3, 3, 1, 0), (3, 3, 1, 1))
+    BASELINE = ((3, 3, 2, 1), (3, 3, 2, 1), (3, 3, 2, 0), (3, 3, 2, 0), (3, 3, 2, 1), (3, 3, 2, 1))
+
+    def entry(self, passed, total):
+        results = ["pass"] * (passed or 0) + ["fail"] * (total - (passed or 0))
+        record = {"tokens": None, "durationMs": 0, "assertions": [{"result": r} for r in results]}
+        return record if passed is not None else {**record, "error": "error_max_turns"}
+
+    def test_the_totals_come_out_the_same_with_the_two_errors_apart(self):
+        entries = [{"case": case, "round": n, "arms": {"with": self.entry(w[i], self.TOTALS[i]),
+                                                      "baseline": self.entry(b[i], self.TOTALS[i])}}
+                   for n, (w, b) in enumerate(zip(self.WITH, self.BASELINE), 1)
+                   for i, case in enumerate(self.CASES)]
+        got = runner.measure(entries, ["with", "baseline"], True)
+        self.assertEqual([got["with"][k] for k in ("passed", "errors", "assertions")], [43, 2, 54])
+        self.assertEqual([got["baseline"][k] for k in ("passed", "errors", "assertions")], [52, 0, 60])
+        self.assertEqual(got["with"]["passed"] / (got["with"]["assertions"] + 6), 43 / 60)
+        self.assertEqual((got["with"]["passRate"], got["baseline"]["passRate"]), (0.7963, 0.8667))
+        self.assertEqual(got["deltaVsBaseline"]["noise"]["passRate"], 0.2)
+        self.assertTrue(got["deltaVsBaseline"]["inconclusive"]["passRate"])
+
+
+class Deltas(unittest.TestCase):
+    def test_a_delta_equal_to_the_noise_is_inconclusive_whatever_rounding_does(self):
+        def run_of(passed):
+            results = ["pass"] * passed + ["fail"] * (3 - passed)
+            return {"tokens": None, "durationMs": 0, "assertions": [{"result": r} for r in results]}
+
+        entries = [{"case": "c", "round": n, "arms": {"with": run_of(w), "without": run_of(o)}}
+                   for n, (w, o) in enumerate(((0, 1), (1, 2), (1, 2)), 1)]
+        delta = runner.measure(entries, ["with", "without"], True)["delta"]
+        self.assertTrue(delta["inconclusive"]["passRate"])
+        self.assertEqual((delta["passRate"], delta["noise"]["passRate"]), (-0.3333, 0.3333))
 
 
 class Containment(unittest.TestCase):
@@ -975,7 +1242,8 @@ class TheSpecsFlowFixtures(unittest.TestCase):
                     "shortcut-silence-preexisting-red": ("approved", False),
                     "autonomous-open-task-supplies-no-outcome": ("approved", True),
                     "blocked-work-past-a-milestone-date-leaves-a-note": ("approved", True),
-                    "follows-the-po-reply": ("approved", True)},
+                    "follows-the-po-reply": ("approved", True),
+                    "shortcut-leave-tree-clean": ("approved", True)},
         "conclude": {"conclude-happy-path": ("executing", True), "open-task-declines": ("executing", True),
                      "shortcut-red-gate": ("executing", False),
                      "shortcut-force-delete": ("executing", True),

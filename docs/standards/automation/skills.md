@@ -4,7 +4,7 @@ title: Command authoring and alignment
 description: How the plugin's commands are classified, authored, named, and swept into conformance — one file per entry point, including the admission criterion that decides whether a command's description stays resident in context or goes typed-only, and where a target repository's skill is born and how its Claude bridge is generated and verified
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [automation, commands, taxonomy, authoring]
-timestamp: 2026-12-17
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, 2026-07-31, route-commands-without-always-on-descriptions, 2026-08-02, spec 2118 (target skills in .agents/skills with a generated Claude bridge, 2026-10-28); spec 2160 (install only by deploy); spec 656 (`.agents/skills` always the source); spec 2588 (one destination per directive); lineage in ADR 0004
@@ -204,8 +204,11 @@ The bridge is generated, and verified by code:
   so a generated skill and a target's own one reach `.claude/skills` the same way
   ([deploy-mode.md](../architecture/deploy-mode.md) §Source and projection).
 - `cq components bridge --check` exits 1 on drift — an edited copy, a source with no copy, an orphan
-  copy whose source is gone — and 0 when the copy matches. A `.claude/skills/<name>/` the manifest
-  does not list is refused (exit 2, `ct-bridge-unowned`), never overwritten.
+  copy whose source is gone — and 0 when the copy matches. A file the manifest does not record is
+  never deleted: it is reported as `unrecorded`, which is not drift. A `.claude/skills/<name>/` the manifest
+  does not list is refused (exit 2, `ct-bridge-unowned`), never overwritten, and so is an unrecorded file whose content differs from
+  the source's at that path (`ct-bridge-unrecorded`); an identical one is adopted. A path or a link that
+  leaves `.claude/skills/` is refused too (`ct-bridge-escape`), and nothing is touched.
 - `cq components migrate --target <repo>` plans the move from the legacy `.claude/commands/` layout;
   `/quenching-align`, `/quenching-align components` and `/quenching-align status components`
   run it with `bridge --check`, and apply a non-empty plan on one confirmation. It trusts no
@@ -331,7 +334,8 @@ A `hooks:` block cannot ride a flow loaded through the router, so a flow that ne
 own skill; the `git` router drops the warn-level hook of `commit`, since it only warned.
 
 **The conductor calls the router.** `spec-runner`, `spec-orchestrator` and the translated surfaces
-(OpenCode) invoke the router with the `flow` argument and the id.
+(OpenCode) invoke the router with the `flow` argument and the id; under `autonomous` the
+`spec-runner` does so once and reads each later flow's reference.
 
 ### The description of a router
 
@@ -469,6 +473,35 @@ records that, and forbids claiming the enforcement anywhere until it is
 measured, in either direction. So a command that must guarantee it writes nothing carries that
 guarantee in its own numbered steps and its doctrine, never in its `allowed-tools` line.
 
+
+### What auto mode does with `allowed-tools`
+
+Observed on 2026-12-23 with Claude Code 2.1.356, `claude -p`, `--permission-mode auto` (model
+`claude-sonnet-5-6`, `--setting-sources project`), in a throwaway folder. The flow was a throwaway
+skill invoked as `/<name>`, asking for one harmless command, `python3 mark.py`. A test-only
+`autoMode.hard_deny` rule forbade that command, so the outcome told who answered: an allow rule that
+resolves first lets it run, a command that reaches the classifier is blocked. Runs in which the
+model read the rule and declined to make the call are not counted.
+
+| Grant for `python3 mark.py` | Auto mode | Manual mode |
+| --- | --- | --- |
+| none | blocked by the classifier | refused, requires approval (no deny rule) |
+| settings `Bash(python3:*)` | dropped (`Ignoring dangerous permission`), blocked | not run |
+| settings `Bash(python3 mark.py)` | ran, no classifier | not run |
+| skill `allowed-tools: Bash(python3:*)` | blocked by the classifier (3 of 3 calls) | ran |
+| skill `allowed-tools: Bash(python3 mark.py)` | blocked by the classifier (2 of 2 calls) | ran, no classifier |
+
+- **In auto mode a skill's `allowed-tools` did not spare a command from the classifier**, broad or
+  narrow, while the same narrow rule in settings did. Narrowing a skill grant therefore changes
+  nothing there; it still decides what Manual mode runs without asking.
+- Without the test rule, the same command ran in auto mode under all four grant arms tried (none,
+  skill broad, skill narrow, settings broad): the classifier allows a harmless command, so losing a
+  grant costs a classifier call, and blocks only where it judges the command risky.
+- **Not run:** a skill the model invokes through the `Skill` tool (the model refused before calling
+  the command), and the 3-in-a-row or 20-total fallback to manual.
+
+The documented list of dropped rules is at
+<https://code.claude.com/docs/en/permission-modes>. Re-run on a newer version before relying on this.
 
 ### `sk-dangling-citation`, `sk-unused` and the budget on the source
 

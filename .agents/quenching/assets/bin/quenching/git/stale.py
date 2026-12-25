@@ -20,6 +20,7 @@ from quenching.git.audit import _reflog
 from quenching.git.base import branch_flow
 from quenching.git import liveness
 from quenching.git.ignored import classify, declared_regenerable, ignored_entries
+from quenching.common.slot_paths import inside_dir
 from quenching.git.slots import harness_kind, has_own_work, is_outside_pool, migrate_hint
 from quenching.common.worktree_list import worktree_list
 from quenching.session.worktrees import worktree_branch as _worktree_branch
@@ -140,12 +141,14 @@ def _unregistered_worktrees(cwd: str) -> list[dict]:
     common = real_git_path(cwd, common)
     registered = {os.path.realpath(tree["path"]) for tree in worktree_list(cwd)}
 
-    siblings = os.path.dirname(os.path.dirname(common))
+    primary = os.path.dirname(common)
     found = []
-    try:
-        entries = sorted(os.scandir(siblings), key=lambda entry: entry.name)
-    except OSError:
-        return []
+    entries = []
+    for folder in (os.path.dirname(primary), inside_dir(primary)):
+        try:
+            entries += sorted(os.scandir(folder), key=lambda entry: entry.name)
+        except OSError:
+            continue
     for entry in entries:
         if not entry.is_dir(follow_symlinks=False):
             continue

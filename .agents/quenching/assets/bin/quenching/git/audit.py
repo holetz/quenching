@@ -26,13 +26,19 @@ base or the tip includes (GitLab `include`, top level or under a job's `trigger:
 `@self` included, GitHub `uses: ./`, where `./` is the whole repository), transitively, is
 surface like the root itself. An Azure pipeline is also recognized by its content, since its path is
 free, and a changed YAML file that cannot be ruled out as one is listed as unknown. `generated` is the part of `changed` that is a byte-for-byte copy of its
-source file under a module the BASE's `quenching/assets/modules.json` declares (same relative
-path, same blob at the tip, or absent from both); derived outputs that are no copy are never in it.
+source file, same mode (a regular file on both sides, or absent from both): under a module the
+BASE's `quenching/assets/modules.json` declares (same relative path), or a file of the
+`quenching-guard` package the deploy installs, against the source the deploy declares
+(`common/opencode_guard.py`, the folder chosen by the BASE). Derived outputs that are no copy are
+never in it.
 `concluded` is the part of `changed` only commits titled `<branch>: conclude …` touched, the same
 over another branch of the same spec id, or `<type>(<scope>): conclude …` on a type-prefixed branch.
 `renamed` is the `{from, to}` of every path the branch's own commits renamed within one folder and
 that is still in `changed` (a migration renumbered by a sync with the base), the chain collapsed to
-its first origin. Nothing here executes the
+its first origin. `probes` is `{lines, threshold, required}`: the lines `base...tip` adds or removes
+outside tests, changelogs and deploy copies (`generated` plus the files the BASE's deploy manifest
+lists), and whether that reaches `PROBE_LINES`, where the spec-verifier owes behavior probes; both
+are `null` when the read fails. Nothing here executes the
 audited branch's code: the gate is certified by CI before the merge, never by this verb."""
 from __future__ import annotations
 
@@ -46,6 +52,9 @@ import subprocess
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
                                          template_refs)
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
+from quenching.common.jsonc import jsonc_loads, jsonc_significant
+from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
+                                             OPENCODE_PLUGIN)
 from quenching.common.output import emit, refuse
 from quenching.common.workref import is_conclude
 from quenching.common.worktree_list import worktree_list
@@ -523,11 +532,24 @@ SURFACE_KEYS = ("hooks", "mcpServers", "lspServers")   # a path a manifest decla
 SYMLINK = "120000"
 SETTINGS_AT = r"(?:^|/)(?:\.claude|\.agents)/settings[^/]*\.json$"   # an alternation, never the literal: the Codex translation rewrites it
 SETTINGS = re.compile(SETTINGS_AT)
+# OpenCode, singular and plural folders: the config it merges, the code it loads, and the markdown
+# whose frontmatter or `!`cmd`` lines grant something.
+OPENCODE_CONFIG_AT = r"(?:^|/)opencode\.jsonc?$"
+OPENCODE_CONFIG = re.compile(OPENCODE_CONFIG_AT)
+OPENCODE_CODE = re.compile(r"(?:^|/)\.opencode/(?:plugins?|tools?)/.+\.[cm]?[jt]sx?$")
+OPENCODE_PROMPT = re.compile(r"(?:^|/)\.opencode/(?:(?P<agent>agents?/.+|modes?/[^/]+)|commands?/.+)\.md$", re.I)
 SURFACE = re.compile(r"^\.github/(?:workflows|actions)/|" + SETTINGS_AT + r"|(^|/)hooks/"
                      r"|(^|/)\.(?:claude|codex)-plugin/[^/]+\.json$|(^|/)\.(mcp|lsp)\.json$"
                      r"|(^|/)(?:\.gitlab-ci|bitbucket-pipelines)\.ya?ml$"
                      r"|(?:^|/)azure-pipelines[^/]*\.ya?ml$"
-                     r"|(^|/)\.(?:circleci|buildkite)/")
+                     r"|(^|/)\.(?:circleci|buildkite)/"
+                     r"|(^|/)\.opencode/plugins?/(?!(?:[^/]+/)*README\.md$)")   # OpenCode runs what sits there
+# Kept apart from `SURFACE`: OpenCode's rules only ever add to what that one lists.
+OPENCODE_SURFACE = re.compile(r"(^|/)\.opencode/(?:plugins?|tools?)/(?!(?:[^/]+/)*README\.md$)"
+                              r"|(^|/)\.opencode/package\.json$|" + OPENCODE_CONFIG_AT)
+# What OpenCode reads with a frontmatter besides its agents and commands, and what it loads at all.
+SKILL_FILE = re.compile(r"(?:^|/)skill\.md$|(?:^|/)\.(?:opencode|claude|agents)/skills?/.+\.md$", re.I)
+OPENCODE_ENTRY = re.compile(r"(?:^|/)\.opencode(?:/|$)|" + OPENCODE_CONFIG_AT)
 PROSE_KEYS = frozenset(("description", "version", "keywords", "author", "license", "homepage",
                         "repository", "category"))   # a manifest value no host executes, proved by its exact path
 MARKETPLACE_PROSE = frozenset(("owner",))
@@ -825,6 +847,238 @@ def _azure_by_content(cwd: str, revs: tuple[str, ...], changed: list[str], env: 
     return found, unknown
 
 
+# Config keys that neither run nor allow anything; every other key, known or not, is read.
+OPENCODE_INERT_CONFIG = frozenset((
+    "$schema", "theme", "keybinds", "layout", "tui", "username", "autoupdate", "logLevel", "model",
+    "small_model", "compaction", "snapshot", "snapshots", "watcher", "tool_output", "attachment", "media"))
+IMPORT = re.compile(r"""\b(?:from|import|require)\b\s*(?:\(\s*)?["'](\.\.?(?:/[^"'\n]*)?)["']""")
+PLUGIN_READS = 2048   # a whole plugin folder is legitimate; past this the imports are unknown
+MODULE_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
+
+
+def _no_duplicates(pairs: list) -> dict:
+    if len(pairs) != len({k for k, _v in pairs}):
+        raise ValueError("a key appears twice")
+    return dict(pairs)
+
+
+def _opencode_config(text: str | None) -> dict | None:
+    """One config parsed, `None` when it cannot be read exactly (no JSON object, a repeated key).
+    An absent file grants nothing."""
+    try:
+        data = {} if text is None else jsonc_loads(text.removeprefix("\ufeff"), object_pairs_hook=_no_duplicates)
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _config_change(old: str | None, new: str) -> str:
+    """`unreadable`, `quiet` (only inert keys, comments or layout changed) or `grant`. Key order
+    counts, since the last matching permission wins; two texts that say different things and parse
+    the same are not understood, so they are a `grant` too."""
+    before, after = _opencode_config(old), _opencode_config(new)
+    if before is None or after is None:
+        return "unreadable"
+    granting = [json.dumps({k: v for k, v in d.items() if k not in OPENCODE_INERT_CONFIG})
+                for d in (before, after)]
+    if granting[0] != granting[1]:
+        return "grant"
+    same = old is not None and json.dumps(before) == json.dumps(after)
+    return "grant" if same and jsonc_significant(old) != jsonc_significant(new) else "quiet"
+
+
+def _file_refs(path: str, text: str) -> list[str]:
+    """The repository paths the `{file:…}` substitutions of one config read."""
+    found = []
+    for chunk in text.split("{file:")[1:]:      # split, not a pattern: linear on any input
+        ref, brace, _rest = chunk.partition("}")
+        if brace and not ref.strip().startswith("~"):
+            found += [p for p in _declared(posixpath.dirname(path), ref.strip()) if p]
+    return found
+
+
+def _skill_dirs(path: str, text: str) -> list[str]:
+    """The local folders the `skills` entry of one config adds."""
+    data = _opencode_config(text) or {}
+    value = data.get("skills")
+    if isinstance(value, dict):
+        value = value.get("paths")
+    return [p or "." for item in (value if isinstance(value, list) else [])
+            if isinstance(item, str) and "://" not in item and not item.startswith("~")
+            for p in _declared(posixpath.dirname(path), item)]
+
+
+def _local_plugins(path: str, text: str | None) -> list[str]:
+    """The repository paths the `plugins`/`plugin` entries of one config load code from."""
+    try:
+        data = jsonc_loads((text or "").removeprefix("\ufeff"))
+    except (ValueError, RecursionError):
+        return []                      # the changed config itself is listed as unreadable
+    found = []
+    for key in ("plugins", "plugin"):
+        value = data.get(key) if isinstance(data, dict) else None
+        for item in value if isinstance(value, list) else []:
+            if isinstance(item, list) and item:
+                item = item[0]
+            elif isinstance(item, dict):
+                item = item.get("package")
+            if isinstance(item, str):
+                item = item.removeprefix("file:")
+                if item.startswith("."):
+                    found += [p or "." for p in _declared(posixpath.dirname(path), item)]
+    return found
+
+
+def _opencode_loaded(cwd: str, revs: tuple[str, ...], env: dict[str, str],
+                     errors: list[dict], cache: dict) -> tuple[list[str], list[str], set[str]]:
+    """`(surface paths, skill folders, links whose target is not resolved)` of what OpenCode loads from outside its own folders: every
+    local path a config's `plugins` names or `{file:…}` reads, the target of every tracked symlink
+    on the way to what it loads, and every file the plugins and tools import by a relative path,
+    transitively. A path built at run time or an import alias is not followed."""
+    found: list[str] = []
+    skills: list[str] = []
+    unsure: set[str] = set()
+    for rev in revs:
+        code, out, _err = _read(cwd, env, cache, "ls-tree", "-r", "-z", rev)
+        if code != 0:
+            continue                   # `_plugin_roots` already recorded the failed listing
+        tree = {}
+        for entry in out.split("\0"):
+            head, tab, path = entry.partition("\t")
+            if tab:
+                tree[path] = head.split(" ")[0]
+        links, vague = {}, set()
+        linked = {p for p, mode in tree.items() if mode == SYMLINK}
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p, mode in tree.items() if mode == SYMLINK])
+        for path, mode in tree.items():
+            if mode != SYMLINK:
+                continue
+            code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            if code != 0:
+                errors.append(_error(("show", path), code, err))
+                continue
+            if _through_link(path, text, linked):
+                vague.add(path)
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(path), text))
+            if not (target.startswith(("/", "../")) or target == ".."):
+                links[path] = target
+        declared = []
+        for path in filter(OPENCODE_CONFIG.search, tree):
+            code, text, _e = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            if code == 0:
+                declared += _local_plugins(path, text) + _file_refs(path, text)
+                skills += _skill_dirs(path, text)
+        loaded = [p for p in links if OPENCODE_ENTRY.search(p)
+                  or any(_under(p, q) or q.startswith(p + "/") for q in declared)]
+        followed: set[str] = set()
+        while loaded:
+            link = loaded.pop()
+            if link in followed:
+                continue
+            followed.add(link)
+            target = links[link]
+            declared.append(target)
+            loaded += [p for p in links if _under(p, target) or target.startswith(p + "/")]
+        found += declared
+        queue = [p for p in tree if OPENCODE_CODE.search(p)
+                 or p.endswith(MODULE_EXT) and any(_under(p, q) for q in declared)]
+        _prefetch(cwd, env, cache, [f"{rev}:{p}" for p in queue])
+        seen = set(queue)
+        reads = 0
+        while queue:
+            path = queue.pop()
+            reads += 1
+            if reads > PLUGIN_READS:
+                errors.append(_error(("show", rev), 0, f"more than {PLUGIN_READS} plugin files: the imports are unknown"))
+                break
+            code, text, err = _read(cwd, env, cache, "show", "--no-textconv", f"{rev}:{path}")
+            if code != 0:
+                errors.append(_error(("show", path), code, err))
+                continue
+            for spec in IMPORT.findall(text):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(path), spec))
+                stem, ext = posixpath.splitext(target)
+                names = [target, *(target + e for e in MODULE_EXT),
+                         *(posixpath.join(target, "index" + e) for e in MODULE_EXT)]
+                if ext in (".js", ".jsx", ".mjs", ".cjs"):   # TypeScript imports name the output
+                    names += [stem + e for e in MODULE_EXT]
+                for name in names:
+                    if name not in tree:
+                        continue
+                    for hit in (name, links.get(name)):
+                        if hit in tree and hit not in seen:
+                            seen.add(hit)
+                            found.append(hit)
+                            if hit.endswith(MODULE_EXT):
+                                queue.append(hit)
+        unsure |= {p for p in vague if OPENCODE_ENTRY.search(p) or p in seen
+                   or any(_under(p, q) or q.startswith(p + "/") for q in declared)}
+    return found, skills, unsure
+
+
+def _odd_fence(text: str | None) -> str | None:
+    """The first line when it looks like a frontmatter fence and is not exactly `---`: gray-matter,
+    which OpenCode reads with, takes what follows as a language, and `_block` does not. More than one
+    leading BOM is odd by itself: the reader and `gray-matter` each drop one."""
+    body = (text or "").lstrip("\ufeff")
+    first = body.split("\n", 1)[0].removesuffix("\r")
+    if len(text or "") - len(body) > 1:
+        return first or "(two BOMs)"
+    return first if first != "---" and first.lstrip().startswith("---") else None
+
+
+def _through_link(path: str, target: str, linked: set[str]) -> bool:
+    """Whether the link at `path` takes a `..` right after another tracked symlink: the filesystem
+    follows that link first, so the target read as text may not be the one that runs."""
+    parts = posixpath.dirname(path).split("/")
+    for part in target.split("/"):
+        if part == "..":
+            if "/".join(parts) in linked:
+                return True
+            parts = parts[:-1]
+        elif part not in ("", "."):
+            parts.append(part)
+    return False
+
+
+def _fence_entry(path: str, old: str | None, new: str) -> list[dict]:
+    """The entry for a changed file either side of which opens with an odd fence; `surface` when the
+    new one names a language gray-matter runs."""
+    fence = _odd_fence(new) or _odd_fence(old)
+    if fence is None:
+        return []
+    runs = (_odd_fence(new) or "").lstrip("- ").strip().lower() in ("js", "javascript")
+    return [{"path": path, "kind": "surface" if runs else "unknown", "added": [f"(frontmatter fence) {fence.strip()}"]}]
+
+
+OPENCODE_INERT = ("name", "description", "argument-hint", "color", "hidden")
+OPENCODE_PERMISSIONS = ("permission", "permissions", "tools")
+SHELL_BLOCK = re.compile(r"!`([^`]+)`")   # OpenCode runs it outside the permission flow
+
+
+def _opencode_prompt(path: str, agent: bool, old: str | None, new: str) -> list[dict]:
+    """The `grants` entries of an OpenCode agent, mode or command file. Its permission maps are not
+    lists to subtract, so any change of a key outside `OPENCODE_INERT` is `unknown`, widening or
+    not; a new agent declaring no permission holds every tool; a command's new shell block is listed."""
+    old_keys, old_ok, old_raw = _block(old, ()) or ({}, True, ())
+    new_keys, new_ok, new_raw = _block(new, ()) or ({}, True, ())
+    found = []
+    if old_raw != new_raw and not (old_ok and new_ok):
+        found.append({"path": path, "kind": "unknown", "added": ["(unparsed frontmatter)"]})
+    else:
+        keys = sorted(k for k in set(old_keys) | set(new_keys)
+                      if k not in OPENCODE_INERT and old_keys.get(k) != new_keys.get(k))
+        if keys:
+            found.append({"path": path, "kind": "unknown", "added": keys})
+    if agent and old is None and not set(OPENCODE_PERMISSIONS) & set(new_keys):
+        found.append({"path": path, "kind": "tools", "added": ["*"]})
+    if not agent:
+        ran = sorted(set(SHELL_BLOCK.findall(new)) - set(SHELL_BLOCK.findall(old or "")))
+        if ran:
+            found.append({"path": path, "kind": "surface", "added": [f"!`{c}`" for c in ran]})
+    return found
+
+
 def _component(path: str, roots: list[tuple[str, str]]) -> tuple[bool, bool]:
     """`(grant-bearing frontmatter, agent)` for a path under one of `roots`: an agent or command
     `.md`, or a skill's `SKILL.md`, case-insensitively."""
@@ -888,7 +1142,8 @@ def _scalar(body: list[str]) -> bool:
     return bool(SCALAR_HEAD.match((TOP_KEY.match(body[0]).group(2) or "").strip())) or _plain(body)
 
 
-def _block(text: str | None) -> tuple[dict[str, list[str]], bool, tuple[str, ...]] | None:
+def _block(text: str | None, known: tuple[str, ...] = KNOWN_KEYS
+           ) -> tuple[dict[str, list[str]], bool, tuple[str, ...]] | None:
     """The leading frontmatter block as `{key: [its lines]}`, whether every line was recognized,
     and the block's raw lines (an unrecognized line is in no key, so only these show it changed);
     `None` when there is no block. A leading BOM is dropped and lines split on `\\n` only, as the
@@ -922,7 +1177,7 @@ def _block(text: str | None) -> tuple[dict[str, list[str]], bool, tuple[str, ...
             keys[cur].append(line)
         else:
             ok = False
-    for body in filter(None, map(keys.get, KNOWN_KEYS)):
+    for body in filter(None, map(keys.get, known)):
         inline = (TOP_KEY.match(body[0]).group(2) or "").strip()
         if _scalar(body):
             if (not body[1:] and not _plain(body)) or any(LIST_ITEM.match(ln) for ln in body[1:]):
@@ -1056,7 +1311,7 @@ def _origin(path: str, view: tuple[str, list[str], dict[str, str]] | None) -> st
 
 
 def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
-            errors: list[dict], generated: frozenset[str] | set[str] = frozenset(),
+            errors: list[dict], generated: dict[str, str] | None = None,
             cache: dict | None = None) -> list[dict]:
     """Every entry the branch ADDS to the grant surface against its merge-base with `base`:
     `tools:`/`allowed-tools:` of an agent, command or skill (an agent with no `tools:` is `*`), a
@@ -1078,9 +1333,15 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     prose key at an exact path (`PROSE_KEYS`, `plugins[i]` by index, a marketplace's `owner` and
     `metadata.description`/`metadata.version`) adds nothing; any other difference, or JSON that does not
     parse on either side, is read by line as above.
+    For OpenCode: its `opencode.json(c)` is read by line like settings, unless nothing outside
+    `OPENCODE_INERT_CONFIG` changed, and is `unknown` when it does not parse; `.opencode/` plugins,
+    tools, `package.json`, what `_opencode_loaded` finds, its agents, modes and commands
+    (`_opencode_prompt`) and any odd frontmatter fence (`_fence_entry`) are listed too. All of it
+    only adds to the rules above.
     Two relocations are not a widening, and only on proof: a path in `generated` (a byte-for-byte copy of
     its source that exists at the tip) adds nothing the source does not hold, and the source is audited
-    itself when it changed; and a `tools:` entry that is exactly the namespace rewrite
+    itself when it changed; a plugin copy under `.opencode/plugins/` is the exception, since OpenCode
+    runs the copy, whenever its source changed; and a `tools:` entry that is exactly the namespace rewrite
     (`quenching:<head>` -> `<module>:<head>`, by the BASE manifest) of an entry the old file held is not
     added. The old file of a new path in a module is its same relative path under the source at the fork."""
     if cache is None:
@@ -1107,23 +1368,43 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     roots = _plugin_roots(cwd, (fork, tip), env, errors, cache) + _ci_includes(cwd, (fork, tip), env, errors, cache)
     azure, doubtful = _azure_by_content(cwd, (fork, tip), changed, env, errors, cache)
     roots += azure
+    loaded, skill_dirs, unsure = _opencode_loaded(cwd, (fork, tip), env, errors, cache)
+    # the copies that add nothing of their own: every proven one but what OpenCode itself runs
+    inert = {path for path in generated or {} if not path.startswith(OPENCODE_PLUGIN + "/")
+             and not any(_under(path, p) for p in loaded)}
     view = _modules(cwd, base, env, errors, cache)
     mapping = view[2] if view else {}
-    _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in generated] + [
-        f"{rev}:{p}" for p in changed if p not in generated and p not in symlinks and (
+    _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in changed if p in inert] + [
+        f"{rev}:{p}" for p in changed if p not in inert and p not in symlinks and (
             ((FRONTMATTER_GRANT.search(p) or _component(p, roots)[0]) and not DOCS.match(p))
             or SURFACE.search(p) or any(kind == "surface" and _under(p, q) for kind, q in roots))
         for rev in (tip, fork)])   # the blobs the loop below reads, in one read
-    found = []
+    # any changed path could be what such a link runs, so any change lists it
+    found = [{"path": p, "kind": "unknown", "added": ["(symlink target not resolved)"]}
+             for p in sorted(unsure) if changed]
     for path in changed:
         if path in symlinks:   # its target is never read: a link into the tree or a directory fails closed
             found.append({"path": path, "kind": "unknown", "added": ["(symlink)"]})
             continue
-        if path in generated and show(tip, path) is not None:
+        if path in inert and show(tip, path) is not None:
             continue           # a reproduced copy: its source is audited by its own change
+        prompt = None if DOCS.match(path) else OPENCODE_PROMPT.search(path)
+        if prompt or SKILL_FILE.search(path) or (
+                path.lower().endswith(".md") and any(_under(path, p) for p in skill_dirs)):
+            new = show(tip, path)   # these only add: the rules below still run
+            if new is None:
+                if prompt:
+                    found.append({"path": path, "kind": "unknown", "added": ["(deleted)"]})
+            else:
+                before = show(fork, path)
+                found += _fence_entry(path, before, new)
+                if prompt:
+                    found += _opencode_prompt(path, bool(prompt.group("agent")), before, new)
         by_root, agent_by_root = _component(path, roots)
         frontmatter = (FRONTMATTER_GRANT.search(path) or by_root) and not DOCS.match(path)
-        surface = SURFACE.search(path) or any(kind == "surface" and _under(path, p) for kind, p in roots)
+        listed = SURFACE.search(path) or any(kind == "surface" and _under(path, p) for kind, p in roots)
+        run = any(_under(path, p) for p in loaded)
+        surface = listed or run or OPENCODE_SURFACE.search(path)
         if not (frontmatter or surface):
             if path in doubtful:
                 found.append({"path": path, "kind": "unknown", "added": ["(pipeline not ruled out)"]})
@@ -1170,6 +1451,12 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
                     continue   # only prose values changed, by exact path: nothing a host executes
             except ValueError:
                 pass           # unparseable on either side: the line reading below, as before
+        if OPENCODE_CONFIG.search(path):
+            change = _config_change(old, new)
+            if change == "unreadable":
+                found.append({"path": path, "kind": "unknown", "added": ["(unreadable config)"]})
+            elif change == "quiet" and not (listed or run):
+                continue           # only inert keys, comments or layout changed
         if surface:
             # `--text`: a `-diff`/`binary` attribute (the base's or the branch's) would print no line
             code, out, err = _patch(cwd, f"{base}...{tip}", path, env, cache, changed)
@@ -1186,7 +1473,7 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
                 found.append({"path": path, "kind": "unknown", "added": ["(no line read)"]})
             if added:
                 found.append({"path": path, "kind": "surface", "added": added})
-    return found
+    return [entry for n, entry in enumerate(found) if entry not in found[:n]]
 
 
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
@@ -1402,34 +1689,59 @@ def _lowered(cwd: str, base: str, tip: str, env: dict[str, str], errors: list[di
     return found
 
 
-def _blob(cwd: str, tip: str, path: str, env: dict[str, str]) -> str | None:
-    code, out = _run(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{tip}:{path}", env=env)
-    return out.strip() if code == 0 and out.strip() else None
+REGULAR = ("100644", "100755")
+PAYLOAD_DIR = ".agents/quenching"
 
 
-def _blobs(cwd: str, tip: str, paths: list[str], env: dict[str, str]) -> dict[str, str | None] | None:
-    """`_blob` of every path in ONE `cat-file --batch-check`; `None` when the read fails or a path
-    cannot ride a line-based protocol, and the caller then asks per path."""
-    if any("\n" in p or "\r" in p for p in paths):
+def _tree(cwd: str, rev: str, env: dict[str, str], errors: list[dict]) -> dict[str, tuple[str, str]] | None:
+    """`{path: (mode, sha)}` of every file at `rev`, from ONE `ls-tree -r`; `None` when the read fails."""
+    argv = ("ls-tree", "-r", "-z", "--full-tree", rev)
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(argv, code, err))
         return None
-    code, out, _err = _git_run(cwd, *SAFE, "cat-file", "--batch-check",
-                               stdin="".join(f"{tip}:{p}\n" for p in paths), env=env)
-    lines = out.split("\n")
-    if code != 0 or len(lines) != len(paths) + 1:
-        return None
-    return {p: (line.split(" ")[0] if len(line.split(" ")) == 3 and line.split(" ")[1] in ("blob", "tree", "commit")
-                else None) for p, line in zip(paths, lines)}
+    found = {}
+    for entry in out.split("\0"):
+        head, tab, path = entry.partition("\t")
+        if tab:
+            mode, _kind, sha = head.split(" ")
+            found[path_text(path)] = (mode, sha)
+    return found
+
+
+def _guard_copies(cwd: str, base: str, source: str, changed: list[str],
+                  env: dict[str, str], cache: dict | None) -> dict[str, str]:
+    """`{installed path: source path}` of the changed `quenching-guard` package files. The source
+    folder is the first one of the deploy's that holds the package at the BASE, so the branch cannot
+    point the proof at a folder of its own."""
+    for candidate in GUARD_SOURCES:
+        folder = posixpath.normpath(f"{source}/{candidate}")
+        code, _out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{folder}/package.json")
+        if code == 0:
+            break
+    else:
+        return {}
+    pairs = {}
+    for path in changed:
+        for root in (OPENCODE_PLUGIN, f"{PAYLOAD_DIR}/{GUARD_PAYLOAD}"):
+            rel = path.removeprefix(root + "/")
+            parts = rel.split("/")
+            if (rel != path and parts[0] in GUARD_FILES and (parts[0] == "src" or len(parts) == 1)
+                    and not {"node_modules", "__pycache__"} & set(parts)):
+                pairs[path] = f"{folder}/{rel}"
+    return pairs
 
 
 def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
-               errors: list[dict], cache: dict | None = None) -> list[str]:
-    """The changed paths that are a byte-for-byte copy of their source file in a declared module.
-    The manifest is read from the BASE, so the branch cannot declare its own outputs."""
+               errors: list[dict], cache: dict | None = None) -> dict[str, str]:
+    """`{path: source path}` of the changed paths that are a byte-for-byte, same-mode copy of their
+    source: a file of a declared module, or of the `quenching-guard` package. The manifest is read
+    from the BASE, so the branch cannot declare its own outputs."""
     if not changed:
-        return []
+        return {}
     code, out, err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{MODULES}")
     if code != 0:
-        return []                         # no manifest at the base: nothing is declared generated
+        return {}                         # no manifest at the base: nothing is declared generated
     try:
         manifest = json.loads(out)
         source = manifest["source"].strip("/")
@@ -1438,28 +1750,22 @@ def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str,
                  if m.get("published") and m.get("path") and ("generated" in m or "owned" in m)]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         errors.append(_error(("show", MODULES), 0, f"unreadable module manifest: {exc}"))
-        return []
-    found = []
-    sides = {}
+        return {}
+    sides = _guard_copies(cwd, base, source, changed, env, cache)
     for path in changed:
         for root in roots:
             if root != source and path.startswith(root + "/"):
                 sides[path] = f"{source}/{path[len(root) + 1:]}"
                 break
-    blobs = _blobs(cwd, tip, sorted({q for pair in sides.items() for q in pair}), env) if sides else {}
-    for path in changed:
-        for root in roots:
-            if root != source and path.startswith(root + "/"):
-                rel = path[len(root) + 1:]
-                if blobs is not None:
-                    mine, theirs = blobs[path], blobs[f"{source}/{rel}"]
-                else:
-                    mine = _blob(cwd, tip, path, env)
-                    theirs = _blob(cwd, tip, f"{source}/{rel}", env)
-                if mine == theirs:
-                    found.append(path)
-                break
-    return found
+    files = _tree(cwd, tip, env, errors) if sides else {}
+    if files is None:
+        return {}
+
+    def same(path: str, origin: str) -> bool:
+        mine, theirs = files.get(path), files.get(origin)
+        return mine == theirs and (mine is None or mine[0] in REGULAR)
+
+    return {path: sides[path] for path in changed if path in sides and same(path, sides[path])}
 
 
 def _concluded(cwd: str, base: str, tip: str, branch: str, changed: list[str],
@@ -1524,6 +1830,64 @@ def _renamed(cwd: str, base: str, tip: str, changed: list[str],
             i += 2
     return [{"from": old, "to": new} for new, old in origin.items()
             if new in changed and new != old and posixpath.dirname(new) == posixpath.dirname(old)]
+
+
+PROBE_LINES = 100   # changed lines from which the spec-verifier owes behavior probes
+DEPLOY_MANIFEST = ".agents/.quenching-deploy.json"
+
+
+def _probes(cwd: str, base: str, tip: str, generated: list[str], env: dict[str, str],
+            errors: list[dict], cache: dict) -> dict:
+    """The changed lines that count toward `PROBE_LINES`, as `docs/project/promises-baseline.md`
+    counts them, a rename by the lines it changes. A path git calls binary is read again as text, so
+    a `-diff` attribute or a NUL byte hides no code; an image asks for probes now and then. The deploy
+    manifest is read from the BASE, so the branch cannot declare its own files copies."""
+    copies = {*generated, DEPLOY_MANIFEST}
+    code, out, _err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{DEPLOY_MANIFEST}")
+    if code == 0:
+        try:
+            copies.update(json.loads(out)["files"])
+        except (ValueError, KeyError, TypeError):
+            pass                          # unreadable: the copies count, which only asks for more probes
+    argv = ("diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "-M", f"{base}...{tip}")
+    code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+    if code != 0:
+        errors.append(_error(("diff", "--numstat"), code, err))
+        return {"lines": None, "threshold": PROBE_LINES, "required": None}
+    lines = 0
+    binary: list[str] = []               # both names of a rename, or git would read it as all added
+    fields = iter(out.split("\0"))
+    for field in fields:
+        if not field:
+            continue
+        added, removed, path = field.split("\t", 2)
+        names = [path]
+        if not path:                      # a rename: the old and the new path follow
+            names = [next(fields), next(fields)]
+        path = path_text(names[-1])
+        if (path in copies or TEST_PATH.search(path)
+                or path.startswith("changelog.d/") or path == "CHANGELOG.md"):
+            continue
+        if added == "-":
+            binary += names
+        else:
+            lines += int(added) + int(removed)
+    if binary:                            # `--numstat` stays binary under `--text`: count the patch
+        argv = ("--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--text", "-U0",
+                "-M", f"{base}...{tip}", "--", *binary)
+        code, out, err = _git_run(cwd, *SAFE, *argv, env=env, raw=True)
+        if code != 0:
+            errors.append(_error(("diff", "--text"), code, err))
+            return {"lines": None, "threshold": PROBE_LINES, "required": None}
+        hunk = False
+        for line in out.split("\n"):
+            if line.startswith("diff --git "):
+                hunk = False
+            elif line.startswith("@@"):
+                hunk = True
+            elif hunk and line.startswith(("+", "-")):
+                lines += 1
+    return {"lines": lines, "threshold": PROBE_LINES, "required": lines >= PROBE_LINES}
 
 
 def cmd_audit(args) -> int:
@@ -1591,12 +1955,14 @@ def cmd_audit(args) -> int:
                      "head": _rewrites(worktree, "HEAD", env, errors, branch=branch, cache=cache)},
     }
     payload["reflog"]["headOmitted"] = head_omitted[0] if head_omitted else 0
-    payload["generated"] = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
+    copies = _generated(worktree, base, tip, payload["changed"], env, errors, cache)
+    payload["generated"] = list(copies)
     payload["concluded"] = _concluded(worktree, base, tip, branch, payload["changed"], env, errors)
     payload["renamed"] = _renamed(worktree, base, tip, payload["changed"], env, errors)
     payload["grants"] = _grants(worktree, base, tip, payload["changed"], env, errors,
-                                set(payload["generated"]), cache)
+                                copies, cache)
     payload["lowered"] = _lowered(worktree, base, tip, env, errors, cache)
+    payload["probes"] = _probes(worktree, base, tip, payload["generated"], env, errors, cache)
     payload["complete"] = not errors
 
     lines = [f"worktree: {worktree}", f"branch: {branch} ({tip[:12]}) over {args.base}, "
@@ -1608,7 +1974,8 @@ def cmd_audit(args) -> int:
              f"renamed: {len(payload['renamed'])} path(s)",
              f"status: {len(payload['status'])} entries", f"stash: {len(payload['stash'])} entries",
              f"grants added: {sum(len(g['added']) for g in payload['grants'])}",
-             f"lowered: {len(payload['lowered'])} entr(ies)"]
+             f"lowered: {len(payload['lowered'])} entr(ies)",
+             "probes: {required} ({lines} line(s), threshold {threshold})".format(**payload["probes"])]
     lines += [f"ERROR {e['read']} (exit {e['code']}): {e['message']}" for e in errors]
     lines += [f"ancestor {s}: {'yes' if ok else 'NO'}" for s, ok in payload["ancestry"].items()]
     emit(args.json, payload, "\n".join(lines))

@@ -1,5 +1,6 @@
 """`spec-pointer` (SessionStart:compact) and `report-check` (SubagentStop) bodies."""
 
+import _paths  # noqa: F401
 import importlib.util
 import json
 import pathlib

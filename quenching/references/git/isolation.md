@@ -15,40 +15,33 @@ rule and the prohibitions bind here too.
 <!-- rules -->
 
 Isolation was a command of its own for one release, offered at any stage. It is now a **step inside**
-`/quenching-specs execute`, taken once, before the first task is written — and taken only when the
-session is standing on the repository's base branch:
+`/quenching-specs execute`, taken once, before the first task is written.
 
-| Where the session stands | What `execute` does |
+**`cq` says whose checkout this is:** `git_read(verb="state", spec=<id>)` → `isolation.own` (no
+`spec=` for work with none). It is never own on the base, the release branch or detached, nor when
+a read failed. A linked worktree on a branch of no spec is own, one the person made by hand
+included.
+
+| `isolation.own` | What `execute` does |
 | --- | --- |
-| **on** the spec's work ref | nothing — the spec is isolated, and the loop starts |
-| on any other branch | **adopts it** as `work`, stamps `branch:`, and starts the loop |
-| on the base, work ref alive and unclaimed | cuts a **worktree** over it, unasked, and starts the loop |
-| on the base, no work ref | cuts a **worktree** from the remote base, stamps `branch:`, and starts the loop |
+| `true` | carries on here, stamping `branch:` with this branch when the record is missing |
+| `false` | leaves this checkout as it stands and cuts a **worktree** from `origin/<base>`, unasked, over the work ref when it is alive |
 
-**Under the integration flow, `releaseBranch` counts as the base** in this table: the primary only
-receives the promote, and `record branch` refuses it as `work`
-(`sp-record-branch-release`).
+**A recorded branch is never taken for gone.** `why: record-unseen` → `git fetch origin` once and ask
+again. Still unseen → stop with `needs-human`, naming `isolation.work` and the command a person runs
+to move the record: `.agents/quenching/bin/cq specs record <id> branch --supersede "<reason>" --set work=<branch>` <!-- cli: the person types it -->
 
-**A `hotfix/<id>-…` branch has the primary as its base** under that flow: it is cut from
+A work ref checked out in another worktree is a **stop**: two checkouts building one spec fork it.
+
+**A `hotfix/<id>-…` branch has the primary as its base** under the integration flow: it is cut from
 `<remote>/<releaseBranch>`, and `branch.base` records the primary whether the branch is cut or
 adopted. The record then carries the base through the gate, the PR, the merge and the reconcile. A
 `hotfix/` branch that holds commits only the integration branch has was cut from the wrong base and
 is refused, never adopted: cut it again from the primary.
 
-**The build runs in a worktree, the default.** On the base the answer is fixed: a worktree cut from
-the remote base, with no question in front of it. Anywhere but the base, the human already answered
-at checkout.
-
 **A plain branch is an override, never an offer.** It is taken when the human asks for it in the
-run's own words — "no worktree", "use this checkout" — and for a build that already started on a
-branch someone checked out by hand. A failed `git worktree add` is a **stop**, never a fallback: a
-silent branch would leave the build in the main checkout.
-
-**Isolated means "this checkout is on the work ref", never "the ref exists".** With the base checked
-out and `plan/<id>-<handle>` alive one branch over, the loop cuts a worktree over it instead of
-building on the base. The work ref is the `branch` record's `work` when stamped, else the live
-`<prefix>/<id>-…`; a live ref held by another worktree is a **stop**, because two checkouts
-building one spec fork it.
+run's own words — "no worktree", "use this checkout". A failed `git worktree add` is a **stop**,
+never a fallback: a silent branch would leave the build in the main checkout.
 
 `/quenching-specs create` and `/quenching-specs develop` take no branch: they write into `plans/` and
 stay where they were run.
@@ -63,8 +56,7 @@ gates.
 <!-- rationale -->
 
 **On `plan/<id>-<handle>` as the default name.** A branch named to it is greppable against
-`specs_read(verb="list")`, and `git branch --list 'plan/*'` is the list of work cut by the default; a
-branch the human checked out by hand gets recorded, not a second one cut beside it.
+`specs_read(verb="list")`, and `git branch --list 'plan/*'` is the list of work cut by the default.
 
 **On putting the worktree beside the repo.** Inside it lands in the tree the spec is about to change
 and shows up in every `git status`, glob and checker; beside it, several specs build at once.
@@ -90,11 +82,11 @@ back. `specs_read(verb="next")` ranks on whether `plan/<id>-<handle>`, or a sema
 `<type>/<id>-<handle>` a target declares, is **alive**, so a branch named that way is what tells that ranking this spec is already under way without a stamped `branch`
 record.
 
-**The name is a default, never a contract.** When `/quenching-specs execute` starts on a branch that is
-neither the repository's base nor its release branch — whatever it is named — that branch is **adopted** as `work` outright: no
-rename, no refusal, and no requirement that it match `plan/<id>-<handle>`.
+**The name is a default, never a contract.** A branch that is `isolation.own` is adopted as `work`
+whatever it is named.
 
-A worktree goes beside the repo, never inside it, and it is a **slot**:
+A worktree goes beside the repo, or in its `.worktrees/` folder when the machine asks for that, and it is a
+**slot**:
 
 ```text
 git_write(verb="worktree_acquire", branch="plan/<id>-<handle>", base=<base>, spec=<id>)
@@ -104,11 +96,34 @@ git_write(verb="worktree_acquire", branch="plan/<id>-<handle>", base=<base>, spe
 
 <!-- rules -->
 
-A slot is a registered worktree at `../<repo>-slot-<n>` that outlives its spec. `acquire` locks one
+A slot is a registered worktree named `<repo>-slot-<n>` that outlives its spec. `acquire` locks one
 and switches it to the spec's branch; `specs_write(verb="reconcile", write=true)` releases it
 after the merge — detached at the remote base and re-locked as free under `quenching: available`,
 `.venv` and every regenerable cache kept. `git_read(verb="worktree_slots")` lists who holds each.
 
+- **Two places, one rule.** A slot is `../<repo>-slot-<n>` or `<primary>/.worktrees/<repo>-slot-<n>`;
+  cq and every guard recognise both without reading any configuration, and numbering and `max` count
+  both. `shared.worktreeSlots.location` only says where a NEW slot goes: `sibling` (default) or
+  `inside`. Under `inside`, `acquire` adds `/.worktrees/` to the common git dir's `info/exclude`
+  before the first cut and cuts nothing when it cannot; the target's `.gitignore` is never touched.
+- **Under `inside`, a repository that packages from its root excludes `/.worktrees/` in its own
+  packager configuration and `.dockerignore`.** `info/exclude` is read by git and `rg`, not by a
+  packer: a source distribution or a Docker build context would carry every slot. In hatch's sdist
+  the `exclude` entry is `"/.worktrees/**"` (a bare `"/.worktrees"` still packs a slot's
+  `.env.example`), and a `.gitignore` rule a target adds is anchored, `/.worktrees/`: unanchored, a
+  build run inside a slot matches the slot's own path, hatch drops every `.gitignore` rule and packs
+  the slot's `.env`.
+- **`git clean` with `-f` twice at the root deletes `.worktrees/`**, held and locked slots included;
+  the shell guard denies it there while slots sit inside. A single `-f` skips them.
+- **Leaving the sibling place.** Under `inside`, `cq git worktree migrate` lists the free sibling
+  slots it would remove and `cq git worktree migrate --write` removes them, the `min` floor aside:
+  clean, HEAD reachable from a branch, remote-tracking branch or tag, no undeclared ignored file
+  (empty directories do not count) and no process inside; each one kept is named with the reason.
+  Where live processes cannot be checked (no readable `/proc`, as on macOS and Windows), every slot
+  is kept. A held sibling stays and is removed when released. A removal git refuses leaves the slot
+  clean and back in the pool under `quenching: available`, and `migrate --write` exits 1 naming
+  git's reason (`failed` on its `kept` entry); a slot a rule keeps exits 0. Nothing is ever
+  moved (`git worktree move` breaks a live session and a `.venv`'s absolute paths).
 - **A free slot keeps its pool lock.** `git worktree remove`, which a client's own worktree cleanup
   runs without `-f -f`, refuses a locked tree, so the warm `.venv` survives a cleanup; `acquire`
   turns the pool lock into the holder's and a lost race falls through to the next slot. A
@@ -120,7 +135,8 @@ after the merge — detached at the remote base and re-locked as free under `que
   `archive`: the worker would start on a base without what the dependency delivers. A human who
   accepts that passes `--allow-open-deps --reason <text>`; the payload's `openDependencies` carries
   the reason, `--allow-open-deps` without a reason is refused, and the orchestrator never passes
-  it. Without `--spec`, or with no `dependsOn`, nothing changes.
+  it. Without `--spec`, or with no `dependsOn`, nothing changes. A branch a slot already holds is a
+  build under way: `acquire` returns that slot, whatever the dependencies or steps say.
 - With `--spec`, an open human step that holds the spec refuses the same way
   (`git-worktree-open-steps`, each step in `steps`), and the same two flags are the human's
   escape; the payload's `openSteps` carries the reason.
@@ -136,8 +152,9 @@ after the merge — detached at the remote base and re-locked as free under `que
 - A reused slot, free or taken from a merged holder, gets its per-user bootstrap anew: the files
   `cq deploy` generated in `.quenching/bootstrap/` are removed (`bootstrapCleared` in the payload),
   since a previous branch's copy reads as drift to `cq deploy --check`, and after the switch they
-  are written again from the running `cq`'s template (`bootstrapRegenerated`), and nothing else;
-  nothing the branch declares is executed. Only when that generation fails does the payload carry `bootstrapWarning` (and the human
+  are written again from the running `cq`'s template (`bootstrapRegenerated`), and nothing else.
+  A file git tracks in the slot is the branch's content: it is neither removed nor written, here or
+  in a retirement, and all of them count as tracked when git cannot say. Nothing the branch declares is executed. Only when that generation fails does the payload carry `bootstrapWarning` (and the human
   output a `warning:` line): run `cq deploy --write` in the slot. No file cleared, nothing written.
 - Nothing is written through a link. A bootstrap file, or a folder above it, that is a symlink is
   neither removed nor written (`bootstrapRegenerated` lists only what was written; `cq deploy` reports
@@ -198,13 +215,12 @@ never counts it, and `acquire` neither takes nor reuses it. Adoption is the whol
   declared `worktreeSetup` once per worktree (a marker in the worktree's own git dir), and reports
   the path, the branch and the inferred base.
 - **The hook's message is a convenience; the side effects are the contract.** A client that
-  discards SessionStart output still gets the tree prepared, and the runner and the orchestrator
-  detect the linked worktree from git: `--git-dir` differing from `--git-common-dir`.
-- **A worker given no worktree asks before cutting.** In a linked worktree it runs `adopt`, stamps
-  `branch: {base, work}` from what the verb reports and works there; in a slot it uses the slot as
-  it stands; only on the base or the release branch does it cut. The orchestrator that stands in an adopted worktree
-  holds one worker at a time and names that path in every prompt — one checkout cannot host two
-  indexes, two HEADs or two branches.
+  discards SessionStart output still gets the tree prepared: the runner and the orchestrator call
+  the verb themselves.
+- **A worker given no worktree asks before cutting.** It works here when `isolation.own`, running
+  `adopt` first; else it cuts. The orchestrator that stands in an adopted worktree holds one worker
+  at a time and names that path in every prompt — one checkout cannot host two indexes, two HEADs
+  or two branches.
 - **Adoption takes no lock.** The harness opens one session per worktree and owns its lifecycle;
   the pool's own lock protects the slots, and the workspace projection lists an adopted worktree
   with `--all`.

@@ -12,7 +12,9 @@ Scope says which layer may hold the key:
   flagged, and an editor shows the key locked to the project layer;
 - `machine` — this checkout on this machine (slot limits, the work host, context budgets): the
   local layer wins over the project;
-- `either` — the project wins, and the local layer fills a key the project leaves out.
+- `either` — the project wins, and the local layer fills a key the project leaves out;
+- `private` — one person's, on one machine: the local and user layers hold it, and the versioned
+  file is refused.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from quenching.session.commands.context import BUDGETS
 from quenching.session.cachebar import COST_STYLES, DEFAULTS as CACHE_BAR, TTL_CHOICES
 from quenching.session.quotabar import DEFAULTS as QUOTA_BAR, MIN_INTERVAL_SECONDS
 
-SCOPES = ("project", "machine", "either")
+SCOPES = ("project", "machine", "either", "private")
 TYPES = ("string", "integer", "boolean", "enum", "paths", "strings", "prose", "number", "object")
 
 CATEGORIES = (
@@ -44,7 +46,8 @@ CATEGORIES = (
     ("portal", "Project portal", "Portal do projeto"),
 )
 
-SLOTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30, "setupIdempotent": False}
+SLOTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30, "setupIdempotent": False,
+         "location": "sibling"}
 
 _ENTRIES: list[dict] = []
 
@@ -77,6 +80,12 @@ _k("shared.worktreeSlots.pollSeconds", "integer", SLOTS["pollSeconds"], "worktre
    ("Poll interval (seconds)", "How often a waiting acquire looks for a free slot."),
    ("Intervalo de consulta (segundos)", "De quanto em quanto tempo o acquire procura um slot."),
    minimum=1)
+_k("shared.worktreeSlots.location", "enum", SLOTS["location"], "worktrees", "machine",
+   "cq git worktree acquire / release / migrate",
+   ("Where new slots go", "Beside the repository (sibling) or in its .worktrees/ folder (inside)."),
+   ("Onde os slots novos nascem", "Ao lado do repositório (sibling) ou na pasta .worktrees/ "
+                                  "dele (inside)."),
+   choices=["sibling", "inside"])
 _k("shared.worktreeSlots.setupIdempotent", "boolean", SLOTS["setupIdempotent"], "worktrees",
    "project", "cq specs doctor",
    ("Setup is idempotent", "The worktree setup is safe to run again over a reused slot."),
@@ -449,6 +458,14 @@ _k("shared.gitIdentity.allowedEmails", "strings", None, "git", "project",
    "cq git commit, the identity gate",
    ("Allowed emails", "Who may author or commit here: exact addresses or patterns."),
    ("E-mails permitidos", "Quem pode ser autor ou committer aqui: endereços ou padrões."))
+_k("shared.denylistFile", "string", None, "git", "private",
+   "the specs store writes and sync, cq security leak",
+   ("Private denylist", "File outside the repository with the terms, one regex per line, that must "
+                        "never reach the spec store, a commit or a push."),
+   ("Lista privada de termos", "Arquivo fora do repositório com os termos, uma expressão regular por "
+                               "linha, que nunca podem chegar ao store de specs, a um commit ou a um "
+                               "push."),
+   pattern=r"(?:~|/|[A-Za-z]:[\\/]).*", example="~/.config/quenching/denylist-<project>.txt")
 _k("delivery.provider", "string", None, "git", "project", "the delivery front",
    ("Delivery provider", "The CI provider, declared explicitly."),
    ("Provedor de entrega", "O provedor de CI, declarado explicitamente."))

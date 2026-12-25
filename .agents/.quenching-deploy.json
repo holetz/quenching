@@ -52,6 +52,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/changelog.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/checkouts.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/config.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/dates.py": "source",
@@ -97,6 +99,8 @@
     ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
 
@@ -194,6 +198,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/mcpfiles.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/opencode_rules.py": "source",
+
     ".agents/quenching/assets/bin/quenching/deploy/rules.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/settings.py": "source",
@@ -251,6 +257,8 @@
     ".agents/quenching/assets/bin/quenching/git/ignored.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/inventory.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/isolation.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/liveness.py": "source",
 
@@ -321,6 +329,8 @@
     ".agents/quenching/assets/bin/quenching/mcp/server.py": "source",
 
     ".agents/quenching/assets/bin/quenching/mcp/shorten.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/mcp/stale.py": "source",
 
     ".agents/quenching/assets/bin/quenching/opensource/__init__.py": "source",
 
@@ -585,6 +595,8 @@
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/merged_prs.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/milestone_scope.py": "source",
 

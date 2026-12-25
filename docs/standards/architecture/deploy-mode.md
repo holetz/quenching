@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-19
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -124,7 +124,8 @@ cannot answer — absent, timed out, no repository, an unreadable `HEAD` — pro
 file is `edited` and kept: only a clean answer lets it go. One exception: an uncommitted file the
 manifest lists, still holding the bytes the last write recorded in the git-ignored
 `.quenching/deploy-written.json`, is a `delete` — the orphan mirror of a renamed source. A symlink
-standing where a file was written is `edited` on the delete path, in every target.
+standing where a file was written is `edited` on the delete path, in every target; one that leaves
+the target is a conflict (below).
 
 A folder the deploy **writes whole** — each generated skill's folder in every skill directory it
 publishes, and each payload subtree copied whole from the source (`references/`, `agents/`, `bin/`,
@@ -150,15 +151,50 @@ its `SKILL.md`, the plan, `--check` and `--write` all refuse `ct-deploy-source` 
 missing skills and point at the plugin's checkout or wheel, and write nothing: the manifest never
 lists a skill the deploy did not provide, and a surface without one is never conformant.
 
-A generated path is written only when it **resolves inside the target**: a symlinked directory that
-carries it elsewhere is a conflict in the plan, never a write through the link.
+A generated path is written, deleted or given a mode only when it **resolves inside the target**,
+the file itself included: a symlink there or above it, a chain or a dangling link too, that takes it
+outside is a conflict in the plan naming the link and its destination. `--check` reports it,
+`--write` and `--remove` refuse (`ct-deploy-unowned`, exit 2), with `--force` too, before touching
+anything. It covers the manifest, a seed about to be created and a `__pycache__` beside a generated
+`.py`. A link that resolves inside the target is followed. The files where the deploy only merges
+keys (`.claude/settings.json`, the MCP configs) are the person's and may link to a dotfile.
+
+Two links inside the target are refused all the same, exit 2 with `--force` too, by the plan,
+`--check`, `--write` and `--remove`, before anything is read for a merge or written:
+
+- **`ct-deploy-git-folder`: a path of the run is really in git's own folder**, where a copied script
+  would run as a hook. It covers every path the run may create, change or delete: the generated
+  tree, the harness configs and settings, the manifest, the pending, written and marker files, a
+  seed to create, the bootstrap, leftovers, a linked `__pycache__` and each key a deploy record
+  names. The rule is the bridge's (`_in_git_dir`, in `common/links.py`): the git and common
+  directories by identity, and any `.git` in the path in any letter case. The directories are what
+  one git call per run answers plus, always, what the checkout's own `.git` names (a folder, a link
+  to one, a `gitdir:` file and its `commondir`), so an absent git, one that does not trust the
+  checkout or a `GIT_DIR` naming another repository opens nothing. A checkout cut inside a git
+  folder (a worktree of a bare repository) is an ordinary target; one that is itself the git folder
+  is refused.
+- **`ct-deploy-same-file`: a link puts a path of the run under `.claude/skills` inside
+  `.agents/skills`, under any skill name**, where deleting the copy would delete the person's skill. The
+  bridge refuses the same case (`ct-bridge-escape`). A run with nothing to write or delete in
+  `.claude/skills` leaves the link alone.
+
+Each refusal names the link to remove, or the record entry to delete.
+
+Each file is written to a `.cq-tmp` temporary beside it and swapped in with `os.replace`, keeping
+its mode, so a killed write leaves the old bytes or the new ones; a symlink stays a symlink and the
+file it names is replaced. Before the first file, the write adds the hashes it means to leave to the
+git-ignored `.quenching/deploy-pending.json` and drops it after the manifest. The next run, from a
+newer source too, reads a file that matches it as the deploy's own, never as `edited` or unowned,
+and deletes a temporary left in a folder written whole, only one named `.<file>.<8 hex>.cq-tmp`
+beside a `<file>` the deploy writes there (one left elsewhere stays on disk and refuses nothing);
+a file that matches no recorded hash is still refused.
 
 The manifest records the `version` that wrote it. When it differs from the source's, the plan
 carries `installedVersion` and a warning naming both, so release lag reads apart from content drift.
 
 The manifest of a target (never of the source repository itself) also records `sourceCommit`, the
-HEAD of the source checkout that wrote it; a source that is no git checkout, such as a wheel, records
-none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
+HEAD of the source checkout that wrote it (the `.git` of the source repository's root, one level
+above `quenching/`); a source that is no git checkout, such as a wheel, records none. Before `--write`, the deploy checks that commit is an ancestor of the current source HEAD. When
 it is not, the source would take back what the target already carries (a vendored runtime with local
 commits, deployed from an older tag): `--write` refuses `ct-deploy-regress` (exit 2), listing in
 `lost` the commits the target's source had and this one lacks, and `--allow-regress` accepts the loss.
@@ -279,7 +315,7 @@ the user's own text, in `.mcp.json`, `.codex/config.toml`, `opencode.json` and
 indentation and inline arrays; a new line takes the file's predominant ending (LF on a tie). Line
 endings, formatting and key order are therefore no drift, and an entry already in the file stays
 where the user has it. The order counts only under `permission` in `opencode.json`, where the last
-rule that matches applies: the deploy moves its own rules back after one the user added below them.
+rule that matches applies: there every rule stays where it is (§The `opencode.json` permission).
 `--remove` follows the same rule; what it does not give back is the end of `.codex/config.toml` (a
 missing final line break, or blank lines after the last content), an object that was empty before
 the entry, which leaves with it, and the added `$schema`, which stays. A file the deploy writes
@@ -316,17 +352,36 @@ bootstrap writes them into that machine's global config (§Access to the slots a
 stores). A pattern an earlier deploy recorded in `opencodeConfig.externalDirectory` is stripped
 while it still says `allow`; one the user wrote and the manifest does not record stays.
 
-`--check` reuses the depth and the shell rules the manifest records (`opencodeConfig`) instead of
-deriving them again: the depth names the deploying machine's global config, so a committed
-`opencode.json` read on another machine is not drift. `--write` reuses them too when
-`opencode.json` already carries every recorded value (the depth and each shell rule at `allow`), so
-a deploy never swaps a checkout's own for this machine's and leaves the file and the
-`opencodeConfig` block unchanged. It derives them for the machine it runs on only when the file
-lacks one of them — a first deploy, or an entry removed to adopt this machine's values.
+`--check` reuses the depth the manifest records (`opencodeConfig`) instead of deriving it again:
+it names the deploying machine's global config, so a committed `opencode.json` read on another
+machine is not drift. `--write` reuses it too when `opencode.json` already carries every recorded
+value (the depth and each shell rule at `allow`), so a deploy never swaps a checkout's own for this
+machine's. The shell rules are never reused: they are the source's on every machine, so a recorded
+one the source no longer ships leaves.
 
-Nothing else is granted: an existing `deny` on a pattern or a shell rule is the user's refusal and
-is neither overwritten nor recorded. The permission uses the V1 object form, which OpenCode still
-reads and which the generated agents use.
+### The `opencode.json` permission
+
+OpenCode reads `tools`, then `permission` in the order of its keys, then `permissions`, and the last
+rule whose action and resource match decides (v2.4.5). So **a deploy never turns a `deny` or an
+`ask` of the user's file into `allow`**:
+
+- A rule already in the file stays where it is. A file that holds every wanted value keeps its bytes.
+- An allow is written only where its key is absent. A `deny`, an `ask` or an `allow` the user set on
+  that very pattern is theirs and is not recorded. An allow the user removed comes back.
+- A new allow goes before every rule of the `bash` object, and a new `bash` object goes first in
+  `permission`.
+- An allow that could only be read after a `deny` or `ask` matching one of its commands (a `"*"`
+  key ahead of `bash`, `tools.bash: false`) is not written.
+- A `permission` or `permission.bash` written as a string leaves the whole file untouched, with a
+  warning.
+- The output names the user's rules that prevail over an allow of the deploy, and those allows.
+
+The guarantee is about the project's own file. OpenCode reads it after the global config, so a
+project allow prevails over a global rule whatever the order here. A file an earlier deploy already
+reordered is not detectable and is not repaired.
+
+Nothing else is granted. The permission uses the V1 object form, which OpenCode still reads and
+which the generated agents use.
 
 A project `experimental` block replaces the user's global one instead of merging with it
 (anomalyco/opencode#60410). So when the global config (`$OPENCODE_CONFIG`, then
@@ -334,8 +389,9 @@ A project `experimental` block replaces the user's global one instead of merging
 deploy writes no depth and warns with the keys and the line to add by hand. A project block that
 already exists hides nothing new, so the depth goes into it.
 
-The manifest records what was written as `opencodeConfig`. A later run takes that out first. A
-value still equal to the recorded one leaves when the harness is dropped or on `--remove`.
+The manifest records what was written as `opencodeConfig`. A later run takes out only what it no
+longer wants. A value still equal to the recorded one leaves when the harness is dropped or on
+`--remove`.
 
 ## The `.claude/settings.json` merge
 
@@ -370,8 +426,8 @@ merged, never owned, so it is not in the manifest's `files`.
 
 ## Access to the slots and the sibling stores
 
-The slots (`<parent>/<repo>-slot-*`) and the sibling stores (`<primary>.*`) live outside the project
-folder, and each client asks for them in its own artifact. One derivation, in
+The slots (`<parent>/<repo>-slot-*`, or `<primary>/.worktrees/<repo>-slot-*`) and the sibling
+stores (`<primary>.*`) live outside the folder a session works in, and each client asks for them in its own artifact. One derivation, in
 `quenching/common/access.py`, reads the family from the git common directory — so a command run
 inside a slot names the primary's family — and renders every declaration; a target outside git has
 no family and no grant.
@@ -393,10 +449,31 @@ each client merges with the project's:
 The user file covers the primary and every slot at once, since the patterns are absolute or `~/`.
 Claude Code applies a user-file `allow` without the workspace trust a committed one waits for.
 
+**In the global OpenCode config, `opencode-access` never turns a `deny` or an `ask` into `allow`**
+(§The `opencode.json` permission: the same reading order, last matching rule):
+
+- A new allow goes before every rule of the `external_directory` object, or of the V2
+  `permissions` list.
+- It is not written for a pattern the user denied or asks about by that very name, where it would be
+  read after a matching `deny` or `ask` of the file, or where another global config file holds one
+  (their merge order is not relied on). `~/` and `$HOME/` compare as the home.
+- The output names the user's rules that prevail and the patterns left without effect; the item is
+  not pending for them.
+- While an existing global file could not be read (not UTF-8, invalid JSON, no read permission) or
+  its root is not an object, nothing is written: a refusal in it would go unseen. The item is
+  `manual`, naming each such file with its reason; with nothing to add it stays `ok` and names them.
+
 **`cq doctor --access` is the read-only report and the paste-ready block.** It names, per client,
 the path, the state and what is missing, reading the project file and the user files together
 (Claude Code also `.claude/settings.local.json`), since each client combines them; a missing family
-grant names the bootstrap as the remedy. A held pattern whose directory before the first glob no
+grant names the bootstrap as the remedy. An `external_directory` pattern that a `deny` or `ask` of
+the user's global config refuses whole (case counting, except on macOS and Windows), with no `allow`
+giving part of it back, is reported as their
+choice (`userRules`), naming the rule, and is neither missing nor sent to the bootstrap. A rule that
+refuses only part of it, and any doubt, leaves the pattern missing, with the rule named beside it
+(`partialRules`); the remedy is left out for one the bootstrap would not write
+(`unwrittenPatterns`). With an unreadable global file that is every missing pattern, and the remedy
+is to repair the file first. Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
 block — `chat.tools.terminal.autoApprove` with the three `cq` forms and
@@ -604,9 +681,41 @@ folder to `.claude/skills/<name>/` byte for byte, inserting one marker line righ
 `SKILL.md` frontmatter — `<!-- generated from .agents/skills/<name>/SKILL.md by cq components bridge;
 edit the source -->`. The manifest `.claude/skills/.generated-files.json` records one sha256 per
 copied file and `verifiedClaudeCode`; freshness is a byte comparison, with no aggregate digest.
-`--check` exits 1 on drift (an edited copy, a new source, an orphan). A `.claude/skills/<name>/` the
+`--check` exits 1 on drift (an edited copy, a new source, an orphan — a file the manifest records and
+the source no longer has). Only what the manifest records is ever deleted: a file in a bridged folder
+that the manifest does not record and the source does not have stays on disk, reported as
+`unrecorded` by `--check` and `--write`, with exit 0 — no `--write` would change it. A removed skill
+loses its recorded files; the person's file and its folder stay. A `.claude/skills/<name>/` the
 manifest does not list is the human's: the bridge refuses (exit 2, `ct-bridge-unowned`) rather than
-overwrite it. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
+overwrite it; a folder with no file in it is no one's. A file it does not record where the source has
+one is adopted when it holds the generated bytes (`adopt`, drift until `--write` records it) and
+refuses the whole run otherwise (`ct-bridge-unrecorded`). Neither exception holds when `.claude` or
+`.claude/skills` is a link: there any existing folder or file the manifest does not record is refused.
+With no skill to copy and none recorded, `--write` writes nothing, the manifest included. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
+
+**Python bytecode is never a skill's content.** Running a skill's script writes `.pyc` files
+beside the source and the copy, so neither writer copies, records or refuses anything under
+`__pycache__` or ending in `.pyc` or `.pyo` (`is_bytecode`, one predicate for both), a `.pyc` git
+tracks included. A `.pyc` or `.pyo` an older version recorded leaves on the next write and never
+counts as edited. Any other file it recorded under `__pycache__` leaves only while it holds the
+recorded bytes: edited, the deploy refuses or keeps it like any edit (`--force` discards it), and
+the bridge leaves it and stops recording it. Retiring a `.py` takes its bytecode files along, and
+bytecode beside a file the run does not own stays.
+
+**The marker alone is no edit.** An older version could write the marked copy through a link into
+`.agents/skills/`. A generated `SKILL.md` there that differs from the recorded bytes only by the
+marker line, where the bridge puts it, is updated, not refused (`ct-deploy-edited`); any other
+difference is an edit. So the `ct-deploy-same-file` remedy (below) leads to a run that works.
+
+**The bridge never leaves `.claude/skills/`.** `--check` and `--write` refuse the whole run (exit 2,
+`ct-bridge-escape`, each path named) before any write or delete when a manifest key or a source path
+is not a plain relative UTF-8 one (`..`, absolute, `\`, `C:`, `./x`), when `.claude/skills` resolves
+outside the repository or into git's own folder (the git and common directories git names, and any
+`.git` in the path: a copied script there would run as a hook), when it or the manifest's place is
+blocked (a file, a dangling or looping link, a folder), or when a link sits below it on the way to a generated file: the bridge writes no
+link, so that one is the person's. `.claude` or `.claude/skills` may be a link inside the repository,
+except one that makes the copy and the source the same files: an orphan there would delete the source.
+The path rule is the deploy's own (`_safe_relative`, `_outside`, in `common/links.py`).
 
 **The bridge owns the target's skills; the deploy owns the generated ones.** The names in
 `.agents/.quenching-deploy.json` under `skills` are the deploy's: it writes their `.claude` copy

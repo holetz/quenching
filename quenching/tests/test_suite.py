@@ -53,6 +53,59 @@ def top_level_imports(source: str) -> set[str]:
     return names
 
 
+MODULE_CLEANUP_PROBE = {
+    "pytest.ini": "[pytest]\n",
+    "_paths.py": "",  # conftest imports it; the probe needs none of the isolation
+    "test_a.py": """
+import builtins, unittest
+def boom():
+    raise RuntimeError("cleanup boom")
+def setUpModule():
+    builtins.probe = "swapped"
+    unittest.addModuleCleanup(delattr, builtins, "probe")
+    if RAISE:
+        unittest.addModuleCleanup(boom)
+def tearDownModule():
+    assert builtins.probe == "swapped"  # cleanups run after this, as in unittest
+class A(unittest.TestCase):
+    def test_a(self):
+        self.assertEqual("swapped", builtins.probe)
+""",
+    "test_b.py": """
+import builtins, unittest
+class B(unittest.TestCase):
+    def test_b(self):
+        self.assertFalse(hasattr(builtins, "probe"))
+""",
+}
+
+
+class ModuleCleanups(unittest.TestCase):
+    """`conftest.py` makes pytest run what `addModuleCleanup` registered."""
+
+    def run_probe(self, raising: bool) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for name, text in MODULE_CLEANUP_PROBE.items():
+                (root / name).write_text(text.replace("RAISE", str(raising)), encoding="utf-8")
+            conftest = (TESTS_DIR / "conftest.py").read_text(encoding="utf-8")
+            (root / "conftest.py").write_text(conftest, encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider",
+                 "test_a.py", "test_b.py"],
+                cwd=root, capture_output=True, text=True, timeout=120)
+
+    def test_a_module_cleanup_runs_before_the_next_module(self):
+        done = self.run_probe(raising=False)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def test_a_raising_cleanup_fails_the_run_once(self):
+        done = self.run_probe(raising=True)
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("2 passed, 1 error", done.stdout)
+        self.assertIn("cleanup boom", done.stdout)
+
+
 class SuiteIntegrity(unittest.TestCase):
     def test_no_external_imports(self):
         """Every module the plugin ships, and every module this suite runs, imports stdlib only."""

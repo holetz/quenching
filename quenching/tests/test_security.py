@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -28,6 +29,8 @@ from quenching.security.probe import (
     workflow_permissions,
 )
 
+
+LONG_RULE = 5000   # repetitions of each word in the linear-time case
 
 class SecurityQuestions(unittest.TestCase):
     def test_empty_repository_reports_each_question_without_writing(self):
@@ -224,6 +227,63 @@ class SecurityQuestions(unittest.TestCase):
             self.assertEqual("present", agent_grants(root).state)
             (root / ".mcp.json").write_text("{not json")
             self.assertEqual("refused", agent_grants(root).state)
+
+    def test_agent_grants_warns_on_a_whole_interpreter_without_changing_the_state(self):
+        whole = ["Bash(python3:*)", "Bash(python:*)", "Bash(py:*)", "Bash(node:*)", "Bash(bash:*)",
+                 "Bash(python3 *)", "Bash(node *)", "Bash(bash *)", "Bash(python3.12:*)",
+                 "Bash(bash -c:*)", "Bash(python3 -c *)", "Bash(/usr/bin/python3:*)",
+                 "Bash(.venv/bin/python:*)", "Bash(python.exe:*)", "Bash(python3 -:*)",
+                 "Bash(python -I:*)", r"PowerShell(C:\Python\python.exe *)",
+                 "Bash(python3 -I -c:*)", "Bash(python3 -I -B -c *)", "Bash(env python3:*)",
+                 "Bash(/usr/bin/env python3 -c:*)", "Bash(env -i PYTHONPATH=x node:*)",
+                 "Bash(env -u HOME --ignore-environment bash -e -c:*)", "Bash(env -- sh:*)"]
+        bounded = ["Bash(python3 .agents/quenching/bin/cq:*)", "Bash(node scripts/build.js:*)",
+                   "Bash(bash scripts/verify_repo.sh)", "Bash(python3 -m unittest:*)",
+                   "Bash(shellcheck:*)", "Bash(pytest:*)", "Bash(python3 scripts/build.py:*)",
+                   "Bash(/usr/bin/python3 -m unittest:*)", "Bash(tools/bash/run.sh:*)",
+                   "Bash(python3 -I -m unittest:*)", "Bash(python3 -I scripts/build.py:*)",
+                   "Bash(env python3 scripts/build.py:*)", "Bash(env CI=1 pytest:*)",
+                   "Bash(env node=1 make:*)", "Bash(env -u python3 make:*)", "Bash(printenv:*)"]
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            (root / ".claude").mkdir()
+            settings = root / ".claude/settings.json"
+            settings.write_text(json.dumps({"permissions": {"allow": whole + bounded}}))
+            result = agent_grants(root)
+            self.assertEqual("present", result.state)
+            self.assertEqual(
+                [("interpreter-shell-allow", rule, "warning") for rule in whole],
+                [(f["code"], f["value"], f["severity"]) for f in result.details["findings"]])
+            settings.write_text(json.dumps({"permissions": {"allow": ["Bash(py:*)", "Bash"]}}))
+            self.assertEqual("missing", agent_grants(root).state)
+
+    def test_agent_grants_reads_an_env_and_flag_values_as_one_interpreter(self):
+        whole = ["Bash(env --unset HOME python3:*)", "Bash(env -C /tmp python3:*)",
+                 "Bash(env FOO=1 python3 -c:*)", "Bash(env -S python3 -c:*)", "Bash(node -e:*)",
+                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)"]
+        bounded = ["Bash(python3 -W ignore scripts/x.py:*)", "Bash(perl -W scripts/x.pl:*)",
+                   "Bash(python3 -m pytest:*)", "Bash(env | sort)", "Bash(environment:*)",
+                   "Bash(env:*)", "Bash(python3 :*)"]
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            (root / ".claude").mkdir()
+            (root / ".claude/settings.json").write_text(
+                json.dumps({"permissions": {"allow": whole + bounded}}))
+            self.assertEqual(whole, [f["value"] for f in agent_grants(root).details["findings"]])
+
+    def test_agent_grants_reads_a_long_rule_in_linear_time(self):
+        n = LONG_RULE
+        runs = [" --a", " -a", " -u x", " -u", " -C x", " -C", " A=1", "   ", " --unset x", " -W x"]
+        rules = [f"Bash({head}{run * n} x)" for head in ("env", "python3", "env python3")
+                 for run in runs]
+        rules += [f"Bash(env{' --a -u x A=1' * n} x)", f"Bash({'a/' * n}env{' ' * n}x)"]
+        with tempfile.TemporaryDirectory() as raw:
+            root = pathlib.Path(raw)
+            (root / ".claude").mkdir()
+            (root / ".claude/settings.json").write_text(json.dumps({"permissions": {"allow": rules}}))
+            started = time.monotonic()
+            self.assertEqual([], agent_grants(root).details.get("findings", []))
+            self.assertLess(time.monotonic() - started, 5)
 
     def test_cli_reports_version_json_and_missing_root(self):
         output = io.StringIO()

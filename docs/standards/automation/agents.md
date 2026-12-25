@@ -180,7 +180,7 @@ orchestrator publishes after the verifier's PASS.
 | Agent | Pin | Role |
 |---|---|---|
 | `spec-runner` | sonnet/medium (opus when `complexity: high`, passed by the orchestrator) | Builds ONE developed spec in its own worktree (execute, conclude); runs develop only under declared autonomy |
-| `spec-verifier` | sonnet/low | Audits the real git and spec state and returns PASS or FAIL with evidence; read-only |
+| `spec-verifier` | sonnet/low | Audits the real git and spec state and returns PASS or FAIL with evidence; read-only on the repository, with behavior probes in a throwaway directory from 100 changed lines |
 | `spec-reviewer` | opus/high | Reviews an epic's accepted commits for correctness, reproducing what it reports; read-only, once per epic, launched by the autopilot conductor |
 | `spec-scout` | sonnet/low | Maps the code and standards a set of specs touches, at most ~2k tokens; read-only |
 | `spec-orchestrator` | opus/medium | Conducts an epic or a queue, never a single spec; accepts a result only on a `spec-verifier` PASS and then publishes it |

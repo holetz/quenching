@@ -5,6 +5,7 @@ The body is exercised as the deployment runs it: a process, stdin JSON, stdout J
 against this repository's real primary checkout to prove the no-op."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import subprocess

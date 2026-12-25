@@ -41,6 +41,11 @@ class Case(unittest.TestCase):
 
     def set(self, **data):
         body = {"key": KEY, "layer": "project", "value": "off", **data}
+        if body.get("confirm") is True and "expected" not in body:     # as the screen does: what its preview showed
+            body["expected"] = self.post({**body, "confirm": False})[1].get("previous")
+        return self.post(body)
+
+    def post(self, body):
         status, _, raw = self.portal.handle("POST", "/api/panels/configuracao/set", JSON, json.dumps(body).encode())
         return status, json.loads(raw)
 
@@ -101,12 +106,40 @@ class Write(Case):
         self.assertEqual((status, body["changed"]), (200, True))
         self.assertNotIn("enforce", self.project.read_text())
 
+    def test_a_value_changed_after_the_preview_is_not_overwritten(self):
+        seen = self.set()[1]["previous"]
+        self.project.parent.mkdir(parents=True, exist_ok=True)
+        self.project.write_text(json.dumps({"shared": {"ci": {"enforce": "block"}}}), encoding="utf-8")
+        held = self.project.read_text(encoding="utf-8")
+        for action in ("set", "unset"):
+            status, body = self.set(action=action, confirm=True, expected=seen)
+            self.assertEqual((409, "cq-config-changed"), (status, body["code"]), body)
+            self.assertIn("block", body["message"])
+        self.assertEqual(held, self.project.read_text(encoding="utf-8"))
+        self.assertEqual(200, self.set(confirm=True, expected="block")[0])
+
+    def test_a_confirmation_without_the_shown_value_or_with_another_type_writes_nothing(self):
+        status, body = self.post({"key": KEY, "layer": "project", "action": "set", "value": "off", "confirm": True})
+        self.assertEqual((409, "sp-settings-version-missing"), (status, body["code"]))
+        self.assertEqual(409, self.set(confirm=True, expected=False)[0])
+        self.assertFalse(self.project.exists())
+
     def test_the_local_layer_takes_a_machine_key_and_refuses_a_project_key(self):
         status, body = self.set(key="shared.cache.costStyle", layer="local", value="times", confirm=True)
         self.assertEqual(status, 200, body)
         self.assertEqual(json.loads(self.local.read_text())["shared"]["cache"]["costStyle"], "times")
         status, body = self.set(layer="local", confirm=True)
         self.assertEqual((status, body["code"]), (400, "cq-config-scope-project"))
+
+    def test_a_private_key_goes_to_the_local_layer_alone(self):
+        data = {"key": "shared.denylistFile", "value": "~/terms.txt"}
+        for confirm in (False, True):
+            status, body = self.set(**data, layer="project", confirm=confirm)
+            self.assertEqual((status, body["code"]), (400, "cq-config-scope-private"))
+        self.assertFalse(self.project.exists())
+        self.assertEqual(self.set(**data, layer="local", confirm=True)[0], 200)
+        screen = pathlib.Path(configuracao.__file__).parents[4] / "portal/shell/screens/configuracao.js"
+        self.assertIn('row.scope === "private" ? ["local"]', screen.read_text(encoding="utf-8"))
 
     def test_bad_requests_are_refused_and_touch_no_file(self):
         cases = [({"layer": "user"}, "sp-settings-bad-layer"), ({"value": "nope"}, "cq-config-value-invalid"),

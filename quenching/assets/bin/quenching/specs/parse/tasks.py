@@ -5,6 +5,7 @@ Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from quenching.specs.parse.refs import member_key
 from quenching.specs.parse.sections import parse_sections
@@ -146,6 +147,8 @@ def verify_pipe_masked(verify: str | None) -> str | None:
 # The form both pipe findings name: it reads its input to the end, so no stage dies of SIGPIPE.
 PIPE_FORM = "`grep … >/dev/null`, not `grep -q`"
 _PIPE_LEADERS = ("!", "if", "elif", "while", "until")
+PIPE_REMEDY = ("run it with no pipe, or start the command with `set -o pipefail;` and end the "
+               f"pipe in {PIPE_FORM}")
 
 
 def _pipelines(command: str) -> list[tuple[list[list[str]], str]]:
@@ -613,30 +616,43 @@ def _section_fenced(lines: list[str]) -> set[int]:
     return out
 
 
-def malformed_tasks(text: str) -> list[dict]:
-    """The `## Tasks` lines of a spec document that carry a task box the grammar does not
-    read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so
-    each reader that reports work as finished asks this first. A commented example is not a
-    task, nor one in a closed fence at any indent; a fence never closed hides nothing."""
-    tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
-    if not tasks:
-        return []
-    lines, first = [ln.expandtabs(4) for ln in tasks["lines"]], tasks["lineno"] + 2
-    out: list[dict] = []
+def example_lines(lines: list[str]) -> set[int]:
+    """The indexes of `lines` inside a closed code fence at any indent. A fence never closed
+    hides nothing."""
+    lines = [ln.expandtabs(4) for ln in lines]
+    out: set[int] = set()
     fenced = _section_fenced(lines)
     items: list[int] = []
     i = 0
     while i < len(lines):
         end, example = _fence_end(lines, i, items) or (i + 1, False)
-        # A fence within three spaces hides only what the section parser also reads as fenced.
-        hidden = fenced if FENCE_RE.match(lines[i]) else range(i, end)
-        out += [{"line": first + n, "text": tasks["lines"][n].strip()} for n in range(i, end)
-                if not (example and n in hidden)
-                and TASK_BOX_RE.match(lines[n]) and not CHECKBOX_RE.match(lines[n])]
+        if example:
+            # A fence within three spaces hides only what the section parser also reads as fenced.
+            out |= fenced & set(range(i, end)) if FENCE_RE.match(lines[i]) else set(range(i, end))
         if lines[i].strip():
             items = _open_items(lines[i], items)
         i = end
     return out
+
+
+@lru_cache(maxsize=4096)
+def _malformed_lines(text: str) -> tuple[tuple[int, str], ...]:
+    """What `malformed_tasks` answers, kept per document: every composite asks of each member."""
+    tasks = parse_sections(mask_comments(text), compute_filled=False).get("Tasks")
+    if not tasks:
+        return ()
+    lines, first = [ln.expandtabs(4) for ln in tasks["lines"]], tasks["lineno"] + 2
+    hidden = example_lines(lines)
+    return tuple((first + n, tasks["lines"][n].strip()) for n, line in enumerate(lines)
+                 if n not in hidden and TASK_BOX_RE.match(line) and not CHECKBOX_RE.match(line))
+
+
+def malformed_tasks(text: str) -> list[dict]:
+    """The `## Tasks` lines of a spec document that carry a task box the grammar does not
+    read, as `{line, text}` with a 1-based document line. `parse_tasks` skips every one, so
+    each reader that reports work as finished asks this first. A commented example is not a
+    task, nor one in a closed fence at any indent; a fence never closed hides nothing."""
+    return [{"line": line, "text": raw} for line, raw in _malformed_lines(text)]
 
 
 def malformed_tasks_error(info: dict, refused: str) -> dict | None:
@@ -660,6 +676,33 @@ def spec_label_tasks(tasks: list[dict]) -> list[dict]:
         return []
     return [t for t in tasks if t["kind"] == "task" and t["id"] is None
             and SPEC_LABEL_RE.match(t["text"])]
+
+
+def task_contract(t: dict) -> tuple:
+    """What a task promises: its words, its proof and its scope. State and `subject:` are the
+    task verbs' to write, so they are not part of it."""
+    return (TAIL_RE.sub("", t["text"]).strip(), t["verify"], t["files"], t["operational"],
+            t["cwd"])
+
+
+def verify_pipe_write_error(old: list[dict], new: list[dict], refused: str) -> dict | None:
+    """The refusal of a write that leaves a new or changed open task with a `verify:` the commit
+    would refuse, or None. An open task the write does not touch and a checked one pass, so a
+    spec that already carries either stays writable."""
+    untouched = [task_contract(t) for t in old if not t["checked"]]
+    bad = []
+    for t in new:
+        if t["kind"] == "link" or t["checked"]:
+            continue
+        if (contract := task_contract(t)) in untouched:
+            untouched.remove(contract)
+        elif why := verify_pipe_masked(t["verify"]):
+            bad.append((t["id"] or f"#{t['index']}", t["verify"], why))
+    if not bad:
+        return None
+    named = "; ".join(f"task {ident} declares `verify: {verify}`" for ident, verify, _ in bad)
+    return {"code": "sp-verify-pipe-masked", "exit": 2, "tasks": [ident for ident, _, _ in bad],
+            "message": f"{refused} — {named} — {bad[0][2]}; {PIPE_REMEDY}"}
 
 
 def task_progress(tasks: list[dict]) -> tuple[int, int, int]:

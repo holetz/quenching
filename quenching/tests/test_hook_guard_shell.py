@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -840,6 +841,31 @@ class WorktreePool(Repository):
         self.assertDenied("git worktree add ../elsewhere", "slot of this repository",
                           cwd=self.slot(1))
 
+    def test_a_slot_inside_the_checkout_passes(self):
+        self.assertSilent("git worktree add .worktrees/repo-slot-3 -b plan/x origin/develop")
+        self.assertDenied("git worktree add .worktrees/other", "slot of this repository")
+
+    def test_a_doubly_forced_clean_is_denied_only_over_slots_inside(self):
+        commands = ("git clean -ffdx", "git clean -f -f -d", "git clean -d --force --force")
+        for command in commands:
+            self.assertSilent(command)
+        (self.root / ".worktrees" / "repo-slot-1").mkdir(parents=True)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertDenied(command, ".worktrees/")
+        for command in ("git clean -fdx", "git clean -ffdxn", "git clean -ff --dry-run",
+                        "git clean -f -- -ff"):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder that cannot be listed")
+    def test_a_doubly_forced_clean_is_denied_when_the_slots_cannot_be_listed(self):
+        nested = self.root / ".worktrees"
+        nested.mkdir()
+        nested.chmod(0)
+        self.addCleanup(nested.chmod, 0o755)
+        self.assertDenied("git clean -ffdx", ".worktrees/")
+
     def test_detach_is_denied_even_in_a_slot(self):
         for command in (f"git worktree add --detach {self.slot()}",
                         f"git worktree add -d {self.slot()}",
@@ -1145,24 +1171,22 @@ def load_body(name):
 
 
 class SlotRuleConformance(unittest.TestCase):
-    """The copy in the hook body must answer as `slots._slot_pattern` and `survey` do."""
+    """The copy in the hook body must answer as `common/slot_paths` does."""
 
     def test_the_copy_answers_as_the_quenching_rule(self):
         sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
-        from quenching.git import slots
+        from quenching.common.slot_paths import slot_number
         body = load_body("guard_shell_body")
         with tempfile.TemporaryDirectory() as holder:
             primary = str(pathlib.Path(holder, "repo"))
-            parent = pathlib.Path(primary).resolve().parent
             for name in ("repo-slot-1", "repo-slot-12", "repo-slot-", "repo-slot-1x", "repo-slotx-1",
                          "other-slot-1", "repo", "repo.worktrees/x", "repo/repo-slot-1",
-                         "x/../repo-slot-2"):
+                         "repo/.worktrees/repo-slot-4", "repo/.worktrees/other-slot-4",
+                         "repo/.worktrees/repo-slot-4/x", "x/../repo-slot-2"):
                 path = str(pathlib.Path(holder, name))
-                real = pathlib.Path(path).resolve()
-                expected = (slots._slot_pattern(primary).match(real.name) is not None
-                            and real.parent == parent)
                 with self.subTest(name=name):
-                    self.assertEqual(expected, body.is_slot_path(primary, path))
+                    self.assertEqual(slot_number(primary, path) is not None,
+                                     body.is_slot_path(primary, path))
 
 
 class NoMatchCost(unittest.TestCase):

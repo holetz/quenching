@@ -23,7 +23,8 @@
     ]
   },
   "judgement": {
-    "codes": [],
-    "note": "the initial tc vocabulary has no judgement-band code"
+    "codes": [
+      "tc-slots-packaged"
+    ]
   }
 }

@@ -7,6 +7,7 @@ mention, and a running flow may call only `push`, under `push`'s own confirmatio
 and move to evals (spec 2618 task 1.5); what stays is the structure the second rule names: the
 one flow said to call `push` does publish that call as a step.
 """
+import _paths  # noqa: F401
 import pathlib
 import re
 import unittest

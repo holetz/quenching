@@ -4,6 +4,7 @@ read from git alone, over real throwaway repositories with a bare `origin`.
 `Flow` builds the history the promotion verbs read; `test_git_promotion_branch.py` reuses it."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -15,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common import git as common_git
 from quenching.git.inventory import InventoryRefusal, _human, build_inventory, identify
 
 CQ = str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin" / "cq")
@@ -31,17 +33,21 @@ def git(cwd: str, *argv: str, check: bool = True, env: dict | None = None) -> st
     return proc.stdout
 
 
+@contextlib.contextmanager
 def failing_git(*needles: str):
     """Every `git` call whose arguments hold all of `needles` exits 128, whichever helper runs it."""
-    real = subprocess.run
+    def failing(real):
+        def run(argv, *args, **kwargs):
+            if argv[0] == "git" and all(any(n in word for word in argv[1:]) for n in needles):
+                text = kwargs.get("text")
+                return subprocess.CompletedProcess(argv, 128, "" if text else b"",
+                                                   "fatal: boom" if text else b"fatal: boom")
+            return real(argv, *args, **kwargs)
+        return run
 
-    def run(argv, *args, **kwargs):
-        if argv[0] == "git" and all(any(n in word for word in argv[1:]) for n in needles):
-            text = kwargs.get("text")
-            return subprocess.CompletedProcess(argv, 128, "" if text else b"",
-                                               "fatal: boom" if text else b"fatal: boom")
-        return real(argv, *args, **kwargs)
-    return mock.patch("subprocess.run", run)
+    with mock.patch("subprocess.run", failing(subprocess.run)), \
+            mock.patch.object(common_git, "run_network", failing(common_git.run_network)):
+        yield
 
 
 class Flow:

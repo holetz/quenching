@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands import migrate
 from quenching.components.commands.cli import main as components_main
 
@@ -334,6 +336,96 @@ class Migrate(unittest.TestCase):
         self.commit("grouped")
         log = self.git("log", "--follow", "--oneline", "--", ".agents/skills/bi/references/alfa.md")
         self.assertIn("next", log)
+
+    def add_grants(self, *heads):
+        for flow, head in zip(("alfa", "beta", "gama"), heads):
+            self.write(f".claude/commands/bi/{flow}.md",
+                       f"---\ndescription: Run {flow} now.\n{head}---\nBody of {flow}.\n")
+        self.commit()
+
+    def test_members_in_every_form_give_one_line_with_the_exact_union(self):
+        self.add_grants("allowed-tools: Read, Bash(git add:*, git commit:*)\n",
+                        "allowed-tools: [Read, Bash(git log:*, git show:*)]\n",
+                        "allowed-tools:\n  - Bash(git add:*, git commit:*)\n  - Grep\n")
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        router = (self.repo / ".agents/skills/bi/SKILL.md").read_text()
+        self.assertEqual(["allowed-tools: Read, Bash(git add:*, git commit:*), "
+                          "Bash(git log:*, git show:*), Grep"],
+                         [ln for ln in router.splitlines() if ln.startswith("allowed-tools:")])
+        self.assertNotIn("sk-router-grant", self.lint_codes())
+
+    def test_a_bash_in_any_list_yaml_accepts_reaches_the_router(self):
+        for head in ("allowed-tools:\n- Read\n- Bash\n", "allowed-tools: [\n  Read,\n  Bash\n]\n",
+                     "allowed-tools:\n  - Read\n  -\n  - Bash # shell\n", "allowed-tools: Read Bash\n",
+                     "allowed-tools: |\n  Read\n  Bash\n"):
+            with self.subTest(head=head):
+                self.add_grants(head, "allowed-tools:\n  # none yet\n", "allowed-tools: Read\n")
+                (router,) = self.run_cli()[1]["routers"]
+                self.assertEqual((["Read", "Bash"], []), (router["grant"], router["conflicts"]))
+
+    def test_a_grant_with_text_left_unread_is_a_conflict(self):
+        for head in ("[\n  Read\n], Bash", "[\n  Read\n],", "[\n  Read\n] x", "[\n  Read\n]]",
+                     "[\n  Read\n];", "\n- Read\nBash", "\n- Read\nBash(git log:*)",
+                     "[Read]\n  Bash", "\n  - Read\n  Bash", "\nBash", "|\n  Read\nBash", "{Bash}"):
+            for nl in ("\n", "\r\n"):
+                with self.subTest(head=head, nl=nl):
+                    self.add_grants(f"allowed-tools: {head}\n".replace("\n", nl),
+                                    "allowed-tools: Read\n", "allowed-tools: Grep\n")
+                    (router,) = self.run_cli()[1]["routers"]
+                    self.assertTrue(router["conflicts"])
+        self.add_grants("allowed-tools: [Read]\nBash(git log:*)\n", "allowed-tools: {Bash: x}\n",
+                        "allowed-tools: [[Bash], Read]\n")
+        (router,) = self.run_cli()[1]["routers"]
+        for text, conflict in zip(("`Bash(git log:*)`", "`Bash: x`", "`[Bash]`"),
+                                  router["conflicts"], strict=True):
+            self.assertIn(text, conflict["why"])
+
+    def test_a_key_of_any_name_below_the_grant_is_no_part_of_it(self):
+        for nl in ("\n", "\r\n"):
+            keys = nl.join(("cost (USD): 3", "a, b: 3", "-x: 3", "'it''s': 3", '"a\\"b": 3', '"on" : 3'))
+            for grant in ("[Read, Bash]", "Read", f"{nl}- Read{nl}- Bash"):
+                with self.subTest(grant=grant, nl=nl):
+                    self.add_grants(*(f"allowed-tools: {grant}{nl}{keys}{nl}" for _ in range(3)))
+                    self.assertEqual([], self.run_cli()[1]["routers"][0]["conflicts"])
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        self.assertNotIn("sk-frontmatter-unparsed", self.lint_codes())
+
+    def test_no_tool_is_lost_in_silence_whatever_the_value(self):
+        tokens = ("Read", "Bash", "Grep", "[", "]", "],", "]]", "{", "}", ",", "\n", "\n  ", "\n- ",
+                  "\n  - ", "\n]", '"', "'", " ", ";", " # Edit\n", "|", "\n\n")
+        draw = random.Random(3002)
+        for _ in range(20000):
+            value = "".join(draw.choice(tokens) for _ in range(draw.randint(1, 8)))
+            first, *rest = re.sub(r"(^|\s)#.*", r"\1", value, flags=re.M).split("\n")
+            plain = first.strip() not in ("", "|") and first.strip()[0] not in "\"'[{"
+            if plain and all(ln[:1] in ("", " ") for ln in rest):
+                continue    # a plain scalar wrapped onto indented lines: read to its first line only
+            for nl in ("\n", "\r\n"):
+                text = f"---\nallowed-tools: {value}\nname: x\n---\n".replace("\n", nl)
+                grant = parse_frontmatter(text)["allowed-tools"]
+                if migrate._unreadable_grant(text, grant):
+                    continue
+                found = " ".join(migrate._split_tools(grant))
+                for tool in ("Read", "Bash", "Grep"):
+                    self.assertEqual(found.count(tool), "\n".join([first, *rest]).count(tool), text)
+
+    def test_members_without_a_grant_add_nothing(self):
+        self.add_grants("allowed-tools: null\n", "allowed-tools: []\n", "allowed-tools:\n")
+        (router,) = self.run_cli()[1]["routers"]
+        self.assertEqual(([], []), (router["grant"], router["conflicts"]))
+
+    def test_a_grant_that_cannot_be_written_as_it_is_read_is_a_conflict(self):
+        bad = ("allowed-tools:\n  Bash: x\n", "allowed-tools: {Bash: x}\n",
+               "allowed-tools: [[Bash], Read]\n", "allowed-tools:\n  Bash\n  Read\n",
+               "allowed-tools: [\n  Bash,\n  Read\n", "allowed-tools: [Bash, Read\n",
+               "allowed-tools:\n  - Bash(x\n", "allowed-tools:\n  - \"Bash(grep ' #':*)\"\n")
+        for head in bad:
+            with self.subTest(head=head):
+                self.add_grants(head, "allowed-tools: Read\n", "allowed-tools: Grep\n")
+                (router,) = self.run_cli()[1]["routers"]
+                self.assertTrue(router["conflicts"])
+                self.assertEqual(2, self.run_cli("--write", "--router", "bi")[0])
+                self.assertFalse((self.repo / ".agents/skills/bi").exists())
 
     def test_only_the_named_family_is_touched(self):
         self.add_family("bi")

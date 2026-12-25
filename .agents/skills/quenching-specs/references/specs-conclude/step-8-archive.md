@@ -13,9 +13,10 @@ specs_write(verb="reconcile", write=true)
 ```
 
 `reconcile` is the whole archive rule and this step adds none of its own: it fetches, finds every
-spec whose work is merged, and archives as `done` each one carrying `## Outcome` through the same
-gate `promote` applies. A row with `action: needs-human` (`## Outcome` missing, a task still open, a `merge`
-record the git contradicts, a merged PR that lacks commits of the branch) is reported with its `why` and never forced.
+spec whose work is merged, and archives as `done` each one that passes the gate `promote` applies.
+A row with `action: needs-human` (an open block, `## Outcome` missing, a task still open, a `merge`
+record the git contradicts, a merged PR that lacks commits of the branch, among others) is reported with its `why` and never forced.
+An open block closes only on the person's answer, never yours: `cq specs discover <id> 'unblocked: <answer>'`. <!-- cli: the person types it -->
 
 **A hotfix is in production once it merged.** Only when `branch.base` is `releaseBranch` under
 `flow: integration` (`git_read(verb="base")`), and only once the merge landed, stamp the merge day
@@ -32,8 +33,8 @@ the back-merge as **pending** with its `url` and `reason`, and on `back-merge-co
 `files` and the `recipe`; never resolve the conflict here. The hotfix itself stays closed either way.
 
 **Then bring the local base up to the remote** — the merge moved only `origin/<base>`:
-`git_write(verb="refresh")`. It is fast-forward only: it never discards a commit or an uncommitted
-change and never switches a branch, and a `diverged` or `merge-refused` result is reported and left as it is, never forced.
+`git_write(verb="refresh", base=<branch.base>)`, and after a hotfix also without `base`. Fast-forward only: it never discards a commit or change nor switches branch;
+`diverged` or `merge-refused` is reported, never forced.
 
 **Then give the worktree back.** A spec built in a **slot** (`../<repo>-slot-<n>`) needs nothing
 more: `reconcile` already released it in the row it archived (`slot.released`) — detached at the

@@ -25,6 +25,9 @@ per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolutio
 
 **Stopping on an unbuildable task, even before the claim?** Before answering, run
 `specs_write(verb="discover", spec=<id>, text="blocked: <why>")`; no claim or worktree needed.
+The line holds the spec in `waiting` and `next` until a person answers and
+`specs_write(verb="discover", spec=<id>, text="unblocked: <what was decided>")` records it. Checking
+a task does not close it.
 
 ### 1. Select the spec
 Run it from [step-1-select-the-spec.md](.agents/skills/quenching-specs/references/specs-execute/step-1-select-the-spec.md) — read that file whole when this step starts, and not before.

@@ -73,7 +73,7 @@ def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
     if member["status"] == "unreadable":
         return "unread"
     row = rows.get(member["spec"] or "", {})
-    if member["status"] == "blocked" or member["stage"] == "blocked" or (row.get("tasks") or {}).get("blocked"):
+    if member["status"] == "blocked" or member["stage"] == "blocked" or tarefas.blocked(row):
         return "blocked"
     return "build" if lane(member["stage"], marked(row.get("records"))) in ("build", "review") else "design"
 
@@ -247,7 +247,8 @@ class Portfolio(Panel):
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
-                "team": summary.get("team") or None, "person": person_of(summary)}
+                "team": summary.get("team") or None, "team_id": summary.get("team") or "",
+                "person": person_of(summary)}
         try:
             epic = self._epic(ctx, epic_id)
         except Refused as error:  # one unreadable epic is its own row, never the page's failure
@@ -369,8 +370,7 @@ class Portfolio(Panel):
             loose.append({
                 "id": s["id"], "title": str(s.get("title") or ""), "level": s.get("level") or "story",
                 "type": marcos.type_label(labels, kind), "type_id": kind,
-                "lane": "blocked" if (s.get("tasks") or {}).get("blocked")
-                else lane(s.get("stage"), marked(s.get("records"))),
+                "lane": "blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
                 "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
@@ -499,7 +499,8 @@ class Portfolio(Panel):
         return tarefas.Tarefas(loan=self.loan()).capture(ctx, {**body, "level": "epic"})
 
     def epic_team(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Set the team of the selected epics, one `team` verb each."""
+        """Set the team of the selected epics, one `team` verb each, only over the team `shown` for each, the one
+        the screen read."""
         self._writable(ctx)
         chosen = body.get("specs")
         if not isinstance(chosen, list) or not chosen or len(chosen) > 100:
@@ -508,18 +509,38 @@ class Portfolio(Panel):
         team = str(body.get("team") or "")
         if team not in marcos.team_names(self._verb(ctx, "config")):
             raise Refused(422, "sp-portal-bad-input", "`team` não é um time do store")
-        # Every choice is checked before the first write.
-        epics = {e["id"] for e in self._epics_of(self._open_specs(ctx))}
+        shown = body.get("shown")
+        if shown is None:
+            raise Refused(409, "sp-team-shown-missing", "esta tela não informa o time que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e escolha de novo")
+        if not isinstance(shown, dict) or not all(isinstance(shown.get(s), str) for s in specs):
+            raise Refused(400, "sp-portal-bad-type", "`shown` é o time que a tela mostrava em cada épico")
+        # Every choice is checked before the first write, over what the remote holds now.
+        board = tarefas.Tarefas(loan=self.loan())
+        board._fetch(ctx)
+        epics = {e["id"]: e for e in self._epics_of(self._open_specs(ctx))}
         if missing := [s for s in specs if s not in epics]:
             raise Refused(422, "sp-portal-bad-input", f"não são épicos abertos: {', '.join('#' + s for s in missing)}")
+        if changed := [s for s in specs if str(epics[s].get("team") or "") != shown[s]]:
+            raise self._team_moved(changed)
         for n, spec in enumerate(specs):
             try:
-                self._verb(ctx, "team", spec, team)
+                code, payload = board._retried(ctx, ["team", spec, team, f"--expect={shown[spec]}"])
+                if payload.get("code") == "sp-team-changed":
+                    raise self._team_moved([spec])
+                if code != 0 or payload.get("ok") is False:
+                    board._refuse(payload)
             except Refused as error:
                 if not n:
                     raise
                 raise partial(error, f"o time de {', '.join('#' + s for s in specs[:n])}") from None
         return {"specs": specs, "team": team}
+
+    @staticmethod
+    def _team_moved(ids: list[str]) -> Refused:
+        named = ", ".join(f"#{i}" for i in ids)
+        return Refused(409, "sp-team-changed", f"o time de {named} mudou depois que esta tela o leu, e nada foi "
+                       "gravado nele: confira a tabela recarregada e escolha de novo")
 
     def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A drag on the table is the board's rank move, with the same version check."""

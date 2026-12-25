@@ -21,6 +21,7 @@ from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
                                           scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
+from quenching.specs.parse.sections import approval_version, filled_bodies
 from quenching.specs.schema import is_done
 
 FIELDS = {"agent": effort.AGENT_RECORD, "human": effort.HUMAN_RECORD}
@@ -203,6 +204,11 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
             return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
                            record=name)
 
+    expect = getattr(args, "expect", None)
+    if expect is not None and expect != effort.version_of(effort.effort_of(info)):
+        return _refuse(args, out, "sp-effort-changed",
+                       "the fixed effort changed after it was read; nothing was written", id=info["id"])
+
     agent = roles.is_agent_run()
     spoken = args.by == effort.SPOKEN_BY
     if agent and not spoken:
@@ -323,6 +329,11 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
     found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend)), cfg, person)
+    if getattr(args, "versions", False):
+        for item in (i for group in found for i in group["items"] if i["kind"] == "approval"):
+            info = infos[str(item["spec"])]
+            item["version"] = approval_version(item["spec"], info["frontmatter"].get("title"),
+                                               filled_bodies(info["sections"]), root)
     obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
     lines = []
     if not cfg["people"]:

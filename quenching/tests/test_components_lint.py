@@ -43,11 +43,13 @@ from unittest import mock
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.components.commands import lint as lint_module
 from quenching.components.commands.lint import (
     UNSCOPED_TOOLS,
     _frontmatter_strict_issues,
     _numbered_steps,
+    _split_tools,
     _agent_grant_findings,
     _cq_call_findings,
     _step_criteria,
@@ -396,6 +398,90 @@ class GateAndGrantLint(unittest.TestCase):
                                  {f["code"] for f in self._findings(body, "Read")})
 
 
+class AllowedToolsForms(unittest.TestCase):
+    """One grant written in line, as `[a, b]` and as `- item` is one grant to every rule."""
+
+    TOOLS = ("Bash", "Read", "Bash(git add:*, git commit:*)")
+    SCOPED = ("Read", "Bash(git add:*, git commit:*)")
+    BODY = ("Wait for the user's confirmation before writing.\n"
+            "```bash\ngit status\n```\n")
+
+    @staticmethod
+    def _forms(key: str, tools: tuple[str, ...]) -> dict[str, str]:
+        return {"line": f"{key}: {', '.join(tools)}\n",
+                "flow": f"{key}: [{', '.join(tools)}]\n",
+                "quoted flow": f"{key}: [{', '.join(json.dumps(t) for t in tools)}]\n",
+                "block": f"{key}:\n" + "".join(f"  - {t}\n" for t in tools),
+                "spaces": f"{key}: {' '.join(tools)}\n",
+                "unindented": f"{key}:\n" + "".join(f"- {t}\n" for t in tools),
+                "several lines": f"{key}: [\n" + "".join(f"  {t},\n" for t in tools) + "]\n",
+                "comments": f"{key}:\n" + "".join(f"  - {t} # why\n" for t in tools),
+                "empty items": f"{key}:\n" + "".join(f"  -\n  - {t}\n" for t in tools)}
+
+    def _lint(self, head: str, body: str) -> list[tuple]:
+        item = command(body)
+        item["frontmatter"] = {**item["frontmatter"], **parse_frontmatter(f"---\n{head}---\n")}
+        return sorted((f["code"], f.get("tool", "")) for f in lint_command(item, BASE))
+
+    def test_every_form_gets_the_same_command_findings(self):
+        for tools, expected in ((self.TOOLS, ("sk-unscoped-bash", "Bash")),
+                                (self.SCOPED, ("sk-grant-gap", "git status")),
+                                (("AskUserQuestion",), ("sk-fork-gate", ""))):
+            seen = {name: self._lint("context: fork\n" + head, self.BODY)
+                    for name, head in self._forms("allowed-tools", tools).items()}
+            self.assertIn(expected, seen["line"])
+            for name, found in seen.items():
+                self.assertEqual(found, seen["line"], (name, tools))
+
+    def test_every_form_covers_the_same_router_union(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = pathlib.Path(tmp, "go.md")
+            flows = {"go": str(ref)}
+            for flow_name, flow in self._forms("allowed-tools", self.SCOPED).items():
+                ref.write_text(f"---\n{flow}---\n", encoding="utf-8")
+                for name, router in self._forms("allowed-tools", self.SCOPED).items():
+                    cmd = {"frontmatter": parse_frontmatter(f"---\n{router}---\n")}
+                    self.assertEqual(router_grant_findings(cmd, flows, {}), [], (flow_name, name))
+
+    def test_every_form_gets_the_same_agent_findings(self):
+        tools = self._forms("tools", ("Skill",) + self.SCOPED)
+        deny = self._forms("disallowedTools", ("Bash(x:*)",))
+        seen = {}
+        for name in tools:
+            with tempfile.TemporaryDirectory() as root:
+                agents = pathlib.Path(root, "agents")
+                agents.mkdir()
+                (agents / "a.md").write_text(
+                    f"---\nname: a\n{tools[name]}{deny[name]}---\n`git status`\n",
+                    encoding="utf-8")
+                seen[name] = [(f["code"], f["tool"]) for f in lint_agents(root, root)]
+        self.assertEqual({code for code, _ in seen["line"]},
+                         {"sk-agent-disallowed-bash", "sk-agent-skill-widens", "sk-agent-grant-gap"})
+        for name, found in seen.items():
+            self.assertEqual(found, seen["line"], name)
+
+    def test_a_value_that_is_no_list_of_tools_grants_nothing(self):
+        for head in ("allowed-tools:\n", "allowed-tools: []\n", "allowed-tools: null\n",
+                     "allowed-tools: ~\n", "allowed-tools: 5\n", "allowed-tools: [[Bash], Read]\n",
+                     "allowed-tools:\n  Bash: x\n", "allowed-tools: {Bash: x}\n"):
+            found = self._lint(head, self.BODY)
+            self.assertIn(("sk-grant-gap", "git status"), found, head)
+            self.assertNotIn(("sk-unscoped-bash", "Bash"), found, head)
+
+
+class SplitTools(unittest.TestCase):
+    def test_spaces_split_only_outside_parentheses_and_quotes(self):
+        for spec, want in (
+                ("Read Bash", ["Read", "Bash"]),
+                ("Read,Bash  Grep\nGlob", ["Read", "Bash", "Grep", "Glob"]),
+                ("Bash(git log:*) Read", ["Bash(git log:*)", "Read"]),
+                ("Bash(git add:*, git commit:*) Read", ["Bash(git add:*, git commit:*)", "Read"]),
+                ("Bash (git log:*), Read", ["Bash (git log:*)", "Read"]),
+                ("'my tool' Read", ["'my tool'", "Read"]),
+                (["Read Bash", "Grep"], ["Read", "Bash", "Grep"])):
+            self.assertEqual(_split_tools(spec), want, spec)
+
+
 class MarkerPredicate(unittest.TestCase):
     def test_a_line_opening_with_the_marker_prices_the_grant(self):
         """Kills: `marker_present` → always `False`."""
@@ -697,6 +783,46 @@ class AgentGrantGap(unittest.TestCase):
             codes = sorted(f["code"] for f in lint_agents(root, root))
         self.assertEqual(codes, ["sk-agent-grant-gap", "sk-cq-cli-citation", "sk-cq-cli-citation",
                                  "sk-cq-flag"])
+
+    def test_lint_agents_reads_the_body_beside_a_generic_surface(self):
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, ".claude", "agents")
+            agents.mkdir(parents=True)
+            (agents / "a.md").write_text(
+                "---\nname: a\ntools: Read\n---\nRun `git status`.\n", encoding="utf-8")
+            surface = os.path.join(root, ".agents")
+            found = lint_agents(surface, surface)
+        self.assertEqual([(f["code"], f["path"]) for f in found],
+                         [("sk-agent-grant-gap", "../.claude/agents/a.md")])
+
+    def test_one_agent_body_gets_the_same_findings_through_claude_and_agents(self):
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, ".claude", "agents")
+            agents.mkdir(parents=True)
+            (agents / "a.md").write_text(
+                "---\nname: a\ntools: Skill, Bash(cq specs task:*)\ndisallowedTools: Bash(x:*)\n---\n"
+                "`cq specs task --nope` `cq specs nope` `cq specs record 1 branch` `git status`\n"
+                "`nope_read(verb=\"x\")` `git_nope(verb=\"x\")` `git_read(\"state\")`\n", encoding="utf-8")
+            seen = {}
+            for folder in (".claude", ".agents"):
+                surface = os.path.join(root, folder)
+                found = lint_agents(surface, surface, mount=frozenset({"specs"}))
+                seen[folder] = ({f["code"] for f in found}, {f["path"] for f in found})
+        self.assertEqual(seen[".claude"][0], seen[".agents"][0])
+        self.assertEqual(seen[".claude"][0], {
+            "sk-agent-disallowed-bash", "sk-agent-grant-gap", "sk-agent-skill-widens",
+            "sk-cq-cli-citation", "sk-cq-flag", "sk-cq-unknown-verb", "sk-mcp-hidden-citation",
+            "sk-mcp-unknown-tool"})
+        self.assertEqual({"agents/a.md"}, seen[".claude"][1])
+        self.assertEqual({"../.claude/agents/a.md"}, seen[".agents"][1])
+
+    def test_doctor_reports_a_settings_file_that_is_not_utf8(self):
+        from quenching.components.commands.doctor import _wider_findings
+        with tempfile.TemporaryDirectory() as root:
+            pathlib.Path(root, "settings.json").write_bytes(b'{"hooks": {}, "x": "\xe9"}')
+            found = _wider_findings(root)
+        self.assertEqual([(f["code"], f["path"]) for f in found],
+                         [("sk-unreadable", "settings.json")])
 
     def test_lint_without_commands_still_checks_the_agents(self):
         from quenching.components.commands.lint import cmd_lint

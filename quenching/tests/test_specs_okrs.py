@@ -2,6 +2,7 @@
 `keyResults` by id, and the `okr-set`/`okrs` verbs over a temporary git store. Every objective
 here is invented."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -18,12 +19,13 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 import test_specs_git_backend as store
 from quenching.mcp import cli as mcp_cli
-from quenching.specs import contract, elements, okrs, roles
+from quenching.specs import contract, elements, okrs, roles, store_loan
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.migrate import migrate, migrate_to_github
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli as cli_mod
 from quenching.specs.commands.cli import build_parser, main
 
 MEASURE = {"id": "tempo", "name": "Tempo de espera", "kind": "measure", "unit": "min/mês",
@@ -360,6 +362,58 @@ ACCEPTED = {
     "when": ({"word"}, {"word"}),
     "how": (CLEARS | {"word"}, CLEARS),
 }
+
+
+def _parser_state(parser):
+    """Everything a parse could read from an earlier one: each parser's and action's settings."""
+    for action in parser._actions:
+        yield (parser.prog, action.dest, tuple(action.option_strings), action.nargs, action.required,
+               repr(action.default), repr(action.const),
+               None if isinstance(action.choices, dict) else repr(action.choices))
+        for value in (action.default, action.const):
+            assert not isinstance(value, (list, dict, set)), (parser.prog, action.dest)
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                yield from _parser_state(child)
+    for name, value in sorted(parser._defaults.items()):
+        assert not isinstance(value, (list, dict, set)), (parser.prog, name)
+        yield parser.prog, name, repr(value)
+
+
+class OneParserPerProcess(VerbFixture):
+    """The MCP server and the portal run `main` again and again in one process, on one parser."""
+
+    def test_no_call_of_the_server_or_the_portal_leaves_anything_to_the_next(self):
+        parser = build_parser()[0]
+        self.assertIs(parser, build_parser()[0])
+        built = list(_parser_state(parser))
+        seen = []
+
+        def spy(args, root, out):
+            seen.append({k: list(v) if isinstance(v, list) else v for k, v in vars(args).items()})
+            for value in vars(args).values():
+                if isinstance(value, list):
+                    value.append("left by the earlier call")   # the worst a command could do
+            return 0
+
+        with mock.patch.dict(cli_mod.DISPATCH, {"record": spy}):
+            full = ["record", "7", "branch", "--set", "base=a", "--set", "work=b"]
+
+            def mcp(fields):
+                return self.mcp("specs_write", "record", spec="7", name="branch", fields=fields)
+
+            both = ["base=a", "work=b"]
+            for way, send, then in (
+                    ("portal", lambda: store_loan.verb(self.path, full),
+                     (lambda: store_loan.verb(self.path, full[:3]), None)),
+                    ("mcp", lambda: mcp({"base": "a", "work": "b"}),
+                     (lambda: mcp({"base": "z"}), ["base=z"]))):
+                with self.subTest(way):
+                    seen.clear()
+                    send(), then[0](), send()
+                    self.assertEqual([both, then[1], both], [one["set"] for one in seen])
+                    self.assertEqual(seen[0], seen[2])
+        self.assertEqual(built, list(_parser_state(parser)))
 
 
 class MalformedResults(VerbFixture):

@@ -26,7 +26,8 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.members import read_members
 from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
-                                         parse_items, presentation_level)
+                                         open_block, parse_items, presentation_level,
+                                         unblock_command)
 from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
@@ -302,6 +303,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
             **malformed_field(info),
+            **_open_block(info),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             "level": None if unreadable else presentation_level(info),
@@ -324,7 +326,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         group = [r for r in rows if r["folder"] == folder]
         if not group:
             continue
-        legacy = " (v2 — `cq specs migrate` folds it into plans/)" \
+        legacy = " (v2 — nothing converts it)" \
             if folder in LEGACY_PHASES else ""
         print(f"\n  {folder}/{legacy}")
         for r in group:
@@ -400,7 +402,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes")
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -526,6 +528,12 @@ def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
             row["waitsFor"] = waits[str(row["id"])]
 
 
+def _open_block(info: dict) -> dict:
+    """`{openBlock: {reason, close}}`, or `{}`."""
+    why = open_block(info)
+    return {} if why is None else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}
+
+
 def _objectives(backend, cfg: dict) -> dict:
     """`{objectives: n}`, or `{}` with none: a flow reads `okrs` only when the key is there. An
     element git cannot give or read keeps the key, so `okrs` is run and says why."""
@@ -576,6 +584,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                                or unreadable_reason(info, "approved", "swept"))
         gates["ok"] = (gates["ok"] and not gates["openTasks"] and not gates["malformedTasks"]
                        and not gates["unswept"] and not gates["unreadable"])
+        if (why := open_block(info)) is not None:     # `promote` refuses `sp-open-block`
+            gates.update(openBlock=why, ok=False)
     from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
@@ -623,6 +633,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
+        **_open_block(info),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -728,6 +739,8 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         from quenching.specs.steps import HOLDING, said
         print(f"  waits for: {said(row)}" if row["state"] in HOLDING
               else f"  step {row['id']} {row['state']}: {row.get('result')}")
+    if held := obj.get("openBlock"):
+        print(f"  blocked: {held['reason']} — once answered: `{held['close']}`")
     if obj.get("stepsUnread"):
         print(f"  warning: {obj['stepsUnread']['message']}")
     if obj["strays"]:
@@ -786,6 +799,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
                 print(f"  promote → {dest}/: {len(gates['malformedTasks'])} line(s) of ## Tasks "
                       f"carry a task box not written as `- [ ] ` — `--outcome done` "
                       f"refuses; `cq specs validate --spec {obj['id']}` names them")
+            if gates.get("openBlock"):
+                print(f"  promote → {dest}/: open block — `--outcome done` refuses, "
+                      f"`--outcome abandoned` does not")
             if gates.get("unreadable"):
                 print(f"  promote → {dest}/: {gates['unreadable']}")
             if gates.get("unswept"):

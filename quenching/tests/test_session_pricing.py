@@ -28,12 +28,19 @@ class TheTable(unittest.TestCase):
     def test_exact_version_match_prefixes_and_tiers(self):
         self.assertEqual("opus-5-5", pricing.model_key("us.anthropic.claude-opus-5-5-20260401"))
         self.assertIsNone(pricing.model_key("claude-3-7-sonnet-20250219"))
-        self.assertIsNone(pricing.rates("claude-opus-5-6"))      # not Opus 5's price
+        self.assertIsNone(pricing.rates("claude-opus-9"))        # not a neighbour's price
         self.assertEqual(4, pricing.rates("claude-opus-5-5")["input"])
         self.assertEqual(8, pricing.rates("claude-opus-5-5-fast")["input"])
         self.assertEqual(0.5, pricing.rates("claude-haiku-5-5", 150_000)["input"])
         self.assertEqual(8, pricing.rates("claude-opus-5-5")["write1h"])
         self.assertEqual(5, pricing.rates("claude-opus-5-5")["write5m"])
+
+    def test_the_5_6_models_carry_their_list_price(self):
+        for model, want in (("claude-opus-5-6", (4, 0.2, 5, 8, 20)),
+                            ("claude-sonnet-5-6", (2, 0.1, 2.5, 4, 10))):
+            r = pricing.rates(model)
+            self.assertEqual(want, tuple(r[k] for k in ("input", "cacheRead", "write5m",
+                                                        "write1h", "output")), model)
 
     def test_usd_worked_by_hand(self):
         # 228K read at $0.20/M + 1K written for 1h at $8/M + 100 output at $20/M
@@ -71,8 +78,8 @@ class TheTable(unittest.TestCase):
         self.assertTrue(any("nanoPerUnit" in p for p in pricing.problems(bad)))
 
 
-def assistant(mid, at, model="claude-opus-5-5", read=0, write=0, ttl1h=0, out=0):
-    usage = {"input_tokens": 0, "cache_read_input_tokens": read, "cache_creation_input_tokens": write,
+def assistant(mid, at, model="claude-opus-5-5", read=0, write=0, ttl1h=0, out=0, inp=0):
+    usage = {"input_tokens": inp, "cache_read_input_tokens": read, "cache_creation_input_tokens": write,
              "output_tokens": out, "cache_creation": {"ephemeral_1h_input_tokens": ttl1h,
                                                       "ephemeral_5m_input_tokens": write - ttl1h}}
     return {"type": "assistant", "timestamp": at, "message": {"id": mid, "model": model, "usage": usage}}
@@ -113,6 +120,18 @@ class CacheUsdAndSession(unittest.TestCase):
         self.assertIsNone(priced["claude-opus-9"])
         self.assertEqual(pricing.table()["sourceDate"], self.run_cache("--usd")["pricing"]["sourceDate"])
 
+    def test_the_text_shows_the_value_per_row_and_per_model_only_when_asked(self):
+        def text(*argv):
+            args = build_parser().parse_args(["cache", "--harness", "claude", "--directory", str(PROJECT), *argv])
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                args.func(args)
+            return buf.getvalue()
+        plain, priced = text(), text("--usd")
+        self.assertNotIn("usd", plain)
+        self.assertRegex(priced, r"claude-opus-5-5 .* 8\.2000\n")
+        self.assertRegex(priced, r"claude-opus-9 .* unpriced\n")
+        self.assertIn("  claude-opus-5-5: 8.2000\n  claude-opus-9: unpriced\n", priced)
+
     def test_session_narrows_to_one_chat(self):
         rows = self.run_cache("--session", "chat-a")["rows"]
         self.assertEqual(["claude-opus-5-5"], [r["model"] for r in rows])
@@ -127,6 +146,57 @@ class CostUsd(unittest.TestCase):
         price_rows(out)
         self.assertEqual([5.2, 5.2], [r["usd"] for r in out["groups"] + out["byModel"]])
         self.assertIn("5-minute", out["pricing"]["basis"])
+
+    def test_the_5_6_rows_come_out_priced_and_an_invented_one_does_not(self):
+        from quenching.session.commands.cost import price_rows
+        rows = [{"model": m, "input": 0, "cacheRead": 1_000_000, "cacheWrite": 1_000_000, "output": 0}
+                for m in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-9")]
+        price_rows({"groups": [], "byModel": rows})
+        self.assertEqual([5.2, 2.6, None], [r["usd"] for r in rows])
+
+
+class CostUsdByRequest(unittest.TestCase):
+    """`cost --usd` over transcripts: the prompt size and the write lifetime belong to one request."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.sub = pathlib.Path(tmp.name) / "s" / "subagents"
+        self.sub.mkdir(parents=True)
+
+    def cost(self, records, *argv):
+        (self.sub / "agent-a.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n")
+        args = build_parser().parse_args(["cost", str(self.sub), *argv])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            args.func(args)
+        return buf.getvalue()
+
+    def test_only_the_long_prompt_takes_the_long_prompt_rate(self):
+        at = "2026-10-01T10:00:00Z"
+        out = json.loads(self.cost([assistant("m1", at, model="claude-haiku-5-5", inp=150_000, out=0),
+                                    assistant("m2", at, model="claude-haiku-5-5", inp=60_000, out=0),
+                                    assistant("m3", at, model="claude-haiku-5-5", inp=60_000, out=0)],
+                                   "--usd", "--json"))
+        self.assertEqual([0.087, 0.087], [out["groups"][0]["usd"], out["byModel"][0]["usd"]])
+        self.assertIn("each request", out["pricing"]["basis"])
+
+    def test_a_one_hour_write_takes_its_own_rate(self):
+        out = json.loads(self.cost([assistant("m1", "2026-10-01T10:00:00Z", write=2_000_000, ttl1h=1_000_000,
+                                              out=0)], "--usd", "--json"))
+        self.assertEqual(13.0, out["byModel"][0]["usd"])
+
+    def test_the_text_shows_the_value_and_is_unchanged_without_the_flag(self):
+        records = [assistant("m1", "2026-10-01T10:00:00Z", inp=1_000_000, out=0),
+                   assistant("m2", "2026-10-01T10:00:00Z", model="claude-opus-9", inp=5, out=0)]
+        plain, priced = self.cost(records), self.cost(records, "--usd")
+        self.assertNotIn("usd", plain)
+        rows = [line for line in priced.splitlines() if line.startswith("unknown")]
+        self.assertEqual(["4.0000", "unpriced"], [row.split()[-1] for row in rows])
+        self.assertIn("output=0 usd=4.0000\n", priced)
+        self.assertIn("output=0 usd=unpriced\n", priced)
+        stripped = [line[:-12] if n in (1, 2, 3) else line.split(" usd=")[0]
+                    for n, line in enumerate(priced.splitlines()) if not line.startswith("usd: ")]
+        self.assertEqual(plain.splitlines(), stripped)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ from quenching.specs.parse.sections import (duplicate_headings, gate_report, par
 from quenching.specs.parse.tasks import (MALFORMED_TASK_REMEDY, spec_label_tasks, _annotation, _files_bad_annotation,
                                          files_unreadable, malformed_tasks,
                                          operational_entries, verify_pipe_masked,
-                                         verify_pipe_early_close, PIPE_FORM)
+                                         verify_pipe_early_close, PIPE_FORM, PIPE_REMEDY)
 from quenching.specs.schema import (MERGE_ANCHORLESS_STRATEGIES, MERGE_NO_PR_STRATEGIES,
                                     MERGE_STRATEGIES, RECORD_NONE_RE, VERIFICATION_POLICIES,
                                     canonical_headings, is_done, load_schema)
@@ -53,6 +53,18 @@ _DEPLOY_MIRRORS = (
     ("quenching/references/", (".agents/quenching/references/",)),
     ("quenching/skills/", (".agents/skills/", ".claude/skills/")),
 )
+
+
+# One remedy per anomaly kind of `frontmatter_anomalies`.
+ANOMALY_REMEDIES = {
+    "comment-stripped": "quote the value, or write the comment on its own line",
+    "unterminated-quote": "close the quote",
+    "unterminated-list": "close the `[` with a `]`",
+    "unread-text": "move the text into the value, or remove it",
+    "duplicate-key": "keep one line for the key",
+    "swallowed-key": "align the key with the other top-level keys",
+    "indented-continuation": "write the value on the key's line, or as a list or a record",
+}
 
 
 def verify_parse_error(verify: str) -> str | None:
@@ -357,8 +369,8 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-frontmatter-unparsed", "warn",
                             f"{where}: `{a['key']}`: {a['detail']}", spec=spec_id, path=where,
                             kind=a["kind"], key=a["key"],
-                            remedy="quote the value, or write the comment on its own line — "
-                                   "see /docs/standards/code/frontmatter-parser.md"))
+                            remedy=ANOMALY_REMEDIES[a["kind"]]
+                                   + " — see /docs/standards/code/frontmatter-parser.md"))
 
     schema = load_schema()
     for name, rspec in schema.get("frontmatter", {}).get("records", {}).items():
@@ -514,10 +526,9 @@ def validate_spec(backend: SpecBackend, s: dict,
             if why:
                 out.append(_finding("sp-verify-pipe-masked", "error",
                                     f"{where}: task {t['id'] or t['index']} declares "
-                                    f"`verify: {t['verify']}` — {why}", spec=spec_id,
-                                    path=where, task=t["id"] or t["index"],
-                                    remedy="run it with no pipe, or start the command with "
-                                           f"`set -o pipefail;` and end the pipe in {PIPE_FORM}"))
+                                    f"`verify: {t['verify']}` — {why}; {PIPE_REMEDY}",
+                                    spec=spec_id, path=where, task=t["id"] or t["index"],
+                                    remedy=PIPE_REMEDY))
             why = verify_pipe_early_close(t["verify"])
             if why:
                 out.append(_finding("sp-verify-pipe-early-close", "warn",
@@ -881,7 +892,7 @@ def cmd_validate(args, root: str, out: Emitter) -> int:
                 findings.append(_finding("sp-stray-dir", "warn",
                                          f"{ph}/{name}/ is a directory — v2 specs are files",
                                          path=f"{ph}/{name}",
-                                         remedy="a v1 plan folder? run `cq specs migrate`"))
+                                         remedy="v1 folder? use `/quenching-specs create`"))
 
     target = [s for s in specs if str(s["id"]) == str(args.spec)] if args.spec else specs
     if args.spec and not target:

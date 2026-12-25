@@ -5,6 +5,7 @@ every catalogued tool is described on `tools/list`; this measures the real serve
 way a harness starts it. The limit is on the server's CPU time (user + system), which a loaded host
 does not inflate; the wall clock only answers to a ceiling well under the harness's deadline.
 """
+import _paths  # noqa: F401
 import json
 from pathlib import Path
 import statistics

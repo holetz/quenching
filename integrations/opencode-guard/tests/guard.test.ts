@@ -1,13 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
-import { judgeParts, judgeShell, verdict } from "../src/judge.ts"
-import { disk, type Probe } from "../src/probe.ts"
+import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
+import { MAX_LINKS, disk, realPath, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { parts } from "../src/shell.ts"
 
@@ -164,13 +165,13 @@ describe("a shell", () => {
   })
 })
 
-function recorder(): { host: Host; permissions: any[]; entries: Map<string, string> } {
-  const permissions: any[] = []
+/** `directory` é o diretório da sessão que o host responde; `sessions` troca a resposta por sessão. */
+function recorder(directory?: string, sessions?: Host["session"]): { host: Host; entries: Map<string, string> } {
   const entries = new Map<string, string>()
   return {
-    permissions, entries,
+    entries,
     host: {
-      permissions: async (sessionID, rules) => void permissions.push({ sessionID, rules }),
+      session: sessions ?? (async () => ({ directory })),
       instruction: async (_sessionID, key, value) => void (value === null ? entries.delete(key) : entries.set(key, value)),
     },
   }
@@ -181,8 +182,7 @@ describe("a sessão", () => {
     const primary = repo("primary")
     const worktree = repo("worktree")
     writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
-    const { host, permissions } = recorder()
-    const wired = guard(environment(), worktree, undefined, host)
+    const wired = guard(environment(), worktree)
     const outside = evaluation("edit", { resources: [join(primary, "src/a.ts")] })
     await wired.evaluate(outside)
     expect(outside.effect).toBe("deny")
@@ -190,12 +190,49 @@ describe("a sessão", () => {
     const own = evaluation("edit", { resources: [join(worktree, "src/a.ts")] })
     await wired.evaluate(own)
     expect(own.effect).toBe("allow")
-    expect(permissions).toHaveLength(1) // uma vez por sessão
-    expect(permissions[0].rules).toEqual([
-      { action: "edit", resource: join(primary, "**"), effect: "deny" },
-      { action: "edit", resource: join(primary, ".quenching", "**"), effect: "allow" },
-      { action: "edit", resource: join(worktree, "**"), effect: "allow" },
-    ])
+  })
+
+  it("numa worktree dentro do primário, com a instância num subdiretório, a raiz dela continua editável", async () => {
+    const primary = repo("nest-primary")
+    const worktree = repo(join("nest-primary", ".claude", "worktrees", "w"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    mkdirSync(join(worktree, "sub"))
+    const wired = guard(environment(), join(worktree, "sub"))
+    const own = evaluation("edit", { resources: [join(worktree, "a.ts")] })
+    await wired.evaluate(own)
+    expect(own.effect).toBe("allow")
+  })
+
+  // O caminho da chamada de ferramenta: o plugin registrado e o hook de permissão que o OpenCode invoca,
+  // com `session.update` de pé para mostrar que nenhuma regra de sessão é gravada.
+  it("pelo hook registrado, numa worktree do git: nega o fonte do primário, deixa a área, sem regra de sessão", async () => {
+    const primary = join(scratch, "tool-primary")
+    const slot = join(scratch, "tool-primary-slot-1")
+    mkdirSync(primary, { recursive: true })
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", primary, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" })
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", "-b", "fix/7-x", slot)
+    writeFileSync(join(primary, ".git", "worktrees", "tool-primary-slot-1", PRIMARY_MARKER), primary + "\n")
+    let evaluate: (event: PermissionEvaluation) => unknown = () => {}
+    const update = vi.fn()
+    const quiet = async () => undefined
+    const session = { get: async () => ({ location: { directory: slot } }), update, instructions: { entry: { put: quiet, remove: quiet } }, hook: quiet }
+    await register({
+      location: { directory: slot },
+      permission: { hook: async (_name: unknown, callback: typeof evaluate) => void (evaluate = callback) },
+      shell: { hook: quiet }, tool: { hook: quiet }, session,
+    } as unknown as GuardContext, environment())
+    const effect = async (path: string) => {
+      const event = evaluation("edit", { resources: [path] })
+      await evaluate(event)
+      return event.effect
+    }
+    expect(await effect(join(primary, "src", "a.ts"))).toBe("deny")
+    expect(await effect(join(primary, ".quenching", "h.md"))).toBe("allow")
+    expect(await effect(join(slot, "src", "a.ts"))).toBe("allow")
+    expect(update).not.toHaveBeenCalled()
   })
 
   describe("a área de trabalho do principal", () => {
@@ -207,14 +244,13 @@ describe("a sessão", () => {
         mkdirSync(join(primary, ".agents"), { recursive: true })
         writeFileSync(join(primary, ".agents", "quenching.json"), JSON.stringify({ shared: { workArea } }))
       }
-      const { host, permissions } = recorder()
-      const wired = guard(environment(), worktree, undefined, host)
+      const wired = guard(environment(), worktree)
       const effect = async (path: string) => {
         const event = evaluation("edit", { resources: [path] })
         await wired.evaluate(event)
         return event
       }
-      return { primary, worktree, permissions, effect }
+      return { primary, worktree, effect }
     }
 
     it("a legada passa; o resto do principal e um `..` que sai dela são negados", async () => {
@@ -226,11 +262,10 @@ describe("a sessão", () => {
       expect((await effect(join(primary, ".quenching", "..", "a.ts"))).effect).toBe("deny")
     })
 
-    it("a declarada passa, a legada deixa de passar, e a permissão nomeia a declarada", async () => {
-      const { primary, permissions, effect } = adopted("area-declared", ".tmp")
+    it("a declarada passa e a legada deixa de passar", async () => {
+      const { primary, effect } = adopted("area-declared", ".tmp")
       expect((await effect(join(primary, ".tmp", "handoffs", "h.md"))).effect).toBe("allow")
       expect((await effect(join(primary, ".quenching", "h.md"))).effect).toBe("deny")
-      expect(permissions[0].rules[1]).toEqual({ action: "edit", resource: join(primary, ".tmp", "**"), effect: "allow" })
     })
 
     it("a declarada ligada ao depósito compartilhado passa", async () => {
@@ -262,6 +297,37 @@ describe("a sessão", () => {
     })
   })
 
+  it("nega o git clean com -f duas vezes só quando há vaga dentro do principal", async () => {
+    const primary = repo("clean-inside")
+    const run = async (command: string): Promise<string> => {
+      const event = evaluation("bash", { resources: [command] })
+      await guard(environment(), primary).evaluate(event)
+      return event.effect
+    }
+    expect(await run("git clean -ffdx")).toBe("allow")
+    mkdirSync(join(primary, ".worktrees", "clean-inside-slot-1"), { recursive: true })
+    expect(await run("git clean -ffdx")).toBe("deny")
+    expect(await run("git clean -fdx")).toBe("allow")
+    expect(await run("git clean -ffdxn")).toBe("allow")
+
+    // O principal alcançado por um link é o mesmo principal, como no `guard-shell.py`.
+    const link = join(dirname(primary), "clean-inside-link")
+    symlinkSync(primary, link)
+    const event = evaluation("bash", { resources: ["git clean -ffdx"] })
+    await guard(environment(), link).evaluate(event)
+    expect(event.effect).toBe("deny")
+  })
+
+  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("nega o git clean -ff quando não há como listar as vagas", async () => {
+    const primary = repo("clean-unlisted")
+    mkdirSync(join(primary, ".worktrees"))
+    chmodSync(join(primary, ".worktrees"), 0)
+    const event = evaluation("bash", { resources: ["git clean -ffdx"] })
+    await guard(environment(), primary).evaluate(event)
+    chmodSync(join(primary, ".worktrees"), 0o755)
+    expect(event.effect).toBe("deny")
+  })
+
   describe("a sessão dona de uma vaga", () => {
     const lock = (primary: string, session: string, host: string = hostname(), name = "slot-1") => {
       const dir = join(primary, ".git", "worktrees", name)
@@ -284,6 +350,29 @@ describe("a sessão", () => {
       const area = evaluation("edit", { resources: [join(primary, ".quenching", "h.md")] })
       await wired.evaluate(area)
       expect(area.effect).toBe("allow")
+    })
+
+    it("a vaga dentro do principal é gravável pela sessão dela, e a vizinha e o principal não", async () => {
+      const primary = repo("holder-inside")
+      const [own, other] = [1, 2].map((n) => {
+        const slot = join(primary, ".worktrees", `holder-inside-slot-${n}`)
+        const gitdir = join(primary, ".git", "worktrees", `inside-${n}`)
+        mkdirSync(gitdir, { recursive: true })
+        writeFileSync(join(gitdir, "quenching-primary"), primary)
+        mkdirSync(slot, { recursive: true })
+        writeFileSync(join(slot, ".git"), `gitdir: ${gitdir}\n`)
+        return slot
+      })
+      const wired = guard(environment(), own)
+      for (const [path, effect] of [
+        [join(own, "src/a.ts"), "allow"],
+        [join(other, "src/a.ts"), "deny"],
+        [join(primary, "src/a.ts"), "deny"],
+      ]) {
+        const event = evaluation("edit", { resources: [path] })
+        await wired.evaluate(event)
+        expect(event.effect, path).toBe(effect)
+      }
     })
 
     it("decide por sessionID: outra sessão, travas de outro host e pool livre continuam editando", async () => {
@@ -318,17 +407,15 @@ describe("a sessão", () => {
 
   it("sem o marcador não há regra de checkout primário", async () => {
     const root = repo("no-marker")
-    const { host, permissions } = recorder()
-    const wired = guard(environment(), root, undefined, host)
+    const wired = guard(environment(), root)
     const event = evaluation("edit", { resources: [join(root, "a.ts")] })
     await wired.evaluate(event)
     expect(event.effect).toBe("allow")
-    expect(permissions).toEqual([])
   })
 
   it("grava o ponteiro da spec pela branch de trabalho e o regrava na compactação", async () => {
     const root = repo("pointer")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     const wired = guard(environment(), root, undefined, host)
     await wired.evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 7")
@@ -340,7 +427,7 @@ describe("a sessão", () => {
   it("lê a spec de uma branch tipada", async () => {
     const root = repo("typed-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feat/12-x\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.get(POINTER_KEY)).toContain("spec 12 (branch feat/12-…)")
   })
@@ -348,9 +435,94 @@ describe("a sessão", () => {
   it("não grava ponteiro fora de uma branch de spec", async () => {
     const root = repo("no-pointer")
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/develop\n")
-    const { host, entries } = recorder()
+    const { host, entries } = recorder(root)
     await guard(environment(), root, undefined, host).evaluate(evaluation("bash", { metadata: { command: "git status", cwd: root } }))
     expect(entries.has(POINTER_KEY)).toBe(false)
+  })
+
+  it("tira o ponteiro do diretório da sessão e não o grava numa sessão filha nem numa desconhecida", async () => {
+    // O primário está na branch de outra spec; a worktree ligada é a do próprio worker.
+    const primary = repo("two-primary")
+    writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/perf/2919-other\n")
+    const linked = join(scratch, "two-linked")
+    const gitdir = join(primary, ".git", "worktrees", "two-linked")
+    mkdirSync(gitdir, { recursive: true })
+    mkdirSync(linked)
+    writeFileSync(join(gitdir, "HEAD"), "ref: refs/heads/fix/2915-own\n")
+    writeFileSync(join(linked, ".git"), `gitdir: ${gitdir}\n`)
+    const sessions: Record<string, { parentID?: string; directory?: string }> = {
+      ses_main: { directory: primary },
+      ses_linked: { directory: linked },
+      ses_child: { directory: primary, parentID: "ses_main" },
+      ses_child_linked: { directory: linked, parentID: "ses_main" },
+      ses_nowhere: {},
+    }
+    const written = new Map<string, string>()
+    const { host } = recorder(undefined, async (id) => {
+      if (id === "ses_broken") throw new Error("session.get")
+      return sessions[id] ?? null
+    })
+    const wired = guard(environment(), primary, undefined, {
+      ...host, instruction: async (id, key, value) => void (key === POINTER_KEY && value && written.set(id, value)),
+    })
+    for (const sessionID of [...Object.keys(sessions), "ses_unknown", "ses_broken"]) {
+      const event = evaluation("bash", { sessionID, metadata: { command: "git status", cwd: primary } })
+      await wired.evaluate(event)
+      expect(event.effect, sessionID).toBe("allow")
+      await wired.pointer(sessionID)
+    }
+    expect([...written.keys()]).toEqual(["ses_main", "ses_linked"])
+    expect(written.get("ses_main")).toContain("spec 2919")
+    expect(written.get("ses_linked")).toContain("spec 2915")
+  })
+
+  describe("o ponteiro não segura uma decisão", () => {
+    const status = (root: string) => evaluation("bash", { metadata: { command: "git status", cwd: root } })
+
+    it("desiste em até um segundo de uma sessão que não responde, sem gravar quando ela chega tarde", async () => {
+      vi.useFakeTimers()
+      try {
+        const root = repo("slow-session")
+        let answer: (facts: { directory: string }) => void = () => {}
+        const { host, entries } = recorder(undefined, () => new Promise((done) => (answer = done)))
+        const wired = guard(environment(), root, undefined, host)
+        const settled: string[] = []
+        void Promise.resolve(wired.evaluate(status(root))).then(() => settled.push("evaluate"))
+        void wired.pointer("ses_2").then(() => settled.push("compaction"))
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(settled.sort()).toEqual(["compaction", "evaluate"])
+        answer({ directory: root })
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(entries.has(POINTER_KEY)).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("trata um diretório que não é texto como desconhecido", async () => {
+      const root = repo("odd-directory")
+      const { host, entries } = recorder(undefined, async () => ({ directory: 7 as unknown as string }))
+      const wired = guard(environment(), root, undefined, host)
+      const event = status(root)
+      await wired.evaluate(event)
+      await wired.pointer("ses_1")
+      expect(event.effect).toBe("allow")
+      expect(entries.has(POINTER_KEY)).toBe(false)
+    })
+
+    it("remove o ponteiro de uma sessão que saiu da branch da spec", async () => {
+      const root = repo("moved-on")
+      const { host, entries } = recorder(root)
+      const wired = guard(environment(), root, undefined, host)
+      for (const head of ["0123456789012345678901234567890123456789", "ref: refs/heads/develop"]) {
+        writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY)).toBe(true)
+        writeFileSync(join(root, ".git", "HEAD"), head + "\n")
+        await wired.pointer("ses_1")
+        expect(entries.has(POINTER_KEY), head).toBe(false)
+      }
+    })
   })
 
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
@@ -364,6 +536,164 @@ describe("a sessão", () => {
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
     await wired.evaluate(evaluation("bash", { metadata: { command: "bash scripts/verify_repo.sh", cwd: root } }))
     expect(entries.has(PENDING_KEY)).toBe(false)
+  })
+})
+
+describe("o ponteiro `gitdir:`", () => {
+  /** Um checkout cujo `.git` é um arquivo com `pointer`; `files` escreve o que ele aponta. */
+  const pointed = (name: string, pointer: (gitdir: string) => string, files: Record<string, string> = {}) => {
+    const root = join(scratch, `ptr-${name}`)
+    const gitdir = join(scratch, `ptr-${name} git`)
+    mkdirSync(root, { recursive: true })
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(join(gitdir, rel, ".."), { recursive: true })
+      writeFileSync(join(gitdir, rel), content)
+    }
+    writeFileSync(join(root, ".git"), pointer(gitdir))
+    return root
+  }
+  const head = { HEAD: "ref: refs/heads/fix/2926-own\n" }
+
+  it("lê a branch do caminho absoluto ou relativo, com LF, CRLF, sem quebra e com espaço", () => {
+    for (const [name, pointer] of [
+      ["lf", (dir: string) => `gitdir: ${dir}\n`], ["crlf", (dir: string) => `gitdir: ${dir}\r\n`],
+      ["bare", (dir: string) => `gitdir: ${dir}`], ["rel", () => "gitdir: ../ptr-rel git\n"],
+    ] as const) {
+      expect(currentBranch(environment(), pointed(name, pointer, head)), name).toBe("fix/2926-own")
+    }
+  })
+
+  it("não lê branch nem primário de um gitdir removido", () => {
+    const root = pointed("gone", (dir) => `gitdir: ${dir}\n`)
+    expect(currentBranch(environment(), root)).toBeNull()
+    expect(primaryOf(environment(), root)).toBeNull()
+  })
+
+  it("um submódulo lê a própria branch e não é worktree ligada", () => {
+    const root = pointed("submodule", (dir) => `gitdir: ${dir}/modules/sub\n`, { ...head, "modules/sub/HEAD": head.HEAD })
+    expect(currentBranch(environment(), root)).toBe("fix/2926-own")
+    expect(primaryOf(environment(), root)).toBeNull()
+  })
+
+  it("um diretório git separado está no próprio primário", () => {
+    const root = pointed("separate", (dir) => `gitdir: ${dir}\n`, head)
+    expect(primaryOf(environment(), root)).toBe(root)
+  })
+
+  it("segue um `commondir` absoluto ou relativo até o primário", () => {
+    const primary = repo("ptr-common")
+    for (const [name, shared] of [["abs", join(primary, ".git")], ["rel-common", "../ptr-common/.git"]]) {
+      const root = pointed(name, (dir) => `gitdir: ${dir}\n`, { ...head, commondir: shared + "\n" })
+      expect(primaryOf(environment(), root), name).toBe(primary)
+    }
+  })
+})
+
+describe("o caminho real", () => {
+  const python = ["python3", "python"].find((name) => {
+    try {
+      execFileSync(name, ["-c", "pass"], { stdio: "pipe" })
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  it.skipIf(!python)("resolve como o `os.path.realpath` do Python centenas de arranjos de links", () => {
+    let state = 2926
+    const pick = (size: number) => (state = (Math.imul(state, 48271) >>> 0) % 2147483647) % size
+    const names = ["a", "b", "c", "l0", "l1", "l2", "l3", "f", "gone"]
+    const any = () => [...names, "..", ".."][pick(names.length + 2)]
+    const path = (length: number) => Array.from({ length: 1 + pick(length) }, any).join("/")
+    const base = realpathSync(mkdtempSync(join(scratch, "real-")))
+    const queries: string[] = []
+    for (let layout = 0; layout < 400; layout += 1) {
+      const root = join(base, String(layout))
+      mkdirSync(join(root, "a", "b", "c"), { recursive: true })
+      mkdirSync(join(root, "b", "a"), { recursive: true })
+      writeFileSync(join(root, "a", "f"), "")
+      for (let link = 0; link < 2 + pick(5); link += 1) {
+        const where = join(root, ["", "a", "b", join("a", "b"), join("b", "a")][pick(5)], `l${pick(4)}`)
+        const target = pick(3) === 0 ? `${root}/${path(4)}` : path(4)
+        try {
+          symlinkSync(target, where)
+        } catch {
+          // o nome já existe neste arranjo
+        }
+      }
+      for (let query = 0; query < 5; query += 1) queries.push(`${root}/${path(5)}`)
+    }
+    const script = [
+      "import errno, json, os, sys",
+      "def one(p):",
+      "    try: os.path.realpath(p, strict=True)",
+      "    except OSError as e:",
+      "        if e.errno == errno.ELOOP and sys.version_info < (3, 13): return None",
+      "    return os.path.realpath(p)",
+      "print(json.dumps([one(p) for p in json.load(sys.stdin)]))",
+    ].join("\n")
+    const expected: Array<string | null> = JSON.parse(execFileSync(python!, ["-c", script], { input: JSON.stringify(queries), encoding: "utf-8", maxBuffer: 1 << 24 }))
+    const differ = queries.flatMap((query, index) =>
+      expected[index] === null || realPath(query) === expected[index] ? [] : [{ query, python: expected[index], guard: realPath(query) }])
+    expect(differ.slice(0, 5)).toEqual([])
+    expect(expected.filter((answer) => answer !== null).length).toBeGreaterThan(1500)
+  })
+
+  it("além do teto de links não responde, e a edição é negada", async () => {
+    const primary = repo("deep-primary")
+    const worktree = repo("deep-worktree")
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    writeFileSync(join(worktree, "end"), "")
+    let previous = "end"
+    for (let index = 0; index <= MAX_LINKS; index += 1) {
+      symlinkSync(previous, join(worktree, `n${index}`))
+      previous = `n${index}`
+    }
+    expect(realPath(join(worktree, previous))).toBeNull()
+    const event = evaluation("edit", { resources: [join(worktree, previous)] })
+    await guard(environment(), worktree).evaluate(event)
+    expect(event.effect).toBe("deny")
+  })
+
+  // O OpenCode colapsa o `..` do caminho como texto antes de pedir a permissão e de gravar; o que fica
+  // dentro do alvo de um link é o kernel que resolve.
+  it("um `apply_patch` por um link cujo alvo tem `..` é negado, e o `..` escrito no caminho vale como texto", async () => {
+    const primary = repo("patch-primary")
+    const worktree = repo("patch-worktree")
+    mkdirSync(join(primary, "sub"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    symlinkSync(join(primary, "sub"), join(worktree, "d"), "dir")
+    symlinkSync("d/../a.ts", join(worktree, "e1"))
+    const effect = async (path: string) => {
+      const event = evaluation("apply_patch", { resources: [path] })
+      await guard(environment(), worktree).evaluate(event)
+      return event.effect
+    }
+    expect(await effect("e1")).toBe("deny")
+    expect(await effect("d/a.ts")).toBe("deny")
+    expect(await effect("d/../a.ts")).toBe("allow")
+  })
+
+  it("decide uma edição em menos de 1 ms", async () => {
+    const primary = repo("cost-primary")
+    const worktree = repo("cost-worktree")
+    mkdirSync(join(primary, "sub"))
+    writeFileSync(join(worktree, ".git", PRIMARY_MARKER), primary + "\n")
+    symlinkSync(join(primary, "sub"), join(worktree, "d"), "dir")
+    symlinkSync("d/../a.ts", join(worktree, "e1"))
+    const wired = guard(environment(), worktree)
+    for (const path of [join(worktree, "src", "deep", "a.ts"), join(worktree, "e1")]) {
+      const times: number[] = []
+      for (let round = 0; round < 200; round += 1) {
+        const event = evaluation("edit", { resources: [path] })
+        const start = performance.now()
+        await wired.evaluate(event)
+        times.push(performance.now() - start)
+      }
+      times.sort((a, b) => a - b)
+      console.log(`primary-check ${path.endsWith("e1") ? "link" : "plain"} median_ms=${times[100].toFixed(3)}`)
+      expect(times[100]).toBeLessThan(1)
+    }
   })
 })
 
@@ -442,7 +772,7 @@ describe("o registro", () => {
       shell: { hook: hook("shell") },
       tool: { hook: hook("tool") },
       session: {
-        update: async () => undefined,
+        get: async () => ({}),
         instructions: { entry: { put: async () => undefined, remove: async () => undefined } },
         hook: hook("session"),
       },

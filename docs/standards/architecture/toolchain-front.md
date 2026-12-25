@@ -4,7 +4,7 @@ title: Toolchain front
 description: The target repository's toolchain surface — manifests, locks, language pins and tool configuration, with explicit ownership boundaries and stable tc-* findings
 resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
 tags: [architecture, toolchain, dependencies, build, configuration]
-timestamp: 2026-12-16
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository
@@ -109,7 +109,7 @@ adopting a lock stay as target-owner decisions until a contract makes them stati
 
 ## Finding vocabulary
 
-The stable `tc-*` vocabulary is closed at seven findings. Severity and disposition remain separate:
+The stable `tc-*` vocabulary is closed at eight findings. Severity and disposition remain separate:
 
 | Code | Band | Severity | Meaning | Closure shape |
 | --- | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ The stable `tc-*` vocabulary is closed at seven findings. Severity and dispositi
 | `tc-tool-unpinned` | Structural | `error` | A declared development tool has no reproducible version pin. | Add the pin in the declared toolchain home; selecting a version where none is evidenced remains a target-owner decision. |
 | `tc-build-backend-missing` | Structural | `error` | A buildable manifest lacks the build-backend declaration required by its ecosystem contract: a `pyproject.toml` with a `[project]` table and no `[tool.uv] package = false`, or one that cannot be parsed. A file that only configures tools is not buildable. | Add or repair the backend only when the target's build contract identifies it; otherwise report the missing decision. |
 | `tc-key-unarbitered` | Structural | `error` | A manifest or toolchain key is read by multiple fronts without one declared owning writer. | Apply the shared arbiter-by-key contract; report ambiguous ownership rather than selecting it by the front. |
+| `tc-slots-packaged` | Judgement | `warn` | Under `shared.worktreeSlots.location: inside`, a packager at the root lets `.worktrees/` in: a hatch sdist that neither excludes the slots (`"/.worktrees/**"` in `exclude`, or `/.worktrees/`, `/.worktrees` or `/.worktrees/**` in the root `.gitignore` without `ignore-vcs = true`) nor selects around them (`only-include`, else `packages`, listing neither the root nor `.worktrees`; else every `include` item anchored in `/` with a first segment that has no `*`, `?` or `[` and is not `.worktrees`), or a root `Dockerfile` whose ignore file is missing or lacks the rule. A context declared elsewhere, and a root with no recognized manifest, are not read; neither are hatch's `force-include` and `artifacts`, nor a `.gitignore` negation. | The owner of the build adds the anchored rule to the named file. |
 
 The complete one-band mapping is:
 
@@ -127,7 +128,7 @@ The complete one-band mapping is:
 | --- | --- |
 | Mechanical | `tc-lock-stale`, `tc-config-duplicate`, `tc-generated-stale` |
 | Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered` |
-| Judgement | none |
+| Judgement | `tc-slots-packaged` |
 
 The remedy named for a finding is capability-shaped. A future verifier must prove that the
 concrete regeneration, bounded repair or handoff exists before presenting the finding; "fix the

@@ -20,11 +20,13 @@ read-only guards block: a mirror's `read_only`, and `require_store_writes`
 (`QUENCHING_SPECS_READ_ONLY`, `SpecBackend.read_only`). A fetch is a read."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import random
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -33,13 +35,17 @@ import zlib
 from datetime import datetime
 
 from quenching.common import identity
-from quenching.common.git import unattended_env
+from quenching.common import git as common_git
+from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
-from quenching.common.leak import guard_store_write, patterns, scan_text, store_refusal, normalize_paths
+from quenching.common.leak import (DenylistRefused, declared_denylist, guard_store_name,
+                                   guard_store_write, masked_name, name_findings,
+                                   normalize_paths, patterns, pending_findings, pending_refusal,
+                                   scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
@@ -65,11 +71,17 @@ COMMIT_PREFIX = "[skip ci] specs:"
 FETCH_TTL_S = 30
 TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process re-reads it
 MAX_ATTEMPTS = 5
+RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
+#: How long a fetch repeats itself while this `.git` will not take the tracking ref.
+LOCK_RETRY_S = 5
 #: How long a write that first re-reads the remote waits for it (`fetch_now`).
 FRESH_FETCH_S = 10
 GIT_NO_ANSWER = 127   # git did not run, or ran past the timeout
+#: The one limit on a whole `specs new`, over every network command it runs.
+CREATE_DEADLINE_S = 30
+_OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
 
@@ -113,8 +125,9 @@ def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> Back
 
 
 def _discards(spec_id: int, before: dict, local: dict, remote: dict) -> list[dict]:
-    """What `--drop` of the spec deletes: each unsent change the remote does not hold, with the
-    command that prints its text (the blob outlives the drop until git prunes it)."""
+    """What `--drop` of the spec deletes beside its notes (`_dropped_notes`): each unsent change
+    the remote does not hold, with the command that prints its text (the blob outlives the drop
+    until git prunes it)."""
     return [{"path": p, "blob": local.get(p),
              "read": shell_line(["git", "cat-file", "-p", local[p]]) if p in local else None}
             for p in sorted(_owned_paths(spec_id, before, local))
@@ -125,6 +138,8 @@ def discard_lines(entries) -> str:
     """One line per `(spec, entry)` of `_discards`."""
     return "".join(f"\n  spec {spec}: {printable(e['path'])} — "
                    + (f"`{e['read']}`" if e["read"] else "a removal, no text to save")
+                   + (f" (notes {', '.join(printable(n) for n in e['notes'])})"
+                      if e.get("notes") else "")
                    for spec, e in entries)
 
 
@@ -139,8 +154,8 @@ def conflict_refusal(conflicts: list[dict]) -> BackendRefusal:
     return _refusal(
         "sp-git-stale-write",
         f"unsent local writes conflict with branch '{STORE_BRANCH}' — {named}; "
-        "`cq specs push --drop <id>` deletes every unsent write of that spec (notes and read marks "
-        "stay). Save each text first, then drop and reapply on the remote document:"
+        "`cq specs push --drop <id>` deletes every unsent write of that spec, the notes on it "
+        "included. Save each text first, then drop and reapply on the remote document:"
         f"{_listed(conflicts)}",
         conflicts=conflicts, ids=[c["id"] for c in conflicts],
         remedy="save the listed texts, then `cq specs push --drop <id>`")
@@ -165,6 +180,12 @@ def _is_log(path: str) -> bool:
     return path.startswith(tuple(d + "/" for d in LOG_DIRS.values()))
 
 
+def _is_named(path: str) -> bool:
+    """Whether a person chose the last segment of `path`: an artifact's name or an element's id.
+    Every other path of the store is made of numbers, dates and the writer's token."""
+    return path.startswith(ARTIFACTS_DIR + "/") and not _is_log(path)
+
+
 def _line_id(line: str) -> str | None:
     """The `id` of a log line, or None for a line that carries none: such a line is kept as is."""
     try:
@@ -172,6 +193,23 @@ def _line_id(line: str) -> str | None:
     except (ValueError, RecursionError):
         return None
     return row["id"] if isinstance(row, dict) and isinstance(row.get("id"), str) else None
+
+
+def _line_spec(line: str) -> int | None:
+    """The spec a log or event line is about: a note's target, an event's own `spec`."""
+    try:
+        row = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(row, dict):
+        return None
+    target = row.get("target")
+    if isinstance(target, dict):
+        found = target.get("id") if target.get("kind") == "spec" else None
+    else:
+        found = row.get("spec")
+    found = str(found)
+    return int(found) if found.isascii() and found.isdigit() else None
 
 
 def _spec_id(path: str) -> int | None:
@@ -255,6 +293,10 @@ class GitBackend(SpecBackend):
         self._absent_at: float | None = None    # its last fetch answered "no store", and when
         self._snapshots: dict[str, dict[str, str]] = {}
         self._blob_text: dict[str, str] = {}
+        self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((blob, path), info)
+        self._kept: dict[str, tuple] = {}       # name -> (key, what was made from it), `kept`
+        self._indexed: tuple[dict, dict] | None = None      # (blobs of a snapshot, its `_index`)
+        self._replayed: tuple[tuple[str, str | None], dict[str, str]] | None = None   # what `_view` last laid over
         self._parents: dict[str, str | None] = {}
         self._trees: dict[str, str] = {}
         self._objdir: str | None = None
@@ -340,10 +382,25 @@ class GitBackend(SpecBackend):
 
     def _git(self, *argv: str, stdin: bytes | None = None, env: dict | None = None,
              timeout: int | None = None) -> tuple[int, bytes, str]:
+        limit, network = timeout or GIT_TIMEOUT_S, network_command(argv)
+        left = time_left() if network else None
+        if left is not None:
+            if left <= 0:
+                return GIT_NO_ANSWER, b"", _OUT_OF_TIME
+            limit = min(limit, left)
+        run_git = common_git.run_network if network else functools.partial(subprocess.run, capture_output=True)
         try:
-            run = subprocess.run([*self._base(), *argv], input=stdin, capture_output=True,
-                                 timeout=timeout or GIT_TIMEOUT_S,
-                                 env=unattended_env(self._base(), argv, env))
+            run = run_git([*self._base(), *argv], input=stdin, timeout=limit,
+                          env=unattended_env(self._base(), argv, env))
+        except subprocess.TimeoutExpired as exc:
+            if not network:
+                return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
+            if left is not None and limit == left:
+                return GIT_NO_ANSWER, b"", _OUT_OF_TIME
+            # A mirror names its source by URL, which tells which remote never answered.
+            source = "".join(f" from {arg}" for arg in argv if "://" in arg)
+            return GIT_NO_ANSWER, b"", self._shown_error(
+                f"the remote did not answer within {limit:g}s{source}")
         except (OSError, subprocess.SubprocessError) as exc:
             # A timeout names the whole command, and a mirror's fetch names its source by URL.
             return GIT_NO_ANSWER, b"", self._shown_error(str(exc))
@@ -426,19 +483,26 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
-        absent = False
-        if code not in (0, GIT_NO_ANSWER):
+        absent, lost, since = False, 0, 0.0
+        while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
                               f"refs/heads/{self.branch}",
                               **({"timeout": timeout} if timeout else {}))[0]
             absent = probe == 2
-            if probe == 0:
-                # The remote answers and has the branch, so the fetch failed on this side: another
-                # clone sharing this `.git` won the compare-and-swap on the tracking ref. One more
-                # fetch rereads the ref; a second failure of any kind surfaces below.
-                code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
+            if probe != 0:
+                break
+            # The remote answers and has the branch, so the fetch failed on this side: another
+            # writer of this `.git` holds or just moved the tracking ref. It is repeated until
+            # `LOCK_RETRY_S` of such losses: what still fails then (a stale `.lock` file, a
+            # read-only `.git`) is not contention, and surfaces below with git's reason.
+            since = since or time.monotonic()
+            if lost and (time.monotonic() - since >= LOCK_RETRY_S or time_left() == 0):
+                break
+            lost += 1
+            time.sleep(random.uniform(0, min(0.02 * 2 ** lost, 0.5)))
+            code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
         self._fetched_at = time.monotonic()
         self._saw_branch = code == 0
         self._absent_at = self._fetched_at if absent else None
@@ -705,9 +769,15 @@ class GitBackend(SpecBackend):
         except OSError:
             pass
 
-    # A long-lived reader (the portal) sets this False and fetches on its own thread, so no
+    # A long-lived reader (the portal) sets this False and fetches when a person asks, so no
     # read ever waits on the network.
     fetch_on_read = True
+    # True while such a reader answers a read: `read_specs` then derives only the documents whose
+    # blob changed since it last did. A blob is immutable, so nothing here is ever invalidated.
+    keep_derived = False
+    # True while such a reader answers one page: every read of it sees the tip the first one saw.
+    hold_heads = False
+    provisional: str | None = None      # why the last capture's id was not published
     read_refusal: dict | None = None    # set by the config loader's readers, see `refused_read`
     # What the elements read could not give. A fetch that answers says nothing about it, so it is
     # kept apart and only a new read of the elements clears it.
@@ -737,6 +807,21 @@ class GitBackend(SpecBackend):
         `FRESH_FETCH_S`; a remote that does not answer refuses, so nothing is written."""
         self._fetch(resolve=False, timeout=FRESH_FETCH_S)
         self._tip_memo = None          # the next read sees what was fetched
+
+    def fetched_view(self) -> dict:
+        """One fetch whatever the caches say, then what a read sees with it: `{"view": path ->
+        blob, "conflicts": [...], "elements": [...]}`, the last being the element values the
+        unsent writes replace. A remote that does not answer refuses; a repository whose branch
+        was never pushed answers with its unsent writes."""
+        self._fetch(resolve=False)
+        self._tip_memo = None
+        tip, pending = self._local_tip(), self._pending()
+        if self.tip_unread:
+            raise _refusal("sp-git-failed", self.tip_unread)
+        if pending is None:
+            return {"view": dict(self._snapshot(tip).blobs), "conflicts": [], "elements": []}
+        replay = self._replay(pending, tip)
+        return {key: replay[key] for key in ("view", "conflicts", "elements")}
 
     def refresh_remote(self) -> None:
         """One fetch of the store branch, for a background caller; a refusal is kept for
@@ -786,7 +871,7 @@ class GitBackend(SpecBackend):
     def _heads(self) -> tuple[str | None, str | None]:
         """`(tip, pending)` under the same memo window as `_tip`."""
         memo = getattr(self, "_tip_memo", None)
-        if memo is not None and time.monotonic() - memo[0] <= TIP_MEMO_S:
+        if memo is not None and (self.hold_heads or time.monotonic() - memo[0] <= TIP_MEMO_S):
             return memo[1], memo[2]
         may_fetch = self.fetch_on_read and os.environ.get(NO_FETCH_ENV, "") in ("", "0")
         own = self._fetched_fresh()
@@ -841,7 +926,10 @@ class GitBackend(SpecBackend):
         tip, pending = self._heads()
         if pending is None:
             return self._snapshot(tip)
-        return _Tree(self, self._replay(pending, tip)["view"])
+        held = self._replayed
+        if held is None or held[0] != (pending, tip):       # two commits decide it, and neither changes
+            held = self._replayed = ((pending, tip), self._replay(pending, tip)["view"])
+        return _Tree(self, held[1])
 
     def _replay(self, pending: str, tip: str | None, drop: tuple = ()) -> dict:
         """The pending commit replayed onto `tip`, judged per spec ID.
@@ -850,7 +938,7 @@ class GitBackend(SpecBackend):
         relative to `tip`), `conflicts` (specs changed on both sides to different results; the
         view keeps the local document) and `remote` (spec IDs the remote changed since the
         pending base). `specs/.next-id` takes the larger value; `drop` discards those specs'
-        local writes."""
+        local writes, their unsent notes included."""
         base = self._parent(pending)
         before = self._snapshot(base).blobs
         local = self._snapshot(pending).blobs
@@ -869,7 +957,8 @@ class GitBackend(SpecBackend):
                                                      if p in local), None),
                                   "remoteBlob": next((remote[p] for p in sorted(paths)
                                                       if p in remote), None),
-                                  "discards": _discards(spec_id, before, local, remote)})
+                                  "discards": self._all_discards(spec_id, before, local,
+                                                                 remote)})
             for path in sorted(paths):
                 if local.get(path) != remote.get(path):
                     changes[path] = _Blob(local[path]) if path in local else None
@@ -880,7 +969,7 @@ class GitBackend(SpecBackend):
                     and not _is_log(path):
                 changes[path] = _Blob(local[path]) if path in local else None
         for path in sorted(p for p in touched if _is_log(p) and p in local):
-            merged = self._merged_log(local[path], remote.get(path))
+            merged = self._merged_log(local[path], remote.get(path), drop)
             if merged is not None:
                 changes[path] = merged
         # The activity feed is append-only and partitioned per writer: the local file wins as is
@@ -954,6 +1043,13 @@ class GitBackend(SpecBackend):
     def _path(phase: str, spec_id: int) -> str:
         return f"{PHASE_DIRS[phase]}/{spec_id}.md"
 
+    def _read_index(self, snapshot: "_Tree") -> dict[int, tuple[str, str]]:
+        """`_index` of a snapshot being read, made once while the same one is read again."""
+        held = self._indexed
+        if held is None or held[0] is not snapshot.blobs:
+            held = self._indexed = (snapshot.blobs, self._index(snapshot))
+        return held[1]
+
     @staticmethod
     def _index(snapshot: "_Tree") -> dict[int, tuple[str, str]]:
         """`id -> (phase, path)`; an open copy wins over an archived one of the same ID."""
@@ -975,7 +1071,7 @@ class GitBackend(SpecBackend):
     # -- the five primitives --------------------------------------------------- #
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
         snapshot = self._view()
-        index = self._index(snapshot)
+        index = self._read_index(snapshot)
         cache = None
         if lean:
             cache = LeanCache(self._lean_cache_dir())
@@ -994,7 +1090,7 @@ class GitBackend(SpecBackend):
                 key = lean_key(spec_phase, blob)
                 fields = cache.get(key, _LEAN_FIELDS)
                 if fields is None:
-                    info = derive_info(row, snapshot[path][1])
+                    info = self._derive(snapshot, spec_id, spec_phase, path)
                     fields = {name: derive(info) for name, derive in _LEAN_FIELDS.items()}
                     cache.put(key, fields)
                 row.update({"title": fields["title"],
@@ -1032,7 +1128,7 @@ class GitBackend(SpecBackend):
     def read_specs(self, spec_ids: list) -> dict[str, dict | None]:
         """N reads from ONE snapshot: one index, one batched blob load, no per-spec listing."""
         snapshot = self._view()
-        index = self._index(snapshot)
+        index = self._read_index(snapshot)
         wanted = {str(s): index.get(int(s)) if str(s).isdigit() else None for s in spec_ids}
         snapshot._backend._texts([snapshot.blobs[p[1]] for p in wanted.values() if p])
         out: dict[str, dict | None] = {}
@@ -1040,11 +1136,30 @@ class GitBackend(SpecBackend):
             if hit is None:
                 out[key] = None
                 continue
-            blob, text = snapshot[hit[1]]
-            info = derive_info(self._descriptor(int(key), hit[0], hit[1]), text)
-            info["_git_blob"] = blob
-            out[key] = info
+            out[key] = self._derive(snapshot, int(key), *hit)
         return out
+
+    def _derive(self, snapshot: "_Tree", spec_id: int, phase: str, path: str) -> dict:
+        """The `info` of one document of `snapshot`; under `keep_derived` its derivation is reused
+        while the blob stands."""
+        seen = (snapshot.blobs[path], path)
+        held = self._derived.get(spec_id) if self.keep_derived else None
+        if held is None or held[0] != seen:
+            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+            info["_git_blob"] = seen[0]
+            if not self.keep_derived:
+                return info
+            held = self._derived[spec_id] = (seen, info)
+        return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
+
+    def kept(self, name: str, key, make):
+        """One value per `name`, only under `keep_derived`: a write and the CLI make their own."""
+        if key is None or not self.keep_derived:
+            return make()
+        held = self._kept.get(name)
+        if held is None or held[0] != key:
+            held = self._kept[name] = (key, make())
+        return held[1]
 
     def read_archived_marked(self, marker: str) -> list[dict]:
         """One snapshot and one blob load; a document without `marker` is never parsed."""
@@ -1056,7 +1171,7 @@ class GitBackend(SpecBackend):
         for spec_id, path in hits:
             text = snapshot[path][1]
             if marker in text:
-                out.append(derive_info(self._descriptor(spec_id, "archive", path), text))
+                out.append(self._derive(snapshot, spec_id, "archive", path))
         return out
 
     def write_spec(self, info: dict, text: str) -> None:
@@ -1096,7 +1211,7 @@ class GitBackend(SpecBackend):
                     info["_git_blob"] = blob
 
     def create_spec(self, phase: str, text: str, spec_id: int | str | None = None,
-                    card: int | None = None, push: bool = True) -> str:
+                    card: int | None = None, push: bool | str = True) -> str:
         """Store a new spec.
 
         With a card provider and no explicit ID, the card is created FIRST (one request) and
@@ -1105,10 +1220,12 @@ class GitBackend(SpecBackend):
         thin card. `spec_id` alone is the hook for an ID the caller already owns; with none of
         them the branch counter allocates one under the same compare-and-swap.
 
-        `push=False` is the capture path: the document lands in the clone's local pending commit
-        and the sync (`cq specs push`, `cq git push`, `cq git pr create`) sends it, so a creation
-        costs no push. The default keeps the write-through contract the migration and the tests'
-        fixtures rely on."""
+        `push=False` leaves the document in the clone's local pending commit for the sync
+        (`cq specs push`, `cq git push`, `cq git pr create`) to send. `push="alone"` is the
+        capture path: the document stays pending too, and an id the counter allocates is first
+        reserved on the remote, which receives the counter alone; when the remote cannot take
+        it, `provisional` says why the id may still collide. The default keeps the
+        write-through contract the migration and the tests' fixtures rely on."""
         from quenching.specs import cards
         text = guard_store_write(text, self.repo_root, None, BackendRefusal)
         client = self.card()
@@ -1171,18 +1288,51 @@ class GitBackend(SpecBackend):
                 raise cards.card_refusal(spec_id, "rewritten as a thin card", exc.err)
         return locator
 
-    def _create(self, phase: str, text: str, spec_id: int | str | None, push: bool = True) -> str:
+    def _reserve(self) -> tuple[int, str | None]:
+        """Take the next id on the remote: push `specs/.next-id` and nothing else, under a
+        message that carries the number and a nonce (two equal commits would both push). Returns
+        `(id, why it is not reserved)`; a push with no answer asks for another number."""
+        asked = {"id": 0, "floor": 0}
+
+        def apply(snapshot):
+            views = [snapshot]
+            if pending := self._pending():      # its ids are taken too, though unsent
+                views.append(self._snapshot(pending))
+            highest = max((i for view in views for i in self._index(view)), default=0)
+            held = [view.get(COUNTER_PATH, ("", ""))[1].strip() for view in views]
+            asked["id"] = max([highest + 1, asked["floor"],
+                               *(int(text) for text in held if text.isdigit())])
+            return {COUNTER_PATH: f"{asked['id'] + 1}\n"}, None
+
+        for _ in range(2):
+            try:
+                self._store(apply, lambda: f"reserve {asked['id']} {secrets.token_hex(8)}",
+                            alone=True)
+                return asked["id"], None
+            except BackendRefusal as exc:
+                why = exc.err.get("message") or exc.err.get("code")
+                if not exc.err.get("unanswered") or time_left() == 0:
+                    break
+                asked["floor"] = asked["id"] + 1
+        # The refusal's own words deny a write that did happen: the capture is kept.
+        return asked["id"], re.sub(r"\s*(?:;|—) nothing was written", "", str(why))
+
+    def _create(self, phase: str, text: str, spec_id: int | str | None,
+                push: bool | str = True) -> str:
         allocated: dict[str, int] = {}
+        number, unreserved = 0, None
+        # A card's number is already unique, and with no remote there is nobody to collide with.
+        if push == "alone" and spec_id is None \
+                and not self._git("remote", "get-url", self.remote)[0]:
+            number, unreserved = self._reserve()
 
         def apply(snapshot):
             ids = set(self._index(snapshot))
             highest = max(ids, default=0)
-            try:
-                counter = int(snapshot.get(COUNTER_PATH, ("", ""))[1].strip())
-            except ValueError:
-                counter = highest + 1
+            held = snapshot.get(COUNTER_PATH, ("", ""))[1].strip()
+            counter = int(held) if held.isdigit() else highest + 1
             if spec_id is None:
-                new_id = max(counter, highest + 1)
+                new_id = number if number and number not in ids else max(counter, highest + 1)
             else:
                 new_id = int(spec_id)
                 if new_id in ids:
@@ -1192,17 +1342,36 @@ class GitBackend(SpecBackend):
             return {self._path(phase, new_id): text,
                     COUNTER_PATH: f"{max(counter, new_id + 1)}\n"}, None
 
-        if push:
+        if push is True:
             self._store(apply, lambda: f"create {allocated['id']}")
         else:
             # A local pending write, like `write_specs`. `_store_local` never fetches, so the tip
             # is brought up to date here through the same TTL cache as any read: the id is
             # allocated over the remote's counter, and a clone that raced inside the cache window
             # is refused at the push, never overwritten.
-            if not self.read_only:
-                self._tip()
-            self._store(apply, lambda: f"create {allocated['id']}", sync=False)
+            held, self.fetch_on_read = self.fetch_on_read, self.fetch_on_read and not unreserved
+            try:
+                if not self.read_only:
+                    self._tip()
+                self._store(apply, lambda: f"create {allocated['id']}", sync=False)
+            finally:
+                self.fetch_on_read = held
+            if number and number != allocated["id"]:
+                unreserved = f"another write of this clone took id {number} first"
+            if unreserved:
+                self.provisional = unreserved
         return LOCATOR_PREFIX + self._path(phase, allocated["id"])
+
+    def _taken(self, snapshot: "_Tree", items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids of `items` under which `snapshot` holds another document or phase."""
+        index = self._index(snapshot)
+        self._texts([snapshot.blobs[index[i][1]] for i, _, _ in items if i in index])
+        return [i for i, phase, text in items if i in index
+                and (index[i][1] != self._path(phase, i) or snapshot[index[i][1]][1] != text)]
+
+    def import_conflicts(self, items: list[tuple[int, str, str]]) -> list[int]:
+        """The ids `import_specs` would refuse, without writing."""
+        return self._taken(self._view(), items)
 
     def import_specs(self, items: list[tuple[int, str, str]],
                      config: dict | None = None) -> list[str]:
@@ -1217,22 +1386,15 @@ class GitBackend(SpecBackend):
                  for spec_id, phase, text in items]
 
         def apply(snapshot):
-            index = self._index(snapshot)
-            changes: dict[str, str | None] = {}
-            conflicts = []
-            for spec_id, phase, text in items:
-                dest = self._path(phase, spec_id)
-                if spec_id in index:
-                    held = index[spec_id][1]
-                    if held == dest and snapshot[held][1] == text:
-                        continue
-                    conflicts.append(spec_id)
-                    continue
-                changes[dest] = text
+            conflicts = self._taken(snapshot, items)
             if conflicts:
                 raise _refusal("sp-git-id-taken", "the branch already holds different "
                                f"documents for spec(s) {', '.join(map(str, conflicts))}; "
                                "nothing was written", ids=conflicts)
+            index = self._index(snapshot)
+            changes: dict[str, str | None] = {self._path(phase, spec_id): text
+                                              for spec_id, phase, text in items
+                                              if spec_id not in index}
             if config is not None:
                 held_text = self._config_text(snapshot)
                 rendered = json.dumps({**self._config_document(snapshot), "specs": config},
@@ -1322,9 +1484,11 @@ class GitBackend(SpecBackend):
         sends it. The name and the size are refused before anything is hashed, and the
         text passes the same leak guard the document does."""
         self._attached(spec_id)
-        check_artifact(name, text)
         path = self._artifact_path(spec_id, name)
         snapshot = self._view()
+        if path not in snapshot:        # before the shape: that refusal repeats the name
+            guard_store_name(name, self.repo_root, BackendRefusal)
+        check_artifact(name, text)
         previous = snapshot[path][1] if path in snapshot else None
         text = guard_store_write(text, self.repo_root, previous, BackendRefusal)
         owner = artifact_owner(spec_id)
@@ -1624,7 +1788,7 @@ class GitBackend(SpecBackend):
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
         try:
-            return _specs_namespace(self._config_at(self._tip(), self._pending_for_read()))
+            return _specs_namespace(self._config_at(*self._heads()))
         except BackendRefusal as refused:
             if not self._config_warned:             # one command asks several times
                 self._config_warned = True
@@ -1697,7 +1861,7 @@ class GitBackend(SpecBackend):
 
     # -- the one write path ---------------------------------------------------- #
     def _store(self, apply, message, sync: bool = True, drop: tuple = (),
-               collapse: bool = False) -> dict[str, str]:
+               collapse: bool = False, alone: bool = False) -> dict[str, str]:
         """The one write path: `sync=False` moves only the local pending ref, `sync=True`
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
@@ -1720,7 +1884,7 @@ class GitBackend(SpecBackend):
                     self._keep_memo = True
                     self._memo_own = True
                 return blobs
-            return self._store_sync(apply, message, drop, collapse)
+            return self._store_sync(apply, message, drop, collapse, alone)
         finally:
             if self._keep_memo:
                 self._keep_memo = False
@@ -1741,6 +1905,9 @@ class GitBackend(SpecBackend):
             changes, extra = apply(snapshot)
             if not changes:
                 return changes, extra
+            for name in changes:
+                if changes[name] is not None and _is_named(name) and name not in snapshot:
+                    guard_store_name(name, self.repo_root, BackendRefusal)
             events = self._events_for(snapshot, changes, at, prefix)
             if not events:
                 return changes, extra
@@ -1759,6 +1926,9 @@ class GitBackend(SpecBackend):
             return []
         index = self._index(snapshot)
         override = activity.current_override()
+        if override:                            # the reason is a person's text, like a note's
+            override = {**override, "reason": guard_store_write(
+                override["reason"], self.repo_root, None, BackendRefusal)}
         events: list[dict] = []
         for spec_id in ids:
             before_phase, before_path = index.get(spec_id, (None, None))
@@ -1837,24 +2007,49 @@ class GitBackend(SpecBackend):
         self._blob_text[blob] = merged
         return _Blob(blob)
 
-    def _merged_log(self, mine: str, theirs: str | None) -> "_Blob | None":
+    def _merged_log(self, mine: str, theirs: str | None, drop: tuple = (),
+                    sent: str | None = None) -> "_Blob | None":
         """An append-only log both sides hold: the remote file plus the local lines it lacks, by
-        line id. No line leaves a log, so no base is needed. None when the remote's own file
-        already holds them all."""
-        if theirs is None:
+        line id. No line leaves the remote's log, so no base is needed. None when the remote's own
+        file already holds them all. `drop` leaves out the notes on those specs; `sent`, the file
+        a sync has just judged, leaves out its lines: what the remote lacks of it was dropped."""
+        if theirs is None and not drop and sent is None:
             return _Blob(mine)
         if theirs == mine:
             return None
-        texts = self._log_texts([mine, theirs])
-        # `\n` alone ends a line: a text may carry U+2028, which `splitlines` breaks at.
-        held = texts[theirs].split("\n")
-        ids = {_line_id(line) for line in held} - {None}
-        lines = set(held)
-        extra = [line for line in texts[mine].split("\n")
-                 if line and line not in lines and _line_id(line) not in ids]
+        extra = [line for line in self._unsent_lines(mine, theirs, sent)
+                 if not drop or _line_spec(line) not in drop]
         if not extra:
             return None
-        return self._put_log(activity._joined(texts[theirs], extra), mine)
+        base = self._log_texts([theirs])[theirs] if theirs else ""
+        return self._put_log(activity._joined(base, extra), mine)
+
+    def _unsent_lines(self, mine: str, *held: str | None) -> list[str]:
+        """The lines of the log blob `mine` that no blob of `held` has, by text and by line id."""
+        blobs = [blob for blob in held if blob]
+        texts = self._log_texts([mine, *blobs])
+        # `\n` alone ends a line: a text may carry U+2028, which `splitlines` breaks at.
+        lines = {line for blob in blobs for line in texts[blob].split("\n")}
+        ids = {_line_id(line) for line in lines} - {None}
+        return [line for line in texts[mine].split("\n")
+                if line and line not in lines and _line_id(line) not in ids]
+
+    def _all_discards(self, spec_id: int, before: dict, local: dict, remote: dict) -> list[dict]:
+        """`_discards` plus the unsent notes on the spec, one entry per log file with the ids. A
+        name the leak gate matches is masked: the blob is what gives the text back."""
+        entries = _discards(spec_id, before, local, remote)
+        for path in sorted(p for p in local if p.startswith(LOG_DIRS["notes"] + "/")
+                           and local[p] not in (before.get(p), remote.get(p))):
+            notes = [_line_id(line) for line in self._unsent_lines(local[path], remote.get(path))
+                     if _line_spec(line) == spec_id]
+            if notes:
+                entries.append({"path": path, "blob": local[path], "read": shell_line(
+                    ["git", "cat-file", "-p", local[path]]), "notes": [n for n in notes if n]})
+        try:
+            pats = patterns(self.repo_root, require_denylist=False) if entries else {}
+        except DenylistRefused:
+            pats = patterns(generic_only=True)
+        return [{**e, "path": masked_name(e["path"], pats)} for e in entries]
 
     def _merged_config(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
         """The `quenching.json` a replay carries: the local blob while the remote did not touch
@@ -1945,6 +2140,12 @@ class GitBackend(SpecBackend):
             elif kept != text:
                 out[path] = kept
         return out
+
+    def events_key(self) -> tuple[str, ...] | None:
+        """The blobs of the feed, in path order: what every event of the store is read from."""
+        snapshot = self._view()
+        return tuple(snapshot.blobs[p] for p in sorted(snapshot)
+                     if activity.path_day(p) is not None)
 
     def list_events(self, since: str | None = None,
                     until: str | None = None) -> tuple[list[dict], int]:
@@ -2074,7 +2275,7 @@ class GitBackend(SpecBackend):
         if not (pending and drop):
             return []
         trees = [self._snapshot(c).blobs for c in (self._parent(pending), pending, tip)]
-        return [{"spec": spec, **entry} for spec in drop for entry in _discards(spec, *trees)]
+        return [{"spec": spec, **entry} for spec in drop for entry in self._all_discards(spec, *trees)]
 
     def _sync_tip(self) -> tuple[str | None, bool]:
         """The tip a sync starts from, and whether reading it fetched."""
@@ -2097,7 +2298,7 @@ class GitBackend(SpecBackend):
             raise refusal
 
     def _store_sync(self, apply, message, drop: tuple = (),
-                    collapse: bool = False) -> dict[str, str]:
+                    collapse: bool = False, alone: bool = False) -> dict[str, str]:
         """Send the store: replay the pending commit onto the remote tip T, run `apply` (the
         sync operation, or None for a bare push) on that view, and push ONE parentless commit
         with `--force-with-lease=<branch>:<T>`, so the branch always holds a single commit.
@@ -2108,20 +2309,37 @@ class GitBackend(SpecBackend):
         would leave the remote tree as it is pushes nothing, except a collapse `collapse` asks
         for. A spec changed on both sides refuses with both blobs and keeps the pending ref.
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
-        push, with `cardFailures` when a card could not follow it."""
+        push, with `cardFailures` when a card could not follow it. `alone` sends only what
+        `apply` writes (the pending commit is neither replayed nor retired), waits 10 s at each
+        step, and takes `RESERVE_ATTEMPTS` laps."""
         if self.read_only:
             raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
         self.last_sync = None
         self._element_conflicts = []
-        tip, fetched = self._sync_tip()
-        for attempt in range(MAX_ATTEMPTS):
+        self.unclosed, self._contended = None, False
+        limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
+        attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
+        tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
+        for attempt in range(attempts):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
-                time.sleep(random.uniform(0, 0.1 * 2 ** attempt))
-                tip, fetched = self._fetch(), True
-            tip, pending, replay = self._sync_replay(tip, fetched, drop)
+                pause = random.uniform(0, min(0.1 * 2 ** attempt, 1.6))
+                left = time_left()
+                time.sleep(pause if left is None else min(pause, left))
+                try:
+                    if time_left() != 0:
+                        tip, fetched = self._fetch(**limit), True
+                except BackendRefusal:
+                    if time_left() != 0:
+                        raise
+                if time_left() == 0:        # the remote's rejections are the cause to report
+                    raise _refusal("sp-git-deadline",
+                                   f"{_OUT_OF_TIME}: remote '{self.remote}' rejected {attempt} "
+                                   "attempts to push; nothing was written", attempts=attempt)
+            tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
+                (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
             if replay["conflicts"]:
                 raise conflict_refusal(replay["conflicts"])
@@ -2129,6 +2347,7 @@ class GitBackend(SpecBackend):
             changes = self._prune_events({**replay["changes"], **changes},
                                          self._snapshot(tip).blobs, drop)
             if pending:
+                self._guard_denylist(pending, tip, changes)
                 self._guard_milestones(tip, changes, replay["changes"])
             collapsible = bool(collapse and tip and self._parent(tip))
             if not changes and not collapsible:
@@ -2137,7 +2356,9 @@ class GitBackend(SpecBackend):
             subject = message() if callable(message) else message
             ops = self._ops(pending) + [f"drop {spec_id}" for spec_id in drop]
             ops += [subject] if subject and subject not in ops else []
-            text = f"{COMMIT_PREFIX} {'; '.join(ops) or 'push'}"
+            # A name written before the list was declared, or removed since, is still in its op.
+            pats = self._list_in_force()
+            text = f"{COMMIT_PREFIX} {'; '.join(masked_name(op, pats) for op in ops) or 'push'}"
             commit, blobs = self._commit(tip, changes, text, [])
             tree = self._tree(commit)
             same = tip is not None and tree == self._tree(tip)
@@ -2145,7 +2366,7 @@ class GitBackend(SpecBackend):
                 self._close(pending, tip, tip)
                 return blobs
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
-            code, said = self._push(lease, commit)
+            code, said = self._push(lease, commit, **limit)
             history = "collapsed"
             if code != 0 and "[remote rejected]" in said:
                 # No right to rewrite (no force push, a protected branch): append the same tree,
@@ -2157,7 +2378,7 @@ class GitBackend(SpecBackend):
                     return blobs
                 commit = self._git_ok("creating the commit", "commit-tree", tree,
                                       *(["-p", tip] if tip else []), "-m", text).decode().strip()
-                code, said = self._push(None, commit)
+                code, said = self._push(None, commit, **limit)
                 history = "appended"
             if code == 0:
                 self._lift_refusal(pushed=True)
@@ -2177,10 +2398,58 @@ class GitBackend(SpecBackend):
                 raise _refusal(code_name,
                                f"pushing branch '{self.branch}' to '{self.remote}' failed: "
                                f"{said.strip() or code}; nothing was written",
-                               remote=self.remote)
+                               remote=self.remote,
+                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}))
         raise _refusal("sp-git-cas-exhausted",
-                       f"branch '{self.branch}' kept moving — {MAX_ATTEMPTS} attempts were "
-                       "rejected; nothing was written", attempts=MAX_ATTEMPTS)
+                       f"branch '{self.branch}' kept moving — {attempts} attempts were "
+                       "rejected; nothing was written", attempts=attempts)
+
+    def _guard_denylist(self, pending: str, tip: str | None, changes: dict) -> None:
+        """Judge the pending names and texts about to be sent by the denylist this repository declares: one
+        may have been written without it (another worker's environment, a list declared later).
+        A name the remote already holds, or a line it holds in the same spec or file, is not
+        judged again."""
+        try:
+            pats = declared_denylist(self.repo_root)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
+        waiting = {path: text for path, text in changes.items() if text is not None}
+        if not pats or not waiting:
+            return
+        remote = self._snapshot(tip).blobs
+        sent: dict = {}         # the remote's blobs by spec, or by path for a file of no spec
+        for path, blob in remote.items():
+            sent.setdefault(_path_owner(path) or path, []).append(blob)
+        texts = self._log_texts([*(v for v in waiting.values() if isinstance(v, _Blob)), *(
+            blob for path in waiting for blob in sent.get(_path_owner(path) or path, ()))])
+        findings, specs, loose = [], set(), {"loose_artifact": False, "loose_note": False}
+        for path, value in sorted(waiting.items()):
+            owner = _path_owner(path)
+            held = {line for old in sent.get(owner or path, ()) for line in texts[old].splitlines()}
+            # What the sync itself writes was judged only against the pending text it replaces.
+            text = texts[value] if isinstance(value, _Blob) else value
+            found = pending_findings(path, text, held, pats)
+            if _is_named(path) and path not in remote:
+                found = name_findings(path, pats) + found
+            findings += found
+            if not found:
+                continue
+            if owner is not None:
+                specs.add(owner)
+            elif _is_log(path) or activity.is_event_path(path):
+                sent_rows = {row for old in sent.get(path, ()) for row in texts[old].split("\n")}
+                about = {_line_spec(row) for row in text.split("\n") if row not in sent_rows
+                         and any(p.search(part) for p in pats.values()
+                                 for part in row.splitlines())}
+                specs |= about - {None}
+                loose["loose_note"] |= None in about
+            elif not elements.is_element_path(path):
+                loose["loose_artifact"] |= _is_named(path)
+        if findings:
+            gone = self._dropped_writes(pending, tip, tuple(sorted(specs)))
+            raise BackendRefusal({**pending_refusal(
+                findings, sorted(specs), **loose, ref=self.pending_ref,
+                listed=discard_lines((e["spec"], e) for e in gone)), "discards": gone})
 
     def _guard_milestones(self, tip: str | None, changes: dict, queued: dict) -> None:
         """Refuse to send a queued spec that newly cites a milestone which the tree about to be
@@ -2255,22 +2524,25 @@ class GitBackend(SpecBackend):
             return
         self.last_sync["elementConflicts"] = conflicts
         for c in conflicts:
-            print(f"warning: {c['path']}: {c['field'] or 'element'} changed on both sides — kept "
-                  f"{c['kept']!r}, replaced {c['replaced']!r}", file=sys.stderr)
+            print(f"warning: {said_element_conflict(c)}", file=sys.stderr)
 
-    def _push(self, lease: str | None, commit: str) -> tuple[int, str]:
+    def _push(self, lease: str | None, commit: str,
+              timeout: int | None = None) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
                 *([lease] if lease else []), self.remote, f"{commit}:refs/heads/{self.branch}"]
-        code, out, err = self._git(*argv)
+        code, out, err = self._git(*argv, timeout=timeout)
         said = out.decode("utf-8", "replace") + err
         if code != 0 and any(marker in said for marker in _TRANSPORT_MARKERS):
             # A large repository drops the single RPC post: retry once with a bigger buffer over
             # HTTP/1.1, so no agent has to invent the configuration.
-            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv)
+            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout)
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
         return code, without_credentials(said)
+
+    unclosed: dict | None = None    # what the last sync could not close of the pending ref
+    _contended = False              # it closed only after `MAX_ATTEMPTS` lost to other writers
 
     def _close(self, sent: str | None, pushed: str | None, observed: str | None) -> None:
         """Move the tracking ref from `observed` (the tip the sync read) to `pushed`, and retire
@@ -2289,36 +2561,65 @@ class GitBackend(SpecBackend):
                 self._touch_cache()
         if sent is None:
             return
-        for _ in range(MAX_ATTEMPTS):
-            code, _, _ = self._git("update-ref", "-d", self.pending_ref, sent)
-            if code == 0:
-                return
-            try:
-                current = self._pending()
-            except BackendRefusal:
-                return              # the push landed; the next sync retires the ref
-            if current is None:
+        previous = sent
+        for attempt in range(RESERVE_ATTEMPTS):
+            code, _, why = self._git("update-ref", "-d", self.pending_ref, sent)
+            if code != 0:
+                try:
+                    current = self._pending()
+                except BackendRefusal as refused:
+                    self.unclosed = self._left_open(refused.err["message"], unsent=True)
+                    return
                 # Only a sync deletes the pending ref (a local write keeps it, empty if need be),
-                # so another sync already retired what this one sent.
-                return
-            late, held = self._late(sent, current, pushed)
-            if not late:
-                code, _, _ = self._git("update-ref", "-d", self.pending_ref, current)
-            else:
-                parent = pushed
-                if held:
-                    # The pushed commit moved a spec under the late write: the parent keeps the
-                    # document that write was based on, so the next sync judges the conflict.
-                    parent, _ = self._commit(pushed, held, f"{COMMIT_PREFIX} late base",
-                                             [pushed] if pushed else [])
-                ops = [op for op in self._ops(current) if op not in self._ops(sent)]
-                commit, _ = self._commit(pushed, late,
-                                         f"{COMMIT_PREFIX} {'; '.join(ops) or 'write'}",
-                                         [parent] if parent else [])
-                code, _, _ = self._git("update-ref", "-m", "quenching: pending write",
-                                       self.pending_ref, commit, current)
+                # so with none left another sync already retired what this one sent.
+                if current is None:
+                    return
+                late, held = self._late(sent, current, pushed)
+                if not late:
+                    code, _, why = self._git("update-ref", "-d", self.pending_ref, current)
+                else:
+                    parent = pushed
+                    if held:
+                        # The pushed commit moved a spec under the late write: the parent keeps
+                        # the document that write was based on, so the next sync judges the
+                        # conflict.
+                        parent, _ = self._commit(pushed, held, f"{COMMIT_PREFIX} late base",
+                                                 [pushed] if pushed else [])
+                    ops = [op for op in self._ops(current) if op not in self._ops(sent)]
+                    commit, _ = self._commit(pushed, late,
+                                             f"{COMMIT_PREFIX} {'; '.join(ops) or 'write'}",
+                                             [parent] if parent else [])
+                    code, _, why = self._git("update-ref", "-m", "quenching: pending write",
+                                             self.pending_ref, commit, current)
             if code == 0:
+                self._contended = attempt >= MAX_ATTEMPTS
                 return
+            if attempt >= MAX_ATTEMPTS - 1:
+                # Other writers move the ref between tries and will stop; a ref that stood
+                # still is held (a `.lock`), and no further try would close it.
+                if current == previous or time_left() == 0:
+                    break
+                time.sleep(random.uniform(0, min(0.01 * 2 ** (attempt - MAX_ATTEMPTS + 1), 0.2)))
+            previous = current
+        self.unclosed = self._left_open(why, unsent=current != sent)
+
+    def _left_open(self, why: str, unsent: bool) -> dict:
+        """The warning of a sync whose push the remote accepted and whose pending ref could not
+        be closed, said on stderr and returned for the caller's payload. A `.lock` is named and
+        never removed: a live git may hold it."""
+        said = [f"the remote has what was sent, but the pending ref '{self.pending_ref}' was not "
+                f"closed: {' '.join(why.split()) or 'git gave no reason'}"]
+        if unsent:
+            said.append("writes made during the push may still be unsent — run `cq specs push` again")
+        for name in (f"{self.pending_ref}.lock", "packed-refs.lock"):
+            code, out, _ = self._git("rev-parse", "--git-path", name)
+            path = os.path.join(self.repo_root, out.decode("utf-8", "replace").strip())
+            if code == 0 and os.path.exists(path):
+                said.append(f"delete `{normalize_paths(path, self.repo_root)}` once no git is "
+                            "running in this repository")
+        message = "; ".join(said)
+        print(f"warning: {message}", file=sys.stderr)
+        return {"code": "sp-git-pending-unclosed", "ref": self.pending_ref, "message": message}
 
     def _late(self, sent: str, current: str, pushed: str | None) -> tuple[dict, dict]:
         """What a write that landed during the sync adds on top of the pushed commit.
@@ -2366,7 +2667,8 @@ class GitBackend(SpecBackend):
                     (base.get(path) != local.get(path) or path in sent_changed):
                 changes[path] = _Blob(local[path]) if path in local else None
                 if _is_log(path):
-                    merged = self._merged_log(local[path], pushed_tree.get(path)) \
+                    merged = self._merged_log(local[path], pushed_tree.get(path),
+                                              sent=sent_tree.get(path)) \
                         if path in local else None
                     if merged is None:
                         del changes[path]
@@ -2446,9 +2748,37 @@ class GitBackend(SpecBackend):
         than one commit when nothing is pending (`cq specs push`); the code-side sync points
         pass False."""
         self._discarded: list[dict] = []
-        self._store(None, "", drop=tuple(int(d) for d in drop), collapse=collapse)
+        dropped = tuple(int(d) for d in drop)
+        self._store(None, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
-        return {**result, "discarded": self._discarded} if drop else result
+        discarded = self._discarded
+        for _ in range(MAX_ATTEMPTS):
+            # Other writers kept the ref busy while it closed: what they wrote goes now too.
+            if not self._contended or time_left() == 0:
+                break
+            try:
+                self._store(None, "", collapse=False)
+            except BackendRefusal as refused:      # the first push landed: a warning, no error
+                message = ("the remote has what was sent first; the writes made meanwhile stayed "
+                           f"pending: {refused.err['message']}")
+                print(f"warning: {message}", file=sys.stderr)
+                self.unclosed = {"code": refused.err["code"], "ref": self.pending_ref,
+                                 "message": message}
+                break
+            if later := self.last_sync:
+                cards = result.get("cardFailures", []) + later.get("cardFailures", [])
+                result = {**result, **later, **({"cardFailures": cards} if cards else {})}
+        if self._contended and not self.unclosed and self.pending_state() is not None:
+            self.unclosed = self._left_open("other writers kept changing it", unsent=True)
+        if self.unclosed:
+            if dropped:
+                again = shell_line(["cq", "specs", "push",
+                                    *(w for d in dropped for w in ("--drop", str(d)))])
+                self.unclosed["message"] += (f"; the ref may still hold the dropped writes, which "
+                                             f"a plain push would send: run `{again}` again")
+                print(f"warning: run `{again}` again", file=sys.stderr)
+            result = {**result, "unclosed": self.unclosed}
+        return {**result, "discarded": discarded} if drop else result
 
     def pending_state(self) -> dict | None:
         """The unsent local writes, without reading the remote: `{specs, artifacts, since,
@@ -2474,6 +2804,12 @@ class GitBackend(SpecBackend):
         oldest = datetime.fromisoformat(oldest).isoformat()
         return {"specs": specs, "artifacts": standalone, "since": oldest, "commit": pending}
 
+    def _list_in_force(self) -> dict:
+        try:
+            return patterns(self.repo_root, require_denylist=False)
+        except DenylistRefused as refused:
+            raise BackendRefusal(unwritten(refused)) from None
+
     def _guard_identity(self) -> None:
         """The author and committer emails `commit-tree` will sign with, judged like the text
         and against the declared allowlist: `_store` pushes with `--no-verify`, so no hook ever
@@ -2484,6 +2820,7 @@ class GitBackend(SpecBackend):
             raise BackendRefusal({"code": "sp-identity-allowlist-invalid", "exit": 2,
                                   "key": identity.KEY,
                                   "message": f"{invalid}; nothing was written"}) from None
+        pats = self._list_in_force()
         for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
             # Read once per backend instance; the judgement below still runs on every write.
             if var not in self._idents:
@@ -2491,8 +2828,7 @@ class GitBackend(SpecBackend):
                 self._idents[var] = (code, out.decode("utf-8", "replace"))
             code, text = self._idents[var]
             email = identity.ident_email(text)
-            findings = scan_text(f"git var {var}", email, patterns(require_denylist=False)) \
-                if code == 0 else []
+            findings = scan_text(f"git var {var}", email, pats) if code == 0 else []
             if findings:
                 raise BackendRefusal(store_refusal(findings))
             if code == 0 and allow and not identity.allowed(email, allow):
@@ -2619,6 +2955,12 @@ class GitBackend(SpecBackend):
         return commit, blobs
 
 
+def said_element_conflict(conflict: dict) -> str:
+    """The words for one value of an element both sides changed."""
+    return (f"{conflict['path']}: {conflict['field'] or 'element'} changed on both sides — kept "
+            f"{conflict['kept']!r}, replaced {conflict['replaced']!r}")
+
+
 class _Tree:
     """`path -> (blob, text)` at one tip. Texts load lazily, or in one batch on `preload`, so
     a write re-applied on a new tip reads only the documents it touches."""
@@ -2649,6 +2991,32 @@ class _Tree:
         that never asked for it."""
         self._backend._texts([blob for path, blob in self.blobs.items()
                               if _spec_id(path) is not None])
+
+
+def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
+    """What `after` holds differently from `before`, both `path -> blob` of a view:
+    `{"specs": [{"id", "change"}], "files": [path]}`; `conflicted` are spec ids changed on the
+    remote that the view hides behind the unsent local text. The id counter and the activity
+    feed are left out."""
+    old, new = GitBackend._index(before), GitBackend._index(after)
+    specs = []
+    for spec_id in sorted(set(old) | set(new)):
+        if spec_id not in old:
+            change = "added"
+        elif spec_id not in new:
+            change = "removed"
+        elif old[spec_id][0] != new[spec_id][0]:
+            change = "archived" if new[spec_id][0] == "archive" else "reopened"
+        elif before[old[spec_id][1]] != after[new[spec_id][1]] or spec_id in conflicted:
+            change = "edited"
+        else:
+            continue
+        specs.append({"id": spec_id, "change": change})
+    documents = {path for index in (old, new) for _, path in index.values()}
+    files = sorted(path for path in set(before) | set(after)
+                   if before.get(path) != after.get(path) and path not in documents
+                   and path != COUNTER_PATH and not activity.is_event_path(path))
+    return {"specs": specs, "files": files}
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}

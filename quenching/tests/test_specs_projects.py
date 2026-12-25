@@ -199,6 +199,9 @@ class Migration(store.GitStoreFixture):
         class Empty(MemoryBackend):
             def read_config(self):
                 return {}
+
+            def import_conflicts(self, items):
+                return []
         report = migrate(tracker, Empty(), moved, write=False)
         self.assertEqual(moved["projects"], report["branchConfig"]["projects"])
         held = {str(row["id"]) for row in tracker.list_specs()}

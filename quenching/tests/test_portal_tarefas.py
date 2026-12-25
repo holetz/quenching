@@ -25,6 +25,7 @@ from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import _STORES
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
@@ -95,11 +96,130 @@ class StoreCase(unittest.TestCase):
             main(["--root", self.root, *argv, "--json"])
         return json.loads(out.getvalue())
 
+    def approval(self, spec_id):
+        return {"spec": spec_id, "version": self.panel.spec(self.ctx, {"id": spec_id})["version"]}
+
     def board(self, **query):
         return self.panel.board(self.ctx, query)
 
     def cards(self, data):
         return {c["id"]: c for col in data["columns"] for c in col["cards"]}
+
+
+class CaptureRefusals(okr_tests.VerbFixture):
+    """A capture the write would refuse creates nothing: the corrected text then gives one spec."""
+
+    def setUp(self):
+        super().setUp()
+        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
+        person.start()
+        self.addCleanup(person.stop)
+        self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+
+    def count(self):
+        _STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        store_loan._ANSWERS.clear()
+        return self.cli("list")[1]["count"]
+
+    def refused(self, write, body):
+        with self.assertRaises(pm.Refused) as caught:
+            write(self.ctx, body)
+        return caught.exception
+
+    def test_every_refusal_of_the_write_leaves_nothing_and_the_correction_one_spec(self):
+        token = "ghp" + "_" + "A1b2" * 9
+        good = {"title": "Ideia", "problem": "Falta algo."}
+        cases = {"sp-write-unclosed-fence": {"problem": "Antes.\n```\nsem fim"},
+                 "sp-leak": {"problem": "colado\u200baqui"},
+                 "sp-leak ": {"problem": f"o token {token}"},
+                 "sp-leak  ": {"title": f"Token {token}"},
+                 "sp-write-omitted-notice": {"problem": "P.\n(omitted: 300 chars, see `rest`)"},
+                 "sp-write-nested-heading": {"problem": "## Outra"},
+                 "sp-write-mojibake": {"problem": "a descri??o n?o veio"},
+                 "sp-bad-title": {"title": "a\x07b"}}
+        for code, wrong in cases.items():
+            with self.subTest(code=code, field=list(wrong)):
+                before = self.count()
+                error = self.refused(self.panel.capture, {**good, **wrong})
+                self.assertEqual((422, code.strip()), (error.status, error.code))
+                self.assertEqual(before, self.count())
+                done = self.panel.capture(self.ctx, good)
+                self.assertEqual(before + 1, self.count())
+                self.assertIn("Falta algo.", self.cli("section", done["spec"], "Problem")[1]["sections"][0]["body"])
+
+    def test_every_wrong_type_of_a_text_field_is_400_and_creates_nothing(self):
+        good = {"parent": "1", "kind": "story", "title": "T", "story": "S", "problem": "p", "subject": "", "text": "t"}
+        writes = {self.panel.capture: ("title", "problem", "subject", "level"),
+                  self.panel.child_new: ("kind", "title", "story", "problem", "subject"),
+                  self.panel.note: ("text",)}
+        before = self.count()
+        for write, names in writes.items():
+            for name in names:
+                for wrong in (True, 7, 1.5, [], ["a"], {"a": 1}):
+                    with self.subTest(write=write.__name__, field=name, value=wrong):
+                        error = self.refused(write, {**good, name: wrong})
+                        self.assertEqual((400, "sp-portal-bad-type"), (error.status, error.code))
+        self.assertEqual(before, self.count())
+        self.panel.capture(self.ctx, {**good, "tags": [1]})                 # no write reads `tags`
+        self.assertEqual(before + 1, self.count())
+
+    def test_an_indented_first_line_and_a_fenced_heading_are_kept(self):
+        for problem in ("    code()\n\ndepois", "```\n## Problem\n```"):
+            done = self.panel.capture(self.ctx, {"title": "T", "problem": f"\n{problem}\n\n"})
+            body = self.cli("section", done["spec"], "Problem")[1]["sections"][0]["body"]
+            self.assertEqual(problem, body.strip("\n"))
+
+    def test_a_new_feature_checks_both_specs_before_the_first(self):
+        parent = self.panel.capture(self.ctx, {"title": "Pai", "problem": "p"})["spec"]
+        good = {"parent": parent, "kind": "feature", "title": "Recurso", "story": "Primeira", "problem": "p"}
+        before = self.count()
+        for wrong in ({"story": "a\x07b"}, {"title": "a\x07b"}, {"problem": "```"}):
+            with self.subTest(wrong=wrong):
+                self.assertNotIn("created", self.refused(self.panel.child_new, {**good, **wrong}).extra)
+                self.assertEqual(before, self.count())
+        self.panel.child_new(self.ctx, good)
+        self.assertEqual(before + 2, self.count())
+
+    def test_what_only_the_store_refuses_after_a_write_names_what_was_created(self):
+        parent = self.panel.capture(self.ctx, {"title": "Pai", "problem": "p"})["spec"]
+        body = {"parent": parent, "kind": "feature", "title": "Recurso", "story": "Primeira", "problem": "p"}
+        real, calls = GitBackend.create_spec, []
+
+        def second_fails(backend, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise BackendRefusal({"code": "sp-git-cas-exhausted", "exit": 2, "message": "corrida"})
+            return real(backend, *args, **kwargs)
+
+        before = self.count()
+        with mock.patch.object(GitBackend, "create_spec", second_fails):
+            error = self.refused(self.panel.child_new, body)
+        self.assertEqual(before + 1, self.count())
+        self.assertEqual(1, len(error.extra["created"]))
+        self.assertIn(f"já gravado: a #{error.extra['created'][0]}", error.message)
+
+    def test_a_single_capture_the_store_refuses_leaves_nothing(self):
+        before = self.count()
+        refusal = BackendRefusal({"code": "sp-git-push-failed", "exit": 2, "message": "remoto"})
+        with mock.patch.object(GitBackend, "create_spec", side_effect=refusal):
+            self.refused(self.panel.capture, {"title": "T", "problem": "p"})
+        self.assertEqual(before, self.count())
+
+    def test_two_captures_at_once_give_two_specs(self):
+        before, done = self.count(), []
+        portal_lock = threading.RLock()                 # the server holds its lock around each write
+
+        def capture(title):
+            with portal_lock:
+                done.append(self.panel.capture(self.ctx, {"title": title, "problem": "p"})["spec"])
+
+        threads = [threading.Thread(target=capture, args=(t,)) for t in ("Um", "Dois")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual((2, before + 2), (len(set(done)), self.count()))
 
 
 class SpecOkrs(okr_tests.VerbFixture):
@@ -140,6 +260,27 @@ class Levels(StoreCase):
         self.assertEqual((cards[feature]["level"], cards[feature]["epics"]), ("feature", [epic]))
         self.assertNotIn(epic, cards)
         self.assertEqual(set(self.cards(self.board(epic=epic))), {only_epic, feature, kept})
+
+
+class OpenBlock(StoreCase):
+    def test_an_open_block_puts_the_card_in_blocked_and_the_epic_agrees(self):
+        info = self.backend.read_spec(self.beta)[0]
+        self.backend.write_spec(info, info["text"]
+                                .replace("date: 2026-01-01", "date: 2026-01-01\napproved: {date: 2026-01-01, by: human}")
+                                .replace("Discoveries text.", "- blocked: a person decides"))
+        data = self.board()
+        card = self.cards(data)[self.beta]
+        self.assertEqual(("blocked", True, "a person decides"),
+                         (card["stage"], card["blocked"], card["block_reason"]))
+        column = next(c for c in data["columns"] if c["stage"] == "blocked")
+        self.assertIn(self.beta, [c["id"] for c in column["cards"]])
+        self.assertNotIn("block_reason", self.cards(data)[self.alfa])
+        view = self.panel.epic(self.ctx, {"id": self.epic})
+        (member,) = [m for m in [*view["loose_stories"], *view["members"]] if m["spec"] == self.beta][:1]
+        self.assertEqual(("blocked", True, "blocked"),
+                         (member["status"], member["blocked"], member["lane"]), member)
+        (wait,) = [w for w in view["waiting"] if w["spec"] == self.beta]
+        self.assertIn("a person decides", wait["reason"])
 
 
 class Contract(StoreCase):
@@ -191,13 +332,13 @@ class Reads(StoreCase):
         self.assertEqual(self.cards(data)[delta]["tags"], ["infra"])
         self.assertEqual(data["tags"], ["infra"])
 
-    def test_the_full_list_reuses_the_reservations_across_polls(self):
+    def test_the_full_list_reuses_the_reservations_across_reads(self):
         claims.invalidate()
         self.addCleanup(claims.invalidate)
         clock = [1000.0]
         with mock.patch.object(claims.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(claims, "Store", wraps=claims.Store) as store:
-            for _ in range(4):  # the shell polls every 30 s
+            for _ in range(4):
                 self.board()
                 clock[0] += 30
             self.assertEqual(store.call_count, 1)
@@ -273,7 +414,7 @@ class Reads(StoreCase):
         self.assertLessEqual(abs(cards[self.alfa]["age_days"] - age), 1)
 
     def test_an_approved_spec_is_in_execution_and_one_with_a_review_in_review(self):
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "build")
         store_loan.verb(self.root, ["record", self.beta, "reviewed", "--set=date=2026-01-03"])
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "review")
@@ -543,6 +684,7 @@ class Effort(StoreCase):
         return self.panel.reads()["effort"](self.ctx, {"id": spec_id})
 
     def fix(self, **body):
+        body.setdefault("version", self.read(body["spec"])["version"])
         return self.panel.writes()["effort"].run(self.ctx, body)
 
     def test_a_spec_with_nothing_recorded_has_no_basis_never_zero(self):
@@ -569,6 +711,29 @@ class Effort(StoreCase):
         self.assertEqual((45, "human", "seen it"),
                          (got["agent"]["minutes"], got["agent"]["origin"], got["agent"]["why"]))
         self.assertEqual((20, "human"), (got["human"]["total"], got["human"]["origin"]))
+
+    def test_a_page_older_than_the_fixed_value_does_not_overwrite_it(self):
+        stale = self.read(self.alfa)["version"]
+        self.fix(spec=self.alfa, agent="10", why="Ana mediu")
+        for version, status, code in ((stale, 409, "sp-effort-changed"), (None, 409, "sp-effort-version-missing"),
+                                      (7, 422, "sp-portal-bad-input"),
+                                      (self.read(self.beta)["version"], 409, "sp-effort-changed")):
+            with self.assertRaises(pm.Refused) as caught:
+                self.fix(spec=self.alfa, agent="99", why="página velha", version=version)
+            self.assertEqual((status, code), (caught.exception.status, caught.exception.code), version)
+        self.assertEqual((10, "Ana mediu"), tuple(self.read(self.alfa)["effort"]["agent"][k] for k in ("minutes", "why")))
+        self.fix(spec=self.alfa, agent="99", why="depois de ler")
+        self.assertEqual(99, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
+    def test_the_version_of_a_value_stored_with_any_text_is_the_one_the_write_takes(self):
+        self.cli("effort", self.alfa, "--agent=10", "--why=  Ação — «medida» em 中文, com  espaços  ")
+        self.fix(spec=self.alfa, agent="11", why="depois de ler")
+        self.assertEqual(11, self.read(self.alfa)["effort"]["agent"]["minutes"])
+
+    def test_an_estimate_that_moved_is_not_a_changed_value(self):
+        read = self.read(self.alfa)["version"]
+        self.cli("record", self.alfa, "priority", "--set=complexity=low")
+        self.fix(spec=self.alfa, agent="45", why="seen it", version=read)
 
     def test_the_epic_totals_are_the_ones_the_verb_answers(self):
         self.fix(spec=self.alfa, decide="5", review="15", act="0", why="seen it")
@@ -630,6 +795,7 @@ class EffortOverHttp(OverHttp):
     """"Fixar valor" through a bound server: a person's write, unless an agent runs the portal."""
 
     def post(self, **body):
+        body.setdefault("version", self.call("GET", f"effort?id={body['spec']}")[1]["version"])
         return self.call("POST", "effort", body)
 
     def records(self, spec_id):
@@ -712,7 +878,8 @@ class ApproveOverHttp(OverHttp):
 
     def test_a_person_running_the_server_approves_as_before(self):
         self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
-        status, got = self.call("POST", "approve", {"spec": self.beta})
+        version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
+        status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
 
     def test_the_role_check_of_a_write_stays_a_persons_where_an_agent_runs_the_server(self):
@@ -858,6 +1025,26 @@ class Writes(StoreCase):
             self.assertEqual(caught.exception.status, 422)
             self.assertEqual(len(self.backend.list_specs("plans")), before)
 
+    def test_a_capture_with_no_subject_and_no_default_is_refused_in_the_screens_words(self):
+        self.declare_subjects()
+        before = len(self.backend.list_specs("plans"))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.capture(self.ctx, {"title": "T", "problem": "P."})
+        self.assertEqual((422, "sp-no-subject"), (caught.exception.status, caught.exception.code))
+        self.assertNotIn("--subject", caught.exception.message)
+        self.assertEqual(before, len(self.backend.list_specs("plans")))
+
+    def test_a_leak_refusal_names_the_field_and_the_kind_without_the_content(self):
+        token = "ghp" + "_" + "A1b2" * 9
+        good = {"parent": self.epic, "kind": "feature", "title": "T", "story": "S", "problem": "P."}
+        for write, field, word in ((self.panel.capture, "title", "Título"), (self.panel.capture, "problem", "Problema"),
+                                   (self.panel.child_new, "story", "Primeira story")):
+            with self.subTest(field=field), self.assertRaises(pm.Refused) as caught:
+                write(self.ctx, {**good, field: f"o token {token}"})
+            self.assertEqual((422, "sp-leak"), (caught.exception.status, caught.exception.code))
+            self.assertIn(f"o campo {word} traz conteúdo do tipo `", caught.exception.message)
+            self.assertNotIn(token, caught.exception.message)
+
     def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
         self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})
@@ -865,11 +1052,16 @@ class Writes(StoreCase):
 
     def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
         with self.assertRaises(pm.Refused) as caught:
-            self.panel.approve(self.ctx, {"spec": self.alfa})
+            self.panel.approve(self.ctx, self.approval(self.alfa))
         self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-not-ready"))
         self.assertIsNone(self.cli("status", self.alfa)["records"]["approved"])
-        self.panel.approve(self.ctx, {"spec": self.beta})
+        self.panel.approve(self.ctx, self.approval(self.beta))
         self.assertEqual(self.cli("status", self.beta)["records"]["approved"]["by"], "human")
+        with mock.patch.object(tarefas, "today", return_value="2999-01-01"), self.assertRaises(pm.Refused) as caught:
+            self.panel.approve(self.ctx, self.approval(self.beta))
+        day = self.cli("status", self.beta)["records"]["approved"]["date"]
+        self.assertEqual((409, f"a #{self.beta} já está aprovada por uma pessoa em {day}; nada foi gravado"),
+                         (caught.exception.status, caught.exception.message))
 
     def test_read_only_refuses_every_write(self):
         ctx = pm.PortalContext(self.root, "p", read_only=True)
@@ -925,6 +1117,33 @@ class Routes(StoreCase):
         shell = self.call("GET", "/api/shell")[1]
         self.assertEqual(shell["panels"][0]["summary"]["waiting"], 2)
         self.assertIn(f"approval-{self.beta}", [i["id"] for i in shell["inbox"]])
+
+    def test_a_form_sent_again_answers_the_spec_it_already_created(self):
+        def send(**body):
+            return self.call("POST", "/api/panels/tarefas/capture", {"title": "Ideia", "problem": "p", **body})
+
+        def count():
+            return len(self.backend.list_specs("plans"))
+
+        before, done = count(), []
+        threads = [threading.Thread(target=lambda: done.append(send(form_key="um"))) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        first = done[0][1]["spec"]
+        self.assertEqual([(200, first), (200, first)], [(status, data["spec"]) for status, data in done])
+        self.assertEqual(first, send(form_key="um")[1]["spec"])
+        status, data = send(form_key="um", problem="outro texto")
+        self.assertEqual((409, "sp-portal-key-reused", [first]), (status, data["code"], data["created"]))
+        self.assertEqual(before + 1, count())
+        self.assertNotEqual(first, send(form_key="dois")[1]["spec"])        # the same text, a second form
+        self.assertEqual(before + 2, count())
+
+    def test_a_refusal_that_wrote_nothing_is_not_kept_with_the_key(self):
+        body = {"title": "Ideia", "problem": "## Outra", "form_key": "um"}
+        self.assertEqual(422, self.call("POST", "/api/panels/tarefas/capture", body)[0])
+        self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
 
     def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
         self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})

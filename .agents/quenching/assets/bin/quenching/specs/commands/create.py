@@ -9,9 +9,11 @@ import re
 import sys
 
 from quenching.common.dates import today
+from quenching.common.leak import guard_text, store_refusal
+from quenching.common.output import shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.fields import record_field_value_error
-from quenching.specs.commands.granular import refuse_mojibake
+from quenching.specs.commands.granular import refuse_mojibake, refuse_unclosed_fence
 from quenching.specs.commands.output import Emitter, display_locator, refuse_omitted
 from quenching.specs.commands.push import card_failures, card_warnings
 from quenching.specs.commands.scope import check_value
@@ -22,12 +24,13 @@ from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse.epics import DECLARED_LEVELS
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, mojibake_words, split_section_stream,
-                                        stream_heading_names,
+                                        stream_heading_names, unclosed_fence,
                                         upsert_section)
 from quenching.specs.parse.fields import (scalar_break, set_frontmatter_record,
                                           yaml_title_scalar)
 from quenching.specs.parse.sections import section_state
-from quenching.specs.parse.tasks import malformed_tasks_error
+from quenching.specs.parse.tasks import (malformed_tasks_error, parse_tasks,
+                                         verify_pipe_write_error)
 from quenching.specs.parse.text import section_text
 from quenching.specs.schema import (DEFAULT_VERIFICATION, canonical_headings, capture_form,
                                     load_schema, section_guidance)
@@ -174,6 +177,9 @@ def cmd_new(args, root: str, out: Emitter) -> int:
                                  "wins is not derivable"},
                      "error: the stream carries the same heading twice")
             return 2
+        for heading, section_body in blocks:
+            if opener := unclosed_fence(section_body):
+                return refuse_unclosed_fence(args, out, heading, opener)
 
     policy = args.verification or DEFAULT_VERIFICATION
     title = args.title or args.name
@@ -229,6 +235,8 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     parent = subject.get("parent") if subject and hasattr(backend, "parent_id") else None
     if malformed := malformed_tasks_error({"text": body}, "nothing was written"):
         return out.emit_err(args.json, malformed)
+    if masked := verify_pipe_write_error([], parse_tasks(body), "nothing was written"):
+        return out.emit_err(args.json, masked)
     card_args = {}
     if getattr(args, "card", None) is not None:
         if not hasattr(backend, "read_card"):
@@ -251,9 +259,17 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         card_args = {"card": args.card}
     if code := refuse_omitted(args, out, body):
         return code
+    if getattr(args, "check", False):
+        _, findings = guard_text(body, root)
+        if findings:
+            return out.emit_err(args.json, store_refusal(findings))
+        out.emit(args.json, {"ok": True, "checked": True}, "the capture passes; nothing was written")
+        return 0
     if backend.name == "git":
-        # A capture is a local pending write; the push belongs to the sync point, not to it.
-        card_args["push"] = False
+        # Only the id is reserved on the remote, so it is not handed out twice; the text stays
+        # pending for the sync point.
+        card_args["push"] = "alone"
+        backend.provisional = None
     if parent:
         held, backend.parent_id = backend.parent_id, parent
     synced = getattr(backend, "last_sync", None)
@@ -278,6 +294,15 @@ def cmd_new(args, root: str, out: Emitter) -> int:
     # spec exists either way, so that is a warning beside it, never a failure. A server keeps the
     # backend between commands, so an earlier command's sync is told apart and left out.
     failures = card_failures(backend, synced)
+    unsent = getattr(backend, "provisional", None)
+    provisional = (f"spec {spec_id} is saved on this machine; its number is still to be "
+                   "confirmed — another machine may take it until `cq specs push`. If that push "
+                   "is refused because "
+                   f"spec {spec_id} changed on the remote, save your text with the `git cat-file` "
+                   "command the refusal lists, run "
+                   f"`{shell_line(['cq', 'specs', 'push', '--drop', str(spec_id)])}` and capture "
+                   f"it again. Why the number is not reserved yet: {unsent}") \
+        if unsent else None
     hint = note_hint(backend, cfg, root, spec_id, {}, text=f"{title}\n{content}"
                      + (f"\n{item['body']}" if card_args.get("card") is not None else "")) \
         if spec_id is not None else {}
@@ -288,8 +313,11 @@ def cmd_new(args, root: str, out: Emitter) -> int:
               "workItemType": type_key,
               "phase": "plans", "stage": "captured",
               "path": display_locator(path, root),
-              **({"cardFailures": failures} if failures else {}), **hint, **okr},
+              **({"cardFailures": failures} if failures else {}),
+              **({"idProvisional": True, "warning": provisional} if provisional else {}),
+              **hint, **okr},
              f"created '{title}'  (verification: {policy}){id_note}\n"
-             f"next: {next_step}" + card_warnings(failures) + hint_line(hint)
+             f"next: {next_step}" + (f"\nwarning: {provisional}" if provisional else "")
+             + card_warnings(failures) + hint_line(hint)
              + okr_line(okr))
     return 0

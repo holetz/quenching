@@ -164,7 +164,7 @@ A checkbox may carry indented metadata lines directly beneath it:
 | `files:` | comma-separated paths this task may touch. `(new)` marks a path about to be created; `(operational)` stands alone and declares a task that writes no repository file. Any other trailing `(…)` is refused (`sp-files-annotation`), and so is an unreadable entry (`sp-files-unreadable`) | bounds the work, and permits handing the task to a sub-agent and marking it `[P]`. Declare it on every delegable task |
 | `pattern:` | an existing file to imitate | one path replaces a long description |
 | `cwd:` | the directory, relative to the repo root, `verify:` runs from | only when `verify:` cannot resolve from the root |
-| `verify:` | the command that proves the task done | runs under the spec's `verification` policy. A pipe without `pipefail` or `PIPESTATUS` hides the exit code: `sp-verify-pipe-masked`, and `task --check` refuses it. Under `pipefail`, end the pipe in `grep … >/dev/null`: `grep -q`, `grep -m` and `head` close it early and can exit 141 (`sp-verify-pipe-early-close`, warn) |
+| `verify:` | the command that proves the task done | runs under the spec's `verification` policy. A pipe without `pipefail` or `PIPESTATUS` hides the exit code: `sp-verify-pipe-masked`; writing the task and `task --check` refuse it. Under `pipefail`, end the pipe in `grep … >/dev/null`: `grep -q`, `grep -m` and `head` close it early and can exit 141 (`sp-verify-pipe-early-close`, warn) |
 | `constraint:` | a bound on how the task may be done | read by the executor as it is |
 | `subject:` | the subject of the commit that implements the task | written by `task --check --subject` |
 

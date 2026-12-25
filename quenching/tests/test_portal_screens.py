@@ -1,5 +1,6 @@
 """What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
 answers plain text, so a component is read as the words it would show."""
+import _paths  # noqa: F401
 import shutil
 import subprocess
 import unittest
@@ -18,7 +19,7 @@ const dayMonth = (d) => d || "";
 OWN = ("html", "plural", "dayMonth")
 
 
-def run(module: str, body: str) -> None:
+def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
     """Evaluate `body` (assertions) after the source of `module`, in one module."""
     source, names = [], []
     text = (SCREENS / module).read_text("utf-8")
@@ -26,8 +27,8 @@ def run(module: str, body: str) -> None:
         end = text.index(";\n", at)
         statement, text = text[at:end + 2], text[:at] + text[end + 1:]
         names += statement[statement.index("{") + 1:statement.index("}")].split(",")
-    stubs = "".join(f"const {n} = () => '';\n" for n in sorted({n.strip() for n in names} - {"", *OWN}))
-    source = STUBS + stubs + text + "\nimport assert from 'node:assert/strict';\n" + body
+    silent = "".join(f"const {n} = () => '';\n" for n in sorted({n.strip() for n in names} - {"", *own}))
+    source = stubs + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
     done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
     if done.returncode:
         raise AssertionError(done.stderr[-2000:])
@@ -75,6 +76,14 @@ const stories = [{label: "S1", level: "story", done: true, lane: "done"},
                  {label: "S2", level: "release", done: false, lane: "blocked"}];
 assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
 assert.match(Member({m: stories[1]}), /LevelTag level="release"/);
+""")
+
+    def test_days_left_counts_from_the_local_date(self):
+        run("tarefas/epic.js", """
+process.env.TZ = "America/Sao_Paulo";
+const Real = Date;
+globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : ["2026-01-09T23:30:00-03:00"])); } };
+assert.equal(daysLeft("2026-01-10"), " · faltam 1 dia");
 """)
 
     def test_a_team_with_only_a_release_stays_in_the_epic_screen(self):
@@ -135,11 +144,140 @@ assert.equal(groups[0].sub, "3 stories · 33%");
 assert.equal(groups[0].rows.find((r) => r.item.id === "1").item.state, "dropped");
 """)
 
+    def test_the_gantt_says_a_milestone_without_specs_has_none(self):
+        run("portfolio/gantt.js", """
+const empty = {id: "m", name: "M", due: "", stories: [], totals: {total: 0, done: 0, remaining: 0}};
+const [group] = groupsOf({items: {}, epics: [], milestones: [empty]}, "marcos", {});
+assert.equal(group.sub, "sem specs");
+""")
+
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
         run("tarefas/epic.js", """
 const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];
 assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
 assert.match(Member({m: stories[1]}), /Abandonada/);
+""")
+
+
+#: A component that keeps its state between renders: `render()` draws it again, `handler` reads what one tag listens to
+#: and `answers` holds the requests still waiting for the server.
+HOOKS = """
+const slots = [];
+let at = 0;
+const useState = (first) => { const i = at++; if (!(i in slots)) slots[i] = first; return [slots[i], (v) => { slots[i] = v; }]; };
+const useRef = (first) => { const i = at++; if (!(i in slots)) slots[i] = {current: first}; return slots[i]; };
+const html = (parts, ...values) => ({parts, values});
+const answers = [];
+const api = () => new Promise((resolve, reject) => answers.push({resolve, reject}));
+"""
+EDITOR = """
+const found = (node, marker, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, marker, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => p.endsWith(name) && node.parts.slice(0, n + 1).join("").split("<").at(-1).includes(marker));
+  return i >= 0 ? {value: node.values[i]} : found(node.values, marker, name);
+};
+let tree;
+const render = () => { at = 0; tree = Editor({panel: {id: "configuracao"}, row: {key: "k", type: "string"}, got: {value: "a"},
+                                              onWritten() {}, onStale() {}}); };
+const read = (marker, name) => found(tree, marker, name).value;
+const act = (marker, name, value) => { const done = read(marker, name)({target: {value}}); render(); return done; };
+const preview = () => act('class="btn" onClick', "onClick=");
+const type = (value) => act('type="text"', "onInput=", value);
+const settle = async (done, answer) => { answer(answers.shift()); await done; render(); };
+const changed = (p) => p.resolve({changed: true, action: "set", key: "k", path: "f", previous: null, value: "b"});
+const locked = () => read("btn primary", "disabled=");
+render();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Preview(unittest.TestCase):
+    """The confirmation writes only what the field still shows (spec 2970)."""
+
+    def editor(self, body: str) -> None:
+        run("configuracao.js", EDITOR + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_editing_the_field_after_the_preview_drops_it(self):
+        self.editor("""
+await settle(preview(), changed);
+assert.equal(locked(), false);
+type("c");
+assert.equal(locked(), true);
+""")
+
+    def test_changing_the_layer_after_the_preview_drops_it(self):
+        self.editor("""
+await settle(preview(), changed);
+act('aria-label="Camada"', "onChange=", "local");
+assert.equal(locked(), true);
+""")
+
+    def test_an_answer_that_arrives_after_an_edit_does_not_restore_the_preview(self):
+        self.editor("""
+for (const late of [changed, (p) => p.reject({message: "não"})]) {
+  const done = preview();
+  type("c");
+  await settle(done, late);
+  assert.equal(locked(), true);
+  assert.equal(read("cfg-preview", 'data-test="preview">'), "");
+}
+""")
+
+
+NOTE = """
+let tree, stale = 0;
+const dones = [];
+const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
+const found = (node, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => n < node.values.length && p.endsWith(name));
+  return i >= 0 ? {value: node.values[i]} : found(node.values, name);
+};
+const text = () => found(tree, "value=").value;
+const alert = () => found(tree, 'role="alert" data-test=');
+const save = async (answer) => {
+  const done = found(tree, "onSubmit=").value({preventDefault() {}});
+  answer(answers.shift());
+  await done;
+  render();
+};
+const refuse = (status) => (p) => p.reject({status, message: "o store recusou"});
+render();
+found(tree, "onInput=").value({target: {value: "digitado"}});
+render();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class RefusedNote(unittest.TestCase):
+    """A refused note keeps what was typed and says why inside the form (spec 2973)."""
+
+    def form(self, body: str) -> None:
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
+        self.form("""
+await save(refuse(403));
+assert.equal(text(), "digitado");
+assert.equal(alert().value, "notice");
+assert.match(JSON.stringify(tree), /o store recusou/);
+assert.deepEqual(dones, []);
+assert.equal(stale, 0);
+await save((p) => p.resolve({}));
+assert.equal(alert(), null);
+assert.equal(text(), "");
+assert.equal(dones.length, 1);
+""")
+
+    def test_a_stale_answer_also_reloads_the_screen(self):
+        self.form("""
+await save(refuse(409));
+assert.equal(stale, 1);
+assert.equal(alert().value, "conflict");
+assert.equal(text(), "digitado");
+assert.deepEqual(dones, []);
 """)
 
 

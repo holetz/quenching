@@ -14,10 +14,11 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.controls.evaluate import load_catalog
+from quenching.controls.evaluate import COMMUNITY_FILES, load_catalog
 from quenching.opensource.aggregate import TEMPLATES, _level, doctor, load_sources, status, template_integrity
 from quenching.opensource.apply import Refusal, apply
 
+DOCS = "docs" + "/"  # joined so the citation check reads no fixture path as a citation
 CQ = pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
 
 
@@ -180,6 +181,95 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(2, again)
         self.assertEqual("os-target-exists", refusal["code"])
         self.assertEqual(written, unchanged)
+
+    def test_a_file_github_reads_elsewhere_counts_and_is_never_shadowed(self):
+        cases = (("codeowners", "CODEOWNERS", {"owners": "@ada"}),
+                 ("codeowners", DOCS + "CODEOWNERS", {"owners": "@ada"}),
+                 ("conduct", ".github/CODE_OF_CONDUCT.md", {"contact": "a@example.org"}),
+                 ("contributing", DOCS + "contributing.rst", {"project": "p", "discussion": "d"}),
+                 ("support", ".github/SUPPORT.md", {"discussion": "d"}),
+                 ("pr-template", DOCS + "pull_request_template.md", {}),
+                 ("issue-bug", ".github/ISSUE_TEMPLATE/bug_report.yml", {}),
+                 ("license", "LICENSE.md", {"spdx": "MIT", "year": "2026", "holders": "Ada"}))
+        for artifact, existing, values in cases:
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as root:
+                path = pathlib.Path(root, existing)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mine\n", encoding="utf-8")
+                payload = status(root)
+                row = next(r for r in payload["artifacts"] if r["artifact"] == artifact)
+                self.assertEqual((True, existing), (row["present"], row["found"]))
+                self.assertNotIn(artifact, [a.get("artifact") for a in payload["advisories"]])
+                with self.assertRaises(Refusal) as caught:
+                    apply(root, artifact, values)
+                self.assertEqual(("os-target-exists", existing),
+                                 (caught.exception.payload["code"], caught.exception.payload["target"]))
+                self.assertEqual([path], [p for p in pathlib.Path(root).rglob("*") if p.is_file()])
+
+    def test_the_control_evidence_agrees_with_the_artifacts(self):
+        with tempfile.TemporaryDirectory() as root:
+            for existing in (DOCS + "CODEOWNERS", ".github/CONTRIBUTING.md", DOCS + "CODE_OF_CONDUCT.md",
+                             "pull_request_template.md"):
+                path = pathlib.Path(root, existing)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("mine\n", encoding="utf-8")
+            payload = status(root)
+        codes = {row["code"] for row in payload["findings"] + payload["advisories"]}
+        self.assertFalse(codes & {"os-contributing-missing", "os-conduct-missing",
+                                  "os-codeowners-missing"})
+        evidence = {item["id"]: item["evidence"] for block in payload["owners"]
+                    for control in block["controls"] for item in control["requirements"]}
+        self.assertEqual([DOCS + "CODEOWNERS"], evidence["OSPS-GV-01.01"])
+        self.assertEqual(["pull_request_template.md"], evidence["COMMUNITY-PR-TEMPLATE.01"])
+
+    def test_artifact_control_and_apply_agree_for_every_community_file(self):
+        values = {"codeowners": {"owners": "@ada"}, "conduct": {"contact": "a@example.org"},
+                  "contributing": {"project": "p", "discussion": "d"}, "support": {"discussion": "d"},
+                  "license": {"spdx": "MIT", "year": "2026", "holders": "Ada"}}
+        catalog = load_catalog()
+        asked = {}
+        for control in catalog["controls"]:
+            for item in control["requirements"]:
+                if item.get("state") == "retired" or item.get("provider_required"):
+                    continue
+                for pattern in item["evidence"].get("paths", []):
+                    directory, _, name = pattern.rpartition("/")
+                    for artifact, (places, names, _extensions) in COMMUNITY_FILES.items():
+                        named = directory in places and name.rstrip("*").lower() in [n.lower() for n in names]
+                        issue = pattern == ".github/ISSUE_TEMPLATE/**" and pattern[:-3] in places
+                        if named or issue:
+                            asked.setdefault(artifact, set()).add(item["id"])
+        self.assertEqual(set(COMMUNITY_FILES), set(asked))
+        self.assertLessEqual(set(COMMUNITY_FILES), {entry["artifact"] for entry in load_sources()["templates"]})
+
+        def read(root: str, artifact: str) -> tuple[bool, set[str], bool]:
+            payload = status(root)
+            row = next(r for r in payload["artifacts"] if r["artifact"] == artifact)
+            met = {item["id"] for block in payload["owners"] for control in block["controls"]
+                   for item in control["requirements"] if item["state"] == "present"}
+            try:
+                apply(root, artifact, values.get(artifact, {}), dry_run=True)
+                refused = False
+            except Refusal as refusal:
+                self.assertEqual("os-target-exists", refusal.payload["code"])
+                refused = True
+            return row["present"], met & asked[artifact], refused
+
+        for artifact, (places, names, extensions) in COMMUNITY_FILES.items():
+            with tempfile.TemporaryDirectory() as root:
+                self.assertEqual((False, set(), False), read(root, artifact), artifact)
+            exact = artifact == "codeowners"
+            files = [name + extension for name in names for extension in extensions[:2] + extensions[-1:]]
+            if not exact:
+                files += [f.upper() for f in files] + [f.title() for f in files]
+            for place in places:
+                for file in sorted(set(files)):
+                    with self.subTest(artifact=artifact, place=place, file=file), \
+                            tempfile.TemporaryDirectory() as root:
+                        path = pathlib.Path(root, place, file)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("mine\n", encoding="utf-8")
+                        self.assertEqual((True, asked[artifact], True), read(root, artifact))
 
     def test_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as root:

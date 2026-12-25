@@ -2,9 +2,9 @@
 type: standard
 title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
-resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, .github/workflows/ci.yml
+resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
-timestamp: 2026-11-26
+timestamp: 2026-12-23
 audience: both
 authority: current
 source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as three different proofs; spec 628 — the dedicated runner's budget and the measured cell
@@ -95,6 +95,30 @@ imports reach a changed module, and takes the diff from the merge base plus the 
 untracked files. It answers "the whole suite" whenever it cannot be sure — a global file, a path no
 rule covers, a rule naming a test that no longer exists, an unresolvable base — and prints the
 reason instead of guessing.
+
+## The light gate runs in parts
+
+`ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the
+check a ruleset requires and the merge reads. `QUENCHING_GATE_PART=i/n` picks a part; without it the
+gate is whole, on every machine.
+
+- **The unit is the test file**, so fixtures shared by a class or a module stay in one job. Files are
+  placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
+  commit.
+- **The weight of a slow file is its stored duration** (`scripts/toolchain/shard_weights.json`: the
+  files of 10 s or more, summed from the junit reports of one CI run); any other file counts its `def test_`
+  functions at the average stored there, and part 1 starts with the cost of the steps that are not
+  pytest. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
+  a stale or missing one never drops or repeats a test; refresh them when the parts drift more than
+  2 minutes apart.
+- **Part 1 also runs the steps that are not pytest**; the others stop after pytest. A part with no
+  file of the selection says so and passes; a part with files keeps every pytest exit, 5 included.
+- **A measured run is not split**: the coverage floor cannot be proved on a piece, so part 1 runs
+  the whole suite.
+- **The final job runs always and is red** unless every part ended in `success` (a skipped required
+  check counts as passed), and unless the parts' manifests agree on the commit, the seed and the
+  selection, are disjoint and add up to it.
+- **A part's gate record has scope `part`**, which no merge accepts as proof.
 
 ## The evidence
 

@@ -541,7 +541,7 @@ def _retire(args) -> int:
 
 
 def cmd_worktree(args) -> int:
-    if args.action in ("acquire", "release", "slots", "workspace"):
+    if args.action in ("acquire", "release", "slots", "workspace", "migrate"):
         from quenching.git import slots
         return getattr(slots, args.action)(args)
     if args.action == "add":

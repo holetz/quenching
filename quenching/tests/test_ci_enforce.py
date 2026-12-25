@@ -141,7 +141,8 @@ class TheGitHubMerge(Repo):
         args = SimpleNamespace(action="merge", url=GH_URL, wait=0, json=True, gate_exit=declared,
                                **flags)
         with mock.patch.object(pull, "_checks", return_value=(state, checks, "")), \
-                mock.patch.object(pull, "_is_merged", return_value=False), \
+                mock.patch.object(pull, "_local_pr", return_value=("OPEN", GH_URL, "")), \
+                mock.patch.object(pull, "_state", return_value="MERGED"), \
                 mock.patch.object(pull, "_view", return_value=("abc", "CLEAN")), \
                 mock.patch.object(pull, "_gh", return_value=(0, "", "")) as gh, \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}), \
@@ -274,6 +275,8 @@ class TheAzureMerge(Repo):
 
         args = SimpleNamespace(action="merge", url=AZ_URL, wait=0, json=True, **flags)
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote",
+                                  return_value=AZ_URL.partition("/pullrequest/")[0]), \
                 mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}), \
                 contextlib.redirect_stdout(io.StringIO()) as out:

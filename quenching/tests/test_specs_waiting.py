@@ -147,7 +147,7 @@ class Contract(unittest.TestCase):
                              / "assets" / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
         effort = schema["$defs"]["specRow"]["properties"]["effort"]
         self.assertEqual({"agent", "human"}, set(effort["properties"]))
-        self.assertEqual("1.26.0", schema["x-version"])
+        self.assertEqual("1.27.0", schema["x-version"])
 
 
 if __name__ == "__main__":

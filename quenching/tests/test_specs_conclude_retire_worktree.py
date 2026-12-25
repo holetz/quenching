@@ -68,7 +68,7 @@ class ConcludeRetiresTheWorktree(unittest.TestCase):
         assert_tool_call(self, body, "git_write", verb="worktree_retire")
         self.assertLess(body.index('specs_write(verb="reconcile"'),
                         body.index('git_write(verb="worktree_retire"'))
-        self.assertLess(body.index('git_write(verb="refresh")'),
+        self.assertLess(body.index('git_write(verb="refresh"'),
                         body.index('git_write(verb="worktree_retire"'))
 
     def test_the_autonomous_block_exists_in_step_eight(self):

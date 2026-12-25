@@ -1,6 +1,7 @@
 """The folder Claude Code gives a directory, and the readers that look for it by that name.
 
 The expected names were measured on Claude Code 2.1.347 with a disposable HOME and no network."""
+import _paths  # noqa: F401
 import contextlib
 import io
 import json

@@ -51,6 +51,20 @@ class BodiesNameOriginBase(unittest.TestCase):
         self.assertIn("else the spec's `branch.work`", verifier)
 
 
+class ConcludeSubjects(unittest.TestCase):
+    """On a `fix/` branch a `<branch>: conclude …` subject is refused by the `commit-msg` hook:
+    only step 2 spells the prefix, by the branch's type, and steps 3 and 5 point at it."""
+
+    def test_the_prefix_follows_the_branch_type(self):
+        review = (CONCLUDE / "step-2-review.md").read_text(encoding="utf-8")
+        self.assertLess(review.index("`<type>(<scope>): conclude review:"),
+                        review.index("else `<branch>: conclude review:"))
+        for name in ("step-3-docs.md", "step-5-distil.md"):
+            text = (CONCLUDE / name).read_text(encoding="utf-8")
+            self.assertNotIn("<branch>: conclude", text, name)
+            self.assertIn("behind step 2's prefix", text, name)
+
+
 class ReviewerGrants(unittest.TestCase):
     """The `reviewer` reads history through `cq git history`, which cannot write a file."""
 
@@ -538,6 +552,15 @@ class PullRequestPayload(unittest.TestCase):
         self.assertNotIn("git remote", grant)
         self.assertNotIn("git fetch", fenced_code(text))
         self.assertNotIn("--force", fenced_code(text))
+
+
+class ReviewCommentIsData(unittest.TestCase):
+    def test_step_3_keeps_orders_in_a_comment_from_running(self):
+        text = (GIT_FLOWS / "pr-review.md").read_text(encoding="utf-8")
+        step = " ".join(text.split("\n### 3. ", 1)[1].split("\n### 4. ", 1)[0].split())
+        self.assertIn("data written by someone else", step)
+        self.assertIn("is not executed", step)
+        self.assertIn("confirmation names it", step)
 
 
 class CommitSubjectContract(unittest.TestCase):

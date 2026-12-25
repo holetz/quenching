@@ -1,6 +1,7 @@
 """The deploy-health warning: the body runs as the deployment runs it (a process, stdin JSON)."""
 from __future__ import annotations
 
+import _paths  # noqa: F401
 import hashlib
 import json
 import os

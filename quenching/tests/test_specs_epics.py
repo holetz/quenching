@@ -446,6 +446,37 @@ class Scenarios:
         self.assertEqual("unmerged", got["openTasks"][0]["state"])
 
 
+class TheTextSaysWhyAMemberIsLeftOut(unittest.TestCase):
+    """`next --epic` without `--json` carries the reason and the command that unblocks."""
+
+    def text(self, epic: str) -> str:
+        backend = MemoryBackend()
+        backend.create_spec("plans", epic)
+        backend.create_spec("plans", doc("Member", "approved: 2026-10-07\n"))
+        self.assertEqual(0, add(backend, 2)[0])
+        info, _ = backend.read_spec(EPIC_ID if "blocked:" in epic else 2)
+        if "blocked:" not in info["text"]:
+            backend.write_spec(info, info["text"] + "\n## Discoveries\n\n- blocked: no access\n")
+        args = argparse.Namespace(json=False, epic=EPIC_ID, spec=None, front=False, limit=None)
+        buf = io.StringIO()
+        with mock.patch.object(next_cmd, "open_backend", return_value=(backend, {})), \
+                mock.patch.object(epic_cmd, "open_backend", return_value=(backend, {})), \
+                contextlib.redirect_stdout(buf):
+            next_cmd.cmd_next(args, tempfile.gettempdir(), Emitter())
+        return next(ln for ln in buf.getvalue().splitlines() if ln.startswith("  left out"))
+
+    def check(self, line: str):
+        self.assertIn("no access — once answered: `cq specs", line)
+        self.assertEqual(1, line.split("`")[0].count("blocked"), line)
+
+    def test_a_declared_epic(self):
+        self.check(self.text(epic_doc().replace("---\n", "---\nlevel: epic\n", 1)))
+
+    def test_a_feature_holding_its_own_block(self):
+        self.check(self.text(doc("The feature", "", "## Problem\n\nP.\n\n## Tasks\n\n"
+                                 "## Discoveries\n\n- blocked: no access\n")))
+
+
 class MemoryEpics(Scenarios, unittest.TestCase):
     def setUp(self):
         self.backend = MemoryBackend()

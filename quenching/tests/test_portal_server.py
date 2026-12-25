@@ -163,6 +163,30 @@ class Shell(Case):
         self.assertEqual(moved[0], 200)
         self.assertNotEqual(moved[1]["ETag"], headers["ETag"])
 
+    def test_the_frame_lists_the_same_navigation_without_asking_any_panel(self):
+        with mock.patch.object(Notes, "summary", side_effect=AssertionError("read the store")), \
+                mock.patch.object(Notes, "inbox", side_effect=AssertionError("read the store")):
+            status, _, raw = self.get("/api/frame")
+        frame, shell = json.loads(raw), json.loads(self.get("/api/shell")[2])
+        self.assertEqual(200, status)
+        self.assertEqual((frame["inbox"], frame["today"]), ([], []))
+        self.assertEqual({(p["summary"]["state"], p["summary"]["reason"]) for p in frame["panels"]}, {("unknown", "")})
+        for side in (frame, shell):
+            for panel in side["panels"]:
+                panel.pop("summary")
+        self.assertEqual({k: frame[k] for k in frame if k not in ("inbox", "today")},
+                         {k: shell[k] for k in frame if k not in ("inbox", "today")})
+
+    def test_the_frame_waits_for_no_read_in_progress(self):
+        done = threading.Event()
+        with self.portal.lock:      # a slow read of another screen
+            thread = threading.Thread(target=lambda: (self.get("/api/frame"), done.set()), daemon=True)
+            thread.start()
+            self.assertTrue(done.wait(5))
+
+    def test_the_page_is_told_no_period_to_poll_at(self):
+        self.assertNotIn("refresh_seconds", json.loads(self.get("/api/shell")[2]))
+
     def test_a_304_still_needs_the_token_and_the_host(self):
         tag = self.get("/api/shell")[1]["ETag"]
         self.assertEqual(self.get("/api/shell", {**HOST, "If-None-Match": tag})[0], 401)
@@ -186,6 +210,45 @@ class Shell(Case):
         self.assertEqual((answer[0], self.code(answer)), (409, "sp-stale"))
         answer = self.post("/api/panels/notes/add", {})
         self.assertEqual((answer[0], self.code(answer)), (400, "sp-note-empty"))
+
+
+class Refresh(Case):
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.lender.refresh = self.asked.append
+
+    def test_a_refresh_asks_the_store_once_and_guards_no_role(self):
+        status, _, raw = self.post("/api/refresh", {})
+        self.assertEqual((status, json.loads(raw)), (200, {"ok": True}))
+        self.assertEqual(([self.root], []), (self.asked, self.lender.guarded))
+
+    def test_a_read_only_portal_refreshes_too(self):
+        self.lender.blocked = "read-only store"
+        self.assertEqual(200, self.post("/api/refresh", {})[0])
+        self.assertEqual([self.root], self.asked)
+
+    def test_the_pages_answer_while_it_waits_for_the_network(self):
+        waiting, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        self.lender.refresh = lambda root: (waiting.set(), release.wait(10))
+        thread = threading.Thread(target=self.post, args=("/api/refresh", {}), daemon=True)
+        thread.start()
+        self.assertTrue(waiting.wait(5))
+        self.assertEqual(200, self.get("/api/panels/notes/list")[0])
+        self.assertTrue(thread.is_alive())
+
+    def test_a_store_that_did_not_answer_is_said(self):
+        notice = {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed", "message": "no"}
+        self.portal.store.read_notice = lambda: notice
+        self.assertEqual(notice, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
+
+    def test_the_gates_of_a_post_hold(self):
+        for headers, status in ((HOST, 403), ({**HOST, **ORIGIN}, 401), ({**AUTH, **ORIGIN}, 415)):
+            with self.subTest(status=status):
+                self.assertEqual(status, self.post("/api/refresh", {}, headers)[0])
+        self.assertEqual(404, self.get("/api/refresh")[0])
+        self.assertEqual([], self.asked)
 
 
 class Writes(Case):
@@ -231,6 +294,13 @@ class Writes(Case):
     def test_a_body_above_max_body_is_413(self):
         answer = self.post("/api/panels/notes/add", b"{" + b" " * srv.MAX_BODY + b"}")
         self.assertEqual((answer[0], self.code(answer)), (413, "sp-portal-too-large"))
+
+    def test_json_nested_too_deep_or_with_a_lone_surrogate_is_400_and_reaches_no_write(self):
+        deep = b'{"text": ' + b"[" * 10_000 + b"]" * 10_000 + b"}"
+        for raw in (deep, b'{"text": [[[' + b"[" * 40 + b"]" * 43 + b"}", rb'{"text": "a\ud800"}'):
+            answer = self.post("/api/panels/notes/add", raw)
+            self.assertEqual((answer[0], self.code(answer)), (400, "sp-portal-bad-json"))
+        self.assertEqual(self.notes.seen, [])
 
     def test_a_body_that_is_not_a_json_object_is_400(self):
         for raw in (b"{", b"[1]", b"\xff"):
@@ -460,6 +530,24 @@ class Socket(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["panels"][0]["id"], "inicio")
         self.assertEqual(call({"Host": "evil:1", "X-Quenching-Token": TOKEN})[0], 403)
+
+    def test_after_a_413_the_connection_closes_instead_of_reading_the_rest_as_a_request(self):
+        server = srv.make_server("/tmp", store=MemoryBackend(), token=TOKEN)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.portal.port
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        self.addCleanup(conn.close)
+        headers = {"Host": f"127.0.0.1:{port}", "X-Quenching-Token": TOKEN, "Content-Type": "application/json",
+                   "Origin": f"http://127.0.0.1:{port}"}
+        conn.request("POST", "/api/send", body=b"x" * (2 * srv.MAX_BODY), headers=headers)
+        reply = conn.getresponse()
+        self.assertEqual((413, "close"), (reply.status, reply.headers["Connection"]))
+        reply.read()
+        conn.request("GET", "/api/shell", headers=headers)      # http.client opens a new connection
+        self.assertEqual(200, conn.getresponse().status)
 
 
 if __name__ == "__main__":

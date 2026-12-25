@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-22
+timestamp: 2026-12-24
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
@@ -498,11 +498,11 @@ or `--auto-complete true`, a branch created outside
 `git merge-base` process, only when the text matches), a `git commit -m` subject matching none of
 `shared.git.subjectPatterns`, and a loop left in the background (`nohup`, a final `&`, `while`/`until`
 with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (also after `cd` or
-`git -C`) whose destination is not a `<repo>-slot-N` sibling of the primary checkout, and any
+`git -C`) whose destination is not a `<repo>-slot-N` slot (a sibling of the primary checkout or in its `.worktrees/`), and any
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
-process, the slot pattern is a copy of `slots._slot_pattern` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The secret rule**: `cp`, `ln`, `rsync`,
+process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
+destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command` or `timeout`, called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. An option before the program (`env -i`) still hides it from every rule but the push, the branch deletion and the clean ones. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed. For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
 copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
@@ -707,7 +707,7 @@ this standard is the repo-side projection of it. An unparseable `settings*.json`
 
 The denial names the flow to load and no `cq` call: a model that reads the call runs it and skips the rules the flow carries (measured in spec 2872). So a rule a flow states is also in its verb.
 
-Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`, `nice`, `stdbuf` and `timeout`, where a forced push is denied. The other rules do not read inside those wrappers. A forced push and the other denials keep their answer, and `git commit -a` takes none.
+Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xargs`, `sudo`, `nice`, `stdbuf` and `timeout`, where a forced push is denied. The clean rule reads inside them too, within the limit stated in it; the other rules do not. A forced push and the other denials keep their answer, and `git commit -a` takes none.
 
 **What the two read besides the plain call:** backticks as `$(…)`; literal text handed to a shell (`bash <<< '…'`, `bash <<EOF`, `echo`/`printf`/`cat <<EOF` piped into `sh`); `git update-ref -d refs/heads/…` as a branch deletion and `git send-pack` as a push. `find -exec`, `ssh`, `flock`, `gh api -X DELETE`, `git subtree push`, an unquoted heredoc's expansions and a script taken from a variable or a file are **not** covered: this guard prevents mistakes, not intent.
 
@@ -766,8 +766,9 @@ bodies read), never by a copy of the values.
 - **The shell hook** (`shell.hook("create.before")`) caps `timeout`. It sets no `GIT_CONFIG_*`: the
   shipped githooks run the open repository's launcher, so only a `core.hooksPath` the clone itself
   declared activates them.
-- **Session surfaces**: `session.update({permissions})` denies edits in the primary checkout for a
-  linked-worktree session; `session.instructions.entry.put` carries the spec pointer and the deploy and
+- **Session surfaces**: no session permission rule is written — one is read after the agent's and the
+  last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
+  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer and the deploy and
   gate pendings; the `compaction` hook writes the pointer again.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's

@@ -1,5 +1,6 @@
 """`warn-git-add-all.py` — the PreToolUse guard that flags blanket staging without ever blocking."""
 
+import _paths  # noqa: F401
 import json
 import pathlib
 import random

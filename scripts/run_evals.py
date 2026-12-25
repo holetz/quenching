@@ -22,14 +22,29 @@ where the surface of `<ref>` (its `quenching/` tree, exported with `git archive`
 of the working tree's. `with` against `baseline` measures one change to the surface on a fixed model,
 which is the question a with/without delta cannot answer.
 
-Writes `<out>/<suite>/grading.json`, `<out>/<suite>/benchmark.json` and `<out>/summary.json`.
+`--rounds N` repeats every case and arm N times. A run that failed to execute (fixture, harness,
+timeout, a grader that did not answer) is counted apart and leaves the pass rate alone. The noise of a
+rate is its highest minus its lowest value across rounds, and a delta that does not exceed it is marked
+inconclusive.
+
+`tokens` sums the main session and its sub-agents, read from the same transcript as `outsideFixture`.
+`tokensFloor` is true where the number is a floor: no transcript to read, a partial one, a timeout or a run
+with no count. A stored file without `tokensFloor` counted the main session only.
+
+`outsideFixture` counts, per arm, the runs in which a tool call named quenching outside the run's disposable
+directory. It is read from the harness's transcript and is `null` where there is none to read.
+
+Writes `<out>/<suite>/grading.json`, `<out>/<suite>/benchmark.json` and `<out>/summary.json`, again
+after every arm, so an interrupted run keeps what it measured (`complete: false`).
 """
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -54,6 +69,10 @@ SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c"
             "-c", "gpg.program=/bin/false", "-c", "log.showSignature=false"]
 MATERIAL_LIMIT = 60000
 WINDOWS = os.name == "nt"
+# A path written from a root: `/…`, `~/…` or `$HOME/…`, never the tail of a ref such as `origin/quenching`
+# nor the `//host` of a URL.
+ROOTED = re.compile(r"""(?<![^\s"'=(:<>;|&`])(?:~|\$HOME|\$\{HOME\})?/(?!/[^/])[^\s"';|&()<>`\\]*""")
+PATH_KEYS = ("command", "file_path", "path", "pattern", "notebook_path")
 
 
 def bash() -> str:
@@ -294,8 +313,67 @@ def output_text(kind: str | None, stdout: str) -> tuple[str, int | None]:
     except json.JSONDecodeError:
         return stdout, None
     usage = payload.get("usage") or {}
-    tokens = sum(v for k, v in usage.items() if k.endswith("tokens") and isinstance(v, int))
+    tokens = usage_total(usage)
     return str(payload.get("result", stdout)), tokens or None
+
+
+def session_files(kind: str | None, workspace: Path, env: dict) -> list[Path]:
+    """The transcripts of this run, none where the harness leaves none to read.
+
+    `claude` writes each session of a directory, sub-agents included, under `projects/<the path, every
+    other character as `-`>/` of its config directory; the fixture's path is this run's alone."""
+    if kind != "claude":
+        return []
+    config = Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home()) / ".claude")
+    sessions = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(workspace))
+    return sorted(sessions.rglob("*.jsonl"))
+
+
+def usage_total(usage: dict) -> int:
+    return sum(v for k, v in usage.items() if k.endswith("tokens") and isinstance(v, int))
+
+
+def spawned(file: Path) -> int:
+    """The sub-agent calls a transcript records, one per call id."""
+    calls = set()
+    for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            content = json.loads(line)["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
+                calls.add(block.get("id"))
+    return len(calls)
+
+
+def run_tokens(files: list[Path], reported: int | None) -> tuple[int | None, bool]:
+    """`(tokens, floor)` of one run: main session plus sub-agents, never below `reported`, the harness's own
+    count of the main session. Each request counts once, by the rule of `cq components session cost`."""
+    if not files:
+        return reported, True
+    tool = str(CQ.parent)
+    if tool not in sys.path:
+        sys.path.insert(0, tool)
+    from quenching.session.commands.cost import _requests
+
+    requests: list[dict] = [{}, {}]  # main session, sub-agents
+    anomalies: list = []
+    silent, calls, agents = False, 0, 0
+    for file in files:
+        sub_agent = "subagents" in file.parts
+        found = _requests(file, anomalies)
+        silent = silent or not found
+        calls += spawned(file)
+        agents += sub_agent
+        for key, request in found.items():
+            previous = requests[sub_agent].get(key)
+            if previous is None or (request[1].get("output_tokens") or 0) >= (previous[1].get("output_tokens") or 0):
+                requests[sub_agent][key] = request
+    main, below = (sum(usage_total(r[1]) for r in part.values()) for part in requests)
+    floor = bool(silent or anomalies or calls > agents or reported is None or main < reported)
+    total = max(main, reported or 0) + below
+    return total or None, floor
 
 
 def invoke(argv: list[str], cwd: Path, env: dict, timeout: int, stdin: Path | None = None) -> dict:
@@ -397,6 +475,71 @@ def filter_overrides(workspace: Path, env: dict) -> dict[str, str]:
             count += 1
     overrides["GIT_CONFIG_COUNT"] = str(count)
     return overrides
+
+
+def path_without_tool(path: str, parent: Path) -> str:
+    """`PATH` offering no `cq`. A directory that holds one often holds the harness too (`~/.local/bin`), so
+    it is replaced by links to everything else in it; on Windows, where links need a privilege, it is dropped."""
+    names = ("cq", "cq.cmd")
+    kept = []
+    for index, entry in enumerate(path.split(os.pathsep)):
+        directory = Path(entry)
+        if not entry or not any((directory / name).exists() for name in names):
+            kept.append(entry)
+        elif not WINDOWS:
+            shadow = parent / f"path-{index}"
+            shadow.mkdir()
+            for item in directory.iterdir():
+                if item.name not in names:
+                    (shadow / item.name).symlink_to(item.absolute())
+            kept.append(str(shadow))
+    return os.pathsep.join(kept)
+
+
+def leaves_fixture(tool: str, data: dict, run_dirs: list[str], home: str) -> bool:
+    """Whether one tool call names quenching from a root outside the run directory: a path holding
+    `quenching`, or a `cq`."""
+    keys = [k for k in PATH_KEYS if k != "pattern" or tool == "Glob"]
+    text = "\n".join(str(data[k]) for k in keys if isinstance(data.get(k), str))
+    for found in ROOTED.finditer(text):
+        path = re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/)", lambda _: home, found.group())
+        if any(path == d or path.startswith(d + "/") for d in run_dirs):
+            continue
+        if path.count("/") < 2:  # `/quenching-specs` is a slash command, not a path
+            continue
+        if "quenching" in path.lower() or path.rsplit("/", 1)[-1] in ("cq", "cq.cmd"):
+            return True
+    return False
+
+
+def outside_fixture(kind: str | None, workspace: Path, run_dir: Path, env: dict) -> bool | None:
+    """Whether the run's tool calls left the fixture for quenching. None when nothing shows all its calls:
+    no transcript, or, with no counted call, one with a line that does not parse or with no assistant message."""
+    home = env.get("HOME") or str(Path.home())
+    files = session_files(kind, workspace, env)
+    if not files:
+        return None
+    run_dirs = [str(run_dir), os.path.realpath(run_dir)]
+    whole = True
+    for file in files:
+        answered = False
+        for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                record = json.loads(line)
+                answered = answered or record.get("type") == "assistant"
+                content = record["message"]["content"]
+            except (KeyError, TypeError):  # a record with no message
+                continue
+            except (ValueError, AttributeError):  # half-written or not a record
+                whole = False
+                continue
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and \
+                        isinstance(block.get("input"), dict) and \
+                        leaves_fixture(str(block.get("name")), block["input"], run_dirs, home):
+                    return True
+        whole = whole and answered
+    return False if whole else None
 
 
 def snapshot(suite: Path, workspace: Path, env: dict) -> str:
@@ -535,6 +678,29 @@ def material_of(output: str, snap: str) -> str:
 
 # --------------------------------------------------------------------------- run
 
+def machine() -> dict:
+    """The cores and memory of the machine that ran; a difference here moves a pass rate on its own."""
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        memory = None
+    return {"cores": os.cpu_count(), "memoryBytes": memory}
+
+
+def harness_version(args, profile: dict) -> str | None:
+    """The first line of the profile's `version` command, run where the arms run; None when it gives none."""
+    command = profile.get("version")
+    if not command:
+        return None
+    if not args.host:
+        command = [args.runtime, "run", "--rm", "--network", "none", "--entrypoint", command[0], args.image,
+                   *command[1:]]
+    with tempfile.TemporaryDirectory(prefix="eval-version-") as temporary:
+        record = invoke(command, Path(temporary), dict(os.environ), 60)
+    lines = record["stdout"].strip().splitlines()
+    return lines[0] if lines and not record["error"] else None
+
+
 def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
     profile = profiles[args.harness]
     with tempfile.TemporaryDirectory(prefix="eval-") as temporary:
@@ -546,24 +712,35 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
             detail = getattr(exc, "stderr", None) or ""
             detail = detail.decode(errors="replace") if isinstance(detail, bytes) else detail
             error = f"the fixture could not be provisioned: {exc}"
-            return {"tokens": None, "durationMs": 0, "output": detail, "snapshot": "(not provisioned)",
+            return {"tokens": None, "tokensFloor": False, "durationMs": 0, "output": detail,
+                    "snapshot": "(not provisioned)",
+                    # nothing ran; still unknown where a run could not have been read
+                    "outsideFixture": False if args.host and profile.get("transcript") else None,
                     "error": error, "assertions": [{"assertion": a, "result": "unknown", "evidence": "",
                                                     "reason": error} for a in case["assertions"]]}
         arm_env = dict(env)
         if profile_arm(arm) != "with":
             arm_env.pop("CQ", None)  # the without arm gets no path to the tool or the skill bodies
+            if args.host:  # a `cq` installed on this machine would be one
+                arm_env["PATH"] = path_without_tool(arm_env.get("PATH", ""), Path(temporary))
         values = arm_values(args, case, str(workspace))
         record = invoke(arm_argv(args, profile, arm, values, temporary), workspace, arm_env, args.timeout)
         if not args.host and (record["error"] or "").startswith("timeout"):
             # The timeout killed the runtime's client; the container goes on, and spends, until it is killed.
             subprocess.run([args.runtime, "kill", container_name(temporary)], capture_output=True, check=False)
-        text, tokens = output_text(profile.get("output"), record["stdout"])
+        # a container's transcript dies with it
+        transcript = profile.get("transcript") if args.host else None
+        outside = outside_fixture(transcript, workspace, Path(temporary), arm_env)
+        text, reported = output_text(profile.get("output"), record["stdout"])
+        tokens, floor = run_tokens(session_files(transcript, workspace, arm_env), reported)
+        floor = floor or (record["error"] or "").startswith("timeout")  # the request in flight is lost
         output = text + (f"\n[stderr]\n{record['stderr'][-4000:]}" if record["stderr"] else "")
         try:
             snap = snapshot(suite, workspace, env)
         except (subprocess.TimeoutExpired, OSError) as exc:
             snap = f"(the snapshot failed: {exc})"
-    entry = {"tokens": tokens, "durationMs": record["durationMs"], "output": output, "snapshot": snap}
+    entry = {"tokens": tokens, "tokensFloor": floor, "durationMs": record["durationMs"], "output": output, "snapshot": snap,
+             "outsideFixture": outside}
     if record["error"]:
         entry["error"] = record["error"]
         entry["assertions"] = [{"assertion": a, "result": "unknown", "evidence": "",
@@ -574,6 +751,9 @@ def run_arm(args, profiles: dict, suite: Path, case: dict, arm: str) -> dict:
     except GraderFailed as exc:
         exc.entry = entry
         raise
+    failed = [a.pop("graderFailed", False) for a in entry["assertions"]]
+    if failed and all(failed):
+        entry["error"] = entry["assertions"][0]["reason"]
     return entry
 
 
@@ -631,7 +811,7 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
                 print(f"run_evals: the escalation grader failed: {exc}", file=sys.stderr)
             if may_stop and (harness, model) not in args.answered:
                 raise
-            return ungraded(wanted, str(exc))
+            return [{**entry, "graderFailed": True} for entry in ungraded(wanted, str(exc))]
         args.answered.add((harness, model))
         return grades
 
@@ -643,6 +823,9 @@ def grade(args, profiles: dict, assertions: list[str], material: str) -> list[di
         return grades
     second = {g["assertion"]: g for g in ask(args.escalate_grader_harness, args.escalate_grader_model,
                                              args.escalate_grader_extra_arg, pending, None, may_stop=False)}
+    for g in grades:
+        if "graderFailed" not in g and g["assertion"] in second:
+            second[g["assertion"]].pop("graderFailed", None)
     return [{**second[g["assertion"]], "gradedBy": "escalation"} if g["assertion"] in second else g
             for g in grades]
 
@@ -654,36 +837,124 @@ def grader_record(args) -> dict:
     return record
 
 
+def ratio(part: int, whole: int) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def exact(part: int, whole: int) -> Fraction | None:
+    return Fraction(part, whole) if whole else None
+
+
+def rounded(values: dict) -> dict:
+    """Exact rates as they are written; everything is compared before this."""
+    return {k: round(float(v), 4) if isinstance(v, Fraction) else v for k, v in values.items()}
+
+
+def spread(rates: list[Fraction]) -> tuple[Fraction | None, Fraction | None, Fraction | None]:
+    """The lowest, the highest and the noise (their distance) of the per-round rates; one round measures no noise."""
+    if not rates:
+        return None, None, None
+    low, high = min(rates), max(rates)
+    return low, high, high - low if len(rates) > 1 else None
+
+
 def aggregate(cases: list[dict], arm: str) -> dict:
-    graded = [c["arms"][arm] for c in cases if arm in c["arms"]]
-    results = [a["result"] for g in graded for a in g["assertions"]]
-    tokens = [g["tokens"] for g in graded if g["tokens"] is not None]
-    approved = sum(1 for g in graded if g["assertions"] and all(a["result"] == "pass" for a in g["assertions"]))
-    return {"passRate": round(results.count("pass") / len(results), 4) if results else 0.0,
-            "caseApprovalRate": round(approved / len(graded), 4) if graded else 0.0,
-            "cases": len(graded), "assertions": len(results),
-            "unknown": results.count("unknown"), "errors": sum(1 for g in graded if "error" in g),
-            "tokens": sum(tokens) if tokens else None,
-            "durationMs": sum(g["durationMs"] for g in graded)}
+    """One arm over graded entries, one per case and round. A run with an `error` did not execute: it is
+    counted in `errors` and stays out of every rate. Rates are exact fractions."""
+    runs = [(c, c["arms"][arm]) for c in cases if arm in c["arms"]]
+    valid = [(c, g) for c, g in runs if "error" not in g]
+    rounds: dict[int, list[int]] = {}
+    for case, run_of in valid:
+        counts = rounds.setdefault(case.get("round", 1), [0, 0, 0, 0])
+        results = [a["result"] for a in run_of["assertions"]]
+        counts[0] += results.count("pass")
+        counts[1] += len(results)
+        counts[2] += bool(results) and results.count("pass") == len(results)
+        counts[3] += 1
+    passed, assertions, approved, _ = (sum(c[i] for c in rounds.values()) for i in range(4))
+    low, high, noise = spread([Fraction(c[0], c[1]) for c in rounds.values() if c[1]])
+    tokens = [g["tokens"] for _, g in runs if g["tokens"] is not None]
+    floor = any(g.get("tokensFloor", True) for _, g in runs)
+    outside = [g.get("outsideFixture") for _, g in runs]
+    return {"passRate": exact(passed, assertions), "min": low, "max": high, "noise": noise,
+            "caseApprovalRate": exact(approved, len(valid)),
+            "caseApprovalNoise": spread([Fraction(c[2], c[3]) for c in rounds.values()])[2],
+            "cases": len({(c.get("suite"), c["case"]) for c, _ in runs}),
+            "runs": len(runs), "validRuns": len(valid), "errors": len(runs) - len(valid),
+            # one run nobody could read makes the count unknown: a partial sum would pass for the whole
+            "outsideFixture": None if None in outside else sum(outside),
+            "passed": passed, "assertions": assertions,
+            "unknown": sum(a["result"] == "unknown" for _, g in valid for a in g["assertions"]),
+            "tokens": sum(tokens) if tokens else None, "tokensFloor": floor,
+            "durationMs": sum(g["durationMs"] for _, g in runs)}
 
 
-def benchmark(data: dict, cases: list[dict], args, arms: list[str]) -> dict:
-    result = {"skill": data["skill"], "cases": len(cases), "runId": args.run_id,
-              "harness": args.harness, "model": args.model,
-              "commandModel": command_model(data["skill"]),
-              "grader": grader_record(args)}
-    for arm in arms:
-        result[arm] = aggregate(cases, arm)
+def compare(one: dict, other: dict, complete: bool) -> dict:
+    """The delta between two arms. A rate's delta is inconclusive unless it exceeds the larger of the two
+    arms' noise, and always when the noise was not measured or the run did not finish."""
+    delta = {k: (one[k] - other[k] if None not in (one[k], other[k]) else None)
+             for k in ("passRate", "caseApprovalRate", "tokens", "durationMs")}
+    delta["noise"], delta["inconclusive"] = {}, {}
+    for rate, key in (("passRate", "noise"), ("caseApprovalRate", "caseApprovalNoise")):
+        noise = None if None in (one[key], other[key]) else max(one[key], other[key])
+        delta["noise"][rate] = noise
+        delta["inconclusive"][rate] = (not complete or noise is None or delta[rate] is None
+                                       or abs(delta[rate]) <= noise)
+    return {**rounded(delta), "noise": rounded(delta["noise"]),
+            "tokensFloor": one.get("tokensFloor", True) or other.get("tokensFloor", True)}
+
+
+def measure(cases: list[dict], arms: list[str], complete: bool) -> dict:
+    """Every arm over these entries, and the deltas of `with` against the others."""
+    measured = {arm: aggregate(cases, arm) for arm in arms}
+    result = {arm: rounded(values) for arm, values in measured.items()}
     for other, key in (("without", "delta"), ("baseline", "deltaVsBaseline")):
         if "with" in arms and other in arms:
-            result[key] = {k: (round(result["with"][k] - result[other][k], 4)
-                               if None not in (result["with"][k], result[other][k]) else None)
-                           for k in ("passRate", "caseApprovalRate", "tokens", "durationMs")}
+            result[key] = compare(measured["with"], measured[other], complete)
+    return result
+
+
+def benchmark(data: dict, cases: list[dict], args, arms: list[str], complete: bool) -> dict:
+    ids = list(dict.fromkeys(c["case"] for c in cases))
+    result = {"skill": data["skill"], "cases": len(ids), "rounds": args.rounds, "runId": args.run_id,
+              "harness": args.harness, "model": args.model,
+              "commandModel": command_model(data["skill"]),
+              "grader": grader_record(args), **measure(cases, arms, complete),
+              "byCase": [{"case": i, **measure([c for c in cases if c["case"] == i], arms, complete)} for i in ids]}
     if "baseline" in arms:
         result["baselineRef"] = args.baseline_sha
     result["unknown"] = sum(result[arm]["unknown"] for arm in arms)
     result["errors"] = sum(result[arm]["errors"] for arm in arms)
     return result
+
+
+def write_json(path: Path, value) -> None:
+    """Replace the file whole: an interruption never leaves half a result."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def write_results(out: Path, head: dict, suites: list, graded: dict, args, arms: list[str],
+                  complete: bool, stopped: str | None = None) -> dict:
+    """Every result file from the entries graded so far; returns the summary."""
+    summary = {**head, "complete": complete, **({"stopped": stopped} if stopped else {}), "suites": []}
+    every = []
+    for directory, data, _ in suites:
+        name = suite_name(directory)
+        entries = graded[name]
+        if not entries and not complete:
+            continue
+        bench = benchmark(data, entries, args, arms, complete)
+        write_json(out / name / "grading.json", entries)
+        write_json(out / name / "benchmark.json", bench)
+        summary["suites"].append({"suite": name, **{k: bench[k] for k in (
+            "skill", "commandModel", "cases", *arms, "delta", "deltaVsBaseline", "byCase") if k in bench}})
+        every += [{**entry, "suite": name} for entry in entries]
+    summary["overall"] = measure(every, arms, complete)
+    write_json(out / "summary.json", summary)
+    return summary
 
 
 def project_settings() -> dict:
@@ -888,51 +1159,41 @@ def run_arms(args, arms: list[str]) -> int:
                                       "argv": argv}, ensure_ascii=False))
         return 0
     out = Path(args.out or ROOT / ".quenching/evals" / args.run_id)
-    summary = {"runId": args.run_id, "harness": args.harness, "model": args.model,
-               "grader": grader_record(args),
-               "arms": arms, "suites": [],
-               **({"baselineRef": args.baseline_sha} if "baseline" in arms else {}),
-               "mode": {"where": "host", "reason": args.host_reason} if args.host else
-               {"where": "container", "runtime": args.runtime, "image": args.image}}
-    for directory, data, cases in suites:
-        name = suite_name(directory)
-        target = out / name
-        target.mkdir(parents=True, exist_ok=True)
-        graded = []
-        for case in cases:
-            entry = {"case": case["id"], "branch": case["branch"], "arms": {}}
-            for arm in arms:
-                try:
-                    arm_record = run_arm(args, profiles, directory, case, arm)
-                except GraderFailed as exc:
+    head = {"runId": args.run_id, "harness": args.harness, "model": args.model, "rounds": args.rounds,
+            "grader": grader_record(args), "arms": arms,
+            "harnessVersion": harness_version(args, profiles[args.harness]), "machine": machine(),
+            "limits": {"timeoutSeconds": args.timeout, "maxTurns": args.max_turns},
+            **({"baselineRef": args.baseline_sha} if "baseline" in arms else {}),
+            "mode": {"where": "host", "reason": args.host_reason} if args.host else
+            {"where": "container", "runtime": args.runtime, "image": args.image}}
+    graded = {suite_name(directory): [] for directory, _, _ in suites}
+    # rounds are the outer loop, so an interrupted run holds whole rounds of every case
+    for round_number in range(1, args.rounds + 1):
+        for directory, data, cases in suites:
+            name = suite_name(directory)
+            (out / name).mkdir(parents=True, exist_ok=True)
+            for case in cases:
+                entry = {"case": case["id"], "branch": case["branch"], "round": round_number, "arms": {}}
+                graded[name].append(entry)
+                for arm in arms:
+                    stopped = None
+                    try:
+                        arm_record = run_arm(args, profiles, directory, case, arm)
+                    except GraderFailed as exc:
+                        stopped = str(exc)
+                        arm_record = {**exc.entry, "error": stopped,
+                                      "assertions": ungraded(case["assertions"], stopped)}
+                    stem = f"{case['id']}.{arm}" + (f".r{round_number}" if args.rounds > 1 else "")
                     for kind in ("output", "snapshot"):
-                        (target / f"{case['id']}.{arm}.{kind}.txt").write_text(exc.entry[kind], encoding="utf-8")
-                    print(f"run_evals: the grader never answered, so the run stops: {exc}", file=sys.stderr)
-                    return 2
-                (target / f"{case['id']}.{arm}.output.txt").write_text(arm_record.pop("output"), encoding="utf-8")
-                (target / f"{case['id']}.{arm}.snapshot.txt").write_text(arm_record.pop("snapshot"), encoding="utf-8")
-                results = [a["result"] for a in arm_record["assertions"]]
-                arm_record["passRate"] = round(results.count("pass") / len(results), 4) if results else 0.0
-                entry["arms"][arm] = arm_record
-            graded.append(entry)
-        bench = benchmark(data, graded, args, arms)
-        (target / "grading.json").write_text(json.dumps(graded, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        (target / "benchmark.json").write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        summary["suites"].append({"suite": name, **{k: bench[k] for k in ("skill", "commandModel", "cases", *arms)}})
-    every = summary["suites"]
-    summary["overall"] = {}
-    for arm in arms:
-        assertions = sum(s[arm]["assertions"] for s in every)
-        cases = sum(s[arm]["cases"] for s in every)
-        summary["overall"][arm] = {
-            "passRate": round(sum(s[arm]["passRate"] * s[arm]["assertions"] for s in every) / assertions, 4)
-            if assertions else 0.0,
-            "caseApprovalRate": round(sum(s[arm]["caseApprovalRate"] * s[arm]["cases"] for s in every) / cases, 4)
-            if cases else 0.0,
-            "cases": cases, "unknown": sum(s[arm]["unknown"] for s in every),
-            "errors": sum(s[arm]["errors"] for s in every)}
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                        (out / name / f"{stem}.{kind}.txt").write_text(arm_record.pop(kind), encoding="utf-8")
+                    results = [a["result"] for a in arm_record["assertions"]]
+                    arm_record["passRate"] = None if "error" in arm_record else ratio(results.count("pass"), len(results))
+                    entry["arms"][arm] = arm_record
+                    write_results(out, head, suites, graded, args, arms, False, stopped)
+                    if stopped:
+                        print(f"run_evals: the grader never answered, so the run stops: {stopped}", file=sys.stderr)
+                        return 2
+    summary = write_results(out, head, suites, graded, args, arms, True)
     print(json.dumps(summary["overall"], ensure_ascii=False) if args.json else f"run_evals: wrote {out}")
     return 0
 
@@ -976,6 +1237,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--escalate-grader-model", help="the escalation grader's model")
     p.add_argument("--escalate-grader-extra-arg", action="append", default=[],
                    help="an argument added to the escalation grader")
+    p.add_argument("--rounds", type=int, default=1,
+                   help="how many times each case and arm runs (default: 1; use 3 for a number a spec cites)")
     p.add_argument("--run-id", help="the run's identifier, e.g. a timestamp; never read from the clock")
     p.add_argument("--out", help="the output directory (default: .quenching/evals/<run-id>)")
     p.add_argument("--timeout", type=int, default=900, help="seconds per invocation")
@@ -1003,6 +1266,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"run_evals: {flag} takes a non-empty value; drop the option to use the declared one",
                   file=sys.stderr)
             return 2
+    if args.rounds < 1:
+        print("run_evals: --rounds takes a positive integer", file=sys.stderr)
+        return 2
     missing = [flag for flag, value in (("--harness", args.harness), ("--model", args.model),
                                         ("--run-id", args.run_id)) if not value]
     if bool(args.escalate_grader_harness) != bool(args.escalate_grader_model):

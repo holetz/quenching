@@ -1,10 +1,11 @@
 {
   "version": 1,
-  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments). `container.credentials` lists the variables the image accepts: a run passes exactly one with --env. The standalone token {permission}, in `argv` or `container.argv`, expands to `container.permission` for an arm, on the host too, and to nothing for the grader. `effort` is how the profile takes a grader's effort: `args` added to the argv (with `levels` when the set is closed) or `model`, a form of the model id; a profile without it refuses an effort. `grader` is the grader's own invocation and the only one that may grade: `argv`, run with no tool, plus `env` (an object value is passed as JSON; {workdir} is the grader's empty directory, {agent} a name new at each call), `unsetEnv`, `stdin` (the prompt is piped in instead of being a {prompt} argument) and `list` (a free command whose output names the reachable models; without it, a grader that never answers stops the run at its first call). `graderOutput` parses the grader's answer when it differs from `output`.",
+  "about": "Harness profiles for scripts/run_evals.py. `argv` is one host invocation; the standalone tokens {arm} and {extra} expand to the arm's extras and the operator's --extra-arg values, and {prompt}, {model}, {workdir}, {max_turns} are substituted inside any token. An arm absent from `arms` cannot run on that profile. `version` is a free command whose first line the summary records as the harness version; in the container it replaces the image's ENTRYPOINT, with no network. `deploy.<arm>` names the harness whose surface `cq deploy --modules all` installs into the fixture before its commit. The default mode runs each arm in a disposable container: `container.argv` is the command inside the image (its ENTRYPOINT, if any, must exec its arguments). `container.credentials` lists the variables the image accepts: a run passes exactly one with --env. The standalone token {permission}, in `argv` or `container.argv`, expands to `container.permission` for an arm, on the host too, and to nothing for the grader. `effort` is how the profile takes a grader's effort: `args` added to the argv (with `levels` when the set is closed) or `model`, a form of the model id; a profile without it refuses an effort. `grader` is the grader's own invocation and the only one that may grade: `argv`, run with no tool, plus `env` (an object value is passed as JSON; {workdir} is the grader's empty directory, {agent} a name new at each call), `unsetEnv`, `stdin` (the prompt is piped in instead of being a {prompt} argument) and `list` (a free command whose output names the reachable models; without it, a grader that never answers stops the run at its first call). `graderOutput` parses the grader's answer when it differs from `output`. `transcript` names how the runner reads a host arm's tool calls after the run (`claude`), for `outsideFixture` and for the sub-agents' `tokens`; a profile without it records `null` and marks `tokens` as a floor.",
   "profiles": {
     "claude": {
       "argv": ["claude", "-p", "--setting-sources", "project", "--model", "{model}", "--max-turns", "{max_turns}",
                "--output-format", "json", "{permission}", "{arm}", "{extra}", "{prompt}"],
+      "version": ["claude", "--version"],
       "arms": {"with": [], "without": []},
       "effort": {"args": ["--effort", "{effort}"], "levels": ["low", "medium", "high", "xhigh", "max"]},
       "grader": {"argv": ["claude", "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--safe-mode",
@@ -16,10 +17,12 @@
                     "permission": ["--permission-mode", "bypassPermissions"],
                     "credentials": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"]},
       "output": "claude-json",
+      "transcript": "claude",
       "note": "`--effort` is from `claude --help` of 2.1.356. The with arm runs in a fixture where `cq deploy` installed every module (the .claude/skills bridge and .agents/quenching/); the without arm gets no deploy. Run from a fixture whose project settings enable no plugin. The image is scripts/eval_images/claude; its entrypoint keeps the credential and the session gets a placeholder."
     },
     "opencode": {
       "argv": ["opencode", "run", "--model", "{model}", "--format", "json", "{arm}", "{permission}", "{extra}", "{prompt}"],
+      "version": ["opencode", "--version"],
       "arms": {"with": []},
       "effort": {"model": "{model}#{effort}"},
       "graderOutput": "opencode-json",

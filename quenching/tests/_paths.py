@@ -10,6 +10,11 @@ for it once.
 It also points `$QUENCHING_DENYLIST_FILE` at an empty file, so no test reads the machine's private
 denylist: a test that needs denylist terms writes a fixture of its own.
 
+**User layer.** `$QUENCHING_USER_CONFIG` points under the null device, so no test reads the person's
+`~/.config/quenching/config.json`: a test that needs a user layer patches its own, and child
+processes inherit whichever is set. `conftest.py` imports this module for pytest; a test file run
+as a script has only its own import of it.
+
 **The temp root.** A run that did not come through the gate (`scripts/verify_repo.sh`) resolves one
 here, through the same `scripts.toolchain.tmproot` the gate calls, and points `TMPDIR`/`TEMP`/`TMP`
 at a per-run directory under it so workers, `git` children and every `tempfile` call share it. The
@@ -93,6 +98,9 @@ atexit.register(shutil.rmtree, _denylist_dir, True)
 _empty_denylist = pathlib.Path(_denylist_dir, "denylist.txt")
 _empty_denylist.write_text("", encoding="utf-8")
 os.environ["QUENCHING_DENYLIST_FILE"] = str(_empty_denylist)
+
+# A path under the null device cannot exist, nor be created.
+os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
 
 # The Copilot client exports its home to every child, so a suite started from inside it would read
 # the operator's real store; the gate unsets these too. A test that needs one declares it itself.

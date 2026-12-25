@@ -2,7 +2,8 @@
 
 `make test | tail -1` returns `tail`'s exit, so the task commits green over a red suite — the
 shape of spec 750's commit 397b23e. The detector is static and shared: `validate` reports it on
-open tasks and `task --check` refuses to tick them.
+open tasks, `task --check` refuses to tick them, and the writes of `## Tasks` refuse a new or
+changed one (spec 2943).
 """
 from __future__ import annotations
 
@@ -23,9 +24,11 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import create as create_module
+from quenching.specs.commands import granular as granular_module
 from quenching.specs.commands import task as task_module
 from quenching.specs.commands import validate as validate_module
-from quenching.specs.commands.cli import DISPATCH
+from quenching.specs.commands.cli import DISPATCH, build_parser
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.tasks import verify_pipe_early_close, verify_pipe_masked
 
@@ -192,6 +195,65 @@ class Guards(Workspace):
         code, payload = self.check(ident)
         self.assertEqual(code, 0)
         self.assertTrue(payload["ok"])
+
+class Writes(Workspace):
+    PIPED = "- [ ] 1.1 Gate\n      files: (operational)\n      verify: make test | tail -1\n"
+
+    def run_verb(self, module, argv: list[str], stdin: str):
+        args = build_parser()[0].parse_args([*argv, "--json"])
+        buf = io.StringIO()
+        with mock.patch.object(module, "open_backend", lambda _root: (self.backend, {})), \
+                mock.patch.object(sys, "stdin", io.StringIO(stdin)), \
+                contextlib.redirect_stdout(buf):
+            code = DISPATCH[argv[0]](args, self.root, Emitter())
+        return code, json.loads(buf.getvalue())
+
+    def rewrite(self, ident: int, body: str):
+        return self.run_verb(granular_module, ["section", str(ident), "Tasks", "--write"], body)
+
+    def task(self, box: str, ident: str, verify: str) -> str:
+        return f"- [{box}] {ident} Gate\n      files: (operational)\n      verify: {verify}\n"
+
+    def test_the_section_write_refuses_and_names_the_task_and_the_form(self):
+        ident = self.write("make test")
+        before = self.backend.docs[ident][1]
+        code, payload = self.rewrite(ident, self.task(" ", "1.1", "make test")
+                                     + self.task(" ", "1.2", "make test | tail -1"))
+        self.assertEqual((code, payload["code"], payload["tasks"]),
+                         (2, "sp-verify-pipe-masked", ["1.2"]))
+        for part in ("task 1.2", "make test | tail -1", "set -o pipefail;", "grep … >/dev/null"):
+            self.assertIn(part, payload["message"])
+        self.assertEqual(self.backend.docs[ident][1], before)
+
+    def test_a_changed_or_blocked_open_task_is_refused(self):
+        for box, verify in ((" ", "make other | tail -1"), ("!", "make test | tail -1")):
+            with self.subTest(box=box):
+                ident = self.write("make test")
+                self.assertEqual(2, self.rewrite(ident, self.task(box, "1.1", verify))[0])
+
+    def test_the_accepted_forms_are_written(self):
+        for verify in ("make test || true", "grep -E 'a|b' f",
+                       "set -o pipefail; make test | tee log",
+                       "make test | tail -1; test ${PIPESTATUS[0]} -eq 0"):
+            with self.subTest(verify=verify):
+                ident = self.write("make test")
+                self.assertEqual(0, self.rewrite(ident, self.task(" ", "1.1", verify))[0])
+
+    def test_a_spec_that_already_carries_a_pipe_stays_writable(self):
+        for box in ("x", " "):
+            with self.subTest(box=box):
+                ident = self.write("make test | tail -1")
+                self.backend.docs[ident] = (self.backend.docs[ident][0],
+                                            self.backend.docs[ident][1].replace("- [ ]", f"- [{box}]"))
+                old = self.task(box, "1.1", "make test | tail -1")
+                code, _ = self.rewrite(ident, old + self.task(" ", "1.2", "make test"))
+                self.assertEqual(0, code)
+
+    def test_new_refuses_a_piped_task_and_creates_nothing(self):
+        code, payload = self.run_verb(create_module, ["new", "piped"],
+                                      "## Problem\n\nx\n\n## Tasks\n\n### 1. One\n\n" + self.PIPED)
+        self.assertEqual((code, payload["code"]), (2, "sp-verify-pipe-masked"))
+        self.assertEqual({}, self.backend.docs)
 
 
 if __name__ == "__main__":

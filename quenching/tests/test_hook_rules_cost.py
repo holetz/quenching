@@ -2,6 +2,7 @@
 end-of-turn bodies (`pending`, `spec-pointer`, `report-check`) included — and `_rules.py` reads
 `rules.json` once per process, only when a decision asks for a rule."""
 
+import _paths  # noqa: F401
 import builtins
 import importlib.util
 import json

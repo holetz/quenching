@@ -10,7 +10,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.git import azure_pull, pull
-from test_git_azure_merge import BUILD, PR, URL as AZURE_URL
+from test_git_azure_merge import BUILD, ORIGIN, PR, URL as AZURE_URL
 
 GH_URL = "https://github.com/o/r/pull/7"
 GREEN = [{"name": "gate", "bucket": "pass"}]
@@ -20,14 +20,17 @@ def run_github(*, view, merge_code=0, merged_after, merges=None):
     """`view` answers `headRefOid,mergeStateStatus` reads; `merged_after` answers `state` reads."""
     states = iter(merged_after)
     views = iter(view)
+    merges = [] if merges is None else merges
 
     def gh(*argv):
         if argv[:2] == ("pr", "merge"):
-            if merges is not None:
-                merges.append(argv)
+            merges.append(argv)
             return merge_code, "", "Pull request is already merged"
+        if argv[-1] == "state,url":
+            return 0, json.dumps({"state": next(states), "url": GH_URL}), ""
         if "state" in argv:
-            return 0, json.dumps({"state": next(states)}), ""
+            done = merges and not merge_code
+            return 0, json.dumps({"state": "MERGED" if done else next(states)}), ""
         return 0, json.dumps(next(views)), ""
 
     with mock.patch.object(pull, "_gh", side_effect=gh), \
@@ -121,6 +124,7 @@ class AzureRaceTests(unittest.TestCase):
             return 0, json.dumps(next(reads)), ""
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote", return_value=ORIGIN), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = pull.cmd_pr(SimpleNamespace(action="merge", url=AZURE_URL, wait=0, json=True))
         return code, json.loads(out.getvalue())

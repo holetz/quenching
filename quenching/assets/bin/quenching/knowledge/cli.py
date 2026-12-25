@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.io import keep_eol
+from quenching.common.io import NotUtf8, keep_eol
 from quenching.common.output import FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, refuse, shell_line
 from quenching.common.version import VERSION
 from quenching.controls.evaluate import owner_controls, summary_line
@@ -349,7 +349,11 @@ def run_project(argv: list[str]) -> int:
 
     bundle = Path(_rooted(args.root, args.bundle))
     if args.write:
-        written = write_projection(bundle, args.snippet)
+        try:
+            written = write_projection(bundle, args.snippet)
+        except NotUtf8 as exc:
+            return refuse({"code": "knowledge-not-utf8", "path": exc.path,
+                           "message": str(exc)}, args.json)
         payload = dict(written)
         errors: list[dict] = []
         if not written.get("skipped"):
@@ -389,6 +393,9 @@ def run_listing(argv: list[str]) -> int:
     try:
         report = regenerate_listing(bundle, write=args.write,
                                     ignore_globs=tuple(cfg.get("ignoreGlobs") or ()))
+    except NotUtf8 as exc:
+        return refuse({"code": "knowledge-not-utf8", "path": exc.path, "message": str(exc)},
+                      args.json)
     except ValueError as exc:
         message = str(exc)
         print(json.dumps({"ok": False, "code": "listing-no-zone", "message": message})

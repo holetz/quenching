@@ -17,8 +17,8 @@ This command is a launcher. The protocol (waves, routing, budgets, acceptance, a
 ### 1. Resolve the set
 Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool; branch on the exit code. Close what already merged first —
-`specs_write(verb="reconcile", write=true)` archives every merged spec carrying `## Outcome` (it fetches and moves no checkout's branch or HEAD), and a
-`needs-human` row is relayed to the human. Confirm each id exists with `specs_read(verb="show", spec=<id>)`.
+`specs_write(verb="reconcile", write=true)` archives the merged specs that pass `promote`'s gate (it fetches and moves no checkout's branch or HEAD), and a
+`needs-human` row is relayed to the human (an open block closes only on their `cq specs discover <id> 'unblocked: <answer>'`). Confirm each id exists with `specs_read(verb="show", spec=<id>)`. <!-- cli: the person types it -->
 
 **The set of an epic or a milestone is `cq`'s, never this text's.** For `milestone:<id>` or a declared
 epic (`level: epic`) read `specs_read(verb="next", milestone=<id>)` or `specs_read(verb="next", epic=<id>)`

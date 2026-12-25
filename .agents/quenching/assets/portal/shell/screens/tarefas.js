@@ -13,7 +13,7 @@ import { EpicView } from "/static/screens/tarefas/epic.js";
 const PLACE = { before: "antes da", after: "depois da" };
 
 function Marker({ card }) {
-  if (card.blocked) return html`<${Pill} tone="critical" data-test="blocked" title=${card.waiting_on.length ? "espera " + card.waiting_on.join(", ") : undefined}>
+  if (card.blocked) return html`<${Pill} tone="critical" data-test="blocked" title=${card.block_reason || (card.waiting_on.length ? "espera " + card.waiting_on.join(", ") : undefined)}>
     ${card.waiting_on.length ? "Em espera" : "Bloqueada"}<//>`;
   if ((card.waits_for || []).length) return html`<${Pill} tone="strong" data-test="waits-step" title=${"espera " + card.waits_for.join(", ")}>Espera pessoa<//>`;
   if (card.waits) return html`<${Pill} tone="strong">Decidir<//>`;
@@ -37,6 +37,7 @@ function Card({ card, index, count, writable, onMove, drag, step, place }) {
     <span class="card-top">${place ? html`<strong class="num" data-test="place">${place}º</strong>` : null}<code>${card.id}</code><${LevelTag} level=${card.level === "story" ? "" : card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
     <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
     ${place ? html`<span class="card-why" data-test="why">${card.reason}</span>` : null}
+    ${card.block_reason ? html`<span class="card-why" data-test="block-reason">${card.block_reason}</span>` : null}
     ${(card.feature_titles || []).map((f) => html`<span class="card-epic" data-test="feature">Feature · ${f.title}</span>`)}
     ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
     ${card.epic ? html`<span class="card-epic">Épico · ${card.epic.title}${card.epic.wave ? ` · onda ${card.epic.wave}` : ""}</span>`
@@ -59,13 +60,14 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
   const [subject, setSubject] = useState(defaultSubject);
   const [title, setTitle] = useState("");
   const [problem, setProblem] = useState("");
+  const [formKey] = useState(() => crypto.randomUUID());   // reenviar este formulário não cria outra spec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      const done = await write("capture", { title, problem, subject });
+      const done = await write("capture", { title, problem, subject, form_key: formKey });
       onDone({ kind: "ok", text: `Criada a #${done.spec}.`, href: viewHref("spec:" + done.spec) });
       onClose();
     } catch (e) {

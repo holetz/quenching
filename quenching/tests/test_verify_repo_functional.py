@@ -6,6 +6,7 @@ never drifts from the script it guards. A marker that disappears fails the test 
 it pass empty.
 """
 
+import _paths  # noqa: F401
 import pathlib
 import subprocess
 import sys

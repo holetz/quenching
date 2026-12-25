@@ -18,6 +18,15 @@ SHELL = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "she
 OWN_JS = sorted(p for p in SHELL.rglob("*.js") if "vendor" not in p.parts)
 
 
+def _as_files(tmp):
+    """The portal's modules under `tmp` as files node imports: `/static/…` becomes a file address."""
+    for source in OWN_JS + [SHELL / "vendor" / "htm-preact-standalone.module.js"]:
+        target = pathlib.Path(tmp, source.relative_to(SHELL)).with_suffix(".mjs")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
+                                 source.read_text("utf-8")), "utf-8")
+
+
 class Vendor(unittest.TestCase):
     def setUp(self):
         self.manifest = json.loads((SHELL / "vendor" / "manifest.json").read_text("utf-8"))
@@ -161,13 +170,61 @@ class Page(unittest.TestCase):
                           "a meta é zero e não há linha de base"], out["why"])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_read_in_progress_is_shared_and_never_answers_for_after_a_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _as_files(tmp)
+            script = """
+            const asked = [], waiting = [], events = [];
+            globalThis.window = { dispatchEvent: (e) => events.push(e.type) };
+            globalThis.fetch = (path, { method, headers }) => {
+              asked.push([method, path, headers["if-none-match"] || ""]);
+              return new Promise((done) => waiting.push(done));
+            };
+            const answer = (status, body, etag) => waiting.shift()({ status, ok: status < 300,
+              text: async () => JSON.stringify(body), headers: { get: () => etag } });
+            const { api } = await import(%s);
+            const [a, b] = [api("/api/shell"), api("/api/shell")];
+            answer(200, { n: 1 }, "t1");
+            const same = (await a) === (await b);
+            const again = api("/api/shell");
+            answer(304, null, "t1");
+            const kept = (await again) === (await a);
+            const before = api("/api/shell"), slow = waiting.shift();
+            const write = api("/api/panels/x/y", { method: "POST", body: {} });
+            answer(200, { ok: true });
+            await write;
+            const after = api("/api/shell");
+            answer(200, { n: 2 }, "t2");
+            const fresh = (await after).n;
+            slow({ status: 304, ok: false, text: async () => "", headers: { get: () => "t1" } });
+            const stale = (await before).n;
+            const quiet = api("/api/refresh", { method: "POST", body: {}, quiet: true });
+            answer(200, { ok: true });
+            await quiet;
+            console.log(JSON.stringify({ asked, same, kept, fresh, stale, events }));""" % json.dumps(
+                pathlib.Path(tmp, "js", "kit.mjs").as_uri())
+            run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
+                                 encoding="utf-8", check=True)
+        out = json.loads(run.stdout)
+        self.assertTrue(out["same"] and out["kept"])
+        self.assertEqual((2, 1), (out["fresh"], out["stale"]))
+        self.assertEqual([["GET", "/api/shell", ""], ["GET", "/api/shell", "t1"], ["GET", "/api/shell", "t1"]],
+                         [a for a in out["asked"] if a[0] == "GET"][:3])
+        self.assertEqual(["portal:changed"], out["events"], "a refresh writes nothing")
+
+    def test_only_the_person_brings_the_page_up_to_date(self):
+        shell = (SHELL / "js" / "shell.js").read_text("utf-8")
+        self.assertIn('api("/api/refresh", { method: "POST", body: {}, quiet: true })', shell)
+        self.assertNotIn("visibilitychange", shell)
+        # the one interval of the whole portal redraws the age of the last refresh and asks nothing
+        timers = [line for path in OWN_JS for line in path.read_text("utf-8").splitlines() if "setInterval(" in line]
+        self.assertEqual(1, len(timers), timers)
+        self.assertIn("beat((n) => n + 1)", timers[0])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_effort_card_shows_no_basis_as_such_and_compares_only_with_the_range_of_before(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for source in OWN_JS + [SHELL / "vendor" / "htm-preact-standalone.module.js"]:
-                target = pathlib.Path(tmp, source.relative_to(SHELL)).with_suffix(".mjs")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
-                                         source.read_text("utf-8")), "utf-8")
+            _as_files(tmp)
             script = """
             const { effortSides } = await import(%s);
             const none = { minutes: null, origin: null };

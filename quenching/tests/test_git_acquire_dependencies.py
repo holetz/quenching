@@ -2,13 +2,16 @@
 `--allow-open-deps --reason` lets it through with the reason in the payload."""
 from __future__ import annotations
 
+import json
+import os
+import tempfile
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.git import slots
+from quenching.git import slots, worktree
 
-from test_git_worktree_slots import SlotRepo
+from test_git_worktree_slots import SlotRepo, _git
 
 
 class FakeBackend:
@@ -93,6 +96,74 @@ class AcquireWithDependencies(SlotRepo):
             code, out = self.acquire([])
         self.assertEqual((2, "git-worktree-open-steps"), (code, out["code"]), out)
         self.assertIn('--done "<result>"', out["message"])
+
+
+class ResumeOfARegisteredSpec(SlotRepo):
+    """Spec 7 already records `plan/7-a` from `main`, in a real git store, and depends on 5."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
+            json.dump({"backend": "git", "shared": {"worktreeSlots": {"min": 1, "max": 3}}}, fh)
+        _git(self.main, "branch", "release-x")
+        _git(self.main, "push", "-q", "origin", "release-x")
+        self.store(dependency_phase="archive")
+
+    def store(self, dependency_phase):
+        work = tempfile.mkdtemp(dir=self.base)
+        _git(self.base, "clone", "-q", self.origin, work)
+        if _git(work, "ls-remote", "origin", "quenching"):
+            _git(work, "checkout", "-q", "quenching")
+            _git(work, "rm", "-q", "-r", "specs")
+        else:
+            _git(work, "checkout", "-q", "--orphan", "quenching")
+            _git(work, "rm", "-q", "-rf", ".")
+        dependency = "specs/archive" if dependency_phase == "archive" else "specs"
+        for folder, name, extra in (
+                ("specs", "7", 'dependsOn: ["5"]\nbranch: {base: main, work: plan/7-a}\n'),
+                (dependency, "5", "")):
+            os.makedirs(os.path.join(work, folder), exist_ok=True)
+            with open(os.path.join(work, folder, f"{name}.md"), "w") as fh:
+                fh.write(f"---\ntitle: t\ndate: 2026-01-01\n{extra}---\n# t\n")
+        _git(work, "add", "specs")
+        _git(work, "commit", "-q", "-m", "s")
+        _git(work, "push", "-q", "origin", "quenching")
+
+    def resume(self, **kw):
+        kw.setdefault("base", "main")
+        return self.run_verb("acquire", branch="plan/7-a", spec="7", **kw)
+
+    def test_an_open_dependency_refuses_a_branch_no_slot_holds(self):
+        self.store(dependency_phase="plans")
+        code, out = self.resume()
+        self.assertEqual((2, "git-worktree-open-dependencies"), (code, out.get("code")), out)
+
+    def test_an_open_dependency_does_not_refuse_the_slot_the_branch_holds(self):
+        self.store(dependency_phase="plans")
+        first = self.resume(allow_open_deps=True, reason="stacked on purpose")[1]
+        code, out = self.resume()
+        self.assertEqual((0, first["path"], True), (code, out.get("path"), out.get("reused")), out)
+
+    def test_the_slot_lock_names_the_id_and_the_record_is_not_written(self):
+        with mock.patch.object(worktree, "_stamp_branch") as stamp:
+            code, out = self.resume()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(slots.parse_reason(out["lock"])["spec"], "7")
+        self.assertEqual(out["branchRecord"],
+                         {"ok": True, "unchanged": True,
+                          "value": {"base": "main", "work": "plan/7-a"}})
+        stamp.assert_not_called()
+
+    def test_another_base_is_why_the_stamp_could_not_take_a_recorded_spec(self):
+        self.assertFalse(worktree._stamp_branch("7", "release-x", "plan/7-a")["ok"])
+        code, out = self.resume(base="release-x")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["branchRecord"]["value"]["base"], "main")
+
+    def test_a_read_only_store_does_not_refuse_a_resume_that_writes_nothing(self):
+        with mock.patch("quenching.specs.backends.base.transport_read_only", return_value=True):
+            code, out = self.resume()
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

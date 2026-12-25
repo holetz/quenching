@@ -14,6 +14,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common.frontmatter import frontmatter_anomalies, parse_frontmatter
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli, fields as fields_module
+from quenching.specs.commands.validate import validate_spec
 from quenching.specs.parse import fields
 
 BASE = "---\ntitle: Alpha\ndate: 2026-12-15\n---\n\n## Problem\n\nx\n"
@@ -61,6 +62,17 @@ class Reading(unittest.TestCase):
         text = "---\nk: {a: b, c: d #1\n---\n"
         self.assertIsInstance(parse_frontmatter(text)["k"], str)
         self.assertEqual([a["kind"] for a in frontmatter_anomalies(text)], ["comment-stripped"])
+
+
+class TheRemedy(unittest.TestCase):
+    def test_unread_text_is_not_told_to_quote_the_value(self):
+        for line, want in (("tags: [a]\nb\n", "move the text into the value"),
+                           ("tags: a # b\n", "quote the value")):
+            b = MemoryBackend()
+            b.create_spec("plans", f"---\ntitle: x\n{line}---\n\n## Problem\n\nx\n")
+            (found,) = [f for f in validate_spec(b, b.list_specs()[0])
+                        if f["code"] == "sp-frontmatter-unparsed"]
+            self.assertTrue(found["remedy"].startswith(want), found)
 
 
 class Writing(unittest.TestCase):

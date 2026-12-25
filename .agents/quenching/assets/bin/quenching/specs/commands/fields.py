@@ -20,8 +20,10 @@ from quenching.specs.parse.epics import (DECLARED_LEVELS, declared_level, is_dec
 from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title,
-                                          strip_frontmatter_keys)
+                                          set_heading_title, strip_frontmatter_keys)
 from quenching.specs.parse.records import record_keys, unreadable_reason
+from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
+                                            is_approval_version, ready_report)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
@@ -144,7 +146,8 @@ def cmd_title(args, root: str, out: Emitter) -> int:
                   "message": message},
                  f"error: {message}")
         return 2
-    backend.write_spec(info, set_frontmatter_title(info["text"], title))
+    backend.write_spec(info, set_heading_title(set_frontmatter_title(info["text"], title),
+                                               current, title))
     out.emit(args.json,
              {"ok": True, "id": info["id"], "title": title, "previous": current or None},
              f"{info['id']} — title: {title}")
@@ -326,6 +329,27 @@ def _restates(current, pairs: list[str]) -> bool:
         for k, sep, v in (pair.partition("=") for pair in pairs))
 
 
+def _unapprovable(args, info: dict, expect: str, root: str) -> dict | None:
+    """Why `approved` cannot be stamped by who read `expect` (an `approval_version`, as JSON): the
+    title or a section says something else now, or the ready gate is not met."""
+    try:
+        read = json.loads(expect)
+    except ValueError:
+        read = None
+    if args.name != "approved" or not args.set or not is_approval_version(read):
+        return {"code": "sp-bad-expect", "record": args.name,
+                "message": "--expect goes with `approved --set` and is the version a read answered"}
+    now = approval_version(info["id"], info["frontmatter"].get("title"), filled_bodies(info["sections"]), root)
+    if changed := approval_changes(read, now):
+        return {"code": "sp-approve-changed", "changed": changed,
+                "message": f"changed after it was read ({', '.join(changed)}); nothing was approved"}
+    ready = ready_report(info)
+    if info["phase"] == "plans" and not ready["ok"]:
+        return {"code": "sp-approve-not-ready", "missing": ready["missing"],
+                "message": "the ready gate is not met; fill the missing sections first"}
+    return None
+
+
 def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
@@ -364,10 +388,10 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     info, err = read_one(backend, args.spec, out)
     if err:
         return out.emit_err(args.json, err)
-    # The portal's own condition, judged on the `info` written below, so the store's
-    # compare-and-swap covers whatever changes after it.
-    guard = getattr(args, "guard", None)
-    if guard and (refusal := guard(info)):
+    # Judged on the `info` written below, so the store's compare-and-swap covers whatever
+    # changes after it.
+    expect = getattr(args, "expect", None)
+    if expect is not None and (refusal := _unapprovable(args, info, expect, root)):
         out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
         return 2
     if args.name == "approved" and fields and is_declared_epic(info):

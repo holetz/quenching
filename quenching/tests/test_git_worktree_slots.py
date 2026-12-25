@@ -898,8 +898,9 @@ class TheCeiling(SlotRepo):
                         self.assertEqual(outside.stat().st_mode & 0o777, 0o600)
                     else:
                         self.assertFalse(outside.exists())
-                    self.assertIn(rel, out["bootstrapWarning"])
-                    written = [f".quenching/bootstrap/{other}" for other in names[:n]]
+                    # the committed link is tracked: left alone, the other two are written
+                    self.assertNotIn("bootstrapWarning", out)
+                    written = [f".quenching/bootstrap/{other}" for other in names if other != name]
                     self.assertEqual(out["bootstrapRegenerated"], written)
                     self.assertEqual(self.run_verb("release", path=out["path"])[0], 0)
 
@@ -1324,6 +1325,101 @@ class DoctorAsksForAnIdempotentSetup(SlotRepo):
         self.assertIn("idempotent", found["sp-config-setup-idempotence"]["message"])
         self.assertNotIn("sp-config-setup-idempotence",
                          self._codes({"max": 3, "setupIdempotent": True}))
+
+
+class TrackedBootstrap(SlotRepo):
+    """A target that commits its `.quenching/bootstrap/` files: the slot's copy is the branch's."""
+
+    FILES = tuple(f".quenching/bootstrap/bootstrap.{ext}" for ext in ("cmd", "py", "sh"))
+
+    def setUp(self):
+        super().setUp()
+        for rel in self.FILES:
+            path = pathlib.Path(self.main, rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("committed\n", encoding="utf-8")
+        _git(self.main, "add", "-f", ".quenching")
+        _git(self.main, "commit", "-q", "-m", "bootstrap")
+        _git(self.main, "push", "-q", "origin", "main")
+
+    def assertAsCommitted(self, path):
+        for rel in self.FILES:
+            self.assertEqual(pathlib.Path(path, rel).read_text(encoding="utf-8"), "committed\n")
+        self.assertEqual(_git(path, "status", "--porcelain"), "")
+
+    def released_sibling(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        self.config({"min": 1, "max": 3, "location": "inside"})
+        return got["path"]
+
+    def test_migrate_retires_the_sibling(self):
+        path = self.released_sibling()
+        code, out = self.run_verb("migrate", write=True)
+        self.assertEqual((code, out["kept"]), (0, []), out)
+        self.assertFalse(os.path.exists(path))
+
+    def test_release_under_inside_retires_the_sibling(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.config({"min": 1, "max": 3, "location": "inside"})
+        code, out = self.run_verb("release", path=got["path"])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out["retired"], out)
+        self.assertFalse(os.path.exists(got["path"]))
+
+    def test_acquire_reusing_a_slot_hands_over_a_clean_tree(self):
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((code, out["path"]), (0, got["path"]), out)
+        self.assertEqual((out["bootstrapCleared"], out["bootstrapRegenerated"]), ([], []))
+        self.assertAsCommitted(out["path"])
+
+    def test_a_branch_that_starts_tracking_them_keeps_its_own_copy(self):
+        _git(self.main, "branch", "plan/2-y")
+        _git(self.main, "rm", "-q", "-r", ".quenching")
+        _git(self.main, "commit", "-q", "-m", "untrack")
+        _git(self.main, "push", "-q", "origin", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        exclude = _git(got["path"], "rev-parse", "--path-format=absolute", "--git-path",
+                       "info/exclude").strip()
+        with open(exclude, "a", encoding="utf-8") as fh:
+            fh.write(".quenching/\n")
+        for rel in self.FILES:
+            stale = pathlib.Path(got["path"], rel)
+            stale.parent.mkdir(parents=True, exist_ok=True)
+            stale.write_text("stale\n", encoding="utf-8")
+        code, out = self.run_verb("acquire", branch="plan/2-y")
+        self.assertEqual((code, out["path"]), (0, got["path"]), out)
+        self.assertEqual(out["bootstrapRegenerated"], [])
+        self.assertAsCommitted(out["path"])
+
+    def test_a_removal_git_refuses_leaves_the_slot_clean_and_available(self):
+        # git never removes a worktree that holds an initialised submodule, clean as it may be
+        allow = ("-c", "protocol.file.allow=always")
+        _git(self.main, *allow, "submodule", "add", "-q", self.origin, "sub")
+        _git(self.main, "commit", "-q", "-m", "submodule")
+        _git(self.main, "push", "-q", "origin", "main")
+        _code, got = self.run_verb("acquire", branch="plan/1-x")
+        _git(got["path"], *allow, "submodule", "update", "-q", "--init")
+        self.assertEqual(self.run_verb("release", path=got["path"])[0], 0)
+        self.config({"min": 1, "max": 3, "location": "inside"})
+        code, out = self.run_verb("migrate", write=False)
+        self.assertEqual((code, len(out["retired"])), (0, 1), out)
+        code, out = self.run_verb("migrate", write=True)
+        self.assertEqual((code, out["ok"], out["retired"]), (1, False, []), out)
+        self.assertTrue(out["kept"][0]["failed"])
+        self.assertIn("submodule", out["kept"][0]["reason"])
+        self.assertEqual(slots.survey(self.main)["slots"][0]["locked"], slots.FREE_REASON)
+        self.assertAsCommitted(got["path"])
+
+    def test_a_slot_a_rule_keeps_does_not_fail_the_migrate(self):
+        path = self.released_sibling()
+        pathlib.Path(path, "mine.txt").write_text("mine\n", encoding="utf-8")
+        code, out = self.run_verb("migrate", write=True)
+        self.assertEqual((code, out["ok"]), (0, True), out)
+        self.assertNotIn("failed", out["kept"][0])
 
 
 class Limits(unittest.TestCase):
