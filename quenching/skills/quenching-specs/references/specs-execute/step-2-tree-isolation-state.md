@@ -13,7 +13,7 @@ The rest of this step is read in one call — the post-merge close, the tree, th
 ```text
 specs_write(verb="reconcile", write=true)   # archives merged specs that pass promote's gate
 specs_read(verb="status", spec=<id>)
-specs_read(verb="config")
+specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths"])
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
 git_read(verb="state", spec=<id>)   # `branch`, `isolation`
 ```
