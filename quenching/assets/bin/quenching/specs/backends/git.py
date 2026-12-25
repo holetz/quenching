@@ -97,6 +97,17 @@ _RETRIED_LINE = "quenching: retried once with http.postBuffer=1048576000, http.v
 
 _REJECTED_MARKERS = ("[rejected]", "non-fast-forward", "fetch first", "stale info",
                      "cannot lock ref", "failed to update ref", "is at ")
+# The reason on a `[remote rejected]` status line when another writer held or moved the ref. Git 2.50
+# updates refs in one batch and names the race by the last two.
+_DISPUTED_REASONS = ("cannot lock ref", "failed to update ref", "incorrect old value provided",
+                     "reference already exists")
+# The porcelain status line of the ref, never what a hook prints (those lines start with `remote:`).
+_REMOTE_REJECTED = re.compile(r"^!\t[^\t]*\t\[remote rejected\] \((.*)\)\s*$", re.M)
+
+
+def _ref_disputed(said: str) -> bool:
+    reasons = _REMOTE_REJECTED.findall(said)
+    return bool(reasons) and all(r.startswith(_DISPUTED_REASONS) for r in reasons)
 
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
@@ -2322,6 +2333,7 @@ class GitBackend(SpecBackend):
         limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
         attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
         tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
+        disputed = ""      # what git said, while the last refusal was a dispute for the ref
         for attempt in range(attempts):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
@@ -2337,7 +2349,9 @@ class GitBackend(SpecBackend):
                 if time_left() == 0:        # the remote's rejections are the cause to report
                     raise _refusal("sp-git-deadline",
                                    f"{_OUT_OF_TIME}: remote '{self.remote}' rejected {attempt} "
-                                   "attempts to push; nothing was written", attempts=attempt)
+                                   "attempts to push; nothing was written"
+                                   + (f"; git said: {disputed}" if disputed else ""),
+                                   attempts=attempt)
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
@@ -2368,7 +2382,7 @@ class GitBackend(SpecBackend):
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
             code, said = self._push(lease, commit, **limit)
             history = "collapsed"
-            if code != 0 and "[remote rejected]" in said:
+            if code != 0 and "[remote rejected]" in said and not _ref_disputed(said):
                 # No right to rewrite (no force push, a protected branch): append the same tree,
                 # or nothing at all when the rewrite was only a collapse of T's own tree.
                 if same:
@@ -2391,8 +2405,11 @@ class GitBackend(SpecBackend):
                 if failures:
                     self.last_sync["cardFailures"] = failures
                 return blobs
-            if "[remote rejected]" in said or \
-                    not any(marker in said for marker in _REJECTED_MARKERS):
+            disputed = said.strip() if _ref_disputed(said) else ""
+            refused = "[remote rejected]" in said or \
+                not any(marker in said for marker in _REJECTED_MARKERS)
+            # A lock that stays ends the last attempt with git's own message.
+            if (refused and not disputed) or (disputed and attempt == attempts - 1):
                 code_name = "sp-git-push-transport-retried" if _RETRIED_LINE in said \
                     else "sp-git-push-failed"
                 raise _refusal(code_name,
