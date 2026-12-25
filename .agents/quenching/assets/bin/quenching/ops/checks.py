@@ -208,6 +208,8 @@ def _module_bindings(tree: ast.Module) -> list[str]:
         node = pending.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names.append(node.name)
+            # Defaults, decorators, bases and annotations run in the module; the body does not.
+            pending += [child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.stmt)]
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names += [alias.asname or alias.name.split(".")[0] for alias in node.names]

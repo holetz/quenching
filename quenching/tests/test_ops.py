@@ -769,6 +769,7 @@ class FindingFixtures(unittest.TestCase):
         silent = (
             typed + guard,
             "class Box:\n    def run(self):\n        run = 1\n\n" + typed + guard,
+            typed + "def z(run):\n    pass\n\ndef y():\n    run = 1\n" + guard,
         )
         flagged = {
             "imported": "from tool import run\n" + guard,
@@ -788,6 +789,16 @@ class FindingFixtures(unittest.TestCase):
             "async": "async " + typed + guard,
             "conditional": "if True:\n    def run() -> int:\n        return 0\n" + guard,
             "defined after": guard + typed,
+            "in a default": typed + "def z(a=(run := print)):\n    pass\n" + guard,
+            "in a keyword default": typed + "def z(*, a=(run := print)):\n    pass\n" + guard,
+            "in a lambda default": typed + "z = lambda a=(run := print): a\n" + guard,
+            "in a decorator": typed + "@(run := print)\ndef z():\n    pass\n" + guard,
+            "in a class decorator": typed + "@(run := print)\nclass Z:\n    pass\n" + guard,
+            "in a class base": typed + "class Z((run := object)):\n    pass\n" + guard,
+            "in a class keyword": typed + "class Z(metaclass=(run := type)):\n    pass\n" + guard,
+            "in an annotation": typed + "def z(a: (run := int)):\n    pass\n" + guard,
+            "in a return annotation": typed + "def z() -> (run := int):\n    pass\n" + guard,
+            "global inside a function": typed + "def swap():\n    global run\n    run += 1\n" + guard,
         }
         for source in silent:
             with self.subTest(source=source):
