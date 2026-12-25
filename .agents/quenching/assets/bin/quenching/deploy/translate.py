@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common.frontmatter import split_key
 from quenching.common.version import VERSION
 
 PAYLOAD = ".agents/quenching"
@@ -56,11 +57,11 @@ def split_frontmatter(raw: str) -> tuple[dict[str, str], str]:
         if not line.strip() or line.lstrip().startswith("#"):
             index += 1
             continue
-        key, sep, value = line.partition(":")
-        if not sep:
+        found = split_key(line.strip())
+        if not found:
             index += 1
             continue
-        key, value = key.strip(), value.strip()
+        key, value = found[0], found[1].strip()
         if value in {">", ">-", "|", "|-"}:
             value, index = _flat_description(lines, index + 1)
         else:
@@ -267,9 +268,9 @@ def _rule_source(raw: str, name: str) -> tuple[list[str], str, str]:
                 raise ValueError(f"rule {name} has an empty `paths:` item")
             paths.append(value)
             continue
-        field, sep, value = line.partition(":")
-        field, value = field.strip(), value.strip()
-        if not sep or field not in RULE_KEYS:
+        found = split_key(line)
+        field, value = (found[0], found[1].strip()) if found else ("", "")
+        if field not in RULE_KEYS:
             raise ValueError(f"rule {name} has an unknown frontmatter key: {field or line}")
         if field == "paths":
             if value:

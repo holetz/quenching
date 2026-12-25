@@ -11,6 +11,8 @@ from quenching.common.frontmatter import (
     _split_comment,
     is_list_item,
     parse_frontmatter,
+    split_key,
+    sub_key_name,
 )
 from quenching.specs.schema import load_schema
 
@@ -77,6 +79,13 @@ def _entries(body: list[str]) -> list[tuple[str | None, str, list[str]]]:
     return out
 
 
+def _head(line: str) -> str:
+    """The key a TOP-LEVEL line names, by the reader's rule; the text before the first colon for a
+    line that opens none. A record's sub-key is `sub_key_name`'s."""
+    found = split_key(line.strip())
+    return found[0] if found else line.partition(":")[0].strip()
+
+
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
@@ -97,14 +106,14 @@ def _shaped(held: str, below: str, name: str) -> bool:
     """Whether a value is the record's own form, a map or a field on the line beneath: what tells it
     from prose that only opens with the same word."""
     return (held.startswith("{") and held not in _NOTHING) or (
-        held == "" and below.strip().partition(":")[0].strip() in _fields(name))
+        held == "" and sub_key_name(below) in _fields(name))
 
 
 def _nested(line: str | None, value: str, run: list[str], name: str) -> str | None:
     """The record written indented, under a key it does not belong to. Text a block scalar declares
     (`|`, `>`) is prose and never answers; beneath a list, a quoted value or a value ending in a
     comma, only a line shaped as the record does."""
-    key = line.partition(":")[0].strip() if line is not None else None
+    key = _head(line) if line is not None else None
     if BLOCK_SCALAR_RE.match(value) or name in _fields(key):
         return None
     plain = _split_comment(value)[0]
@@ -137,7 +146,7 @@ def _misread(value: str, run: list[str]) -> bool:
         if any(_indent(ln) < base for ln in run):
             return True
         parts = [ln for ln in run if _indent(ln) == base]
-    keys = [p.partition(":")[0].strip() for p in parts if ":" in p]
+    keys = [sub_key_name(p) for p in parts if ":" in p]
     return len(keys) != len(parts) or len(set(keys)) != len(keys)
 
 
@@ -148,12 +157,12 @@ def record_defect(text: str, name: str) -> str | None:
         return None
     body, outside = _block(text)
     for line, value, run in _entries(outside)[1:]:
-        if line.partition(":")[0].strip() == name and _shaped(value, run[0] if run else "", name):
+        if _head(line) == name and _shaped(value, run[0] if run else "", name):
             return " ".join([line.strip(), *(ln.strip() for ln in run)])
     entries = _entries(body)
     copies = []
     for at, (line, value, run) in enumerate(entries):
-        if line is not None and line.partition(":")[0].strip() == name and ":" in line:
+        if line is not None and _head(line) == name and ":" in line:
             copies.append((at, line, _split_comment(value)[0], run))
         elif line is not None and _misnamed(line, value, run, name):
             return " ".join([line.strip(), *(ln.strip() for ln in run)])
@@ -185,10 +194,10 @@ def _unindented(entries: list, copies: list, name: str) -> str | None:
             return f"{line.strip()} {after.strip()}"
         below = []
         for nxt, _, _ in entries[at + 1:]:
-            if nxt.partition(":")[0].strip() not in _fields(name):
+            if sub_key_name(nxt) not in _fields(name):
                 break
             below.append(nxt.strip())
-        if any(b.partition(":")[0].strip() not in known for b in below):
+        if any(sub_key_name(b) not in known for b in below):
             return " ".join([line.strip(), *below])
     return None
 

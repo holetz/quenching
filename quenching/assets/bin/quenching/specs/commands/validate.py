@@ -55,6 +55,18 @@ _DEPLOY_MIRRORS = (
 )
 
 
+# One remedy per anomaly kind of `frontmatter_anomalies`.
+ANOMALY_REMEDIES = {
+    "comment-stripped": "quote the value, or write the comment on its own line",
+    "unterminated-quote": "close the quote",
+    "unterminated-list": "close the `[` with a `]`",
+    "unread-text": "move the text into the value, or remove it",
+    "duplicate-key": "keep one line for the key",
+    "swallowed-key": "align the key with the other top-level keys",
+    "indented-continuation": "write the value on the key's line, or as a list or a record",
+}
+
+
 def verify_parse_error(verify: str) -> str | None:
     """The bash syntax error of a `verify:` command, or None when it parses (or no bash exists).
 
@@ -357,9 +369,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-frontmatter-unparsed", "warn",
                             f"{where}: `{a['key']}`: {a['detail']}", spec=spec_id, path=where,
                             kind=a["kind"], key=a["key"],
-                            remedy=("move the text into the value, or remove it"
-                                    if a["kind"] == "unread-text" else
-                                    "quote the value, or write the comment on its own line")
+                            remedy=ANOMALY_REMEDIES[a["kind"]]
                                    + " — see /docs/standards/code/frontmatter-parser.md"))
 
     schema = load_schema()

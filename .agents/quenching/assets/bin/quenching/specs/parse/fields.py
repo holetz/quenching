@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from quenching.common.frontmatter import parse_frontmatter, value_end
+from quenching.common.frontmatter import key_name, parse_frontmatter, value_end
 # The pre-date-in-frontmatter basename, read ONLY by the migration fold below — which
 # exists precisely to recognise a layout this tool no longer writes. It moved here from
 # `parse/spec.py` with the rest of the basename grammar's retirement: this is the one use
@@ -138,15 +138,21 @@ def _refuse_line_break(value: str) -> None:
         raise ValueError(f"a frontmatter value may not carry a line break: {value!r}")
 
 
-def _top_level_key(line: str) -> str | None:
-    if line[:1] in (" ", "\t") or ":" not in line:
-        return None
-    return line.split(":", 1)[0].strip()
-
-
 def _continuation_end(lines: list[str], i: int, close: int) -> int:
     """The index after the value that starts at `i`, as the reader takes it."""
     return value_end(lines[:close], i)
+
+
+def _without(lines: list[str], start: int, close: int, keys: tuple[str, ...]) -> list[str]:
+    """`lines[start:close]` without any copy of `keys`, each with its continuation lines."""
+    kept, i = [], start
+    while i < close:
+        if key_name(lines[i]) in keys:
+            i = _continuation_end(lines, i, close)
+        else:
+            kept.append(lines[i])
+            i += 1
+    return kept
 
 
 def set_frontmatter_key(text: str, key: str, value: str,
@@ -159,6 +165,7 @@ def set_frontmatter_key(text: str, key: str, value: str,
 
     Only a top-level line is the key — an indented `date:` belongs to a record — and its
     continuation (a `>-` scalar, a list on the lines below) is replaced with it, never orphaned.
+    A later copy of the key is dropped, or the reader would answer with it.
     A value carrying a line break raises: it would forge a key of its own.
 
     `after` places a key that does not exist yet directly below a named one, instead of at
@@ -174,13 +181,13 @@ def set_frontmatter_key(text: str, key: str, value: str,
     if close is None:
         raise UnclosedFence(key)
     for i in range(1, close):
-        if _top_level_key(lines[i]) == key:
-            return "".join(lines[:i] + [f"{key}: {value}\n"]
-                           + lines[_continuation_end(lines, i, close):])
+        if key_name(lines[i]) == key:
+            rest = _without(lines, _continuation_end(lines, i, close), close, (key,))
+            return "".join(lines[:i] + [f"{key}: {value}\n"] + rest + lines[close:])
     at = close
     if after:
         for i in range(1, close):
-            if _top_level_key(lines[i]) == after:
+            if key_name(lines[i]) == after:
                 at = _continuation_end(lines, i, close)
                 break
     lines.insert(at, f"{key}: {value}\n")
@@ -216,23 +223,8 @@ def _quoted(text: str) -> str:
 
 
 def set_frontmatter_title(text: str, title: str) -> str:
-    """Set `title:` in the first key's place and drop every later top-level `title:` of the
-    block, each with its continuation lines."""
-    out = set_frontmatter_key(text, "title", yaml_title_scalar(title))
-    lines = out.splitlines(keepends=True)
-    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
-    seen = False
-    kept = []
-    i = 0
-    while i < len(lines):
-        if 0 < i < close and _top_level_key(lines[i]) == "title":
-            if seen:
-                i = _continuation_end(lines, i, close)
-                continue
-            seen = True
-        kept.append(lines[i])
-        i += 1
-    return "".join(kept)
+    """Set `title:` in the first key's place; `set_frontmatter_key` drops every later copy."""
+    return set_frontmatter_key(text, "title", yaml_title_scalar(title))
 
 
 def set_heading_title(text: str, previous: str, title: str) -> str:
@@ -267,14 +259,7 @@ def strip_frontmatter_keys(text: str, keys: tuple[str, ...]) -> str:
     close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
     if close is None:
         raise UnclosedFence(", ".join(keys))
-    kept, i = lines[:1], 1
-    while i < close:
-        if _top_level_key(lines[i]) in keys:
-            i = _continuation_end(lines, i, close)
-        else:
-            kept.append(lines[i])
-            i += 1
-    return "".join(kept + lines[close:])
+    return "".join(lines[:1] + _without(lines, 1, close, keys) + lines[close:])
 
 
 def carry_forward_fields(old_fm: dict, new_fm: dict, keys: tuple[str, ...]) -> dict:
@@ -364,24 +349,15 @@ def _place_record(text: str, key: str, rec: dict) -> str:
     if close is None:
         raise UnclosedFence(key)
     for i in range(1, close):
-        if _top_level_key(lines[i]) == key:
+        if key_name(lines[i]) == key:
             return "".join(lines[:i] + new_lines + lines[_continuation_end(lines, i, close):])
     return "".join(lines[:close] + new_lines + lines[close:])
 
 
 def drop_frontmatter_record(text: str, key: str) -> str:
-    """`text` without ONE top-level record, its continuation lines included; unchanged when the
+    """`text` without one top-level record, every copy and continuation line; unchanged when the
     record is absent. Every other line is preserved as authored."""
-    lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
-        return text
-    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if close is None:
-        raise UnclosedFence(key)
-    for i in range(1, close):
-        if _top_level_key(lines[i]) == key:
-            return "".join(lines[:i] + lines[_continuation_end(lines, i, close):])
-    return text
+    return strip_frontmatter_keys(text, (key,))
 
 
 # The four STATE frontmatter keys — never records, each with a faithful native counterpart

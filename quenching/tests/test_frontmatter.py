@@ -184,6 +184,8 @@ LIST_FORMS = [
 ODD_KEYS = ("cost (USD)", "a, b", "-x", "'it''s'", '"a\\"b"', '"on" ', "on ", "a b", "x/y", "a) b",
             "n (a (b))", "C#", "'a: b'", "é", "a[0]")
 # Lines that hold a colon and open no key.
+# The quoted keys of `ODD_KEYS`, by the name YAML gives each.
+QUOTED_NAMES = {"'it''s'": "it's", '"a\\"b"': 'a"b', '"on" ': "on", "'a: b'": "a: b"}
 NOT_KEYS = ("Bash(git log:*)", "Bash(git log: *)", "Bash(a (b: c))", "https://a.b/x", '"Read: x',
             '"a: b", Read', "Bash # x: y", "- a: b", "], a: b")
 
@@ -205,13 +207,13 @@ class WhatOpensAKey(unittest.TestCase):
             for written, value in self.VALUES.items():
                 with self.subTest(key=key, value=written):
                     self.assertEqual(self.read(f"k: {written}\n{key}: 3"),
-                                     ({"k": value, key.strip(): "3"}, ()))
+                                     ({"k": value, QUOTED_NAMES.get(key, key.strip()): "3"}, ()))
 
     def test_an_open_list_never_takes_one(self):
         for key in ODD_KEYS:
             with self.subTest(key=key):
                 self.assertEqual(self.read(f"k: [\n{key}: [3]"),
-                                 ({"k": "", key.strip(): ["3"]}, ("unterminated-list",)))
+                                 ({"k": "", QUOTED_NAMES.get(key, key.strip()): ["3"]}, ("unterminated-list",)))
 
     def test_a_line_that_opens_no_key_is_text_of_the_value_above(self):
         for line in NOT_KEYS:
@@ -222,9 +224,10 @@ class WhatOpensAKey(unittest.TestCase):
         draw = random.Random(3002)
         values = (*self.VALUES, "", "[\na,\nb\n]", "\n  - a", "\n  a: b", "{a: b}", "'z'", "https://a.b/x")
         for _ in range(3000):
-            keys = draw.sample(ODD_KEYS, 3)
+            # `"on" ` and `on ` are one key: keep one spelling per name.
+            keys = list({QUOTED_NAMES.get(k, k.strip()): k for k in draw.sample(ODD_KEYS, 3)}.values())
             fm, found = self.read("\n".join(f"{key}: {draw.choice(values)}" for key in keys))
-            self.assertEqual((set(fm), found), ({key.strip() for key in keys}, ()))
+            self.assertEqual((set(fm), found), ({QUOTED_NAMES.get(key, key.strip()) for key in keys}, ()))
 
 
 class ListForms(unittest.TestCase):
