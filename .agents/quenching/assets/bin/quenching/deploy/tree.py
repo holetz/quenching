@@ -20,6 +20,7 @@ from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_S
                                              OPENCODE_PLUGIN)
 from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet, tasks_snippet
 from quenching.common.version import VERSION
+from quenching.common.deploy import is_bytecode
 from quenching.components.commands import bridge
 from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import citations as deploy_citations
@@ -133,10 +134,6 @@ def source_commit(source: Path) -> str | None:
     return sha if done.returncode == 0 and len(sha) == 40 else None
 
 
-def _is_build(path: Path) -> bool:
-    return "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo")
-
-
 def _mode(path: Path) -> int:
     return 0o755 if path.stat().st_mode & 0o111 else 0o644
 
@@ -175,7 +172,7 @@ def _add_tree(tree: dict, source: Path, rel: str, transform=None, exclude=IGNORE
     else:
         paths = sorted(root.rglob("*"))
     for path in paths:
-        if not path.is_file() or _is_build(path) or any(part in exclude for part in path.parts):
+        if not path.is_file() or is_bytecode(path) or any(part in exclude for part in path.parts):
             continue
         relative = path.relative_to(source).as_posix()
         data = _read(path)
@@ -199,7 +196,7 @@ def guard_plugin_files(source: Path) -> dict[str, tuple[bytes, int]]:
         path = root / name
         paths = [path] if path.is_file() else sorted(path.rglob("*")) if path.is_dir() else []
         for item in paths:
-            if item.is_file() and not _is_build(item) and "node_modules" not in item.parts:
+            if item.is_file() and not is_bytecode(item) and "node_modules" not in item.parts:
                 files[item.relative_to(root).as_posix()] = (_read(item), _mode(item))
     return files
 
@@ -431,7 +428,7 @@ def _bridge_tree(tree: dict, target: Path, dirs: tuple[str, ...],
             if not (folder / bridge.SKILL_FILE).is_file():
                 continue
             for path in sorted(folder.rglob("*")):
-                if not path.is_file():
+                if not path.is_file() or is_bytecode(path.relative_to(folder)):
                     continue
                 relative = path.relative_to(source).as_posix()
                 if f"{SKILLS}/{relative}" in leaving:
@@ -471,7 +468,7 @@ def _rules_tree(tree: dict, target: Path, harnesses: list[str],
     if not claude and not github:
         return
     for path in sorted(source.glob("*.md")):
-        if not path.is_file() or _is_build(path):
+        if not path.is_file() or is_bytecode(path):
             continue
         name = path.stem
         claude_document, copilot_document = translate.rule_documents(
@@ -726,12 +723,13 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
             continue
         files = generated.setdefault(name, {})
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or _is_build(path):
+            if not path.is_file() or is_bytecode(path):
                 continue
             rel = path.relative_to(root).as_posix()
             if installed:
                 data = _read(path)
-                if from_claude and rel == "SKILL.md":
+                # An older version may have written the marked copy through a link into the source.
+                if rel == "SKILL.md":
                     data = _without_marker(data.decode("utf-8"), name).encode("utf-8")
                 if from_claude and path.suffix == ".md":
                     data = at_source(data.decode("utf-8")).encode("utf-8")

@@ -18,7 +18,8 @@ from quenching.common import access
 from quenching.common.git import real_git_path
 from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
-from quenching.common.deploy import DEPLOYING, MANIFEST, dumps_hash_manifest, read_manifest
+from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
+                                     is_bytecode, read_manifest)
 from quenching.common.modules import hook_rules_refusal
 from quenching.common.opencode_guard import deploy_warning, guard_report
 from quenching.common import workspace as workspace_settings
@@ -592,12 +593,28 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
         recorded = _written(target).get(rel)
         if recorded is None:
             return True
-    if recorded in (None, deploy_tree.SOURCE_DERIVED) or rel in TOOL_REWRITTEN:
+    if (recorded in (None, deploy_tree.SOURCE_DERIVED) or rel in TOOL_REWRITTEN
+            or Path(rel).suffix in COMPILED):
         return False
-    data = (target / rel).read_bytes()
+    data = _without_bridge_marker(rel, (target / rel).read_bytes())
     # The raw hash still matches a manifest a Windows deploy recorded before the tree was canonical.
     return recorded not in {hashlib.sha256(data).hexdigest(),
                             hashlib.sha256(deploy_tree.eol_canonical(data)).hexdigest()}
+
+
+def _without_bridge_marker(rel: str, data: bytes) -> bytes:
+    """`data` of a skill's source `SKILL.md`, without the marker line when that line, where the
+    bridge puts it, is all an older version's write through a link added; else `data` as is."""
+    parts = PurePosixPath(rel).parts
+    if len(parts) != 4 or parts[:2] != (".agents", "skills") or parts[3] != bridge_cmd.SKILL_FILE:
+        return data
+    marked = deploy_tree.eol_canonical(data)
+    plain = marked.replace(f"{bridge_cmd.marker(parts[2])}\n".encode(), b"", 1)
+    try:
+        again = bridge_cmd.with_marker(plain.decode("utf-8"), parts[2]).encode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return plain if again == marked else data
 
 
 def _written(target: Path) -> dict:
@@ -642,11 +659,11 @@ def _tracked_bytecode(target: Path) -> list[str]:
         return []
     if done.returncode != 0:
         return []
-    tracked = [name for name in done.stdout.split("\0") if name and deploy_tree._is_build(Path(name))]
+    tracked = [name for name in done.stdout.split("\0") if name and is_bytecode(Path(name))]
     if not tracked:
         return []
     # Only bytecode: the pathspecs match `.pyc`, `.pyo` and anything under `__pycache__` (what
-    # `_is_build` counts), never the `.py` sources; single quotes serve bash and PowerShell alike.
+    # `is_bytecode` counts), never the `.py` sources; single quotes serve bash and PowerShell alike.
     specs = " ".join(f"':(glob){folder}/**/{tail}'" for tail in ("*.pyc", "*.pyo", "__pycache__/**"))
     return [f"git tracks {len(tracked)} bytecode file(s) under {folder}/, which the generated "
             f"{folder}/.gitignore does not untrack; run `git rm -r --cached --ignore-unmatch -- "
@@ -1076,7 +1093,7 @@ def _strays(target: Path, built: dict, owned: set[str]) -> list[str]:
             continue
         for path in root.rglob("*"):
             rel = path.relative_to(target).as_posix()
-            if (path.is_file() and not deploy_tree._is_build(path)
+            if (path.is_file() and not is_bytecode(path)
                     and rel not in tree and rel not in owned):
                 found.add(rel)
     return sorted(found)
@@ -1094,14 +1111,7 @@ def _unlink_owned(target: Path, rel: str) -> None:
     if not (path.is_file() and _safe_relative(rel) and _contained(target, path)):
         return
     path.unlink()
-    if path.suffix == ".py":
-        # The bytecode `_precompile` (or the first import) wrote beside it is no one's file once
-        # the source is gone, and it would keep the directory from ever emptying.
-        cache = path.parent / "__pycache__"
-        for stale in cache.glob(f"{path.stem}.*.pyc"):
-            stale.unlink()
-        if not _is_link(str(cache)) and cache.is_dir() and not any(cache.iterdir()):
-            cache.rmdir()
+    drop_bytecode(path)
     parent = path.parent
     # A link on the way up is the person's: it stays, and `rmdir` refuses it.
     while (parent != target and not _is_link(str(parent)) and parent.is_dir()
