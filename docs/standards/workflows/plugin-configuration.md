@@ -512,7 +512,8 @@ Three things configure the plugin without being keys of the configuration file, 
 second home for those keys:
 
 - `.claude/hooks/hooks-config.json` and `hooks-config.local.json` carry the checker's `okfValidate`
-  block; `shared.okfValidate` wins key by key (`knowledge/config.py`).
+  block; `shared.okfValidate` wins key by key (`knowledge/config.py`). In every layer a value of the wrong type is
+  ignored with a warning naming the file or the key, and the layer below keeps the key.
 - Constants in code: the `git` and `gh` timeouts and the probe's app-server deadline are not keys.
 - `$QUENCHING_GIT_TIMEOUT_S` (seconds, a positive number) overrides, per process, the 60 s default of the
   `git` commands `cq` runs through `common/git.py` and of every `cq git preflight` probe; absent or
