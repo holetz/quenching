@@ -14,12 +14,13 @@ import json
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import fields as fields_module
 from quenching.specs.commands import task as task_module
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.fields import parse_field_date, record_field_value_error
 from quenching.specs.commands.validate import validate_spec
 from quenching.specs.parse.fields import FIELD_KEYS, carry_forward_fields, set_frontmatter_record
-from quenching.specs.schema import capture_form, load_schema
+from quenching.specs.schema import MERGE_STRATEGIES, capture_form, load_schema
 
 
 class CarryForwardFields(unittest.TestCase):
@@ -167,6 +168,45 @@ class SpBadComplexity(unittest.TestCase):
         b.create_spec("plans", _spec_doc("medium"))
         codes = [f["code"] for f in validate_spec(b, b.list_specs()[0])]
         self.assertNotIn("sp-bad-complexity", codes)
+
+
+class MergeStrategyIsClosed(unittest.TestCase):
+    """`merge:` is write-once, so a strategy that does not exist is refused BEFORE it is stored:
+    once written, `validate` flags it forever and the correction is refused."""
+
+    def setUp(self):
+        self.backend = MemoryBackend()
+        self.backend.create_spec("plans", _spec_doc("medium"))
+        self.spec = max(self.backend.docs)
+        previous = fields_module.open_backend
+        self.addCleanup(setattr, fields_module, "open_backend", previous)
+        fields_module.open_backend = lambda _root: (self.backend, {})
+
+    def record(self, strategy):
+        args = argparse.Namespace(json=True, spec=str(self.spec), name="merge", supersede=None,
+                                  set=[f"strategy={strategy}", "subject=Merge x"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = fields_module.cmd_record(args, ".", Emitter())
+        return code, json.loads(buf.getvalue())
+
+    def stored(self):
+        return parse_frontmatter(self.backend.docs[self.spec][1]).get("merge")
+
+    def test_an_unknown_strategy_is_refused_and_the_record_stays_writable(self):
+        code, obj = self.record("merge")
+        self.assertEqual((code, obj.get("code")), (2, "sp-invalid-record-value"), obj)
+        self.assertEqual(obj["levels"], list(MERGE_STRATEGIES))
+        self.assertIsNone(self.stored())
+        code, obj = self.record("merge-commit")
+        self.assertEqual(code, 0, obj)
+        self.assertEqual(self.stored()["strategy"], "merge-commit")
+
+    def test_every_declared_strategy_is_admitted(self):
+        rspec = load_schema()["frontmatter"]["records"]["merge"]
+        for strategy in MERGE_STRATEGIES:
+            with self.subTest(strategy=strategy):
+                self.assertIsNone(record_field_value_error(rspec, "strategy", strategy))
 
 
 class DescopeTask(unittest.TestCase):
