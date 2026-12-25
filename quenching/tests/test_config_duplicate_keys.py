@@ -135,6 +135,18 @@ class Layers(LayerFiles):
                 done = self.cq(*args)
                 self.assertNotIn("Traceback", done.stderr, (depth, args, done.stderr[-600:]))
 
+    def test_export_refuses_a_document_too_deep_to_write(self):
+        self.config.write_text('{"shared": ' + '{"a": ' * 1500 + "1" + "}" * 1501, encoding="utf-8")
+        for extra in ((), ("--json",)):
+            done = self.cq("config", "export", *extra)
+            self.assertNotIn("Traceback", done.stderr, done.stderr[-600:])
+            if sys.version_info >= (3, 12):
+                self.assertEqual(2, done.returncode, done.stderr)
+                if extra:
+                    self.assertEqual("cq-config-too-deep", json.loads(done.stdout)["code"])
+                else:
+                    self.assertIn("nested too deeply", done.stderr)
+
 
 class UnreadableValues(LayerFiles):
     def test_an_integer_past_the_digit_limit_is_a_file_that_cannot_be_read(self):
