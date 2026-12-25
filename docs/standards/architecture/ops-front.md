@@ -200,7 +200,7 @@ the report; they do not create a second operations implementation.
 
 ## Finding vocabulary
 
-The verifier and the align use these nine codes. Their names are stable so a target can fix a
+The verifier and the align use these ten codes. Their names are stable so a target can fix a
 finding without translating a private vocabulary invented by one implementation:
 
 | Code | Meaning | Severity |
@@ -213,4 +213,5 @@ finding without translating a private vocabulary invented by one implementation:
 | `op-disabled-check` | A verification call is commented out inside an entry point's control flow. | `warn` |
 | `op-orphan` | An entry point is present in the operations tree but is not reachable from the canonical router. | `error` |
 | `op-no-router` | The repository has no single declared router for its normalized operations surface. | `error` |
-| `op-registry-malformed` | The registry file is unreadable as a registry: its generated zone is duplicated or the file is not valid UTF-8. | `error` |
+| `op-registry-malformed` | The registry file is unreadable as a registry: its generated zone is duplicated or has unpaired markers, or the file is not valid UTF-8. | `error` |
+| `op-unreadable-script` | A Python entry point cannot be read or parsed, so no other check analysed it. A BOM and a coding cookie are read as Python reads them. | `error` |
