@@ -107,19 +107,35 @@ function Sections({ spec, sections, empty, retry }) {
     ? html`<${NotRead} reason=${unreadOf(spec, s.heading)} retry=${retry} />` : html`<${Markdown} text=${s.body} level=${3} />`}<//>`);
 }
 
+// O que falta escrever: primeiro o que falta para a spec ficar pronta, depois o resto. Numa concluída nada mais se escreve.
+function unwrittenLine(s) {
+  const names = (list) => list.map((m) => HEADING[m] || m).join(", ");
+  const rest = s.phase === "plans" ? s.sections.filter((x) => (x.state === "absent" || x.state === "empty") && !s.missing.includes(x.heading))
+    .map((x) => x.heading) : [];
+  if (!s.missing.length) return rest.length ? `Por escrever: ${names(rest)}` : "";
+  return `Faltam ${names(s.missing)}${rest.length ? `. Também por escrever: ${names(rest)}` : ""}`;
+}
+
 const taskWord = (task, running) => (task.checked ? ["Feito", "ok"] : task.blocked ? ["Bloqueada", "critical"] : running ? ["Em curso", "accent"] : ["A fazer", "neutral"]);
 
 function Tasks({ spec: s, limit, more, retry }) {
   if (unreadOf(s, "Tasks")) return html`<${Card} title="Tasks" data-test="tasks-list"><${NotRead} reason=${unreadOf(s, "Tasks")} retry=${retry} /><//>`;
   const done = s.tasks.filter((t) => t.checked).length;
   const next = s.lane === "build" ? s.tasks.findIndex((t) => !t.checked && !t.blocked) : -1;
-  const shown = limit ? s.tasks.slice(0, limit) : s.tasks;
+  // O resumo mostra uma janela em volta da próxima aberta, com duas antes dela quando há.
+  const open = s.tasks.findIndex((t) => !t.checked && !t.blocked);
+  const at = open >= 0 ? open : s.tasks.findIndex((t) => !t.checked);
+  const from = limit ? Math.max(0, Math.min((at >= 0 ? at : s.tasks.length) - 2, s.tasks.length - limit)) : 0;
+  const shown = limit ? s.tasks.slice(from, from + limit) : s.tasks;
+  const left = [[from, "antes"], [s.tasks.length - from - shown.length, "depois"]]
+    .filter(([n]) => n).map(([n, where]) => `${plural(n, "task", "tasks")} ${where}`).join(" · ");
   return html`<${Card} title=${s.tasks.length ? `Tasks · ${done} de ${s.tasks.length}` : "Tasks"} data-test="tasks-list">
     ${s.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
-      const [word, tone] = taskWord(t, i === next);
-      return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span></li>`;
+      const [word, tone] = taskWord(t, from + i === next);
+      return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span>${
+        t.checked && t.commit ? html`<code data-test="task-commit" title="Commit desta task">${t.commit.slice(0, 7)}</code>` : null}</li>`;
     })}</ul>` : html`<p class="muted">Nenhuma task ainda.</p>`}
-    ${shown.length < s.tasks.length ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
+    ${shown.length < s.tasks.length ? html`<p class="sub-head"><span class="note" data-test="tasks-left">${left} · </span><button type="button" class="link-btn" onClick=${more}>Ver as ${s.tasks.length} tasks</button></p>` : null}
     <${Malformed} lines=${s.malformedTasks} /><//>`;
 }
 
@@ -369,6 +385,21 @@ function Trail({ steps }) {
 
 // ---- uma spec --------------------------------------------------------------------------------------------------
 
+// As abas pelo padrão do WAI-ARIA: setas, Home e End escolhem e levam o foco; só a escolhida fica na ordem do Tab.
+function TabBar({ tabs, current, onPick }) {
+  const keys = (event) => {
+    const buttons = event.currentTarget.children;
+    const at = Array.prototype.indexOf.call(buttons, event.target);
+    const to = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    onPick(tabs[to][0]);
+    buttons[to].focus();
+  };
+  return html`<div class="tabs" role="tablist" aria-label="Seções da spec" onKeyDown=${keys}>${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
+    aria-selected=${current === key} aria-controls="tab-panel" data-tab=${key} tabindex=${current === key ? 0 : -1} onClick=${() => onPick(key)}>${label}</button>`)}</div>`;
+}
+
 export function SpecView({ id, tick }) {
   const [notice, setNotice] = useState(null);
   const [asking, setAsking] = useState("");
@@ -407,14 +438,13 @@ export function SpecView({ id, tick }) {
           <span>Criada ${ago(s.age_days)}</span>
           ${s.planned ? html`<span data-test="planned">Previsão <strong>${longDate(new Date(s.planned + "T12:00:00"))}</strong></span>` : null}
           ${s.due ? html`<span data-test="due">Prazo que vale <strong>${longDate(new Date(s.due + "T12:00:00"))}</strong>${s.due_via === "milestone" ? ", do marco mais próximo" : ""}</span>` : null}
-          ${!s.ready && s.missing.length ? html`<span>Faltam ${s.missing.map((m) => HEADING[m] || m).join(", ")}</span>` : null}
+          ${unwrittenLine(s) ? html`<span data-test="unwritten">${unwrittenLine(s)}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => setAsking("note")} />
       ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-      <div class="tabs" role="tablist" aria-label="Seções da spec">${tabs.map(([key, label]) => html`<button type="button" role="tab" id=${"tab-" + key}
-        aria-selected=${tab === key} aria-controls="tab-panel" data-tab=${key} onClick=${() => setTab(key)}>${label}</button>`)}</div>
+      <${TabBar} tabs=${tabs} current=${tab} onPick=${setTab} />
       <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab}>
         ${tab === "overview" ? html`<${Overview} spec=${s} onDone=${done} onStale=${spec.reload} open=${setTab} onLink=${() => setAsking("link")} tick=${tick} />` : null}
         ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}

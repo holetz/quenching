@@ -343,6 +343,12 @@ Esperando; `epics` redirects to the Portfólio, and `new` is the board with the 
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
+
+**A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
+dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store
+guarda, como texto: um link leria o endereço do remoto, fora do store (§Read scope). As abas seguem o padrão do
+WAI-ARIA (setas, Home, End; só a aba escolhida na ordem do Tab). O cabeçalho nomeia toda seção por escrever,
+as que faltam para a spec ficar pronta primeiro; numa spec concluída, só essas.
 The panels read the level, never `workItemType`: a spec with `level: epic` is an epic and is no card on the
 board; every other spec is a card that says `Story` or `Feature`, with the features and epics that list it
 (the `composites` of `cq specs schedule --all`, each with its level). A story with no feature reads
