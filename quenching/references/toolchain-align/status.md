@@ -45,7 +45,7 @@ Report one compact table:
 | Language pins | path, parse state and declared value; an absent pin reads as absent |
 | Tool configuration | manifest path, configuration kind and declared keys |
 | Mechanical | `tc-lock-stale`, `tc-config-duplicate`, `tc-generated-stale` counts and evidence |
-| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered` counts and evidence |
+| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered`, `tc-manifest-unreadable` counts and evidence |
 | Judgement | `tc-slots-packaged` count and evidence; state the target-owner boundary when a policy is unmeasured |
 | Catalog controls | the `controls` block — each catalog control id, its requirement ids with `present`, `missing`, `not-measured`, `refused` or `retired`, and the evidence paths. `present` is candidate evidence, never conformance; the block never changes `ok` or the exit code |
 

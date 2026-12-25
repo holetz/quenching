@@ -90,6 +90,22 @@ class SecurityQuestions(unittest.TestCase):
         self.assertEqual(["job:5:contents", "job:5:id-token", "job:10:pull-requests"],
                          result["evidence"][0]["writeScopes"])
 
+    def test_quoted_grants_are_reported_as_the_unquoted_ones(self):
+        for quote in ('"', "'"):
+
+            def q(word):
+                return f"{quote}{word}{quote}"
+
+            with self.subTest(quote=quote):
+                result = self._permissions(
+                    f"{q('permissions')}: {q('write-all')}\njobs:\n"
+                    f"  inline:\n    permissions: {{{q('contents')}: {q('write')}}}\n"
+                    f"  block:\n    permissions:\n      {q('id-token')}: {q('write')}  # why\n")
+                self.assertEqual("unbounded", result["state"])
+                self.assertEqual(["workflow"], result["evidence"][0]["writeAll"])
+                self.assertEqual(["job:4:contents", "job:6:id-token"],
+                                 result["evidence"][0]["writeScopes"])
+
     def test_secret_ignore_coverage_groups_known_patterns(self):
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)

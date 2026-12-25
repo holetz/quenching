@@ -574,11 +574,17 @@ def scan_staged(root: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     email = subprocess.run(["git", "config", "user.email"], cwd=root, capture_output=True,
                            text=True, encoding="utf-8", errors="replace").stdout
     findings = scan_text("git config user.email", email, pats)
-    for path in _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z").split("\0"):
-        if not path:
+    staged = _git(root, "diff", "--cached", "--raw", "--no-renames", "--diff-filter=ACMRT",
+                  "-z").split("\0")
+    for meta, path in zip(staged[::2], staged[1::2]):
+        if meta.split()[1] == "160000":  # a gitlink names a commit: no content to read
             continue
-        blob = subprocess.run(["git", "show", f":{path}"], cwd=root, check=True,
-                              capture_output=True).stdout
+        shown = subprocess.run(["git", "show", f":{path}"], cwd=root, capture_output=True)
+        if shown.returncode:
+            raise subprocess.CalledProcessError(
+                shown.returncode, shown.args,
+                stderr=shown.stderr.decode("utf-8", errors="replace"))
+        blob = shown.stdout
         if not _is_binary(blob):
             findings.extend(scan_text(path, blob.decode("utf-8", errors="replace"), pats))
     return findings

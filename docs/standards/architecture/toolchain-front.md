@@ -4,7 +4,7 @@ title: Toolchain front
 description: The target repository's toolchain surface — manifests, locks, language pins and tool configuration, with explicit ownership boundaries and stable tc-* findings
 resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
 tags: [architecture, toolchain, dependencies, build, configuration]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
 source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository
@@ -109,7 +109,7 @@ adopting a lock stay as target-owner decisions until a contract makes them stati
 
 ## Finding vocabulary
 
-The stable `tc-*` vocabulary is closed at eight findings. Severity and disposition remain separate:
+The stable `tc-*` vocabulary is closed at nine findings. Severity and disposition remain separate:
 
 | Code | Band | Severity | Meaning | Closure shape |
 | --- | --- | --- | --- | --- |
@@ -119,6 +119,7 @@ The stable `tc-*` vocabulary is closed at eight findings. Severity and dispositi
 | `tc-runtime-drift` | Structural | `error` | A language version disagrees across the manifest and the language pin file (`.python-version`, `.nvmrc`): two exact versions differ at the precision both state (`20.x` covers `20.11`; `^20.5` and `~20.5` alone are compared only by the major version), two floors differ, or a pin sits below a manifest floor (the version led by `>=`, `>` or `~=`). An upper bound is not read, and a value outside these forms (alternatives with `||`, a hyphen range, an alias such as `lts/*`) is never compared. CI and container declarations are not read. | Align declarations under the target's chosen version source, or hand the version choice to the target owner when none is declared. |
 | `tc-tool-unpinned` | Structural | `error` | A declared development tool has no reproducible version pin. | Add the pin in the declared toolchain home; selecting a version where none is evidenced remains a target-owner decision. |
 | `tc-build-backend-missing` | Structural | `error` | A buildable manifest lacks the build-backend declaration required by its ecosystem contract: a `pyproject.toml` with a `[project]` table and no `[tool.uv] package = false`, or one that cannot be parsed. A file that only configures tools is not buildable. | Add or repair the backend only when the target's build contract identifies it; otherwise report the missing decision. |
+| `tc-manifest-unreadable` | Structural | `error` | A recognized manifest was not read: the message names the file and the reason (`unreadable`, `invalid-json`, `invalid-toml`, `invalid-ini`, `not-object`). The four manifests are read with or without a byte-order mark, and a `pyproject.toml` that carries one is still reported, because Python's `tomllib` (`pip`, `hatchling`) rejects it. Locks and `hatch.toml` are read without that tolerance. | Repair the file the finding names, then re-run the verifier. |
 | `tc-key-unarbitered` | Structural | `error` | A manifest or toolchain key is read by multiple fronts without one declared owning writer. | Apply the shared arbiter-by-key contract; report ambiguous ownership rather than selecting it by the front. |
 | `tc-slots-packaged` | Judgement | `warn` | Under `shared.worktreeSlots.location: inside`, a packager at the root lets `.worktrees/` in: a hatch sdist that neither excludes the slots (`"/.worktrees/**"` in `exclude`, or `/.worktrees/`, `/.worktrees` or `/.worktrees/**` in the root `.gitignore` without `ignore-vcs = true`) nor selects around them (`only-include`, else `packages`, listing neither the root nor `.worktrees`; else every `include` item anchored in `/` with a first segment that has no `*`, `?` or `[` and is not `.worktrees`), or a root `Dockerfile` whose ignore file is missing or lacks the rule. A context declared elsewhere, and a root with no recognized manifest, are not read; neither are hatch's `force-include` and `artifacts`, nor a `.gitignore` negation. | The owner of the build adds the anchored rule to the named file. |
 
@@ -127,7 +128,7 @@ The complete one-band mapping is:
 | Band | Codes |
 | --- | --- |
 | Mechanical | `tc-lock-stale`, `tc-config-duplicate`, `tc-generated-stale` |
-| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered` |
+| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered`, `tc-manifest-unreadable` |
 | Judgement | `tc-slots-packaged` |
 
 The remedy named for a finding is capability-shaped. A future verifier must prove that the
