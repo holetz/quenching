@@ -708,6 +708,7 @@ class Tarefas(Panel):
             tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
         except Refused as error:
             tasks, unread["Tasks"] = (), error.message
+        shas = {c["id"]: c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
         found = bodies.get("Discoveries", "")
@@ -778,7 +779,8 @@ class Tarefas(Panel):
             "sections": [{"heading": h, "state": "unread" if h in unread else states.get(h, "filled"),
                           "body": bodies.get(h, "")}
                          for h in dict.fromkeys(order) if h != "Discoveries"],
-            "tasks": [{"checked": str(t.get("state", " ")).strip().lower() == "x", "text": str(t.get("text", "")),
+            "tasks": [{"id": str(t.get("id", "")), "checked": str(t.get("state", " ")).strip().lower() == "x",
+                       "text": str(t.get("text", "")), **({"commit": shas[t["id"]]} if t.get("id") in shas else {}),
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
             "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
