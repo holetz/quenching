@@ -726,7 +726,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
             rel = path.relative_to(root).as_posix()
             if installed:
                 data = _read(path)
-                if from_claude and rel == "SKILL.md":
+                # An older version may have written the marked copy through a link into the source.
+                if rel == "SKILL.md":
                     data = _without_marker(data.decode("utf-8"), name).encode("utf-8")
                 if from_claude and path.suffix == ".md":
                     data = at_source(data.decode("utf-8")).encode("utf-8")

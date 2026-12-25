@@ -597,10 +597,25 @@ def _edited(target: Path, rel: str, recorded: str | None, deleting: bool = False
     if (recorded in (None, deploy_tree.SOURCE_DERIVED) or rel in TOOL_REWRITTEN
             or is_bytecode(Path(rel))):
         return False
-    data = (target / rel).read_bytes()
+    data = _without_bridge_marker(rel, (target / rel).read_bytes())
     # The raw hash still matches a manifest a Windows deploy recorded before the tree was canonical.
     return recorded not in {hashlib.sha256(data).hexdigest(),
                             hashlib.sha256(deploy_tree.eol_canonical(data)).hexdigest()}
+
+
+def _without_bridge_marker(rel: str, data: bytes) -> bytes:
+    """`data` of a skill's source `SKILL.md`, without the marker line when that line, where the
+    bridge puts it, is all an older version's write through a link added; else `data` as is."""
+    parts = PurePosixPath(rel).parts
+    if len(parts) != 4 or parts[:2] != (".agents", "skills") or parts[3] != bridge_cmd.SKILL_FILE:
+        return data
+    marked = deploy_tree.eol_canonical(data)
+    plain = marked.replace(f"{bridge_cmd.marker(parts[2])}\n".encode(), b"", 1)
+    try:
+        again = bridge_cmd.with_marker(plain.decode("utf-8"), parts[2]).encode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return plain if again == marked else data
 
 
 def _written(target: Path) -> dict:

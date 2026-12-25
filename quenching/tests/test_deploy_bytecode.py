@@ -1,4 +1,4 @@
-"""Python bytecode is never a skill's content."""
+"""Python bytecode is never a skill's content, and the bridge marker alone is no edit."""
 from __future__ import annotations
 
 import contextlib
@@ -20,6 +20,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.components.commands import bridge
 from quenching.components.commands.cli import main as components_main
+from quenching.deploy import cli as deploy_cli
 from quenching.deploy.cli import main as deploy_main
 
 SKILL = "---\nname: tool\ndescription: A tool.\n---\n# Body\n"
@@ -152,6 +153,50 @@ class DeployBytecode(_Target):
         self.run_copies()
         self.ok(self.deploy("--remove", "--write"))
         self.assertFalse((self.target / ".claude/skills/tool").exists())
+
+
+class BridgeMarker(_Target):
+    def setUp(self):
+        super().setUp()
+        self.ok(self.deploy("--modules", "core", "--write"))
+        manifest = json.loads((self.target / deploy_cli.MANIFEST).read_text(encoding="utf-8"))
+        self.name = manifest["skills"][0]
+        self.source = self.target / f".agents/skills/{self.name}/SKILL.md"
+
+    def marked(self):
+        return bridge.with_marker(self.source.read_text(encoding="utf-8"), self.name)
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_the_same_file_remedy_leads_to_a_run_that_works(self):
+        marked = self.marked()
+        shutil.rmtree(self.target / ".claude/skills")
+        (self.target / ".claude/skills").symlink_to("../.agents/skills")
+        self.source.write_text(marked, encoding="utf-8")  # the older version wrote through it
+        code, payload = self.deploy("--write")
+        self.assertEqual((2, "ct-deploy-same-file"), (code, payload["code"]))
+        (self.target / ".claude/skills").unlink()
+        self.ok(self.deploy("--write"))
+        self.ok(self.deploy("--check"))
+        self.assertNotIn(bridge.marker(self.name), self.source.read_text(encoding="utf-8"))
+
+    def test_a_vendored_run_drops_the_marker_too(self):
+        self.source.write_text(self.marked(), encoding="utf-8")
+        payload = self.target / ".agents/quenching"
+        with mock.patch("quenching.deploy.tree.source_root", return_value=payload):
+            self.ok(self.deploy("--write"))
+        self.assertNotIn(bridge.marker(self.name), self.source.read_text(encoding="utf-8"))
+        copy = self.target / f".claude/skills/{self.name}/SKILL.md"
+        self.assertEqual(1, copy.read_text(encoding="utf-8").count(bridge.marker(self.name)))
+
+    def test_any_other_difference_is_still_an_edit(self):
+        original = self.source.read_text(encoding="utf-8")
+        line = bridge.marker(self.name) + "\n"
+        for text in (self.marked() + "mine\n", original + line, original + "mine\n",
+                     self.marked().replace(line, line * 2)):
+            with self.subTest(text=text[-80:]):
+                self.source.write_text(text, encoding="utf-8")
+                code, payload = self.deploy("--write")
+                self.assertEqual((2, "ct-deploy-edited"), (code, payload["code"]))
 
 
 if __name__ == "__main__":
