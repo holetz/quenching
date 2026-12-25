@@ -444,6 +444,17 @@ components:
         self.assertIn("#strong[first\nsecond]", typst)
         self.assertIn("+ #strong[one\ncontinued]", typst)
 
+    def test_render_markdown_separates_typst_blocks_with_a_blank_line(self):
+        source = "Primeiro paragrafo.\n\nSegundo paragrafo.\n"
+        for medium in ("typst", "pdf"):
+            self.assertEqual("Primeiro paragrafo.\n\nSegundo paragrafo.",
+                             render_markdown(source, medium))
+
+    def test_render_markdown_html_block_separator_is_unchanged(self):
+        source = "# T\n\nPrimeiro.\n\nSegundo.\n\n- a\n- b\n"
+        self.assertEqual("<h1>T</h1>\n<p>Primeiro.</p>\n<p>Segundo.</p>\n<ul><li>a</li><li>b</li></ul>",
+                         render_markdown(source, "html"))
+
     def test_render_markdown_escapes_typst_currency_literals(self):
         rendered = render_markdown("O saldo é R$ 13,9 MM.", "typst")
         self.assertIn(r"R\$ 13,9 MM", rendered)
