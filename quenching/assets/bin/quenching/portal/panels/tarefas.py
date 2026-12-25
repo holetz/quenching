@@ -26,7 +26,7 @@ from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, age_days, compositions, lane, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
 
@@ -877,8 +877,9 @@ class Tarefas(Panel):
             m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
-        nodes = self._schedule_nodes(ctx)
+        nodes, undated = self._dates(ctx)
         self._detail(ctx, features, loose_stories, nodes, waits)
+        self._ties(members, features, [*loose_stories, *releases], nodes)
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
         order = [r["id"] for r in ranked]
         texts = self._texts(ctx, status)
@@ -886,11 +887,16 @@ class Tarefas(Panel):
         ready_rows = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
         config = self._verb(ctx, "config")
         who, team = person_of(status), status.get("team")
+        due = (status.get("service") or {}).get("due") or None
+        lines = _malformed(comp.get("malformedTasks"))
+        judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
+                  for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         return {
+            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else [])]),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
-            "assignee": marcos.people_names(config).get(who, who) if who else None, "due": (status.get("service") or {}).get("due") or None,
+            "assignee": marcos.people_names(config).get(who, who) if who else None, "due": due,
             "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
             "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in ready_rows if m],
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
@@ -909,7 +915,7 @@ class Tarefas(Panel):
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
             "critical_path": [str(c) for c in comp.get("criticalPath") or ()],
-            "malformedTasks": _malformed(comp.get("malformedTasks")),
+            "malformedTasks": lines,
             "cli": f"{CQ} status {status['id']} --json",
         }
 
@@ -952,6 +958,7 @@ class Tarefas(Panel):
                 (releases if level == "release" else loose).append(story(member))
                 continue
             comp = self._verb(ctx, "status", spec).get("composition") or {}
+            by_label = {str(i["label"]): str(i["spec"]) for i in comp.get("items") or () if i.get("spec") is not None}
             inside = []
             for item in comp.get("items") or ():
                 if item.get("spec") is None:
@@ -964,6 +971,7 @@ class Tarefas(Panel):
                 inside.append(story({
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
                     "stage": item.get("stage"), "done": done, "tasks": None,
+                    "after": [by_label[a] for a in map(str, item.get("after") or ()) if a in by_label],
                     "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))
                                              or bool(row.get("openBlock"))),
                     "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
@@ -973,20 +981,24 @@ class Tarefas(Panel):
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
+    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
+        """The schedule's nodes by id and, in words, why there are none (a dependency cycle leaves it without any)."""
+        code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
+        why = f"dependências em ciclo, {' → '.join('#' + str(i) for i in payload['cycle'])}" if payload.get("cycle") else \
+            str(payload.get("message") or payload.get("error") or "o cronograma não respondeu")
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [f"datas não lidas: {why}"] if code else []
+
     def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
-        _code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
-        return {str(n["id"]): n for n in payload.get("nodes") or ()}
+        return self._dates(ctx)[0]
 
     def _detail(self, ctx: PortalContext, features: list[dict], loose: list[dict], nodes: Mapping[str, dict],
                 waits: list[dict]) -> None:
         """The dates of each story and feature and, per feature, what the side panel shows: its words, its acceptance
-        criteria, what it depends on and which of its stories waits for a person."""
+        criteria and which of its stories waits for a person."""
         def span(ids: list[str]) -> tuple[str | None, str | None]:
             days = [str(d)[:10] for i in ids for k in ("start", "target", "end") if (d := (nodes.get(i) or {}).get(k))]
             return (min(days), max(days)) if days else (None, None)
 
-        titles = {str(i): str(n.get("title") or "") for i, n in nodes.items()}
-        owner = {s["spec"]: f["spec"] for f in features for s in f["stories"]}
         for story in loose:
             story["start"], story["end"] = span([story["spec"]])
         for feature in features:
@@ -998,10 +1010,37 @@ class Tarefas(Panel):
             feature["criteria"] = [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)}
                                    for m in checks if m]
             feature["criteria_text"] = "" if feature["criteria"] else texts.get("Validation", "")
-            needs = {owner.get(str(d), str(d)) for i in own for d in (nodes.get(i) or {}).get("dependsOn") or ()
-                     if str(d) not in own}
-            feature["depends_on"] = [{"id": d, "title": titles.get(d) or f"#{d}"} for d in sorted(needs)]
             feature["waiting"] = [w for w in waits if w["spec"] in own]
+
+    @staticmethod
+    def _ties(members: list[dict], features: list[dict], others: list[dict], nodes: Mapping[str, dict]) -> None:
+        """What each member depends on and what it frees, written on it as `depends_on` and `frees`: the `after` of the
+        epic and of its features, and the dependencies of the schedule. A feature answers for its stories, and a story
+        of another feature is named by that feature. A member with no spec yet is known by its label."""
+        key = {m["label"]: m["spec"] or m["label"] for m in members}
+        titles = {**{key[m["label"]]: m["title"] for m in members}, **{i: str(n.get("title") or "") for i, n in nodes.items()}}
+        needs = {i: {str(d) for d in n.get("dependsOn") or ()} for i, n in nodes.items()}
+        for m in members:
+            needs.setdefault(key[m["label"]], set()).update(key[a] for a in m["after"] if a in key)
+        for story in (s for f in features for s in f["stories"]):
+            needs.setdefault(story["spec"], set()).update(story.pop("after"))
+        frees: dict[str, set[str]] = {}
+        for one, found in needs.items():
+            for other in found:
+                frees.setdefault(other, set()).add(one)
+        specs = {m["spec"] for m in members} | set(nodes)
+
+        def named(ids: set[str]) -> list[dict[str, str]]:
+            return [{"id": i if i in specs else "", "title": titles.get(i) or f"#{i}"} for i in sorted(ids)]
+
+        for m in (*others, *(s for f in features for s in f["stories"])):
+            one = m["spec"] or m["label"]
+            m["depends_on"], m["frees"] = named(needs.get(one, set())), named(frees.get(one, set()))
+        owner = {s["spec"]: f["spec"] for f in features for s in f["stories"]}
+        for feature in features:
+            own = {feature["spec"], *(s["spec"] for s in feature["stories"])}
+            for name, ties in (("depends_on", needs), ("frees", frees)):
+                feature[name] = named({owner.get(d, d) for i in own for d in ties.get(i, ()) if d not in own})
 
     def _epic_teams(self, ctx: PortalContext, lead: object, features: list[dict], loose: list[dict],
                     releases: list[dict], rows: Mapping[str, dict], nodes: Mapping[str, dict]) -> list[dict]:

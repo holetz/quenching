@@ -1,0 +1,281 @@
+"""The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
+frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_tarefas as store
+from quenching.portal import panel as pm
+from quenching.portal.panels import portfolio, reading, tarefas
+from quenching.specs import store_loan
+from test_portal_honest_read import Screens
+
+#: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
+GRAPH = """
+const { EpicView } = await import(ROOT + "/screens/tarefas/epic.mjs");
+let room = 0;
+Object.defineProperty(Object.getPrototypeOf(page), "clientWidth", { get: () => room });
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+const member = (label, group, extra) => ({ label, group, title: "Uma spec de título comprido " + label, spec: label.slice(1), after: [],
+  waiting_on: [], lane: "design", done: false, dropped: false, level: "story", milestones: [], ...extra });
+const wave = (n) => ({ wave: n, title: `Parte ${n}` });
+const epicOf = (members, edges, extra) => ({ id: "99", title: "Programa", level: "epic", tags: [], teams: [], features: [], releases: [], waiting: [],
+  groups: [...new Set(members.map((m) => m.group))].map(wave), members, loose_stories: members, edges: edges.map(([from, to]) => ({ from, to })),
+  critical_path: [], criteria: [], malformedTasks: [], cli: "cq", health: { key: "undated", reason: "" }, ...extra });
+const draw = async (epic, width) => { room = width; render(null, page); routes["/api/panels/tarefas/epic"] = [epic];
+  await show(html`<${EpicView} id="99" tick=${0} />`); return by("epic-graph")[0]; };
+const nodes = (svg) => svg.all((n) => (n.attrs.class || "").split(" ")[0] === "node").map((n) => { const r = n.all((c) => c.localName === "rect")[0].attrs;
+  return { label: n.attrs["data-member"], x: +r.x, y: +r.y, w: +r.width, h: +r.height }; });
+const edges = (svg) => svg.all((n) => "data-edge" in n.attrs);
+// Points along a path of M, L, Q and C commands.
+const along = (d) => { const out = []; let at;
+  for (const [, op, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
+    const n = rest.trim().split(/[\\s,]+/).map(Number), p = [];
+    for (let i = 0; i < n.length; i += 2) p.push([n[i], n[i + 1]]);
+    const all = op === "M" ? [p[0]] : [at, ...p];
+    for (let t = 0; t <= 1; t += 0.02) { let q = all;
+      while (q.length > 1) q = q.slice(1).map((b, i) => [q[i][0] + (b[0] - q[i][0]) * t, q[i][1] + (b[1] - q[i][1]) * t]);
+      out.push(q[0]); }
+    at = all[all.length - 1];
+  }
+  return out; };
+const four = [["S1", 1], ["S2", 1], ["S3", 2], ["S4", 2], ["S5", 3], ["S6", 3], ["S7", 4], ["S8", 4]].map(([l, g]) => member(l, g));
+const ties = [["S1", "S3"], ["S1", "S5"], ["S1", "S7"], ["S2", "S7"], ["S2", "S3"], ["S3", "S4"], ["S4", "S8"], ["S5", "S7"], ["S8", "S2"]];
+"""
+
+
+class Graph(Screens):
+    def graph(self, body: str) -> None:
+        self.node(GRAPH + body)
+
+    def test_the_nodes_narrow_with_the_room_down_to_a_readable_width(self):
+        self.graph("""
+const three = four.slice(0, 6), ends = [["S1", "S3"], ["S3", "S5"]];
+for (const width of [572, 640, 900]) {
+  const svg = await draw(epicOf(three, ends), width);
+  assert.ok(+svg.attrs.width <= width, `${svg.attrs.width} > ${width}`);
+  assert.equal(by("graph-cue").length, 0);
+}
+const svg = await draw(epicOf(three, ends), 290);
+assert.ok(nodes(svg).every((n) => n.w >= 150));
+""")
+
+    def test_a_graph_wider_than_its_room_says_that_it_scrolls(self):
+        self.graph("""
+await draw(epicOf(four, ties), 290);
+assert.match(by("graph-cue")[0].text, /Role para o lado para ver as 4 ondas/);
+""")
+
+    def test_no_edge_passes_over_a_node_it_does_not_join(self):
+        self.graph("""
+for (const width of [290, 572, 1200]) {
+  const svg = await draw(epicOf(four, ties), width);
+  assert.equal(edges(svg).length, ties.length);
+  for (const edge of edges(svg)) {
+    const ends = edge.attrs["data-edge"].split("->");
+    for (const n of nodes(svg)) for (const [x, y] of along(edge.attrs.d)) {
+      const inside = x > n.x + 1 && x < n.x + n.w - 1 && y > n.y + 1 && y < n.y + n.h - 1;
+      assert.ok(!inside, `${ends} over ${n.label} at ${width}`);
+    }
+  }
+}
+""")
+
+    def test_the_critical_path_is_drawn_and_only_between_its_neighbours(self):
+        self.graph("""
+const svg = await draw(epicOf(four, ties, { critical_path: ["S1", "S3", "S4", "S8"] }), 1200);
+const hot = edges(svg).filter((e) => e.attrs.class.includes("critical")).map((e) => e.attrs["data-edge"]);
+assert.deepEqual(hot.sort(), ["S1->S3", "S3->S4", "S4->S8"]);
+const skips = await draw(epicOf(four, [["S1", "S3"], ["S3", "S5"], ["S1", "S5"]], { critical_path: ["S1", "S3", "S5"] }), 1200);
+assert.ok(!edges(skips).find((e) => e.attrs["data-edge"] === "S1->S5").attrs.class.includes("critical"));
+""")
+
+    def test_every_node_with_a_spec_is_a_named_link_a_screen_reader_reaches(self):
+        self.graph("""
+const alone = member("S9", 4, { spec: null, lane: "" });
+const svg = await draw(epicOf([...four.slice(0, 2), member("S3", 2, { waiting_on: ["S1"] }), alone], [["S1", "S3"]]), 290);
+assert.equal(svg.attrs.role, "group");          // an image would hide its links
+const links = svg.all((n) => n.localName === "a");
+assert.deepEqual(links.map((a) => a.attrs.href), ["#/tarefas/spec%3A1", "#/tarefas/spec%3A2", "#/tarefas/spec%3A3"]);
+assert.equal(links[2].attrs["aria-label"], "S3 · #3 Uma spec de título comprido S3, espera S1");
+assert.equal(svg.all((n) => n.attrs.role === "img")[0].attrs["aria-label"], "S9 Uma spec de título comprido S9, Sem spec");
+""")
+
+    def test_the_keyboard_scrolls_the_graph_and_brings_a_node_into_view(self):
+        self.graph("""
+const wide = await draw(epicOf(four, ties), 290);
+const at = by("graph-scroll")[0].attrs;
+assert.deepEqual([at.tabindex, at.role], ["0", "region"]);
+assert.ok(at["aria-label"]);
+const link = wide.all((n) => n.localName === "a")[5], [type, focused] = Object.values(link.on)[0];
+const moved = [];
+for (const keyboard of [true, false]) focused.call(link, { type,
+  currentTarget: { matches: () => keyboard, scrollIntoView: () => moved.push(keyboard) } });
+assert.deepEqual(moved, [true]);
+await draw(epicOf(four.slice(0, 2), [["S1", "S2"]]), 900);
+assert.equal(by("graph-scroll")[0].attrs.tabindex, undefined);
+""")
+
+
+FEATURE = """---
+title: {title}
+date: 2026-01-01
+level: feature
+---
+
+## Tasks
+
+- [ ] S1 Primeira — spec: #{a}
+- [ ] S2 Segunda — spec: #{b} — after: S1
+"""
+
+
+class Ties(store.StoreCase, Screens):
+    """What a member depends on and what it frees, for any member of the epic."""
+
+    def add(self, text: str) -> str:
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def ties(self, m: dict) -> tuple[list[str], list[str]]:
+        return [t["id"] or t["title"] for t in m["depends_on"]], [t["id"] or t["title"] for t in m["frees"]]
+
+    def test_a_story_names_both_from_the_epic_and_from_the_schedule(self):
+        outside = self.add(store.CAPTURED.format(title="De fora"))
+        self.cli("depends", "--spec", outside, "--add", self.alfa)
+        found = {s["spec"]: self.ties(s) for s in self.panel.epic(self.ctx, {"id": self.epic})["loose_stories"]}
+        self.assertEqual({self.alfa: ([], sorted([self.beta, outside])), self.beta: ([self.alfa], [self.gama]),
+                          self.gama: ([self.beta], [])}, found)
+
+    def test_a_story_of_a_feature_and_the_feature_name_them_too(self):
+        one, two, three = (self.add(store.CAPTURED.format(title=t)) for t in ("Um A", "Dois A", "Solta"))
+        feature = self.add(FEATURE.format(title="Feature A", a=one, b=two))
+        epic = self.add("---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] F1 Feature A — spec: #{feature}\n- [ ] F2 Solta — spec: #{three} — after: F1\n")
+        data = self.panel.epic(self.ctx, {"id": epic})
+        (shown,), (loose,) = data["features"], data["loose_stories"]
+        inside = {s["spec"]: s for s in shown["stories"]}
+        self.assertEqual((([], [two]), ([one], [])), (self.ties(inside[one]), self.ties(inside[two])))
+        self.assertEqual(([], [three]), self.ties(shown))
+        self.assertEqual(([feature], []), self.ties(loose))
+
+    def test_a_member_with_no_spec_is_named_by_its_title_and_has_no_link(self):
+        bare, after = ({"label": f"S{n}", "title": t, "spec": spec, "after": a}
+                       for n, t, spec, a in ((1, "Ainda sem spec", None, []), (2, "Dois", "7", ["S1"])))
+        tarefas.Tarefas._ties([bare, after], [], [bare, after], {})
+        self.assertEqual([[], [{"id": "7", "title": "Dois"}]], [bare["depends_on"], bare["frees"]])
+        self.assertEqual([{"id": "", "title": "Ainda sem spec"}], after["depends_on"])
+
+    def test_any_row_opens_what_it_depends_on_and_what_it_frees(self):
+        self.node(GRAPH + """
+await draw(EPIC, 900);
+const row = (label) => page.all((n) => n.attrs["data-member"] === label && n.localName === "div")[0];
+const fold = row("S2").all((n) => n.localName === "button")[0];
+assert.equal(fold.attrs["aria-label"], "Dependências de Dois");
+assert.equal(page.all((n) => "data-ties" in n.attrs).length, 0);
+fold.click(); await rest();
+const [open] = page.all((n) => "data-ties" in n.attrs);
+assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Gama Bloqueada/);
+""", EPIC=self.panel.epic(self.ctx, {"id": self.epic}))
+
+
+class Health(unittest.TestCase):
+    """The rule itself: what weighs more, the reason in words and what could not be judged."""
+
+    def judge(self, items, nodes=None, due=None, missed=()):
+        with mock.patch.object(reading, "today", lambda: "2026-06-15"):
+            found = reading.health(items, nodes or {}, due, list(missed))
+        return found["key"], found["reason"]
+
+    def test_each_reason_is_said_with_the_specs_it_comes_from(self):
+        nodes = {"1": {"target": "2026-06-10"}, "2": {"target": "2026-07-01", "end": "2026-07-09", "slipDays": 8},
+                 "3": {"target": "2026-07-01"}, "4": {"target": "2026-07-02", "end": "2026-07-03", "slipDays": 1}}
+        for items, due, wanted in (
+                (["1", "3"], None, ("late", "1 spec com a data vencida (#1)")),
+                (["2"], None, ("late", "1 spec escorregando 8 dias (#2)")),
+                (["2", "4"], None, ("late", "2 specs escorregando até 8 dias (#2, #4)")),
+                (["3"], "2026-06-01", ("late", "o épico venceu em 01.06.2026")),
+                (["3", "5"], None, ("on-time", "nada atrasado nem bloqueado; 1 sem data")),
+                (["5"], None, ("undated", "nenhuma spec em aberto tem data")),
+                ([], "2026-06-01", ("on-time", "nenhuma spec em aberto"))):
+            with self.subTest(items=items, due=due):
+                self.assertEqual(wanted, self.judge([(i, "design") for i in items], nodes, due))
+        self.assertEqual(("late", "1 spec com a data vencida (#1); 1 spec bloqueada (#5)"),
+                         self.judge([("1", "build"), ("5", "blocked")], nodes))
+        self.assertEqual(("risk", "4 specs bloqueadas (#5, #6, #7 e mais 1)"),
+                         self.judge([(i, "blocked") for i in "5678"]))
+
+    def test_what_is_done_dropped_or_archived_is_never_late(self):
+        nodes = {i: {"target": "2026-06-10", "slipDays": 3} for i in "123"}
+        nodes["3"]["phase"] = "archive"
+        self.assertEqual(("undated", "nenhuma spec em aberto"),
+                         self.judge([("1", "done"), ("2", "dropped"), ("3", "design")], nodes))
+
+    def test_an_incomplete_read_could_not_be_judged_and_is_said_under_any_word(self):
+        self.assertEqual(("unread", "1 spec não lida (owner/other#5)"),
+                         self.judge([("owner/other#5", "unread"), ("1", "design")], {"1": {"target": "2026-07-01"}}))
+        self.assertEqual(("unread", "datas não lidas: x"), self.judge([("1", "design")], missed=["datas não lidas: x"]))
+        self.assertEqual(("risk", "1 spec bloqueada (#1); 1 linha do épico não lida"),
+                         self.judge([("1", "blocked")], missed=[reading.lines_unread(1)]))
+
+
+class HealthOnTheScreens(store.StoreCase, Screens):
+    """The epic and the Portfólio say the same word and the same reason."""
+
+    def both(self, epic: str) -> tuple[str, str]:
+        shown = self.panel.epic(self.ctx, {"id": epic})["health"]
+        rows = portfolio.Portfolio(loan=store_loan).portfolio(pm.PortalContext(self.root, "p"), {})["rows"]
+        row = next(r for r in rows if r["id"] == epic)
+        self.assertEqual((shown["key"], shown["reason"]), (row["health"], row["health_reason"]))
+        return shown["key"], shown["reason"]
+
+    def test_a_blocked_member_then_a_past_date_then_a_slip(self):
+        self.assertEqual(("risk", f"1 spec bloqueada (#{self.gama})"), self.both(self.epic))
+        self.cli("target", self.alfa, "2999-01-01")
+        self.cli("end", self.alfa, "2999-01-03")
+        self.assertEqual(("late", f"1 spec escorregando 2 dias (#{self.alfa}); 1 spec bloqueada (#{self.gama})"),
+                         self.both(self.epic))
+        self.cli("target", self.beta, "2020-01-01")
+        key, reason = self.both(self.epic)
+        self.assertEqual("late", key)
+        self.assertTrue(reason.startswith(f"1 spec com a data vencida (#{self.beta})"), reason)
+
+    def test_a_blocked_story_of_a_feature_is_seen_on_both(self):
+        self.backend.create_spec("plans", FEATURE.format(title="Feature A", a=self.alfa, b=self.gama))
+        feature = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                 f"- [ ] F1 Feature A — spec: #{feature}\n")
+        self.assertEqual(("risk", f"1 spec bloqueada (#{self.gama})"), self.both(str(self.backend.list_specs("plans")[-1]["id"])))
+
+    def test_a_member_of_a_store_that_does_not_answer_leaves_it_unjudged(self):
+        self.backend.create_spec("plans", "---\ntitle: Longe\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                 "- [ ] S1 Fora — spec: owner/other#5\n")
+        self.assertEqual(("unread", "1 spec não lida (owner/other#5)"),
+                         self.both(str(self.backend.list_specs("plans")[-1]["id"])))
+
+    def test_dates_that_could_not_be_read_are_said_on_the_epic(self):
+        class Cycle:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                code, payload = store_loan.verb(root, argv, stdin)
+                return (1, {**payload, "ok": False, "nodes": [], "cycle": ["1", "2", "1"]}) if argv[0] == "schedule" else (code, payload)
+
+        found = tarefas.Tarefas(loan=Cycle()).epic(self.ctx, {"id": self.epic})["health"]
+        self.assertEqual({"key": "risk", "reason": f"1 spec bloqueada (#{self.gama}); "
+                          "datas não lidas: dependências em ciclo, #1 → #2 → #1"}, found)
+
+    def test_the_epic_screen_writes_the_word_and_the_reason(self):
+        self.node(GRAPH + """
+for (const [key, reason, wanted] of [["late", "1 spec com a data vencida (#1)", "Atrasado · 1 spec com a data vencida (#1)"],
+  ["unread", "1 spec não lida (S1)", "Não julgada · 1 spec não lida (S1)"]]) {
+  await draw(epicOf(four, [], { health: { key, reason } }), 900);
+  assert.equal(by("epic-health")[0].text.replace(/\\s+/g, " ").trim(), wanted);
+}
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()
