@@ -831,6 +831,24 @@ class MalformedRegistry(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("more than one generated zone", err)
 
+    def test_unpaired_markers_refuse_both_writes_and_keep_the_bytes(self):
+        cases = {
+            "start only": f"{REGISTRY_START}\nMY PROSE\n",
+            "end only": f"MY PROSE\n{REGISTRY_END}\n",
+            "end before start": f"{REGISTRY_END}\nMY PROSE\n{REGISTRY_START}\n",
+            "extra start": f"{REGISTRY_START}\nMY PROSE\n{REGISTRY_START}\n{REGISTRY_END}\n",
+        }
+        root = self._target(b"")
+        readme = root / "scripts" / "README.md"
+        for name, text in cases.items():
+            with self.subTest(name):
+                readme.write_bytes(text.encode())
+                for _ in range(2):
+                    code, _, err = self._cq(root, "registry", "--write")
+                    self.assertEqual(code, 2)
+                    self.assertIn("unpaired", err)
+                self.assertEqual(readme.read_bytes(), text.encode())
+
     def test_invalid_utf8_refuses_registry_with_exit_2(self):
         root = self._target(b"\xff\xfe not utf-8\n")
         for args in (("registry",), ("registry", "--write")):
