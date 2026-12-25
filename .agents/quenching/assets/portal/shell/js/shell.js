@@ -102,7 +102,7 @@ function Fresh({ at, offline, busy, error, refresh }) {
     ${error && !offline ? html`<span class="fresh-error" role="alert" data-test="refresh-error">${error}</span>` : null}</div>`;
 }
 
-function Nav({ data, active, status }) {
+function Nav({ data, active, status, open, onPick }) {
   const [closed, setClosed] = useState((stored("portal-nav-closed") || "").split(",").filter(Boolean));
   const toggle = (id) => {
     const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
@@ -120,19 +120,21 @@ function Nav({ data, active, status }) {
   }).filter((g) => g.items.length);
   const badge = (n, hot) => html`<span class=${"count" + (hot ? " count-hot" : "")} role="img"
     aria-label=${plural(n, "item pede atenção", "itens pedem atenção")}>${n}</span>`;
+  // Uma tela escolhida fecha o menu da tela estreita; abrir numa outra aba não escolhe nada aqui.
+  const pick = (event) => { if (!(event.ctrlKey || event.metaKey || event.shiftKey)) onPick(); };
   const group = (g) => {
     const sum = g.items.reduce((n, i) => n + i.waiting - i.overlap, 0);
     return html`<div class="nav-group" data-section=${g.id} key=${g.id}>
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
         <span>${SECTION_TITLES[g.id] || g.id}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false) : null}
         <${Icon} name="chevron" size=${12} width=${2.4} /></span></button>`}
-      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new"><${Icon} name="plus" width=${2.4} />Nova story</a>` : null}
-        <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${link(i.panel, i.view)} data-panel=${i.panel} data-view=${i.view}
+      ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new" onClick=${pick}><${Icon} name="plus" width=${2.4} />Nova story</a>` : null}
+        <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${link(i.panel, i.view)} data-panel=${i.panel} data-view=${i.view} onClick=${pick}
           aria-current=${i.key === active ? "page" : undefined} title=${i.down ? "Indisponível: " + i.down : undefined}>
           <${Icon} name=${i.icon} /><span class="nav-title">${i.title}</span>${i.down ? html`<span class="nav-down" role="img" aria-label="indisponível">!</span>` : null}
           ${i.waiting ? badge(i.waiting, i.hot) : null}</a></li>`)}</ul>` : null}</div>`;
   };
-  return html`<nav class="side" aria-label="Navegação principal">
+  return html`<nav class=${"side" + (open ? " open" : "")} id="side-menu" aria-label="Navegação principal">
     ${groups.filter((g) => g.id !== FOOT).map(group)}
     <div class="spacer"></div>
     ${groups.filter((g) => g.id === FOOT).map(group)}
@@ -275,6 +277,34 @@ function Screen({ panel, view, item, tick, data }) {
   </article>`;
 }
 
+// O menu da tela estreita, fechado até o botão: Esc o fecha e devolve o foco ao botão, escolher uma tela o fecha e leva
+// o foco ao conteúdo, e uma troca de rota também o fecha. Um Esc que é de um diálogo aberto não mexe nele.
+function useMenu(route, main) {
+  const [open, setOpen] = useState(false);
+  const button = useRef(null);
+  useEffect(() => { setOpen(false); }, [route.panel, route.view, route.item]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const keys = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[aria-modal=true]")) return;
+      setOpen(false);
+      button.current.focus();
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [open]);
+  const toggle = () => {
+    if (!open) window.scrollTo(0, 0);   // o menu abre acima do conteúdo
+    setOpen(!open);
+  };
+  const pick = () => {
+    if (!open) return;
+    setOpen(false);
+    if (main.current) main.current.focus({ preventScroll: true });
+  };
+  return { open, button, toggle, pick };
+}
+
 // Numa troca de rota (não no primeiro render) a página volta ao topo, o foco vai para o landmark principal e a tela
 // nova é anunciada.
 function useRouteFocus(route, title, main) {
@@ -350,6 +380,7 @@ function App() {
   const online = useOnline();
   const { tick, busy, error, refresh } = useRefresh();
   const [palette, setPalette] = useState(false);
+  const menu = useMenu(route, mainRef);
   const shell = useResource("/api/shell", tick);
   const frame = useResource("/api/frame", 0);    // o menu, sem contagens, enquanto o store é lido pela primeira vez
   const data = shell.data || (shell.loading ? frame.data : null);
@@ -380,6 +411,7 @@ function App() {
   const announced = useRouteFocus(route, shownTitle ? shownTitle[1] : "", mainRef);
   const offline = !online || Boolean(shell.error && shell.error.offline);
   const old = shell.data && shell.error ? `As contagens do menu podem estar desatualizadas. ${shell.error.message}` : "";
+  const hidden = !offline && Boolean(error || old);   // o aviso que o menu fechado esconde marca o botão
 
   let main;
   if (!data) {
@@ -399,6 +431,10 @@ function App() {
       onClick=${(event) => { event.preventDefault(); if (mainRef.current) mainRef.current.focus(); }}>Pular para o conteúdo</a>
     <div class="sr-only" role="status" aria-live="polite" data-test="announce">${announced}</div>
     <header class="top">
+      ${data ? html`<button type="button" class="top-btn menu-btn" ref=${menu.button} onClick=${menu.toggle} data-test="menu"
+        aria-expanded=${menu.open} aria-controls="side-menu" title="Menu"
+        aria-label=${hidden ? "Menu: há um aviso sobre a atualização" : "Menu"}><${Icon} name="menu" size=${18} width=${2} />
+        ${hidden ? html`<span class="dot dot-critical menu-alert" aria-hidden="true"></span>` : null}</button>` : null}
       <${Brand} data=${data} />
       <div class="top-search"><button type="button" class="top-field" onClick=${() => setPalette(true)} data-test="open-palette"
         aria-keyshortcuts="Control+K Slash"><${Icon} name="search" size=${15} width=${2} /><span>Buscar telas e specs…</span><kbd>CTRL + K</kbd></button></div>
@@ -407,7 +443,7 @@ function App() {
         aria-label=${theme === "dark" ? "Usar o tema claro" : "Usar o tema escuro"}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
     </header>
     <div class="layout">
-      ${data ? html`<${Nav} data=${data} active=${active} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
+      ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} /></div>` : null}

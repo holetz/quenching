@@ -138,6 +138,8 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
   position: absolute; top: 1px; left: 17px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--accent-chrome); color: var(--on-accent-chrome); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
 }
+.top .menu-btn { display: none; }
+.menu-alert { position: absolute; top: 4px; right: 4px; }
 .notices { position: relative; flex: none; }
 .top-menu {
   position: absolute; right: 0; top: 40px; width: min(360px, 92vw); background: var(--surface); color: var(--text);
@@ -746,7 +748,10 @@ details.card[open] > summary { margin-bottom: 10px; }
 }
 @media (max-width: 720px) {
   .layout { flex-direction: column; align-items: stretch; }
-  .side { position: static; width: auto; height: auto; }
+  .side { display: none; position: static; width: auto; height: auto; }
+  .side.open { display: flex; }
+  .top .menu-btn { display: flex; }
+  .top { padding-left: 8px; }
   .side .spacer { display: none; }
   .content { margin: 0 8px 8px; }
   .brand { max-width: 120px; }
