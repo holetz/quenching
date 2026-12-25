@@ -83,6 +83,8 @@ note. A map that never closes is cut at its first ` #` and reported as `comment-
 | an item continued on lines deeper than its dash | one item, joined by a space |
 | an empty item | skipped, and the items after it are read; only empty items is `[]` |
 
+A rule's `paths:` (`deploy/translate.py`) takes a block list only, one item per line, indented or not.
+
 **One rule says what opens a key**, for the parse, the anomalies and the end of an open list
 (`_key_end`): an unindented plain name before a colon, or any other text YAML takes as a key, whose
 colon has a space or the line end after it (`cost (USD):`, `"on" :`, `'a: b':`). A colon in quotes, in

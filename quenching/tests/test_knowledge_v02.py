@@ -181,6 +181,30 @@ class SourcesFamily(unittest.TestCase):
             "usage_window: { from: 2026-06-01T00:00:00Z, to: 2026-06-30T00:00:00Z }")}))
         self.assertEqual(codes, set())
 
+    def test_every_list_form_of_sources_is_read(self):
+        forms = {
+            "unindented": "sources:\n- resource: a.md\n  id: x\n# c\n\n- resource: b.md\n  id: x\n- id: y",
+            "indented": "sources:\n  - resource: a.md\n    id: x\n  - resource: b.md\n    id: x\n  - id: y",
+            "flow lines": "sources: [{resource: a.md, id: x}, {resource: b.md, id: x}, {id: y}]",
+        }
+        for form, sources in forms.items():
+            for eol in ("\n", "\r\n"):
+                with self.subTest(form=form, eol=eol):
+                    codes = _codes(_bundle({"a.md": _doc(
+                        "generated: { by: human:a, at: 2026-06-20T22:53:05Z }\n" + sources
+                        + "\nstatus: stable").replace("\n", eol)}))
+                    self.assertNotIn("sources-malformed", codes)
+                    self.assertIn("source-id-duplicate", codes)
+                    self.assertIn("source-missing-resource", codes)
+
+    def test_an_unindented_list_of_verifications_is_read(self):
+        codes = _codes(_bundle({"a.md": _doc(
+            "generated: { by: human:a, at: 2026-06-20T22:53:05Z }\n"
+            "verified:\n- by: human:a\n  at: 2026-06-20T22:53:05Z\n- by: reviewer\n"
+            "  at: 2026-06-20T22:53:05Z")}))
+        self.assertIn("verified-by-invalid", codes)
+        self.assertNotIn("verified-malformed", codes)
+
     def test_a_source_without_a_resource_and_a_repeated_id_warn(self):
         codes = _codes(_bundle({"a.md": _doc(
             "generated: { by: human:a, at: 2026-06-20T22:53:05Z }\n"
