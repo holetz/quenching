@@ -276,9 +276,9 @@ and `no-store`.
 **Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
 `/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
 The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
-the open specs and the epics. A typed query shows 12 results and, when more
-matched, says "Mostrando 12 de M". When the board was not read, or the panel `tarefas` is unavailable, it says
-"As specs não foram buscadas" with the reason, never "Nada encontrado". Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
+the open specs and the epics. A typed query shows 12 results and, when more matched, says "Mostrando 12 de M".
+When the board was not read, or the panel `tarefas` is unavailable, it says "As specs não foram buscadas" with the
+reason, never "Nada encontrado". Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
 folded navigation groups (`portal-nav-closed`) persist in `localStorage`; each panel's screen is imported
 from its `screen` URL. A screen imports `/static/js/kit.js`, which re-exports Preact and htm and carries
 the API client, `useResource`, the icons, the components and the states, and nothing else but the modules
@@ -543,7 +543,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme |
+| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme; up to 720 px, the menu button first |
 | Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
