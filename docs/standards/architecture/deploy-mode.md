@@ -693,6 +693,18 @@ refuses the whole run otherwise (`ct-bridge-unrecorded`). Neither exception hold
 `.claude/skills` is a link: there any existing folder or file the manifest does not record is refused.
 With no skill to copy and none recorded, `--write` writes nothing, the manifest included. No symbolic link is used ([windows-support.md](../platform/windows-support.md)).
 
+**Python bytecode is never a skill's content.** Running a skill's script writes `.pyc` files
+beside the source and the copy, so neither writer copies, records or refuses anything under
+`__pycache__` or ending in `.pyc` or `.pyo` (`is_bytecode`, one predicate for both), a `.pyc` git
+tracks included. A `.pyc` an older version recorded leaves on the next write and never counts as
+edited; retiring a `.py` takes its bytecode along, and bytecode beside a file the run does not own
+stays.
+
+**The marker alone is no edit.** An older version could write the marked copy through a link into
+`.agents/skills/`. A generated `SKILL.md` there that differs from the recorded bytes only by the
+marker line, where the bridge puts it, is updated, not refused (`ct-deploy-edited`); any other
+difference is an edit. So the `ct-deploy-same-file` remedy (below) leads to a run that works.
+
 **The bridge never leaves `.claude/skills/`.** `--check` and `--write` refuse the whole run (exit 2,
 `ct-bridge-escape`, each path named) before any write or delete when a manifest key or a source path
 is not a plain relative UTF-8 one (`..`, absolute, `\`, `C:`, `./x`), when `.claude/skills` resolves
