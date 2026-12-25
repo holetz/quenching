@@ -5,8 +5,9 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * under `shared.git.worktreeGuard`, a `git switch` or `git checkout` that moves the primary
-  checkout off its branch (`judge_switch`): the default and integration branches, a new branch
-  (`-b`, `-c`), a file restore and any linked worktree pass;
+  checkout off its branch (`judge_switch`): the default, integration and release branches, a new
+  branch (`-b`, `-c`, `--orphan`, `--track`), a file restore and any linked worktree pass; `-B`, `-C`
+  and `--force-create` over a branch that already exists are denied, and `--force` creates nothing;
 * `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
   `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
@@ -1098,40 +1099,56 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
 SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
-def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool] | None:
-    """`(target, detach)` of a `git switch`/`checkout` that moves to an existing commit; None for
-    one that creates a branch (`-b`, `-c`, `--orphan`, `--track`) or restores files."""
-    words, detach, skip = [], False, False
-    creates = "cC" if subcommand == "switch" else "bB"
+def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool, str | None] | None:
+    """`(target, detach, reset)` of a `git switch`/`checkout`: `reset` is the name `-B`, `-C` or
+    `--force-create` points `HEAD` at, new or not. None for a call that only creates a branch
+    (`-b`, `-c`, `--orphan`, `--track`) or restores files."""
+    words, detach, track, skip, reset = [], False, False, False, None
+    force = "C" if subcommand == "switch" else "B"
+    stops = "c" if subcommand == "switch" else "bp"
     for index, arg in enumerate(args):
+        following = args[index + 1] if index + 1 < len(args) else ""
         if skip:
             skip = False
         elif arg == "--" and subcommand == "checkout":
-            if args[index + 1:]:
+            if following:
                 return None
             break
         elif arg == "--":
             continue
         elif arg.startswith("--"):
-            option, equals, _ = arg.partition("=")
+            option, equals, value = arg.partition("=")
             if option == "--conflict":
                 skip = not equals
+            elif option.startswith("--force-") and "--force-create".startswith(option):
+                reset, skip = value if equals else following, not equals
+            elif len(option) >= 4 and "--track".startswith(option):
+                track = True
             elif len(option) >= 4 and any(long.startswith(option) for long in (
-                    "--create", "--force-create", "--orphan", "--track", "--patch", "--ours",
-                    "--theirs", "--pathspec-from-file")):
+                    "--create", "--orphan", "--patch", "--ours", "--theirs", "--pathspec-from-file")):
                 return None
             elif len(option) >= 4 and "--detach".startswith(option):
                 detach = True
         elif len(arg) > 1 and arg.startswith("-"):
-            if set(arg[1:]) & set(creates + "t" + ("p" if subcommand == "checkout" else "")):
-                return None
-            detach = detach or "d" in arg[1:]
+            for position, letter in enumerate(arg[1:], 1):
+                if letter == force:
+                    attached = arg[position + 1:]
+                    reset, skip = attached or following, not attached
+                    break
+                if letter in stops:
+                    return None
+                track = track or letter == "t"
+                detach = detach or letter == "d"
+                if letter == "t" and arg[position + 1:] in ("direct", "inherit"):
+                    break
         else:
             words.append(arg)
-    if subcommand == "checkout" and len(words) > 1:  # `<tree> <path>...` restores files
+    if reset is not None:
+        return reset, False, reset
+    if track or (subcommand == "checkout" and len(words) > 1):  # `<tree> <path>...` restores files
         return None
     target = words[0] if words else ""
-    return (target, detach) if target or detach else None
+    return (target, detach, None) if target or detach else None
 
 
 def git_folder(root: str) -> str:
@@ -1190,7 +1207,7 @@ def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> No
     homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
     if os.path.realpath(root) not in homes:
         return
-    name, detach = target
+    name, detach, reset = target
     if not detach:
         settings = git_settings(directory)
         declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
@@ -1198,7 +1215,12 @@ def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> No
         free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
         if default is None and not (isinstance(declared[1], str) and declared[1]):
             free |= {"main", "master"}
-        if name in free or not moves_head(subcommand, name, directory, root):
+        if name in free:
+            return
+        if reset is not None:  # a new name only creates; an existing branch is also rewritten
+            if not ref_exists(git_folder(root), f"refs/heads/{name}"):
+                return
+        elif not moves_head(subcommand, name, directory, root):
             return
     found["deny"].append(
         f"`git {subcommand}` here changes what the primary checkout has checked out, under every "

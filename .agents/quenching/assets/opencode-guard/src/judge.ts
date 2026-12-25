@@ -331,33 +331,57 @@ function judgeClean(env: Env, all: string[], directory: string | null, found: Fo
   found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
 }
 const SHA = /^[0-9a-f]{7,40}$/
-const LEAVES_HEAD = ["--create", "--force-create", "--orphan", "--track", "--patch", "--ours", "--theirs", "--pathspec-from-file"]
+const LEAVES_HEAD = ["--create", "--orphan", "--patch", "--ours", "--theirs", "--pathspec-from-file"]
 
-/** `[alvo, detach]` de um `git switch`/`checkout` que vai a um commit existente; null no que cria branch ou restaura arquivo. */
-function switchTarget(subcommand: string, args: string[]): [string, boolean] | null {
+/**
+ * `[alvo, detach, reset]` de um `git switch`/`checkout`: `reset` é o nome para onde `-B`, `-C` ou `--force-create`
+ * levam o `HEAD`, novo ou não. Null no que só cria branch (`-b`, `-c`, `--orphan`, `--track`) ou restaura arquivo.
+ */
+function switchTarget(subcommand: string, args: string[]): [string, boolean, string | null] | null {
   const words: string[] = []
   let detach = false
+  let track = false
   let skip = false
-  const stops = (subcommand === "switch" ? "cC" : "bBp") + "t"
+  let reset: string | null = null
+  const force = subcommand === "switch" ? "C" : "B"
+  const stops = subcommand === "switch" ? "c" : "bp"
   for (const [index, arg] of args.entries()) {
+    const following = args[index + 1] ?? ""
     if (skip) skip = false
     else if (arg === "--" && subcommand === "checkout") {
-      if (index + 1 < args.length) return null
+      if (following) return null
       break
     } else if (arg === "--") continue
     else if (arg.startsWith("--")) {
-      const option = arg.split("=")[0]
-      if (option === "--conflict") skip = !arg.includes("=")
+      const equals = arg.indexOf("=")
+      const option = equals < 0 ? arg : arg.slice(0, equals)
+      if (option === "--conflict") skip = equals < 0
+      else if (option.startsWith("--force-") && "--force-create".startsWith(option)) {
+        reset = equals < 0 ? following : arg.slice(equals + 1)
+        skip = equals < 0
+      } else if (option.length >= 4 && "--track".startsWith(option)) track = true
       else if (option.length >= 4 && LEAVES_HEAD.some((long) => long.startsWith(option))) return null
       else if (option.length >= 4 && "--detach".startsWith(option)) detach = true
     } else if (arg.length > 1 && arg.startsWith("-")) {
-      if ([...arg.slice(1)].some((letter) => stops.includes(letter))) return null
-      detach ||= arg.slice(1).includes("d")
+      for (let position = 1; position < arg.length; position += 1) {
+        const letter = arg[position]
+        if (letter === force) {
+          const attached = arg.slice(position + 1)
+          reset = attached || following
+          skip = !attached
+          break
+        }
+        if (stops.includes(letter)) return null
+        track ||= letter === "t"
+        detach ||= letter === "d"
+        if (letter === "t" && ["direct", "inherit"].includes(arg.slice(position + 1))) break
+      }
     } else words.push(arg)
   }
-  if (subcommand === "checkout" && words.length > 1) return null // `<tree> <path>...` restaura arquivos
+  if (reset !== null) return [reset, false, reset]
+  if (track || (subcommand === "checkout" && words.length > 1)) return null // `<tree> <path>...` restaura arquivos
   const target = words[0] ?? ""
-  return target || detach ? [target, detach] : null
+  return target || detach ? [target, detach, null] : null
 }
 
 /** Se `name` é uma branch local, uma tag ou uma branch de remoto, lido dos arquivos. */
@@ -394,13 +418,17 @@ function judgeSwitch(env: Env, subcommand: string, args: string[], directory: st
   const { literal, real } = primariesOf(env, directory)
   const here = realPath(root)
   if (![literal, real].some((home) => home !== null && realPath(home) === here)) return
-  const [name, detach] = target
+  const [name, detach, reset] = target
   if (!detach) {
     const release = text(settings.releaseBranch)
     const byRemote = remoteDefault(env, root)
     const free = [currentBranch(env, directory), byRemote, text(settings.integrationBranch), release]
     if (byRemote === null && !release) free.push("main", "master")
-    if (free.includes(name) || !movesHead(env, subcommand, name, directory, root)) return
+    if (free.includes(name)) return
+    // um nome novo só cria; uma branch que já existe também é reescrita
+    if (reset !== null) {
+      if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) return
+    } else if (!movesHead(env, subcommand, name, directory, root)) return
   }
   found.deny.push(
     `\`git ${subcommand}\` here changes what the primary checkout has checked out, under every session working in it: take a worktree with \`/quenching-git branch\` (\`cq git worktree acquire\`) and switch there (\`shared.git.worktreeGuard\`).`,

@@ -16020,6 +16020,890 @@
     "decision": "allow"
    },
    "worktree": {}
+  },
+  {
+   "name": "shell: branch switch, git switch --force feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout --force feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout --force feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout --forc feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout --forc feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -Cfeature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -Cfeature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -fCfeature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -fCfeature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-create=feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-create=feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-create feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-create feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-c feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-c feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --track -C feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --track -C feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -Bfeature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -Bfeature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B feature is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B feature develop is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B feature develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C packed develop is denied over an existing branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C packed develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -Cfresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -Cfresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C fresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C fresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-create=fresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-create=fresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-create fresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-create fresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force-c fresh develop passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force-c fresh develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -Bfresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -Bfresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B fresh passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B fresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B fresh develop passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B fresh develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C develop passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B main origin/develop passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B main origin/develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C plan/7-x passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C plan/7-x"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch -C remote-only passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch -C remote-only"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout -B v1 passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout -B v1"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git switch --force main passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch --force main"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout --force develop passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout --force develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout --force -- feature passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/remote-only": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/develop": "0123456789012345678901234567890123456789\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/heads/packed\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout --force -- feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }

@@ -516,9 +516,11 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 common one, `cd` and `git -C` followed) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
-`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-B`,
-`-c`, `-C`, `--orphan`, `--track`), every file restore and everything in a linked worktree or a
-submodule. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
+`--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
+submodule. `-B`, `-C`
+and `--force-create` over an existing local branch other than the free ones are denied, since they
+switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
 denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
 ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
 reftable format included, and so do `gh pr checkout`, `git bisect`, `git stash branch` and a switch
