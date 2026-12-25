@@ -283,6 +283,124 @@ assert.deepEqual(dones, []);
 """)
 
 
+TASKS = """
+const spec = (checked, total, blocked = []) => ({lane: "build", tasks: Array.from({length: total}, (_, i) =>
+  ({id: `1.${i + 1}`, text: `passo-${i + 1};`, checked: i < checked, ...(blocked.includes(i) ? {blocked: true} : {})}))});
+const shown = (s, limit = 8) => [...Tasks({spec: s, limit}).matchAll(/passo-(\\d+);/g)].map((m) => Number(m[1]));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecTasks(unittest.TestCase):
+    """The summary of a spec shows the tasks around the next open one (spec 3030)."""
+
+    def tasks(self, body: str) -> None:
+        run("tarefas/detail.js", TASKS + body, STUBS + "const inline = (t) => t;\n", (*OWN, "inline"))
+
+    def test_the_summary_shows_the_next_open_task_and_says_how_many_are_left_out(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(11, 20)), [10, 11, 12, 13, 14, 15, 16, 17]);
+assert.match(Tasks({spec: spec(11, 20), limit: 8}), /9 tasks antes · 3 tasks depois/);
+""")
+
+    def test_the_window_stays_inside_the_list(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(0, 10)), [1, 2, 3, 4, 5, 6, 7, 8]);
+assert.match(Tasks({spec: spec(0, 10), limit: 8}), />2 tasks depois ·/);
+assert.deepEqual(shown(spec(13, 14)), [7, 8, 9, 10, 11, 12, 13, 14]);
+assert.deepEqual(shown(spec(10, 10)), [3, 4, 5, 6, 7, 8, 9, 10]);
+assert.doesNotMatch(Tasks({spec: spec(2, 3), limit: 8}), /antes|depois/);
+assert.equal(shown(spec(11, 20), null).length, 20);
+""")
+
+    def test_a_done_task_shows_the_short_sha_of_its_commit_as_text(self):
+        self.tasks("""
+const s = spec(1, 2);
+s.tasks[0].commit = "abcdef0123456789";
+s.tasks[1].commit = "9999999999999999";
+const text = Tasks({spec: s});
+assert.match(text, /<code[^>]*data-test="task-commit"[^>]*>abcdef0</);
+assert.doesNotMatch(text, /abcdef01|9999999/);
+assert.doesNotMatch(text, /<a /);
+""")
+
+    def test_a_blocked_task_is_not_the_next_one(self):
+        self.tasks("""
+assert.deepEqual(shown(spec(3, 20, [3, 4, 5, 6, 7, 8])), [8, 9, 10, 11, 12, 13, 14, 15]);
+""")
+
+
+TABS = """
+const picked = [], focused = [];
+const bar = TabBar({tabs: [["a", "A"], ["b", "B"], ["c", "C"]], current: "a", onPick: (key) => picked.push(key)});
+const value = (node, name) => {
+  if (Array.isArray(node)) return node.reduce((hit, part) => hit || value(part, name), null);
+  if (!node || !node.parts) return null;
+  const i = node.parts.findIndex((p, n) => n < node.values.length && p.endsWith(name));
+  return i >= 0 ? {value: node.values[i]} : value(node.values, name);
+};
+const press = (key, at) => {
+  let stopped = false;
+  const children = [0, 1, 2].map((i) => ({focus: () => focused.push(i)}));
+  value(bar, "onKeyDown=").value({key, preventDefault() { stopped = true; }, target: children[at], currentTarget: {children}});
+  return stopped;
+};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecTabs(unittest.TestCase):
+    """The tabs of a spec follow the WAI-ARIA tabs pattern (spec 3030)."""
+
+    def tabs(self, body: str) -> None:
+        run("tarefas/detail.js", TABS + body, HOOKS, ("html", "api", "useState", "useRef"))
+
+    def test_the_arrows_home_and_end_pick_the_tab_and_move_the_focus(self):
+        self.tabs("""
+for (const [key, at, to] of [["ArrowRight", 0, 1], ["ArrowRight", 2, 0], ["ArrowLeft", 0, 2], ["Home", 2, 0], ["End", 0, 2]]) {
+  assert.equal(press(key, at), true, key);
+  assert.equal(picked.pop(), "abc"[to], key);
+  assert.equal(focused.pop(), to, key);
+}
+assert.equal(press("ArrowDown", 0), false);
+assert.equal(press("Tab", 0), false);
+assert.deepEqual(picked, []);
+""")
+
+    def test_only_the_picked_tab_is_in_the_tab_order(self):
+        self.tabs("""
+const order = bar.values.filter(Array.isArray).flat().map((button) => value(button, "tabindex=").value);
+assert.deepEqual(order, [0, -1, -1]);
+""")
+
+
+MISSING = """
+const s = {phase: "plans", missing: ["Out of Scope", "Risks"], sections: [
+  {heading: "Problem", state: "filled"}, {heading: "Out of Scope", state: "absent"}, {heading: "Design", state: "unread"},
+  {heading: "Risks", state: "empty"}, {heading: "Handoff", state: "absent"}, {heading: "Outcome", state: "absent"}]};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SpecMissing(unittest.TestCase):
+    """The header of a spec names every section still to write, the required ones first (spec 3030)."""
+
+    def missing(self, body: str) -> None:
+        run("tarefas/detail.js", MISSING + body)
+
+    def test_the_required_ones_come_first_and_the_others_follow(self):
+        self.missing("""
+assert.equal(unwrittenLine(s), "Faltam Fora do escopo, Riscos. Também por escrever: Passagem, Resultado");
+""")
+
+    def test_a_ready_spec_names_only_what_is_left_and_a_concluded_one_nothing(self):
+        self.missing("""
+assert.equal(unwrittenLine({...s, missing: []}), "Por escrever: Fora do escopo, Riscos, Passagem, Resultado");
+assert.equal(unwrittenLine({...s, phase: "archive"}), "Faltam Fora do escopo, Riscos");
+assert.equal(unwrittenLine({...s, phase: "archive", missing: []}), "");
+""")
+
+
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Roles(unittest.TestCase):
     """A screen offers no button the read says the person's role is refused (spec 3028)."""

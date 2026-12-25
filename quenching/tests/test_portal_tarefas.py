@@ -463,10 +463,18 @@ class Reads(StoreCase):
         self.assertNotIn("Discoveries", heads)
         problem = next(s for s in data["sections"] if s["heading"] == "Problem")
         self.assertEqual(problem["body"], self.cli("section", self.beta, "Problem")["sections"][0]["body"].strip())
-        self.assertEqual(data["tasks"], [{"checked": False, "text": t["text"]}
+        self.assertEqual(data["tasks"], [{"id": t["id"], "checked": False, "text": t["text"]}
                                          for t in self.cli("show", self.beta)["tasks"]])
         self.assertEqual((data["discoveries"], data["decisions"]), (["achado solto"], ["escolhido A"]))
         self.assertEqual(data["cli"], f"cq specs show {self.beta} --json")
+
+    def test_the_spec_read_carries_the_commit_of_each_task_that_has_one(self):
+        first = self.cli("show", self.beta)["tasks"][0]["id"]
+        sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        self.cli("task", self.beta, "--check", first, "--commit", sha, "--subject", "um assunto")
+        tasks = self.panel.spec(self.ctx, {"id": self.beta})["tasks"]
+        self.assertEqual(tasks[0]["commit"], sha)
+        self.assertFalse(any("commit" in t for t in tasks[1:]))
 
     def test_the_spec_read_carries_its_steps_place_epic_and_dependencies(self):
         self.cli("depends", "--spec", self.beta, "--add", self.alfa)
