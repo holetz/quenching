@@ -216,6 +216,50 @@ class WindowsPipe(ClaimFixture):
         self.assertTrue(listed["claims"][0]["holder"].endswith(":s1"))
 
 
+class RenewRetry(ClaimFixture):
+    def setUp(self):
+        super().setUp()
+        self.a = self.clone("a")
+        self.claim(self.a, "acquire", "7", "--session", "s1")
+
+    def renew_against(self, *holders: str | None):
+        """`renew` with another write landing before each of the first swaps: the lease of
+        `holder`, or its removal when `None`."""
+        real, pending = claims.Store.swap, list(holders)
+
+        def swap(store, spec_id, new, expected):
+            if pending:
+                holder = pending.pop(0)
+                other = None if holder is None else store.make(claims.new_lease(
+                    spec_id, holder, None, 45, claims.now() - datetime.timedelta(seconds=len(pending) + 1)))
+                self.assertTrue(real(store, spec_id, other, store.heads(spec_id)[spec_id]))
+            return real(store, spec_id, new, expected)
+
+        with mock.patch.object(claims.Store, "swap", swap):
+            return self.claim(self.a, "renew", "7", "--session", "s1")
+
+    def machine(self) -> str:
+        return claims.machine_of(self.remote_lease("7")["holder"])
+
+    def test_one_lost_swap_to_the_same_machine_is_tried_again(self):
+        code, got = self.renew_against(f"{self.machine()}:s2")
+        self.assertEqual((0, True), (code, got["ok"]))
+        self.assertTrue(self.remote_lease("7")["holder"].endswith(":s1"))
+
+    def test_a_second_lost_swap_is_lost(self):
+        sibling = f"{self.machine()}:s2"
+        code, got = self.renew_against(sibling, sibling)
+        self.assertEqual((1, "lost"), (code, got["reason"]))
+
+    def test_a_lease_that_is_no_longer_mine_or_is_gone_is_lost(self):
+        code, got = self.renew_against("other:s2")
+        self.assertEqual((1, "lost"), (code, got["reason"]))
+        self.assertEqual("other:s2", self.remote_lease("7")["holder"])
+        self.claim(self.a, "take", "7", "--session", "s1")
+        code, got = self.renew_against(None)
+        self.assertEqual((1, "lost", None), (code, got["reason"], got["heldBy"]))
+
+
 class ExpiredRace(ClaimFixture):
     def test_two_takers_of_the_same_expired_lease_one_wins(self):
         a, b, c = self.clone("a"), self.clone("b"), self.clone("c")
