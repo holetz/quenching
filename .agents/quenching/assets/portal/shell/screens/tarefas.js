@@ -104,7 +104,7 @@ function EpicsUnread({ epics, retry }) {
     <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
 }
 
-// As contagens do rodapé: cada uma filtra o board pelo que conta.
+// As contagens do rodapé: cada uma filtra o board pelo que conta; a de quem espera decisão leva à fila.
 const COUNTS = [
   ["waits", told("decisão espera por você", "decisões esperam por você"), (c) => c.waits, "specs que esperam a sua decisão"],
   ["claimed", told("reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
@@ -112,7 +112,16 @@ const COUNTS = [
   ["build", told("em execução", "em execução"), (c) => c.lane === "build", "specs em execução"],
 ];
 
-const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"]];
+const NO_FILTERS = { project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" };
+
+const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"],
+  ["person", "Pessoa"], ["complexity", "Complexidade"]];
+// Os níveis de complexidade do store, do menor ao maior.
+const LEVELS = { low: "Baixa", medium: "Média", high: "Alta", xhigh: "Muito alta" };
+const ORDER = {
+  person: (a, b) => a.title.localeCompare(b.title),
+  complexity: (a, b) => Object.keys(LEVELS).indexOf(a.key) - Object.keys(LEVELS).indexOf(b.key),
+};
 
 // O agrupamento escolhido fica no navegador; sem escolha, o board abre na Fila.
 const GROUP_KEY = "portal-board-group";
@@ -124,7 +133,7 @@ function storedGroup() {
 }
 const byRank = (a, b) => (a.rank === null) - (b.rank === null) || a.rank - b.rank;
 
-// Colunas por feature, marco ou time: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
+// Colunas por feature, marco, time, pessoa ou complexidade: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
 function grouped(group, cards, data) {
   const columns = new Map();
   const put = (key, title, card) => columns.set(key, { key, title, cards: [...((columns.get(key) || {}).cards || []), card] });
@@ -140,9 +149,11 @@ function grouped(group, cards, data) {
       if (c.level === "release") put("release", "Releases", c);
       else if (!features.length) put("-", "Sem feature", c);
       if (c.level !== "release") features.forEach((f) => put(f.id, f.title, c));
-    } else put(c.team || "-", c.team_name || "Sem time", c);
+    } else if (group === "person") put(c.assignee || "-", c.person_name || "Sem pessoa", c);
+    else if (group === "complexity") put(c.complexity || "-", LEVELS[c.complexity] || c.complexity || "Sem complexidade", c);
+    else put(c.team || "-", c.team_name || "Sem time", c);
   });
-  return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-"));
+  return [...columns.values()].filter((col) => col.cards.length).sort((a, b) => (a.key === "-") - (b.key === "-") || (ORDER[group] ? ORDER[group](a, b) : 0));
 }
 
 function Board({ tick, project, capture }) {
@@ -151,7 +162,7 @@ function Board({ tick, project, capture }) {
     try { localStorage.setItem(GROUP_KEY, next); } catch { /* uma janela privada guarda só para a página */ }
     setGroupState(next);
   };
-  const [filters, setFilters] = useState({ project: "", epic: "", tag: "", type: "", milestone: "", team: "", person: "" });
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [text, setText] = useState("");
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
@@ -172,9 +183,14 @@ function Board({ tick, project, capture }) {
   const lanes = data ? data.lanes.map((lane) => ({ ...lane, shown: laneCards(lane) })).filter((lane) => !count || lane.shown.length) : [];
   const open = lanes.filter((l) => l.lane !== "done").reduce((n, l) => n + l.shown.length, 0);
 
-  // A Fila: as abertas numa lista só, na ordem do ranking; a posição conta todas, com ou sem filtro.
+  // A Fila: as abertas numa lista só, na ordem do ranking; a posição é a que o servidor conta, com qualquer filtro.
   const queue = lanes.filter((l) => l.lane !== "done").flatMap((l) => l.shown).sort(byRank);
-  const places = new Map(Object.values(cards).filter((c) => c.lane !== "done").sort(byRank).map((c, i) => [c.id, i + 1]));
+  // O que este agrupamento desenha. Sobre uma leitura incompleta, o vazio fala só do que foi lido.
+  const shown = lanes.flatMap((l) => l.shown);
+  const columns = data && group !== "fila" && group !== "step" ? grouped(group, shown, data) : [];
+  const filtered = Boolean(q || count || Object.values(filters).some(Boolean));
+  const none = filtered && !(group === "fila" ? queue : shown).length;
+  const clear = () => { setFilters(NO_FILTERS); setText(""); setOnly(""); };
   const ask = (card, target, place) => setAsking({ card, target, place });
   const move = (lane, card, delta) => {
     const target = lane.shown[lane.shown.findIndex((c) => c.id === card.id) + delta];
@@ -206,7 +222,7 @@ function Board({ tick, project, capture }) {
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
 
   return html`<${Page} crumbs=${[{ text: "Specs" }, { text: project }, { text: "Board" }]} title="Board"
-      aside="Stories deste repositório por etapa, feature, marco ou time. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.">
+      aside="Stories deste repositório por etapa, feature, marco, time, pessoa ou complexidade. Feature, épico e marco são opcionais; o que não tem feature aparece como Avulsa.">
     <${ResourceView} resource=${{ ...board, data }}>${(d) => html`
       <div class="toolbar" data-test="filters">
         <${Segmented} label="Agrupar por" options=${GROUPS} value=${group} onPick=${setGroup} test="board-group" />
@@ -224,13 +240,18 @@ function Board({ tick, project, capture }) {
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${RoleNote} data=${d} writes=${[["tarefas/capture", "criar story"], ["tarefas/rank", "mudar a ordem"]]} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
-      ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
+      ${count && !none ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${told("cartão", "cartões")(open, d.partial)}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
-      ${group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
-            index=${i} count=${queue.length} place=${places.get(card.id)} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
+      ${none ? html`<div class="lane-empty board-none" role="status" data-test="board-none">
+          <span>${d.partial ? "Nenhuma spec lida combina com o filtro." : "Nenhuma spec combina com o filtro."}</span>
+          <button type="button" class="btn btn-small" data-test="clear-filters" onClick=${clear}>Limpar filtro</button></div>`
+      : group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
+            index=${i} count=${queue.length} place=${card.place} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
           : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`}</div>`
-      : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
-          aria-label=${`${col.title}: ${col.cards.length} specs`}>
+      : group !== "step" && !columns.length ? html`<p class="lane-empty">${shown.length ? "Aqui as features são só o cabeçalho das colunas, e nenhuma outra spec aparece."
+          : d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`
+      : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
+          aria-label=${`${col.title}: ${floor(col.cards.length, d.partial)} specs`}>
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
@@ -245,8 +266,11 @@ function Board({ tick, project, capture }) {
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; a etapa segue a mesma.`} />` : null}
     ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
   <//>
-  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => html`<button type="button"
-      aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${tell(all.filter(test).length, data.partial)}</button>`)}
+  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => {
+      const said = tell(all.filter(test).length, data.partial);
+      return id === "waits" ? html`<a data-count=${id} href=${viewHref("decide")}>${said}</a>`
+        : html`<button type="button" aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${said}</button>`;
+    })}
     <span class="end">${data.writable ? "escritas ligadas" : "só leitura"}</span></div>` : null}`;
 }
 
