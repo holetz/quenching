@@ -92,7 +92,10 @@ class SecurityQuestions(unittest.TestCase):
 
     def test_quoted_grants_are_reported_as_the_unquoted_ones(self):
         for quote in ('"', "'"):
-            q = lambda word: f"{quote}{word}{quote}"
+
+            def q(word):
+                return f"{quote}{word}{quote}"
+
             with self.subTest(quote=quote):
                 result = self._permissions(
                     f"{q('permissions')}: {q('write-all')}\njobs:\n"
