@@ -262,6 +262,11 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   losses the close goes on only while the ref keeps changing, within the push's deadline, and a
   push that needed that sends again what was written meanwhile. A `.lock` is named for a person to
   delete, never removed. The next push of writes the remote already holds only clears the ref.
+- **A ref held by a `.lock` file.** A fetch the answering remote did not explain
+  (`sp-git-fetch-failed`) and a local write that lost every compare-and-swap
+  (`sp-git-cas-exhausted`) name the `<ref>.lock` standing beside the ref, when there is one: its
+  path, its age and the command that removes it (`lock`, `ageSeconds`, `remove`). The store never
+  removes it and never guesses its owner.
 - **Visibility.** `cq specs status` reports how many specs hold unsent local writes, and since
   when, and names the standalone artifacts among them, which belong to no spec. Other clones and
   the board see a change only at the next sync point. `/handoff` is one: it pushes as its last act,

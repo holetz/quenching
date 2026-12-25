@@ -25,6 +25,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 import test_specs_backends as canonical
 from quenching.specs import backends as backends_mod
+from quenching.common.output import shell_line
 from quenching.specs import config as config_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends import github as gh_mod
@@ -464,6 +465,52 @@ class Reading(GitStoreFixture):
         self.assertLess(time.monotonic() - start, 5)
         # The reason is git's own, whatever words this release gives a taken lock.
         self.assertIn("refs/remotes/origin/quenching", refused.exception.err["message"])
+
+    def _assert_names_the_lock(self, refusal, lock: str):
+        err = refusal.err
+        self.assertEqual(os.path.realpath(lock), os.path.realpath(err["lock"]))
+        self.assertGreaterEqual(err["ageSeconds"], 3600)
+        self.assertEqual(shell_line(["del" if os.name == "nt" else "rm", err["lock"]]), err["remove"])
+        self.assertIn(err["remove"], err["message"])
+        self.assertIn(f"{err['ageSeconds']}s", err["message"])
+        self.assertTrue(os.path.exists(lock), "the lock is named, never removed")
+
+    def test_an_orphan_tracking_lock_is_named_with_its_age_and_removal(self):
+        backend, lock = self._held_lock()
+        os.utime(lock, (time.time() - 3600,) * 2)
+        with mock.patch.object(git_mod, "LOCK_RETRY_S", 0), \
+                self.assertRaises(BackendRefusal) as refused:
+            backend._fetch()
+        self.assertEqual("sp-git-fetch-failed", refused.exception.err["code"])
+        self._assert_names_the_lock(refused.exception, lock)
+        os.remove(refused.exception.err["lock"])
+        self.assertEqual(self.remote_tip(), backend._fetch())
+
+    def test_an_unreachable_remote_is_not_blamed_on_a_lock(self):
+        backend, _ = self._held_lock()
+        shutil.rmtree(self.remote)
+        with self.assertRaises(BackendRefusal) as refused:
+            backend._fetch()
+        self.assertNotIn("lock", refused.exception.err)
+
+    def test_an_orphan_pending_lock_is_named_with_its_age_and_removal(self):
+        root = self.clone("a")
+        backend = GitBackend(root)
+        backend.create_spec("plans", canonical._case_doc("Seed"))
+        info, _ = backend.read_spec(1)
+        lock = os.path.join(root, ".git", *backend.pending_ref.split("/")) + ".lock"
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        with open(lock, "w"):
+            pass
+        os.utime(lock, (time.time() - 3600,) * 2)
+        with self.assertRaises(BackendRefusal) as refused:
+            backend.write_spec(info, info["text"] + "\nmine\n")
+        self.assertEqual("sp-git-cas-exhausted", refused.exception.err["code"])
+        self._assert_names_the_lock(refused.exception, lock)
+        self.assertNotIn("kept moving", refused.exception.err["message"])
+        os.remove(refused.exception.err["lock"])
+        backend.write_spec(info, info["text"] + "\nmine\n")
+        self.assertTrue(GitBackend(root).read_spec(1)[0]["text"].endswith("mine\n"))
 
     def test_a_real_fetch_error_is_not_repeated(self):
         _, calls, refusal = self._fetch_with_failures(["fatal: unable to access remote"])
