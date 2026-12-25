@@ -251,6 +251,19 @@ class ConfigMigrationMatrix(unittest.TestCase):
         self.assertIsNone(config)
         self.assertEqual(error["code"], "op-config-missing")
 
+    def test_non_text_registry_is_refused_and_absent_keeps_the_default(self):
+        ops = {"opsRoot": "scripts", "router": "pyproject.toml"}
+        config, error = load_ops_config(self._write({"ops": {**ops, "registry": ["a.md"]}}))
+        self.assertIsNone(config)
+        self.assertEqual((error["code"], error["exit"], error["invalid"]),
+                         ("op-config-invalid", 2, ["registry"]))
+
+        for extra in ({}, {"registry": None}):
+            with self.subTest(extra=extra):
+                config, error = load_ops_config(self._write({"ops": {**ops, **extra}}))
+                self.assertEqual(error, {})
+                self.assertEqual(Path(config["registry"]), Path(config["opsRoot"]) / "README.md")
+
     def test_proof_adapter_returns_the_same_exit_two_migration_refusal(self):
         root = self._write({"proofRoot": "tests"})
         config, error = load_proof_config(root)

@@ -58,7 +58,8 @@ def load_ops_config(root: str) -> tuple[dict | None, dict]:
                        "operations tree or canonical router",
         }
 
-    invalid = [key for key in OPS_CONFIG_KEYS if not isinstance(ops[key], str)]
+    invalid = [key for key in (*OPS_CONFIG_KEYS, REGISTRY_CONFIG_KEY)
+               if ops.get(key) is not None and not isinstance(ops[key], str)]
     if invalid:
         invalid_text = ", ".join(f"`{key}`" for key in invalid)
         return None, {
