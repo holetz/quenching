@@ -266,7 +266,7 @@ def cmd_config(args, root: str, out: Emitter) -> int:
     # `fileDeclared` is the writes' fallback, no part of the answer.
     shown = {k: v for k, v in cfg.items() if k != "fileDeclared"}
     payload = {"ok": True, **front_fields(root), **shown}
-    if args.fields is not None:
+    if getattr(args, "fields", None) is not None:
         return _config_fields(args, payload, out)
     out.emit(args.json, payload, "\n".join(lines))
     return 0
