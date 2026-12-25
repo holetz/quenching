@@ -255,8 +255,8 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .btn-accent { border-color: var(--primary); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .link-btn { padding: 0; border: 0; background: transparent; font-size: 12px; font-weight: 700; text-decoration: underline; cursor: pointer; }
-.segmented { display: inline-flex; border: 1px solid var(--control); border-radius: 8px; overflow: hidden; background: var(--surface); }
-.segmented button { min-height: 34px; padding: 0 12px; border: 0; background: transparent; font-size: 12px; font-weight: 500; cursor: pointer; }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--control); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.segmented button { min-height: 34px; white-space: nowrap; padding: 0 12px; border: 0; background: transparent; font-size: 12px; font-weight: 500; cursor: pointer; }
 .segmented button:hover { background: var(--sunken); }
 .segmented button[aria-pressed="true"] { background: var(--pressed); color: var(--on-pressed); font-weight: 700; }
 .segmented button:focus-visible { outline-offset: -3px; }
