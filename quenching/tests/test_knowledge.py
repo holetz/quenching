@@ -803,6 +803,18 @@ class TargetRootConfiguration(unittest.TestCase):
             code, _ = self._run(["validate", "--json", "--root", tmp], tmp)
         self.assertEqual(code, 0)
 
+    def test_status_names_a_glossary_that_is_not_utf8(self):
+        for ignored in ([], ["glossary.md"]):
+            with self.subTest(ignored=ignored), tempfile.TemporaryDirectory() as tmp:
+                self._target(tmp, {"okfValidate": {"ignoreGlobs": ["external", *ignored]}})
+                pathlib.Path(tmp, "docs", "glossary.md").write_bytes(b"# G\n\n## Terms\n- a\xe7: x\n")
+                code, out = self._run(["status", "--json", "--root", tmp], tmp)
+                data = json.loads(out)
+                self.assertEqual(code, 1)
+                self.assertEqual([f["path"] for f in data["findings"] if f["code"] == "unreadable"],
+                                 ["glossary.md"])
+                self.assertIsNone(data["density"]["glossary"]["terms"])
+
 
 if __name__ == "__main__":
     unittest.main()
