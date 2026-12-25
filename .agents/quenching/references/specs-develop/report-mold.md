@@ -86,7 +86,7 @@ with what closes it. A front-wide finding leaves `Spec` as `—`.
 | --- | --- | --- | --- |
 | 58 | `sp-empty-section` | `## Risks` present and empty | nobody — a human writes it |
 | 41 | `sp-spec-complete` | every box ticked | `/quenching-specs conclude 41` |
-| — | `sp-stray-file` | `plans/notes.txt` | nobody — a human removes it |
+| — | `sp-stray-dir` | `plans/notes/` | nobody — a human removes it |
 ```
 
 ### The observations table
