@@ -474,18 +474,6 @@ def _read_value(body: list[str], j: int, at: int,
     return ("" if val == "[" else _unquote(val)), j
 
 
-def read_key(body: list[str], j: int) -> tuple[object, int, list[tuple[str, str]]]:
-    """The value of the key opening at line `j`, the index after it, and as `(anomaly kind, text)`
-    what was lost reading it: for a reader that refuses a loss instead of warning."""
-    at, notes = _key_end(body[j]), []
-    value, end = _read_value(body, j, at, notes)
-    inline = _split_comment(body[j][at + 1:].strip())[0]
-    if end == j + 1 and inline.startswith("["):
-        notes += [("unterminated-quote", item.strip()) for item in _list_elements(inline[1:-1])
-                  if _quote_end(item.strip()) is None]
-    return value, end, notes
-
-
 def _unread_line(body: list[str], j: int) -> str | None:
     """The first line from `j` on that is neither blank nor a comment, when it opens no key: text of
     the value above that no form read."""

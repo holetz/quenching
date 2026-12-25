@@ -133,15 +133,23 @@ class Projection(unittest.TestCase):
                 self.assertIn('paths:\n  - "quenching/skills/**"\n  - "quenching/references/**"\n',
                               claude)
 
-    def test_a_refused_rule_names_its_file_in_the_remedy(self):
-        for text in ("---\npaths: src/**\n---\n\nBody.\n",
-                     "---\npaths:\n- \"src/**\"\n---\n\nCLAUDE_PLUGIN_ROOT\n"):
+    def test_a_refused_rule_exits_2_and_the_remedy_names_its_file(self):
+        forms = [
+            "paths: src/**", "paths: [src/{a,b}/*.ts]", "paths: [{a,b}]", "paths: [a,,b]",
+            "paths: [a, , b]", "paths: [a: b]", "paths: [[a], b]", 'paths: ["a"]', "paths: # c",
+            'paths:\n- "a\\\nb"', 'paths:\n  - "a\\\n    b"', "paths:\n  - a\n    b",
+            "paths:\n  -\n    a", "paths:\n- a\n-", 'paths:\n- ""', 'paths:\n- "" # c',
+        ]
+        texts = [f"---\n{form}\n---\n\nBody.\n" for form in forms]
+        texts.append('---\npaths:\n- "src/**"\n---\n\nCLAUDE_PLUGIN_ROOT\n')
+        for text in texts:
             with self.subTest(text=text):
                 self.rule(text=text)
                 code, payload = self.deploy("--modules", "specs", "--write")
-                self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]))
-                self.assertIn(".agents/rules/guard.md", payload["remedy"])
-                self.assertNotIn("wheel", payload["remedy"])
+                self.assertEqual((2, "ct-deploy-source"), (code, payload.get("code")), payload)
+                self.assertEqual("fix `.agents/rules/guard.md` as the message says, then run the "
+                                 "same deploy again", payload["remedy"])
+                self.assertFalse((self.target / ".claude/rules").exists())
 
     def test_an_unknown_frontmatter_key_refuses(self):
         self.rule(text="---\npaths:\n  - \"src/**\"\nalwaysApply: true\n---\n\nBody.\n")
@@ -208,51 +216,44 @@ class Translation(unittest.TestCase):
         self.assertIn('  - "src/**"', claude)
         self.assertIn('applyTo: "src/**"', copilot)
 
-    def test_every_list_form_gives_the_documents_of_the_form_that_already_worked(self):
-        wanted = translate.rule_documents(RULE, "guard")
-        first, second = '"quenching/skills/**"', '"quenching/references/**"'
-        forms = [
-            f"paths:\n- {first}\n- {second}",
-            f"paths: # c\n# c\n\n- {first} # c\n  # c\n\n-\t{second}",
-            "paths:\n- quenching/skills/**\n- 'quenching/references/**'",
-            f"paths:\n  -\n    {first}\n  - {second}",
-            f"paths: [{first}, {second}] # c",
-            f"paths: [\n{first}, # c\n{second},\n]",
-            f"paths:\n- {first}\npaths:\n  - {second}",
+    def test_each_item_gives_the_same_glob_indented_or_not_in_lf_and_crlf(self):
+        # item as written -> glob written. All but the trailing comments are what the old
+        # indented-only reader gave.
+        table = [
+            (r'''"src/caf\u00e9/**"''', "src/café/**"),
+            (r'''"lib\/**"''', "lib/**"),
+            (r'''"a\\b/*"''', "a\\b/*"),
+            (r'''"a\"b/*"''', 'a"b/*'),
+            (r'''"a\tb"''', "a\tb"),
+            (r"C:\x\*", "C:\\x\\*"),
+            ("'src/**'", "'src/**'"),
+            ("{a,b}/**", "{a,b}/**"),
+            ("src/{a,b}/*.ts", "src/{a,b}/*.ts"),
+            ("[id]/*.tsx", "[id]/*.tsx"),
+            ("*.md", "*.md"),
+            ("!docs/**", "!docs/**"),
+            ("a#b", "a#b"),
+            ('"a # b"', "a # b"),
+            ("#a", "#a"),
+            ("# c", "# c"),
+            ('"unclosed', '"unclosed'),
+            ("src/** # note", "src/**"),
+            ('"a" # note', "a"),
+            ('"a" # say "hi"', "a"),
+            ("'a' # note", "'a'"),
+            ("{a,b}/** # note", "{a,b}/**"),
+            ("[id]/*.tsx # note", "[id]/*.tsx"),
         ]
-        description = 'description: "A rule that loads only for the matched files."'
-        body = RULE.partition("\n---\n")[2]
-        for form in forms:
-            with self.subTest(form=form):
-                raw = f"---\n{form}\n{description}\n---\n{body}"
-                self.assertEqual(wanted, translate.rule_documents(raw, "guard"))
-
-    def test_what_is_not_a_list_of_globs_refuses(self):
-        refusals = {
-            "paths: src/**": "single value",
-            'paths: ""': "single value",
-            "paths: a, b": "single value",
-            "paths: |\n  src/**": "single value",
-            "paths:\n  a: b": "single value",
-            "paths: [a] b": "single value",
-            "paths: [a,\nb": "never closes",
-            'paths: ["a, b]': "never closes",
-            'paths:\n- "src/**': "never closes",
-            "paths: [a,\nb] c": "left out",
-            "paths:\n- a\nb": "unknown frontmatter key",
-            "paths:\n- a\n-": "empty",
-            "paths:\n- \n- a": "empty",
-            'paths:\n- ""': "empty",
-            "paths:\n- # c": "empty",
-            'paths: [a, ""]': "empty",
-            "paths: []": "declares no",
-            "description: d\n- a": "unknown frontmatter key",
-            "paths:\n  src/**": "indented line",
-        }
-        for form, message in refusals.items():
-            with self.subTest(form=form):
-                with self.assertRaisesRegex(translate.RuleError, message):
-                    translate.rule_documents(f"---\n{form}\n---\n\nBody.\n", "guard")
+        for item, glob in table:
+            for indent in ("  ", ""):
+                for eol in ("\n", "\r\n"):
+                    with self.subTest(item=item, indent=indent, eol=eol):
+                        data = f"---\npaths:\n{indent}- {item}\n---\n\nBody.\n".replace("\n", eol)
+                        text = deploy_tree.eol_canonical(data.encode()).decode()
+                        claude, copilot = translate.rule_documents(text, "guard")
+                        quoted = json.dumps(glob, ensure_ascii=False)
+                        self.assertIn(f"paths:\n  - {quoted}\n---\n", claude)
+                        self.assertIn(f"applyTo: {quoted}\n", copilot)
 
     def test_an_empty_paths_list_refuses(self):
         with self.assertRaises(ValueError):
