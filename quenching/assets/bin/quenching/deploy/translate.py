@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 
-from quenching.common.frontmatter import split_key
+from quenching.common.frontmatter import LOSS_DETAILS, is_list_item, read_key, split_key
 from quenching.common.version import VERSION
 
 PAYLOAD = ".agents/quenching"
@@ -245,6 +245,25 @@ RULE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 RULE_KEYS = {"paths", "description"}
 
 
+def _rule_paths(lines: list[str], start: int, name: str) -> tuple[list[str], int]:
+    """The globs of the `paths:` key at line `start`, and the index after them. Every list form of
+    the shared reader is taken; a loss it names refuses, so no glob is left out in silence."""
+    value, end, notes = read_key(lines, start)
+    for kind, lost in notes:
+        if kind != "comment-stripped":
+            raise ValueError(f"rule {name}: " + LOSS_DETAILS[kind].format(key="paths", text=lost))
+    inline = split_key(lines[start])[1].strip()
+    block = not inline or inline.startswith("#")
+    if not isinstance(value, list):
+        if value or not block:
+            raise ValueError(f"rule {name} writes `paths:` as a single value; use a list")
+        return [], end
+    dashes = sum(map(is_list_item, lines[start + 1:end])) if block else 0
+    if "" in value or dashes > len(value):
+        raise ValueError(f"rule {name} has an empty `paths:` item")
+    return value, end
+
+
 def _rule_source(raw: str, name: str) -> tuple[list[str], str, str]:
     """The neutral rule frontmatter and its body. A rule without `paths:` refuses: an always-on
     instruction belongs in `AGENTS.md`, which every client reads."""
@@ -255,30 +274,24 @@ def _rule_source(raw: str, name: str) -> tuple[list[str], str, str]:
         raise ValueError(f"rule frontmatter is not closed: {name}")
     paths: list[str] = []
     description = ""
-    key = ""
-    for line in raw[4:end].splitlines():
+    lines = raw[4:end].splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if line.startswith((" ", "\t")):
-            item = line.strip()
-            if key != "paths" or not item.startswith("- "):
-                raise ValueError(f"rule {name} has an indented line outside `paths:`")
-            value = scalar_value(item[2:].strip())
-            if not value:
-                raise ValueError(f"rule {name} has an empty `paths:` item")
-            paths.append(value)
-            continue
+            raise ValueError(f"rule {name} has an indented line outside `paths:`")
         found = split_key(line)
         field, value = (found[0], found[1].strip()) if found else ("", "")
         if field not in RULE_KEYS:
             raise ValueError(f"rule {name} has an unknown frontmatter key: {field or line}")
         if field == "paths":
-            if value:
-                raise ValueError(f"rule {name} writes `paths:` inline; use a block list")
-            key = "paths"
+            globs, index = _rule_paths(lines, index - 1, name)
+            paths.extend(globs)
         else:
             description = scalar_value(value)
-            key = "description"
     if not paths:
         raise ValueError(f"rule {name} declares no `paths:`; an always-on rule belongs in AGENTS.md")
     return paths, description, raw[end + len("\n---\n"):]
@@ -311,11 +324,22 @@ def copilot_instruction_document(raw: str, name: str) -> str:
     return "\n".join(lines) + "\n\n" + HEADER + "\n\n" + _rule_body(body)
 
 
+class RuleError(ValueError):
+    """A refusal caused by the target's own rule; `remedy` names the file to fix."""
+
+    def __init__(self, message: str, name: str):
+        super().__init__(message)
+        self.remedy = f"fix `.agents/rules/{name}.md` as the message says, then run the same deploy again"
+
+
 def rule_documents(raw: str, name: str) -> tuple[str, str]:
     """One `.agents/rules/` source as its Claude rule and its Copilot instruction."""
-    if not RULE_NAME.match(name):
-        raise ValueError(f"rule name is not a flat slug: {name}")
-    return claude_rule_document(raw, name), copilot_instruction_document(raw, name)
+    try:
+        if not RULE_NAME.match(name):
+            raise ValueError(f"rule name is not a flat slug: {name}")
+        return claude_rule_document(raw, name), copilot_instruction_document(raw, name)
+    except ValueError as exc:
+        raise RuleError(str(exc), name) from exc
 
 
 def _cq_patterns(names: list[str]) -> list[str]:

@@ -123,6 +123,26 @@ class Projection(unittest.TestCase):
         self.assertFalse((self.target / ".agents/.quenching-deploy.json").exists())
         self.assertFalse((self.target / ".claude/rules").exists())
 
+    def test_an_unindented_list_deploys_in_lf_and_crlf(self):
+        for eol in ("\n", "\r\n"):
+            with self.subTest(eol=eol):
+                self.rule().write_bytes(RULE.replace("\n  - ", "\n- ").replace("\n", eol).encode())
+                code, payload = self.deploy("--modules", "specs", "--harness", "claude", "--write")
+                self.assertEqual(0, code, payload)
+                claude = (self.target / ".claude/rules/guard.md").read_text(encoding="utf-8")
+                self.assertIn('paths:\n  - "quenching/skills/**"\n  - "quenching/references/**"\n',
+                              claude)
+
+    def test_a_refused_rule_names_its_file_in_the_remedy(self):
+        for text in ("---\npaths: src/**\n---\n\nBody.\n",
+                     "---\npaths:\n- \"src/**\"\n---\n\nCLAUDE_PLUGIN_ROOT\n"):
+            with self.subTest(text=text):
+                self.rule(text=text)
+                code, payload = self.deploy("--modules", "specs", "--write")
+                self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]))
+                self.assertIn(".agents/rules/guard.md", payload["remedy"])
+                self.assertNotIn("wheel", payload["remedy"])
+
     def test_an_unknown_frontmatter_key_refuses(self):
         self.rule(text="---\npaths:\n  - \"src/**\"\nalwaysApply: true\n---\n\nBody.\n")
         code, payload = self.deploy("--modules", "specs", "--write")
@@ -187,6 +207,52 @@ class Translation(unittest.TestCase):
             "---\npaths:\n  - \"src/**\"\n---\n\nBody.\n", "guard")
         self.assertIn('  - "src/**"', claude)
         self.assertIn('applyTo: "src/**"', copilot)
+
+    def test_every_list_form_gives_the_documents_of_the_form_that_already_worked(self):
+        wanted = translate.rule_documents(RULE, "guard")
+        first, second = '"quenching/skills/**"', '"quenching/references/**"'
+        forms = [
+            f"paths:\n- {first}\n- {second}",
+            f"paths: # c\n# c\n\n- {first} # c\n  # c\n\n-\t{second}",
+            "paths:\n- quenching/skills/**\n- 'quenching/references/**'",
+            f"paths:\n  -\n    {first}\n  - {second}",
+            f"paths: [{first}, {second}] # c",
+            f"paths: [\n{first}, # c\n{second},\n]",
+            f"paths:\n- {first}\npaths:\n  - {second}",
+        ]
+        description = 'description: "A rule that loads only for the matched files."'
+        body = RULE.partition("\n---\n")[2]
+        for form in forms:
+            with self.subTest(form=form):
+                raw = f"---\n{form}\n{description}\n---\n{body}"
+                self.assertEqual(wanted, translate.rule_documents(raw, "guard"))
+
+    def test_what_is_not_a_list_of_globs_refuses(self):
+        refusals = {
+            "paths: src/**": "single value",
+            'paths: ""': "single value",
+            "paths: a, b": "single value",
+            "paths: |\n  src/**": "single value",
+            "paths:\n  a: b": "single value",
+            "paths: [a] b": "single value",
+            "paths: [a,\nb": "never closes",
+            'paths: ["a, b]': "never closes",
+            'paths:\n- "src/**': "never closes",
+            "paths: [a,\nb] c": "left out",
+            "paths:\n- a\nb": "unknown frontmatter key",
+            "paths:\n- a\n-": "empty",
+            "paths:\n- \n- a": "empty",
+            'paths:\n- ""': "empty",
+            "paths:\n- # c": "empty",
+            'paths: [a, ""]': "empty",
+            "paths: []": "declares no",
+            "description: d\n- a": "unknown frontmatter key",
+            "paths:\n  src/**": "indented line",
+        }
+        for form, message in refusals.items():
+            with self.subTest(form=form):
+                with self.assertRaisesRegex(translate.RuleError, message):
+                    translate.rule_documents(f"---\n{form}\n---\n\nBody.\n", "guard")
 
     def test_an_empty_paths_list_refuses(self):
         with self.assertRaises(ValueError):
