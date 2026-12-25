@@ -518,7 +518,7 @@ class ProofFixtureTrees(unittest.TestCase):
             "pf-unmarked": {"markers": ()},
             "pf-loose-fixture": {"extra_tests": {
                 "unit/test_a.py": "import pytest\n@pytest.fixture\ndef value(): return 1\n",
-                "unit/test_b.py": "import pytest\n@pytest.fixture\ndef value(): return 2\n",
+                "unit/test_b.py": "import pytest\n@pytest.fixture\ndef value(): return 1\n",
             }},
             "pf-fat-conftest": {"conftest": "import pytest\n@pytest.fixture\ndef value(): return 1\n"},
             "pf-unmeasured-surface": {"extra_surfaces": ("bundle",)},
@@ -540,6 +540,27 @@ class ProofFixtureTrees(unittest.TestCase):
         for code, kwargs in cases.items():
             with self.subTest(code=code):
                 self.assertIn(code, self._codes(**kwargs))
+
+    def test_loose_fixture_needs_the_same_name_body_and_decorators(self):
+        original = "import pytest\n@pytest.fixture\ndef value():\n    return [1, 2]\n"
+        reformatted = ("import pytest\n\n@pytest.fixture\ndef value():  # copied\n"
+                       "    return [\n        1,\n        2,\n    ]\n")
+        rescoped = original.replace("@pytest.fixture", "@pytest.fixture(scope='module')")
+        other = original.replace("[1, 2]", "[3]")
+        nested = ("class TestA:\n" + "".join(f"    {line}\n" for line in other.splitlines()[1:])
+                  + original)
+        cases = (
+            ("reformatted and commented copy", original, reformatted, 1),
+            ("different body", original, other, 0),
+            ("different decorator", original, rescoped, 0),
+            ("copy of one of two same-named definitions", nested, original, 1),
+        )
+        for label, first, second, expected in cases:
+            with self.subTest(label):
+                findings = self._findings(extra_tests={"unit/test_a.py": first,
+                                                       "unit/test_b.py": second})
+                self.assertEqual(expected, sum(item.code == "pf-loose-fixture"
+                                               for item in findings))
 
     def test_ci_and_order_codes_have_distinct_fixture_trees(self):
         self.assertIn("pf-no-ci", self._codes(ci=False))
@@ -584,8 +605,11 @@ class ProofFixtureTrees(unittest.TestCase):
             "pf-unmarked": ({"markers": ()}, {}),
             "pf-loose-fixture": ({"extra_tests": {
                 "unit/test_a.py": "import pytest\n@pytest.fixture\ndef value(): return 1\n",
+                "unit/test_b.py": "import pytest\n@pytest.fixture\ndef value(): return 1\n",
+            }}, {"extra_tests": {
+                "unit/test_a.py": "import pytest\n@pytest.fixture\ndef value(): return 1\n",
                 "unit/test_b.py": "import pytest\n@pytest.fixture\ndef value(): return 2\n",
-            }}, {}),
+            }}),
             "pf-fat-conftest": ({"conftest": "import pytest\n@pytest.fixture\ndef value(): return 1\n"}, {}),
             "pf-unmeasured-surface": ({"extra_surfaces": ("bundle",)}, {}),
             "pf-no-floor": ({"coverage_floor": None}, {}),
