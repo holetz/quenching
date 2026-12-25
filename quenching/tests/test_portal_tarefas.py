@@ -419,6 +419,17 @@ class Reads(StoreCase):
         store_loan.verb(self.root, ["record", self.beta, "reviewed", "--set=date=2026-01-03"])
         self.assertEqual(self.cards(self.board())[self.beta]["lane"], "review")
 
+    def test_a_spec_has_one_place_whatever_the_filter_and_an_epic_takes_none(self):
+        self.cli("record", self.epic, "priority", "--set=level=1")
+        data = self.board()
+        places = {i: c["place"] for i, c in self.cards(data).items()}
+        self.assertEqual(sorted(places.values()), [1, 2, 3])
+        for spec_id, place in places.items():
+            self.assertEqual(self.cards(self.board(q=f"#{spec_id}"))[spec_id]["place"], place)
+            read = self.panel.spec(self.ctx, {"id": spec_id})
+            self.assertEqual((read["rank"], read["open"]), (place, 3))
+        self.assertIsNone(self.panel.spec(self.ctx, {"id": self.epic})["rank"])
+
     def test_the_board_filters_by_team_and_person(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nowner: ana\nteam: web")
         self.backend.create_spec("plans", text)
@@ -452,10 +463,18 @@ class Reads(StoreCase):
         self.assertNotIn("Discoveries", heads)
         problem = next(s for s in data["sections"] if s["heading"] == "Problem")
         self.assertEqual(problem["body"], self.cli("section", self.beta, "Problem")["sections"][0]["body"].strip())
-        self.assertEqual(data["tasks"], [{"checked": False, "text": t["text"]}
+        self.assertEqual(data["tasks"], [{"id": t["id"], "checked": False, "text": t["text"]}
                                          for t in self.cli("show", self.beta)["tasks"]])
         self.assertEqual((data["discoveries"], data["decisions"]), (["achado solto"], ["escolhido A"]))
         self.assertEqual(data["cli"], f"cq specs show {self.beta} --json")
+
+    def test_the_spec_read_carries_the_commit_of_each_task_that_has_one(self):
+        first = self.cli("show", self.beta)["tasks"][0]["id"]
+        sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        self.cli("task", self.beta, "--check", first, "--commit", sha, "--subject", "um assunto")
+        tasks = self.panel.spec(self.ctx, {"id": self.beta})["tasks"]
+        self.assertEqual(tasks[0]["commit"], sha)
+        self.assertFalse(any("commit" in t for t in tasks[1:]))
 
     def test_the_spec_read_carries_its_steps_place_epic_and_dependencies(self):
         self.cli("depends", "--spec", self.beta, "--add", self.alfa)
@@ -464,7 +483,7 @@ class Reads(StoreCase):
                          [("Captura", "done"), ("Triagem", "done"), ("Desenho", "current"), ("Execução", "todo"),
                           ("Revisão", "todo"), ("Concluída", "todo")])
         self.assertEqual((data["trail"][0]["note"], data["trail"][3]["note"]), ("2026-01-01", ""))
-        self.assertEqual((data["lane"], data["epic"]["id"], data["open"]), ("design", self.epic, 4))
+        self.assertEqual((data["lane"], data["epic"]["id"], data["open"]), ("design", self.epic, 3))
         self.assertEqual(data["waiting"]["kind"], "approval")
         self.assertEqual(data["depends_on"], [{"id": self.alfa, "title": "Alfa", "lane": "triage"}])
         self.assertEqual([d["id"] for d in self.panel.spec(self.ctx, {"id": self.alfa})["dependents"]], [self.beta])

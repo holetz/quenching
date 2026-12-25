@@ -111,9 +111,16 @@ def cmd_export(args) -> int:
     space, _, key = DENYLIST_KEY.partition(".")
     if isinstance(document.get(space), dict) and key in document[space]:
         document = {**document, space: {**document[space], key: "(private)"}}
-    emit(args.json, {"ok": True, "provider": info["name"], "path": posix_path(info["path"]),
-                     "document": document, **({"warnings": warnings} if warnings else {})},
-         _terminal_safe(json.dumps(document, indent=2, ensure_ascii=False)))
+    try:
+        emit(args.json, {"ok": True, "provider": info["name"], "path": posix_path(info["path"]),
+                         "document": document, **({"warnings": warnings} if warnings else {})},
+             _terminal_safe(json.dumps(document, indent=2, ensure_ascii=False)))
+    except RecursionError:      # the indented encoder recurses once per level
+        return refuse({"code": "cq-config-too-deep", "provider": info["name"],
+                       "config": info["path"],
+                       "message": f"{info['path']} is nested too deeply to be written as JSON",
+                       "remedy": "flatten the repository configuration before exporting it"},
+                      args.json)
     return OK
 
 

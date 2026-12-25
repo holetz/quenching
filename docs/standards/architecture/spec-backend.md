@@ -4,7 +4,7 @@ title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
 source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
@@ -222,8 +222,14 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   lease fetches and retries, five attempts at most, then refuses with `sp-git-cas-exhausted`. A
   sync that would leave the remote tree unchanged pushes nothing, unless `cq specs push` collapses
   a branch holding more than one commit.
-- **A remote that refuses the rewrite receives a fast-forward.** On `[remote rejected]` (no
-  force-push right, a protected branch) the same tree is pushed as a child of T, and the result
+- **A dispute for the ref retries like a stale lease.** Another writer holding or moving the branch
+  answers `[remote rejected]` with `failed to update ref` or `cannot lock ref` (git 2.50 also
+  `incorrect old value provided`, `reference already exists`). Only the reason on the porcelain
+  status line counts, never what a hook prints. It takes no append, and runs within the same
+  attempts and time limit; a lock that stays ends in `sp-git-push-failed` (or `sp-git-deadline`)
+  with git's message.
+- **A remote that refuses the rewrite receives a fast-forward.** On any other `[remote rejected]`
+  (no force-push right, a protected branch) the same tree is pushed as a child of T, and the result
   says `history: appended`; a tree equal to T's is never appended, so a refused collapse with
   nothing pending is a no-op. The next sync by a writer allowed to rewrite collapses the branch
   again, as it does a plain fast-forward pushed by an older runtime.
@@ -256,6 +262,11 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   losses the close goes on only while the ref keeps changing, within the push's deadline, and a
   push that needed that sends again what was written meanwhile. A `.lock` is named for a person to
   delete, never removed. The next push of writes the remote already holds only clears the ref.
+- **A ref held by a `.lock` file.** A fetch the answering remote did not explain
+  (`sp-git-fetch-failed`) and a local write that lost every compare-and-swap
+  (`sp-git-cas-exhausted`) name the `<ref>.lock` standing beside the ref, when there is one: its
+  path, its age and the command that removes it (`lock`, `ageSeconds`, `remove`). The store never
+  removes it and never guesses its owner.
 - **Visibility.** `cq specs status` reports how many specs hold unsent local writes, and since
   when, and names the standalone artifacts among them, which belong to no spec. Other clones and
   the board see a change only at the next sync point. `/handoff` is one: it pushes as its last act,

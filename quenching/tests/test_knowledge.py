@@ -784,6 +784,37 @@ class TargetRootConfiguration(unittest.TestCase):
         self.assertEqual(codes[tmp], 1)
         self.assertEqual(codes[other], 1)
 
+    def test_a_wrong_typed_ignore_globs_keeps_the_findings_and_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._target(tmp, {"okfValidate": {"ignoreGlobs": "external/**"}})
+            err = io.StringIO()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = knowledge_cli.main(["validate", "--json", "--root", tmp])
+        self.assertEqual(code, 1)
+        self.assertIn("external/bad.md", self._paths(out.getvalue()))
+        self.assertIn("hooks-config.json: okfValidate.ignoreGlobs", err.getvalue())
+
+    def test_a_wrong_typed_warn_as_error_is_not_true(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._target(tmp, {"okfValidate": {"warnAsError": "false", "ignoreGlobs": ["external"]}})
+            pathlib.Path(tmp, "docs", "w.md").write_text(
+                _GOOD_DOC % ("w", "w") + "[x](nowhere.md)\n", encoding="utf-8")
+            code, _ = self._run(["validate", "--json", "--root", tmp], tmp)
+        self.assertEqual(code, 0)
+
+    def test_status_names_a_glossary_that_is_not_utf8(self):
+        for ignored in ([], ["glossary.md"]):
+            with self.subTest(ignored=ignored), tempfile.TemporaryDirectory() as tmp:
+                self._target(tmp, {"okfValidate": {"ignoreGlobs": ["external", *ignored]}})
+                pathlib.Path(tmp, "docs", "glossary.md").write_bytes(b"# G\n\n## Terms\n- a\xe7: x\n")
+                code, out = self._run(["status", "--json", "--root", tmp], tmp)
+                data = json.loads(out)
+                self.assertEqual(code, 1)
+                self.assertEqual([f["path"] for f in data["findings"] if f["code"] == "unreadable"],
+                                 ["glossary.md"])
+                self.assertIsNone(data["density"]["glossary"]["terms"])
+
 
 if __name__ == "__main__":
     unittest.main()

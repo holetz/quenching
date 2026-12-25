@@ -22,6 +22,7 @@ INTEGRATION_MODULES = frozenset({
     "test_run_evals.py",
     "test_specs_epics.py",
     "test_specs_git_backend.py",
+    "test_wheel_guard_plugin.py",
 })
 
 

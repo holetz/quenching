@@ -70,6 +70,16 @@ class SecurityQuestions(unittest.TestCase):
             workflow.write_text(text, encoding="utf-8")
             return workflow_permissions(root).as_dict()
 
+    def test_a_quoted_permissions_key_counts_like_a_bare_one(self):
+        text = ("permissions:\n  contents: read\njobs:\n  test:\n    permissions:\n"
+                "      contents: write\n")
+        bare = self._permissions(text)
+        self.assertEqual("present", bare["state"])
+        for quote in ("'", '"'):
+            with self.subTest(quote=quote):
+                self.assertEqual(
+                    bare, self._permissions(text.replace("permissions", f"{quote}permissions{quote}")))
+
     def test_write_all_at_either_level_is_unbounded(self):
         for text, where in (
                 ("permissions: write-all\njobs:\n  t:\n    runs-on: x\n", ["workflow"]),
@@ -89,6 +99,55 @@ class SecurityQuestions(unittest.TestCase):
         self.assertEqual([], result["evidence"][0]["writeAll"])
         self.assertEqual(["job:5:contents", "job:5:id-token", "job:10:pull-requests"],
                          result["evidence"][0]["writeScopes"])
+
+    def test_quoted_grants_are_reported_as_the_unquoted_ones(self):
+        for quote in ('"', "'"):
+
+            def q(word):
+                return f"{quote}{word}{quote}"
+
+            with self.subTest(quote=quote):
+                result = self._permissions(
+                    f"{q('permissions')}: {q('write-all')}\njobs:\n"
+                    f"  inline:\n    permissions: {{{q('contents')}: {q('write')}}}\n"
+                    f"  block:\n    permissions:\n      {q('id-token')}: {q('write')}  # why\n")
+                self.assertEqual("unbounded", result["state"])
+                self.assertEqual(["workflow"], result["evidence"][0]["writeAll"])
+                self.assertEqual(["job:4:contents", "job:6:id-token"],
+                                 result["evidence"][0]["writeScopes"])
+
+    def test_text_inside_a_block_scalar_is_not_a_permission(self):
+        for header in ("|", ">-", "|2+  # why", "&script |"):
+            for q in ("", '"', "'"):
+                key, value = f"{q}permissions{q}", f"{q}write-all{q}"
+                text = ("jobs:\n  t:\n    steps:\n"
+                        f"      - run: {header}\n"
+                        f"          {key}: {value}\n\n"
+                        f"          {key}:\n            {q}contents{q}: {q}write{q}\n"
+                        f"      - name: x\n        run:\n          {header}\n"
+                        f"          {key}: {value}\n")
+                with self.subTest(header=header, quote=q):
+                    result = self._permissions(text)
+                    self.assertEqual("missing", result["state"])
+                    self.assertEqual([], result["evidence"][0]["writeAll"])
+                    self.assertEqual([], result["evidence"][0]["writeScopes"])
+
+    def test_a_permission_declared_after_a_block_scalar_still_counts(self):
+        for q in ("", '"'):
+            key = f"{q}permissions{q}"
+            text = ("jobs:\n  a:\n    steps:\n      - run: |\n          echo\n"
+                    f"  b:\n    name: >\n      text\n    {key}:\n      contents: write\n"
+                    "# not a header: |\n    env:\n      X: cat a |\n"
+                    f"  c:\n    {key}: write-all\n"
+                    f"env:\n  Y: |\n    z\n{key}:\n  contents: read\n")
+            with self.subTest(quote=q):
+                result = self._permissions(text)
+                evidence = result["evidence"][0]
+                self.assertEqual("unbounded", result["state"])
+                self.assertEqual(1, evidence["workflowDeclarations"])
+                self.assertEqual(2, evidence["jobDeclarations"])
+                self.assertEqual(["job:15"], evidence["writeAll"])
+                self.assertEqual(["job:9:contents"], evidence["writeScopes"])
 
     def test_secret_ignore_coverage_groups_known_patterns(self):
         with tempfile.TemporaryDirectory() as raw:

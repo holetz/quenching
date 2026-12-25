@@ -31,6 +31,20 @@ def _finding(code: str, message: str, path: str) -> Finding:
     return Finding(code, "error", message, path=path, band=band)
 
 
+def check_manifest_unreadable(inventory: ToolchainInventory) -> list[Finding]:
+    findings = []
+    for artifact in inventory.manifests:
+        reason = artifact.details.get("parse")
+        # `tomllib`, which pip and hatchling read `pyproject.toml` with, rejects the mark.
+        if reason == "ok" and artifact.details.get("byteOrderMark"):
+            reason = "byte-order mark, which Python's `tomllib` rejects"
+        if reason != "ok":
+            findings.append(_finding("tc-manifest-unreadable",
+                                     f"manifest `{artifact.path}` could not be read: {reason}",
+                                     artifact.path))
+    return findings
+
+
 def check_lock_stale(inventory: ToolchainInventory) -> list[Finding]:
     manifests = {item.path for item in inventory.manifests}
     return [
@@ -177,7 +191,7 @@ def check_build_backend(inventory: ToolchainInventory) -> list[Finding]:
             continue
         if artifact.details.get("uvPackage") is False:
             continue
-        # An unreadable manifest stays accused: no other finding reports it.
+        # An unreadable manifest is accused here too: nothing proves it is not buildable.
         if artifact.details.get("parse") == "ok" and not artifact.details.get("hasProject"):
             continue
         findings.append(_finding("tc-build-backend-missing",
@@ -283,6 +297,7 @@ def run_checks(inventory: ToolchainInventory) -> list[Finding]:
 
 
 CHECK_REGISTRY = register_checks(
+    ("manifest-unreadable", check_manifest_unreadable),
     ("lock-stale", check_lock_stale),
     ("config-duplicate", check_config_duplicate),
     ("generated-stale", check_generated_stale),

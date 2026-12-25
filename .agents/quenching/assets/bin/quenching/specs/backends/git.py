@@ -97,6 +97,17 @@ _RETRIED_LINE = "quenching: retried once with http.postBuffer=1048576000, http.v
 
 _REJECTED_MARKERS = ("[rejected]", "non-fast-forward", "fetch first", "stale info",
                      "cannot lock ref", "failed to update ref", "is at ")
+# The reason on a `[remote rejected]` status line when another writer held or moved the ref. Git 2.50
+# updates refs in one batch and names the race by the last two.
+_DISPUTED_REASONS = ("cannot lock ref", "failed to update ref", "incorrect old value provided",
+                     "reference already exists")
+# The porcelain status line of the ref, never what a hook prints (those lines start with `remote:`).
+_REMOTE_REJECTED = re.compile(r"^!\t[^\t]*\t\[remote rejected\] \((.*)\)\s*$", re.M)
+
+
+def _ref_disputed(said: str) -> bool:
+    reasons = _REMOTE_REJECTED.findall(said)
+    return bool(reasons) and all(r.startswith(_DISPUTED_REASONS) for r in reasons)
 
 
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
@@ -439,6 +450,23 @@ class GitBackend(SpecBackend):
                            action=action)
         return out
 
+    def _ref_lock(self, ref: str) -> tuple[str, dict]:
+        """`(sentence, fields)` naming the `.lock` file that stands beside `ref`, or `("", {})`.
+        It is never removed here: a live git may hold it, and nothing says who left it."""
+        code, out, _ = self._git("rev-parse", "--git-path", f"{ref}.lock")
+        if code != 0:
+            return "", {}
+        lock = os.path.abspath(os.path.join(self.repo_root,
+                                            out.decode("utf-8", "replace").strip()))
+        try:
+            age = max(0, int(time.time() - os.path.getmtime(lock)))
+        except OSError:
+            return "", {}
+        remove = shell_line(["del" if os.name == "nt" else "rm", lock])
+        said = (f"a lock file stands at {lock}, {age}s old; remove it only when no git process "
+                f"runs in this repository: {remove}")
+        return said, {"lock": lock, "ageSeconds": age, "remove": remove}
+
     def write_blocker(self) -> str | None:
         """Also a pending ref this user cannot write: the local write is a ref update."""
         why = super().write_blocker()
@@ -483,14 +511,14 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
-        absent, lost, since = False, 0, 0.0
+        absent, answered, lost, since = False, False, 0, 0.0
         while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
                               f"refs/heads/{self.branch}",
                               **({"timeout": timeout} if timeout else {}))[0]
-            absent = probe == 2
+            absent, answered = probe == 2, probe == 0
             if probe != 0:
                 break
             # The remote answers and has the branch, so the fetch failed on this side: another
@@ -513,9 +541,12 @@ class GitBackend(SpecBackend):
                 self.read_refusal = None
                 return None
             self._refused_at = time.time()
+            # Only a failure on this side can be a lock's: the remote answered and has the branch.
+            said, held = self._ref_lock(self.tracking_ref) if answered else ("", {})
             raise _refusal("sp-git-fetch-failed",
                            f"could not fetch branch '{self.branch}' from '{self.remote}': "
-                           f"{err.strip() or code}", remote=self.remote)
+                           f"{err.strip() or code}" + (f" — {said}" if said else ""),
+                           remote=self.remote, **held)
         self._touch_cache()
         self.read_refusal = None
         return self._local_tip() if resolve else None
@@ -2235,10 +2266,12 @@ class GitBackend(SpecBackend):
             if code == 0:
                 self._written = (tip, landed)       # the heads this very write left behind
                 return blobs
+        said, held = self._ref_lock(self.pending_ref)
+        why = f"could not be written: {said}" if said else "kept moving"
         raise _refusal("sp-git-cas-exhausted",
-                       f"the pending ref '{self.pending_ref}' kept moving — {MAX_ATTEMPTS} local "
+                       f"the pending ref '{self.pending_ref}' {why} — {MAX_ATTEMPTS} local "
                        "writes lost the compare-and-swap; nothing was written",
-                       attempts=MAX_ATTEMPTS)
+                       attempts=MAX_ATTEMPTS, **held)
 
     def _tree(self, commit: str) -> str:
         """A commit's tree, memoized: a commit never changes, so it is asked once."""
@@ -2322,6 +2355,7 @@ class GitBackend(SpecBackend):
         limit = {"timeout": FRESH_FETCH_S} if alone else {}    # a capture waits no longer
         attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
         tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
+        disputed = ""      # what git said, while the last refusal was a dispute for the ref
         for attempt in range(attempts):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
@@ -2337,7 +2371,9 @@ class GitBackend(SpecBackend):
                 if time_left() == 0:        # the remote's rejections are the cause to report
                     raise _refusal("sp-git-deadline",
                                    f"{_OUT_OF_TIME}: remote '{self.remote}' rejected {attempt} "
-                                   "attempts to push; nothing was written", attempts=attempt)
+                                   "attempts to push; nothing was written"
+                                   + (f"; git said: {disputed}" if disputed else ""),
+                                   attempts=attempt)
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop)
@@ -2368,7 +2404,7 @@ class GitBackend(SpecBackend):
             lease = f"--force-with-lease=refs/heads/{self.branch}:{tip or ''}"
             code, said = self._push(lease, commit, **limit)
             history = "collapsed"
-            if code != 0 and "[remote rejected]" in said:
+            if code != 0 and "[remote rejected]" in said and not _ref_disputed(said):
                 # No right to rewrite (no force push, a protected branch): append the same tree,
                 # or nothing at all when the rewrite was only a collapse of T's own tree.
                 if same:
@@ -2391,8 +2427,11 @@ class GitBackend(SpecBackend):
                 if failures:
                     self.last_sync["cardFailures"] = failures
                 return blobs
-            if "[remote rejected]" in said or \
-                    not any(marker in said for marker in _REJECTED_MARKERS):
+            disputed = said.strip() if _ref_disputed(said) else ""
+            refused = "[remote rejected]" in said or \
+                not any(marker in said for marker in _REJECTED_MARKERS)
+            # A lock that stays ends the last attempt with git's own message.
+            if (refused and not disputed) or (disputed and attempt == attempts - 1):
                 code_name = "sp-git-push-transport-retried" if _RETRIED_LINE in said \
                     else "sp-git-push-failed"
                 raise _refusal(code_name,

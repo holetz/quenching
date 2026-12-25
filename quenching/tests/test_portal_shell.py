@@ -23,8 +23,9 @@ def _as_files(tmp):
     for source in OWN_JS + [SHELL / "vendor" / "htm-preact-standalone.module.js"]:
         target = pathlib.Path(tmp, source.relative_to(SHELL)).with_suffix(".mjs")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
-                                 source.read_text("utf-8")), "utf-8")
+        text = re.sub(r'"/static/([^"]+)\.js"', lambda m: f'"{pathlib.Path(tmp).as_uri()}/{m[1]}.mjs"',
+                      source.read_text("utf-8"))
+        target.write_text(re.sub(r'from "(\./[^"]+)\.js"', r'from "\1.mjs"', text), "utf-8")
 
 
 class Vendor(unittest.TestCase):

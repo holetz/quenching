@@ -27,6 +27,7 @@ shape repair per affected declaration and re-runs the verifier before reporting 
 | `tc-runtime-drift` | `error` | Align the language declarations under the target's chosen version source, or hand the version choice to the target owner when none is declared. |
 | `tc-tool-unpinned` | `error` | Add the reproducible pin in the declared toolchain home; selecting a version where none is evidenced remains a target-owner decision. |
 | `tc-build-backend-missing` | `error` | Add or repair the backend only when the target's build contract identifies it; otherwise report the missing decision. |
+| `tc-manifest-unreadable` | `error` | Repair the syntax or encoding of the manifest the finding names, keeping its declarations, then re-run the verifier. |
 | `tc-key-unarbitered` | `error` | Apply the shared arbiter-by-key contract; report ambiguous ownership. |
 
 ## The judgement boundary
@@ -48,12 +49,12 @@ one. A future judgement code is added to the standard and to this mapping togeth
 
 ## The complete mapping
 
-The eight codes have one and only one disposition:
+The nine codes have one and only one disposition:
 
 | Band | Codes |
 | --- | --- |
 | Mechanical | `tc-lock-stale`, `tc-config-duplicate`, `tc-generated-stale` |
-| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered` |
+| Structural | `tc-runtime-drift`, `tc-tool-unpinned`, `tc-build-backend-missing`, `tc-key-unarbitered`, `tc-manifest-unreadable` |
 | Judgement | `tc-slots-packaged` |
 
 A closure names a concrete regeneration, bounded repair or handoff; "fix the lock" without an available action is not a closure.

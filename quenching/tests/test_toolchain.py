@@ -389,6 +389,59 @@ class SlotsPackaged(unittest.TestCase):
         self.assertEqual([], self._paths({"Dockerfile": ""}, config=None))
 
 
+class UnreadManifest(unittest.TestCase):
+    def _run(self, files):
+        with tempfile.TemporaryDirectory() as raw:
+            for name, data in files.items():
+                (pathlib.Path(raw) / name).write_bytes(data)
+            payload, error, code = doctor(raw)
+        self.assertEqual({}, error)
+        return payload, code
+
+    def test_a_bom_keeps_the_findings_of_the_content(self):
+        for name, text in (
+            ("package.json", b'{"devDependencies": {"jest": "^1"}}\n'),
+            ("pyproject.toml", b"[project]\nname = 'demo'\n"),
+            ("setup.cfg", b"[metadata]\nname = demo\n[options]\npython_requires = >=3.11\n"),
+        ):
+            with self.subTest(name=name):
+                plain, code = self._run({name: text})
+                marked, marked_code = self._run({name: b"\xef\xbb\xbf" + text})
+                extra = [item for item in marked["findings"]
+                         if item["code"] == "tc-manifest-unreadable"]
+                self.assertEqual(plain["findings"],
+                                 [item for item in marked["findings"] if item not in extra])
+                if name == "pyproject.toml":
+                    self.assertEqual(1, marked_code)
+                    self.assertIn("byte-order mark", extra[0]["message"])
+                else:
+                    self.assertEqual((code, []), (marked_code, extra))
+                    self.assertEqual(plain["inventory"]["manifests"],
+                                     marked["inventory"]["manifests"])
+
+    def test_a_bom_lock_stays_accused(self):
+        payload, _ = self._run({"pyproject.toml": b"[tool.poetry]\n",
+                                "poetry.lock": b"\xef\xbb\xbf[metadata]\n"})
+        self.assertIn("tc-lock-stale", {item["code"] for item in payload["findings"]})
+
+    def test_an_invalid_manifest_is_a_finding(self):
+        for name, data, reason in (
+            ("package.json", b"{,,", "invalid-json"),
+            ("package.json", b"[]", "not-object"),
+            ("package.json", b"\xff\xfe{}", "unreadable"),
+            ("Cargo.toml", b"[package\n", "invalid-toml"),
+            ("pyproject.toml", b"[project\n", "invalid-toml"),
+            ("setup.cfg", b"name = demo\n", "invalid-ini"),
+        ):
+            with self.subTest(name=name, reason=reason):
+                payload, code = self._run({name: data})
+                self.assertEqual(1, code)
+                found = [item for item in payload["findings"]
+                         if item["code"] == "tc-manifest-unreadable"]
+                self.assertEqual([name], [item["path"] for item in found])
+                self.assertIn(f"`{name}` could not be read: {reason}", found[0]["message"])
+
+
 class FrozenToolchainResults(unittest.TestCase):
     def test_golden_declares_all_result_classes(self):
         payload = json.loads(GOLDEN.read_text(encoding="utf-8"))

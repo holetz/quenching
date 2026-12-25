@@ -85,6 +85,48 @@ class RegistryStaysInsideTheTargetRepo(unittest.TestCase):
         self.assertIn("/x:y", outside.read_text(encoding="utf-8"))
 
 
+def filled_zone(header: str, *rows: str) -> str:
+    rule = "| --- " * (header.count("|") - 1) + "|"
+    table = "\n".join([header, rule, *rows])
+    return f"# Automation\n\n<!-- GENERATED:BEGIN -->\n{table}\n<!-- GENERATED:END -->\n"
+
+
+class AFilledTriggerIsNeverEmptied(unittest.TestCase):
+    HEADER = "| Command | Serves | Typical trigger |"
+
+    def setUp(self):
+        self.target = target_in(pathlib.Path(tempfile.mkdtemp()))
+        for name in ("mute", "quiet|pipe"):
+            (self.target / "commands" / "x" / f"{name.replace('|', '-')}.md").write_text(
+                "---\ndescription: no quoted phrase here.\n---\n\nBody.\n", encoding="utf-8")
+
+    def test_the_write_is_refused_naming_each_row_and_no_file_changes(self):
+        zone = filled_zone(self.HEADER, '| /x:mute | x/ | "hush" |', '| `/x:quiet-pipe` | x/ | a \\| b |')
+        own = put(registry_path(self.target), zone)
+        before = own.read_bytes()
+        status, payload = reindex(self.target)
+        self.assertEqual(status, 1)
+        self.assertEqual([(f["code"], f["command"]) for f in payload["findings"]],
+                         [("sk-trigger-emptied", "/x:mute"), ("sk-trigger-emptied", "/x:quiet-pipe")])
+        self.assertIn("hush", payload["findings"][0]["message"])
+        self.assertIn("a | b", payload["findings"][1]["message"])
+        self.assertEqual(own.read_bytes(), before)
+
+    def test_the_columns_are_read_by_their_header(self):
+        own = put(registry_path(self.target), filled_zone(
+            "| Command | Skill | Serves | Typical trigger |", '| /x:mute | mute | x/ | "hush" |'))
+        status, payload = reindex(self.target)
+        self.assertEqual((status, payload["findings"][0]["command"]), (1, "/x:mute"))
+        self.assertIn("hush", own.read_text(encoding="utf-8"))
+
+    def test_an_empty_cell_a_gone_command_and_a_replaced_trigger_are_written(self):
+        own = put(registry_path(self.target), filled_zone(
+            self.HEADER, "| /x:mute | x/ | — |", '| /x:gone | x/ | "bye" |', '| /x:y | x/ | "old" |'))
+        status, _ = reindex(self.target)
+        self.assertEqual(status, 0)
+        self.assertIn('"run y"', own.read_text(encoding="utf-8"))
+
+
 class WhereTheRegistryLives(unittest.TestCase):
     def test_the_older_path_is_used_where_it_is_when_it_is_the_only_one(self):
         target = target_in(pathlib.Path(tempfile.mkdtemp()))

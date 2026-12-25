@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994; decisions B-O1–B-O4 of epics 1768 and 1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031; decisions B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -99,7 +99,8 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - After printing its URL the server derives the whole store on a thread (`store_loan.warm`), ahead of the first page.
 - A screen already seen opens with the data the page holds and is checked by a conditional GET: a 304 changes
   nothing on screen, and a refusal or a server that does not answer replaces the data and is said. Two
-  readers of one path share the request in progress; a write starts a new one.
+  readers of one path share the request in progress; a write starts a new one. A screen that was already read keeps
+  its data when a reread fails, and says so (§A read that failed or came back incomplete).
 - While a write is being sent the shell asks `GET /api/send`, the state of the sending alone, each second.
 
 Measured on a throwaway git store of 250 open specs, 10 epics and 80 archived members, with a
@@ -116,6 +117,25 @@ The portal is the interface of configuration and board: the Configuração panel
 the registry through `cq config set|unset` in process, with a preview and a confirmation, and
 `cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
 starts it by itself, and no daemon or service keeps it alive.
+
+## A read that failed or came back incomplete
+
+No screen shows old or partial data as if it were current and whole (spec 3027).
+
+- **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
+  of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
+  `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+- **What was not read is named where it would be**, with the reason and "Ler de novo" (`NotRead`), never as empty and
+  never as zero. `spec` asks its sections in one call and, only when that is refused, one by one: it answers `unread`,
+  `{heading: reason}`, and the rest of the page. With a section unread, `version` is null and `can_approve` false:
+  nobody approves a text the screen did not show.
+- **An epic that cannot be read is named on the board** (`epics_unread`: `id`, `title`, `reason`). The specs the store's
+  index (`composites`) puts under it keep its name, without the wave. A board filtered by an epic not read whole
+  (refused, or with a member line the grammar does not read) answers `partial`, and its counts read "ao menos N"; a
+  floor of zero is "não se sabe".
+- **A GET cut by the network is asked once more**, after 200 ms, whether the request or the body was cut. An answer,
+  even a 500, is not asked again, and a write never is: the first one may have reached the server. This is no timer:
+  nothing is read that a person or a screen did not ask for.
 
 ## What the portal writes leaves the clone
 
@@ -236,6 +256,14 @@ verb that writes, on the document it writes, never on an earlier read.
   policy's code (`sp-role-forbidden`) and whose warning rides on the answer as `roles`. A write with no role action skips that
   check and keeps every other gate.
 
+**A button the role refuses is not offered** (spec 3028). `GET /api/frame`, `GET /api/shell` and every panel read
+carry `denied`, `{"<panel>/<write>": "<who may>"}`, while the policy refuses this person a write: the server asks the
+same `guard` the write asks, once per action, and a write that checks a further action names it in `Action(also=…)`
+(`child-new`: `capture` and `plan`). A warning is no refusal, a write with no role action is never listed, and a
+read-only portal asks nothing; with nothing refused the key is absent. The answer carries role names only, never who
+is reading. A screen hides the listed buttons, says which role may (`may` and `RoleNote`, `js/kit.js`), and the inbox
+drops the action of a listed write. The refusal of the write stays the protection.
+
 `/api/shell` and every panel read carry an `ETag` hashed over the body and answer a matching
 `If-None-Match` with a bodyless 304, on which the kit reuses the held data. An unknown panel, read, write or route is a 404
 (`sp-portal-not-found`); a root that vanished is a 410 (`sp-portal-root-missing`).
@@ -256,7 +284,9 @@ and `no-store`.
 **Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
 `/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
 The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
-the open specs and the epics. Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
+the open specs and the epics. A typed query shows 12 results and, when more matched, says "Mostrando 12 de M".
+When the board was not read, or the panel `tarefas` is unavailable, it says "As specs não foram buscadas" with the
+reason, never "Nada encontrado". Routes are hashes, `#/<panel>/<view>`; the theme (`portal-theme`) and the
 folded navigation groups (`portal-nav-closed`) persist in `localStorage`; each panel's screen is imported
 from its `screen` URL. A screen imports `/static/js/kit.js`, which re-exports Preact and htm and carries
 the API client, `useResource`, the icons, the components and the states, and nothing else but the modules
@@ -303,13 +333,33 @@ home queue offers no action and the screen says how a person approves: the porta
 clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
 Board (opens on **Fila**, one list of the open specs in rank order, each with its position and the reason of it; the other
-groupings are by step, feature, milestone and team, and the choice persists in `localStorage` as `portal-board-group`;
-inline filters and a footer whose counts filter), one spec (trail, decision band, tabs), one
+groupings are by step, feature, milestone, team, person and complexity, and the choice persists in `localStorage` as
+`portal-board-group`; `Sem pessoa` and `Sem complexidade` come last. The position is the spec's place in the whole ranking
+of open specs, epics left out, the same number on the board under any filter and on the spec's page: the server counts it.
+A filter nothing matches says so and offers to clear it, speaking only of what was read when the read is incomplete.
+Inline filters and a footer whose counts filter, except the count of decisions, which links to Esperando), one spec (trail, decision band, tabs), one
 epic (numbers, goal, waves that open into specs, and the SVG graph with the critical path drawn thicker) and
 Esperando; `epics` redirects to the Portfólio, and `new` is the board with the capture open. A card moves by
 drag, by its arrows or by `Alt+↑` and `Alt+↓`. The markdown renderer builds nodes, tables included, and keeps
 only http(s), `#` and relative links. What both panels derive from a verb's answer (step, epic, wave name,
 age) lives in `portal/panels/reading.py`.
+
+**A tela de um épico** (spec 3031). O grafo tem uma onda por coluna: a largura do nó vai de 210 a 150 px conforme o
+espaço, e só abaixo disso ele rola, com um aviso. Uma aresta corre nos vãos, em faixa própria, e nunca cruza um nó que não
+é ponta dela; a crítica liga dois membros seguidos do caminho crítico. Cada nó com spec é um link com nome, e o que o
+teclado alcança entra inteiro na parte visível. Qualquer membro abre na sua linha "Depende de" e "Libera", tirados do
+`after` do épico e das features e do `dependsOn` do cronograma; uma feature responde pelas suas stories.
+
+**A saúde de um épico é uma regra só** (`reading.health`), com a mesma palavra e o mesmo motivo na tela do épico e no
+Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou épico
+vencido), `risk` (spec bloqueada), `unread` (nada disso, mas algo não foi lido: spec de outro store, linha do épico ou
+datas; a tela diz "Não julgada"), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
+
+**A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
+dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store
+guarda, como texto: um link leria o endereço do remoto, fora do store (§Read scope). As abas seguem o padrão do
+WAI-ARIA (setas, Home, End; só a aba escolhida na ordem do Tab). O cabeçalho nomeia toda seção por escrever,
+as que faltam para a spec ficar pronta primeiro; numa spec concluída, só essas.
 The panels read the level, never `workItemType`: a spec with `level: epic` is an epic and is no card on the
 board; every other spec is a card that says `Story` or `Feature`, with the features and epics that list it
 (the `composites` of `cq specs schedule --all`, each with its level). A story with no feature reads
@@ -326,7 +376,7 @@ list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`
 (one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
 done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
 its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
-`health` (`late` on a slipping member, `risk` on a blocked one, `on-time` with a date, else `undated`), the goal and
+`health` and its `health_reason` (the one rule of `reading.health`, above), the goal and
 the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
@@ -423,7 +473,7 @@ the focus goes to the key result's heading.
 
 **Level, type and milestones on listings.** Board, Gantt, portfolio, epic and spec views write the type as a seal (the
 catalogue `name`, else a readable word), the milestones as `name · dd.mm` and the level (a board card says it only
-when it is no story). The board groups by queue, step, feature, milestone or team, where a spec of two milestones appears
+when it is no story). The board groups by queue, step, feature, milestone, team, person or complexity, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
 and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
@@ -521,7 +571,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme |
+| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme; up to 720 px, the menu button first |
 | Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
@@ -529,8 +579,14 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 
 The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `Card`, `Kpi`, `SegBar`,
 `Progress`, `Pill` (a state), `Tag` (a type), `StepPill`, `Segmented`, `Select`, `SearchField`, `Icon` and the
-states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, each naming the problem and the way out). A
+states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, `Stale`, `NotRead`, each naming the problem and the way out). A
 new screen composes these before it adds a class.
+
+**A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
+closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.
+Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
+unless the key belongs to an open dialog. "Atualizar" lives inside it, so a refresh that failed, or counts that may
+be old, mark the closed menu's button.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`

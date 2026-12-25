@@ -269,11 +269,13 @@ _k("shared.git.worktreeGuard", "boolean", False, "git", "project", "the guard-sh
    ("Refuse worktrees outside the slot pool", "The guard-shell hook denies a raw `git worktree "
     "add` whose destination is not a `<repo>-slot-N` of this repository, and any `--detach`, and "
     "the OpenCode guard refuses the native `worktree_create` tool when the plugin is installed "
-    "(no OpenCode permission key refuses it); without the key they only warn."),
+    "(no OpenCode permission key refuses it); without the key they only warn. It also denies "
+    "a `git switch` or `git checkout` that moves the primary checkout off its branch."),
    ("Recusar worktree fora do pool de slots", "O hook guard-shell nega um `git worktree add` cru "
     "cujo destino não é um `<repo>-slot-N` deste repositório, e todo `--detach`, e o guard do "
     "OpenCode recusa a ferramenta nativa `worktree_create` quando o plugin está instalado "
-    "(nenhuma chave de permissão do OpenCode a recusa); sem a chave, só avisam."))
+    "(nenhuma chave de permissão do OpenCode a recusa); sem a chave, só avisam. Nega também "
+    "um `git switch` ou `git checkout` que troque a branch do checkout principal."))
 _k("shared.git.protectBranches", "boolean", False, "git", "project",
    "the pre-commit and pre-push githooks",
    ("Protect long-lived branches", "The shipped hooks refuse a direct commit on the integration, "

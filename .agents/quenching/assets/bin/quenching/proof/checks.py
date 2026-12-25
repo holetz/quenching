@@ -43,12 +43,13 @@ def check_unmarked(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_loose_fixture(inventory: ProofInventory) -> list[Finding]:
-    locations: dict[str, list[str]] = {}
+    locations: dict[tuple[str, str], list[str]] = {}
     for fixture in inventory.fixtures:
         if not fixture.library:
-            locations.setdefault(fixture.name, []).append(fixture.path)
+            for definition in fixture.definitions:
+                locations.setdefault((fixture.name, definition), []).append(fixture.path)
     findings: list[Finding] = []
-    for name, paths in sorted(locations.items()):
+    for (name, _), paths in sorted(locations.items()):
         if len(paths) > 1:
             findings.append(_error("pf-loose-fixture",
                                    f"fixture `{name}` is copied across {len(paths)} test modules",

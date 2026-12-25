@@ -30,6 +30,7 @@ from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.common.links import _is_link as _is_dir_link, _linked_part
+from quenching.common.moved_slots import moved_slots
 from quenching.common.slot_paths import INSIDE, inside_dir, is_inside, slot_number
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
@@ -764,6 +765,11 @@ def acquire(args) -> int:
     if unread and not args.json:
         print(f"warning: {unread['stepsUnread']['message']}", file=sys.stderr)
     view = survey(cwd)
+    # Merged into `unread` so every payload that reports the pool carries it.
+    if moved := moved_slots(cwd, view["primary"]):
+        unread["movedSlots"] = moved
+        if not args.json:
+            print(f"warning: {moved['message']}", file=sys.stderr)
     for tree in view["slots"] + view["others"]:
         if tree.get("branch") == args.branch:
             mine = tree in view["slots"]
@@ -858,7 +864,7 @@ def acquire(args) -> int:
                         for o in orphans)
         full = (f"no slot can be taken out of {cap['max']}" if orphans
                 else f"all {cap['max']} slots are held")
-        return refuse({"code": code, "max": cap["max"], "holders": holders,
+        return refuse({"code": code, "max": cap["max"], "holders": holders, **unread,
                        **({"orphans": orphans} if orphans else {}),
                        "needsHuman": wait,
                        "message": full
@@ -1536,5 +1542,8 @@ def slots(args) -> int:
         human.append(f"  {o['kind']:<9} {o['path']}  {o['branch'] or '(detached)'}  (not counted)")
         if "migrate" in o:
             human.append(f"    migrate: {o['migrate']}")
+    if moved := moved_slots(os.getcwd(), view["primary"]):
+        payload["movedSlots"] = moved
+        human.append(f"WARNING {moved['message']}")
     emit(args.json, payload, "\n".join(human))
     return 0

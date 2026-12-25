@@ -106,6 +106,15 @@ either way.
 deprecated, in the selected tracker), so no persistent specs worktree exists and this command is
 never used to host, archive, or migrate a spec document.
 
+## A moved repository is detected, never repaired
+
+Git keeps absolute paths on both sides of a worktree, so renaming or moving the repository folder
+leaves every slot cut before it unreachable. `cq git worktree slots`, `cq git worktree acquire` and
+`cq doctor` name those slots (`movedSlots`) with the `git worktree repair` command ready to run.
+The human runs it: nothing is repaired or deleted by quenching, so a `__pycache__` that kept the
+old path inside a slot is theirs to clear. A slot of a RENAMED repository keeps the old name and,
+once repaired, stays outside the pool.
+
 ## The consent is the declaration, displayed before it runs
 
 This hook executes **the target repository's code**, which no `/quenching-specs-*` command did before it. The

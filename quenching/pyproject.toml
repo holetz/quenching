@@ -42,3 +42,8 @@ exclude = ["/dist", "/uv.lock", "**/__pycache__", "**/*.pyc"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "assets/bin/quenching_launch.py" = "launch.py"
+# The OpenCode plugin's source lives above this folder; `cq deploy` reads it from `assets/opencode-guard/`.
+# Only the direct wheel carries it: a wheel built from the sdist (`uv build` without `--wheel`) fails.
+"../integrations/opencode-guard/package.json" = "assets/opencode-guard/package.json"
+"../integrations/opencode-guard/README.md" = "assets/opencode-guard/README.md"
+"../integrations/opencode-guard/src" = "assets/opencode-guard/src"
