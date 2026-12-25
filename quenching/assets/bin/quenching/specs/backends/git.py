@@ -450,6 +450,23 @@ class GitBackend(SpecBackend):
                            action=action)
         return out
 
+    def _ref_lock(self, ref: str) -> tuple[str, dict]:
+        """`(sentence, fields)` naming the `.lock` file that stands beside `ref`, or `("", {})`.
+        It is never removed here: a live git may hold it, and nothing says who left it."""
+        code, out, _ = self._git("rev-parse", "--git-path", f"{ref}.lock")
+        if code != 0:
+            return "", {}
+        lock = os.path.abspath(os.path.join(self.repo_root,
+                                            out.decode("utf-8", "replace").strip()))
+        try:
+            age = max(0, int(time.time() - os.path.getmtime(lock)))
+        except OSError:
+            return "", {}
+        remove = shell_line(["del" if os.name == "nt" else "rm", lock])
+        said = (f"a lock file stands at {lock}, {age}s old; remove it only when no git process "
+                f"runs in this repository: {remove}")
+        return said, {"lock": lock, "ageSeconds": age, "remove": remove}
+
     def write_blocker(self) -> str | None:
         """Also a pending ref this user cannot write: the local write is a ref update."""
         why = super().write_blocker()
@@ -494,14 +511,14 @@ class GitBackend(SpecBackend):
         argv = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                 source, f"+refs/heads/{self.branch}:{self.tracking_ref}")
         code, _, err = self._git(*argv, **({"timeout": timeout} if timeout else {}))
-        absent, lost, since = False, 0, 0.0
+        absent, answered, lost, since = False, False, 0, 0.0
         while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
             probe = self._git("ls-remote", "--exit-code", "--heads", source,
                               f"refs/heads/{self.branch}",
                               **({"timeout": timeout} if timeout else {}))[0]
-            absent = probe == 2
+            absent, answered = probe == 2, probe == 0
             if probe != 0:
                 break
             # The remote answers and has the branch, so the fetch failed on this side: another
@@ -524,9 +541,12 @@ class GitBackend(SpecBackend):
                 self.read_refusal = None
                 return None
             self._refused_at = time.time()
+            # Only a failure on this side can be a lock's: the remote answered and has the branch.
+            said, held = self._ref_lock(self.tracking_ref) if answered else ("", {})
             raise _refusal("sp-git-fetch-failed",
                            f"could not fetch branch '{self.branch}' from '{self.remote}': "
-                           f"{err.strip() or code}", remote=self.remote)
+                           f"{err.strip() or code}" + (f" — {said}" if said else ""),
+                           remote=self.remote, **held)
         self._touch_cache()
         self.read_refusal = None
         return self._local_tip() if resolve else None
@@ -2246,10 +2266,12 @@ class GitBackend(SpecBackend):
             if code == 0:
                 self._written = (tip, landed)       # the heads this very write left behind
                 return blobs
+        said, held = self._ref_lock(self.pending_ref)
+        why = f"could not be written: {said}" if said else "kept moving"
         raise _refusal("sp-git-cas-exhausted",
-                       f"the pending ref '{self.pending_ref}' kept moving — {MAX_ATTEMPTS} local "
+                       f"the pending ref '{self.pending_ref}' {why} — {MAX_ATTEMPTS} local "
                        "writes lost the compare-and-swap; nothing was written",
-                       attempts=MAX_ATTEMPTS)
+                       attempts=MAX_ATTEMPTS, **held)
 
     def _tree(self, commit: str) -> str:
         """A commit's tree, memoized: a commit never changes, so it is asked once."""
