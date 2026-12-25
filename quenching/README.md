@@ -571,6 +571,10 @@ uvx --from "git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching
 ref, because the repository's default branch is `develop`, which carries unreleased work. To upgrade an installed target, drop `--modules`: the recorded manifest
 keeps its modules, while `--modules core` narrows a wider install and deletes the rest.
 
+The package is built as a wheel straight from the checkout (`uv build --wheel`), because it takes
+the OpenCode plugin from `integrations/`, above this folder; a plain `uv build`, which builds an
+sdist first, fails.
+
 | Option | Values |
 | --- | --- |
 | `--modules` | `core` (default: `quenching-specs` plus `quenching-align` — specs, git, knowledge, components), `all`, or a comma list of modules; `specs` is always included because it owns the one `cq` |
