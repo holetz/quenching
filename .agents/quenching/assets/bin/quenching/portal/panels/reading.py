@@ -107,21 +107,24 @@ def progress(tasks: object) -> dict[str, int]:
     return {"done": int(counts.get("checked") or 0), "total": int(counts.get("total") or 0)}
 
 
-def compositions(verb: Verb, rows: list[dict]) -> dict[str, dict]:
-    """`{epic id: composition}` of the open epics in `rows`; an epic that cannot be read is left out."""
-    found = {}
+def compositions(verb: Verb, rows: list[dict]) -> tuple[dict[str, dict], list[dict[str, str]]]:
+    """`({epic id: composition}, unread)` of the open epics in `rows`: `unread` names each one that could not be
+    read, as `{id, title, reason}`."""
+    found, unread = {}, []
     for row in rows:
         if row.get("level") != "epic" or row.get("phase", "plans") != "plans":
             continue
         try:
             found[str(row["id"])] = verb("status", "--epic", str(row["id"]))
-        except Refused:
-            continue
-    return found
+        except Refused as error:
+            unread.append({"id": str(row["id"]), "title": str(row.get("title") or ""), "reason": error.message})
+    return found, unread
 
 
-def membership(comps: Mapping[str, dict], rows: list[dict]) -> dict[str, dict[str, Any]]:
-    """`{spec id: {id, title, wave}}`: the first open epic that lists the spec."""
+def membership(comps: Mapping[str, dict], rows: list[dict], unread: list[dict[str, str]] = (),
+               composites: Mapping[str, list[dict]] | None = None) -> dict[str, dict[str, Any]]:
+    """`{spec id: {id, title, wave}}`: the first open epic that lists the spec. For an `unread` one the store's index
+    (`composites`) says which specs it lists, with no wave (0)."""
     titles = {str(r["id"]): str(r.get("title") or "") for r in rows}
     found: dict[str, dict[str, Any]] = {}
     for epic_id, comp in comps.items():
@@ -129,4 +132,8 @@ def membership(comps: Mapping[str, dict], rows: list[dict]) -> dict[str, dict[st
             if item.get("spec") is not None:
                 found.setdefault(str(item["spec"]), {"id": epic_id, "title": titles.get(epic_id, ""),
                                                      "wave": int(item.get("group") or 0)})
+    missed = {e["id"]: e["title"] for e in unread}
+    for spec, listed in (composites or {}).items():
+        for epic_id in (str(c["epic"]) for c in listed if str(c["epic"]) in missed):
+            found.setdefault(spec, {"id": epic_id, "title": missed[epic_id], "wave": 0})
     return found
