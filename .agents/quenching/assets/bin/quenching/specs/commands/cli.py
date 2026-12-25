@@ -23,7 +23,7 @@ import sys
 
 from quenching.common.leak import DenylistRefused
 from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
-                                     fold_option, refuse, verb_at)
+                                     fold_option, refuse, verb_at, comma_list)
 from quenching.common.version import VERSION
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
@@ -834,7 +834,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--with-specs", action="store_true", dest="with_specs",
                     help="the summary lists the affected specs per code in the JSON")
 
-    add_json(sub.add_parser("config", help="the workspace's declared parameters, as data"))
+    sp = add_json(sub.add_parser("config", help="the workspace's declared parameters, as data"))
+    sp.add_argument("--fields", action="extend", type=comma_list,
+                    help="only these dotted paths, comma-separated")
 
     sp = add_json(sub.add_parser("people", help="the store's directory of people (`specs.people`)"))
     sp.add_argument("--role", help="only the people holding this role")
