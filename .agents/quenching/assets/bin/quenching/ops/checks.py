@@ -16,6 +16,7 @@ from typing import Callable
 
 from quenching.common.front import register_checks
 from quenching.ops import registry
+from quenching.ops.inventory import SCRIPT_ERRORS, read_script
 from quenching.ops.model import EntryPoint, Finding, Inventory
 
 # Kept as a compatibility export for callers that used the pre-generator helper.
@@ -39,23 +40,31 @@ def _finding(code: str, message: str, path: str | None = None,
     return Finding(code, "error", message, path=path, entry_point=entry_point)
 
 
-def _source(inventory: Inventory, entry: EntryPoint) -> str | None:
+def _script(inventory: Inventory, entry: EntryPoint) -> tuple[str, ast.Module] | None:
     if entry.language != "python":
         return None
     try:
-        return (Path(inventory.root) / entry.path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        return read_script(Path(inventory.root) / entry.path)
+    except SCRIPT_ERRORS:
         return None
 
 
-def _tree(inventory: Inventory, entry: EntryPoint) -> ast.AST | None:
-    source = _source(inventory, entry)
-    if source is None:
-        return None
-    try:
-        return ast.parse(source, filename=entry.path)
-    except SyntaxError:
-        return None
+def _tree(inventory: Inventory, entry: EntryPoint) -> ast.Module | None:
+    script = _script(inventory, entry)
+    return script[1] if script else None
+
+
+def check_unreadable_script(inventory: Inventory) -> list[Finding]:
+    """A Python entry point the other checks cannot analyse is named, never passed as empty."""
+    findings: list[Finding] = []
+    for entry in inventory.entry_points:
+        if entry.language == "python" and _script(inventory, entry) is None:
+            findings.append(_finding(
+                "op-unreadable-script",
+                f"entry point `{entry.path}` cannot be read or parsed as Python",
+                path=entry.path, entry_point=entry.path,
+            ))
+    return findings
 
 
 def _registry_path(inventory: Inventory) -> Path:
@@ -354,10 +363,10 @@ def check_disabled_check(inventory: Inventory) -> list[Finding]:
     for entry in inventory.entry_points:
         if entry.language != "python":
             continue
-        source = _source(inventory, entry)
-        tree = _tree(inventory, entry)
-        if source is None or tree is None:
+        script = _script(inventory, entry)
+        if script is None:
             continue
+        source, tree = script
         spans = _function_spans(tree)
         try:
             tokens = tokenize.generate_tokens(io.StringIO(source).readline)
@@ -385,6 +394,7 @@ CHECKS: tuple[Callable[[Inventory], list[Finding]], ...] = (
     check_unarmed_write,
     check_orphan,
     check_no_router,
+    check_unreadable_script,
 )
 
 AST_CHECK_REGISTRY = register_checks(*(tuple((check.__name__, check) for check in CHECKS)))
@@ -395,10 +405,10 @@ CHECK_REGISTRY = register_checks(
 
 
 def run_ast_checks(inventory: Inventory) -> list[Finding]:
-    """Run the seven non-tokenize checks in their stable code order."""
+    """Run the eight non-tokenize checks in their stable code order."""
     return AST_CHECK_REGISTRY.run(inventory)
 
 
 def run_checks(inventory: Inventory) -> list[Finding]:
-    """Run all eight checks in the declared registry order."""
+    """Run all nine checks in the declared registry order."""
     return CHECK_REGISTRY.run(inventory)
