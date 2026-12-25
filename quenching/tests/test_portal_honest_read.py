@@ -251,5 +251,55 @@ assert.ok(calls.some((c) => c.startsWith("GET /api/panels/tarefas/spec")));
 """, data=self.read("Proposal", "Design", "Discoveries", tasks=True))
 
 
+class UnreadEpic(store.StoreCase, Screens):
+    """An epic that cannot be read is named on the board, and what is counted without it is a floor."""
+
+    def unread(self, **query):
+        self.panel = tarefas.Tarefas(loan=Refusing(lambda argv: argv[0] == "status" and self.epic in argv))
+        return self.board(**query)
+
+    def test_the_board_names_it_and_its_cards_keep_its_name(self):
+        whole = self.board()
+        self.assertEqual(([], False), (whole["epics_unread"], whole["partial"]))
+        data = self.unread()
+        self.assertEqual([{"id": self.epic, "title": "Programa", "reason": "o blob não abre"}], data["epics_unread"])
+        self.assertFalse(data["partial"], "without the filter every open spec is counted")
+        self.assertEqual({"id": self.epic, "title": "Programa", "wave": 0}, self.cards(data)[self.alfa]["epic"])
+        spec = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual({"id": self.epic, "title": "Programa", "wave": 0}, spec["epic"])
+
+    def test_the_filter_by_it_opens_the_board_with_a_floor(self):
+        data = self.unread(epic=self.epic)
+        self.assertEqual({self.alfa, self.beta, self.gama}, set(self.cards(data)))
+        self.assertTrue(data["partial"])
+        with self.assertRaises(pm.Refused):
+            self.unread(epic=self.alfa)       # not an epic: still refused
+
+    def test_a_member_line_the_grammar_does_not_read_makes_a_floor_too(self):
+        text = store.EPIC.format(a=self.alfa, b=self.beta, c=self.gama) + "* [ ] S4 Quatro — spec: #9\n"
+        self.backend.create_spec("plans", text)
+        odd = str(self.backend.list_specs("plans")[-1]["id"])
+        self.assertTrue(self.board(epic=odd)["partial"])
+        self.assertFalse(self.board(epic=self.epic)["partial"])
+
+    def test_the_screen_says_at_least_and_links_the_epic(self):
+        self.node("""
+const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+routes["/api/panels/tarefas/board"] = [data];
+const draw = () => show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
+assert.match(await draw(), /1 épico não pôde ser lido/);
+const notice = by("epics-unread")[0];
+assert.match(notice.text, /Programa.*o blob não abre/);
+assert.equal(notice.all((n) => n.localName === "a")[0].attrs.href || notice.all((n) => n.localName === "a")[0].href, "#/tarefas/spec%3A" + data.epics[0].id);
+assert.match(words(), /ao menos 3 de 3 specs abertas/);
+assert.match(words(), /ao menos 1 spec bloqueada/);
+assert.match(words(), /reservas de agente ativas: não se sabe/);
+assert.doesNotMatch(words(), /ao menos 0/);
+render(null, page);
+routes["/api/panels/tarefas/board"] = [whole];
+assert.doesNotMatch(await draw(), /ao menos|não pôde ser lido/);
+""", whole=self.board(), data=self.unread(epic=self.epic))
+
+
 if __name__ == "__main__":
     unittest.main()

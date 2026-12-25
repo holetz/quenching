@@ -91,12 +91,25 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
     </form><//>`;
 }
 
+// Uma contagem sobre um épico que não foi lido inteiro é um piso; um piso de zero não diz nada, então não se sabe.
+const floor = (n, partial) => (!partial ? n : n ? `ao menos ${n}` : "?");
+const told = (one, many) => (n, partial) => (partial && !n ? `${many}: não se sabe` : `${floor(n, partial)} ${n === 1 ? one : many}`);
+
+// Os épicos que não se leram: os cartões deles podem estar sem onda, sem bloqueio ou fora do quadro.
+function EpicsUnread({ epics, retry }) {
+  if (!epics || !epics.length) return null;
+  return html`<div class="notice notice-stale" role="status" data-test="epics-unread"><div class="notice-text">
+      <strong>${plural(epics.length, "épico não pôde ser lido", "épicos não puderam ser lidos")}.</strong> Os cartões ligados podem aparecer incompletos.
+      <ul>${epics.map((e) => html`<li key=${e.id}><a href=${viewHref("spec:" + e.id)}>#${e.id} ${e.title}</a>: ${e.reason}</li>`)}</ul></div>
+    <button type="button" class="btn btn-small" onClick=${retry}>Ler de novo</button></div>`;
+}
+
 // As contagens do rodapé: cada uma filtra o board pelo que conta.
 const COUNTS = [
-  ["waits", (n) => (n === 1 ? "1 decisão espera por você" : `${n} decisões esperam por você`), (c) => c.waits, "specs que esperam a sua decisão"],
-  ["claimed", (n) => plural(n, "reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
-  ["blocked", (n) => plural(n, "spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
-  ["build", (n) => `${n} em execução`, (c) => c.lane === "build", "specs em execução"],
+  ["waits", told("decisão espera por você", "decisões esperam por você"), (c) => c.waits, "specs que esperam a sua decisão"],
+  ["claimed", told("reserva de agente ativa", "reservas de agente ativas"), (c) => Boolean(c.claimed), "specs com um agente trabalhando agora"],
+  ["blocked", told("spec bloqueada", "specs bloqueadas"), (c) => c.blocked, "specs bloqueadas"],
+  ["build", told("em execução", "em execução"), (c) => c.lane === "build", "specs em execução"],
 ];
 
 const GROUPS = [["fila", "Fila"], ["step", "Etapa"], ["feature", "Feature"], ["milestone", "Marco"], ["team", "Time"]];
@@ -206,32 +219,33 @@ function Board({ tick, project, capture }) {
         ${d.people.length ? html`<${Select} label="Pessoa" value=${filters.person} all="Todas" options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}
         <${SearchField} label="Filtrar por título ou #id" value=${text} onInput=${setText} test="filter-text" />
         ${d.writable ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>Nova story</button>` : null}
-        <span class="note end" data-test="shown">${open} de ${d.total} specs abertas</span>
+        <span class="note end" data-test="shown">${floor(open, d.partial)} de ${d.total} specs abertas</span>
       </div>
+      <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
       ${count ? html`<div class="filter-note" role="status"><span>Mostrando <strong>${count[3]}</strong> · ${plural(open, "cartão", "cartões")}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>Limpar filtro</button></div>` : null}
       ${group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
             index=${i} count=${queue.length} place=${places.get(card.id)} writable=${d.writable} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
-          : html`<p class="lane-empty">Nenhuma spec aberta.</p>`}</div>`
+          : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`}</div>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${grouped(group, lanes.flatMap((l) => l.shown), d).map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${`${col.title}: ${col.cards.length} specs`}>
-        <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${col.cards.length}</span></div>
+        <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
           aria-label=${`${lane.title}: ${lane.shown.length} specs`}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
-          <span class="note num">${lane.count !== undefined && !q && !count ? lane.count : lane.shown.length}</span>
+          <span class="note num">${floor(lane.count !== undefined && !q && !count ? lane.count : lane.shown.length, d.partial)}</span>
           ${lane.days ? html`<span class="end" title=${`concluídas nos últimos ${lane.days} dias; aparecem as ${lane.shown.length} mais novas`}>${lane.days} dias</span>` : null}</div>
         ${lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
-            writable=${d.writable} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">Nenhuma spec nesta etapa.</p>`}
+            writable=${d.writable} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida nesta etapa." : "Nenhuma spec nesta etapa."}</p>`}
       </section>`)}</div>`}`}<//>
     ${asking ? html`<${Confirm} action="Mover" onClose=${() => setAsking(null)} onConfirm=${confirmMove}
       text=${`Mover a #${asking.card.id} para ${PLACE[asking.place]} #${asking.target.id}? Isso muda só o rank; a etapa segue a mesma.`} />` : null}
     ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} onClose=${closeCapture} onDone=${(n) => { setNotice(n); board.reload(); }} />` : null}
   <//>
-  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, say, test]) => html`<button type="button"
-      aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${say(all.filter(test).length)}</button>`)}
+  ${data ? html`<div class="board-foot" role="group" aria-label="Resumo do quadro">${COUNTS.map(([id, tell, test]) => html`<button type="button"
+      aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${tell(all.filter(test).length, data.partial)}</button>`)}
     <span class="end">${data.writable ? "escritas ligadas" : "só leitura"}</span></div>` : null}`;
 }
 
