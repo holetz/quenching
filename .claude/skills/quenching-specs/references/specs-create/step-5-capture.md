@@ -40,8 +40,7 @@ stale read) — re-run `specs_read(verb="config")` and redo step 4 rather than r
 `sp-az-workitemtype-only-answer` means the target still declares the retired
 `azurePlacement.workItemType` with no `workItemTypes` catalog resolving one — name the finding and
 its remedy verbatim, and stop; migrating the target's config is not this command's call to make.
-Any other backend failure (`sp-backend-unavailable`, `sp-worktree-unusable`,
-`sp-worktree-failed`) is reported verbatim, with the finding's own declared remedy and nothing
+Any other backend failure is reported verbatim, with the finding's own declared remedy and nothing
 invented beside it.
 **A failure after the issue was created** (a refusal carrying `issue`/`url`, or any `new` that
 died past its POST) is never retried blind: search by exact title first
