@@ -14,11 +14,12 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from quenching.common.config import config_name, config_path
-from quenching.common.deploy import dumps_hash_manifest, is_bytecode, read_manifest
+from quenching.common.deploy import dumps_hash_manifest, read_manifest
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
                                              OPENCODE_PLUGIN)
 from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet, tasks_snippet
 from quenching.common.version import VERSION
+from quenching.common.deploy import is_bytecode
 from quenching.components.commands import bridge
 from quenching.deploy import bootstrap as deploy_bootstrap
 from quenching.deploy import citations as deploy_citations
