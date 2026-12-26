@@ -920,6 +920,8 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
