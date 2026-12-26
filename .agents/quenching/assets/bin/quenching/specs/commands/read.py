@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 
+from quenching.common.output import say as print
 from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
@@ -204,7 +205,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     flt = scope_filters(args, root, cfg)
     pflt = plan_filters(args, cfg)
     reach = None
-    history = _agent_history(backend)
+    # The text form prints no agent time, so it never reads the history.
+    history = _agent_history(backend) if args.json else None
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):

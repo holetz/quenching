@@ -22,9 +22,11 @@ import re
 import sys
 
 from quenching.common.leak import DenylistRefused
-from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
+from quenching.common.output import say as print
+from quenching.common.output import (CQArgumentParser, OK, owns_streams, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at, comma_list)
 from quenching.common.version import VERSION
+from quenching.specs.backends import opened_once
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
@@ -576,6 +578,90 @@ def _add_steps(sub) -> None:
     sp.add_argument("--why", help="why this change, kept in its history")
 
 
+# `findings.*` of `quenching.specs.findings`, restated for the same reason as `NOTE_SUBJECTS`.
+FINDING_SEVERITIES = ("high", "medium", "low")
+FINDING_STAGES = ("review", "build", "session", "align", "import")
+FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed")
+FINDING_DEFECTS = ("wrong-refusal", "missing-refusal", "crash", "wrong-result",
+                   "contradictory-text", "missing-instruction", "needless-cost", "other")
+
+
+def _add_question(sp, what: str) -> None:
+    sp.add_argument("--ask", metavar="QUESTION", help=what)
+    sp.add_argument("--option", action="append", help="with --ask: one answer the person may "
+                                                      "choose; repeat it, 2 to 4 times")
+    sp.add_argument("--recommended", type=int, metavar="N",
+                    help="with --ask: the number of the option recommended, counted from 1")
+
+
+def _add_findings(sub) -> None:
+    sp = add_json(sub.add_parser("findings", help="the open findings of the registry, one of "
+                                                  "them, or how many there are"))
+    sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
+    sp.add_argument("--state", choices=FINDING_STATES)
+    sp.add_argument("--closed", action="store_true", help="also the resolved and the dismissed")
+    sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
+    sp.add_argument("--path", help="only the ones that name this file or folder")
+    sp.add_argument("--theme")
+    sp.add_argument("--overdue", action="store_true",
+                    help="only the ones more than 30 days with no destination that leads "
+                         "somewhere")
+    sp.add_argument("--count", action="store_true",
+                    help="only the numbers: open, waiting and overdue")
+
+    sp = add_json(sub.add_parser("finding-new", help="register one finding nobody corrected on "
+                                                     "the spot; public where the store is"))
+    sp.add_argument("--title", required=True, help="one line, at most 120 characters")
+    sp.add_argument("--severity", required=True, choices=FINDING_SEVERITIES)
+    sp.add_argument("--effect", required=True,
+                    help="what goes wrong and for whom, in one line of at most 400 characters")
+    sp.add_argument("--recommendation", required=True, help="one line, at most 400 characters")
+    sp.add_argument("--stage", required=True, choices=FINDING_STAGES, help="where it was seen")
+    sp.add_argument("--spec", help="the spec it was seen in, an epic included; a review needs it")
+    sp.add_argument("--commit", metavar="SHA", help="the head that was read; a review needs it")
+    sp.add_argument("--where", action="append", metavar="PATH:LINE",
+                    help="a place, relative to the repository; repeat it, at most 10 times")
+    sp.add_argument("--theme", help="one word to group by")
+    sp.add_argument("--repro-command", help="what reproduces it, with --repro-output")
+    sp.add_argument("--repro-output", help="what that command gave")
+    sp.add_argument("--key", help="makes the call repeatable: a key already registered answers "
+                                  "that finding")
+    sp.add_argument("--distinct", action="append", metavar="IDS",
+                    help="the similar ones the last call showed, comma-separated, judged to be "
+                         "others")
+    _add_question(sp, "register it waiting for a person, with this question")
+    sp.add_argument("--about-flow", metavar="PILLAR/FLOW",
+                    help="a finding about quenching itself: the flow; takes --defect")
+    sp.add_argument("--about-step", metavar="STEP", help="the step of that flow, as 5i")
+    sp.add_argument("--about-code", metavar="CODE", help="the refusal code of quenching")
+    sp.add_argument("--defect", choices=FINDING_DEFECTS)
+
+    sp = add_json(sub.add_parser("finding-set", help="give one finding a destination, close it, "
+                                                     "reopen it or change its severity"))
+    sp.add_argument("finding", help="id of the finding")
+    sp.add_argument("--from", dest="from_state", metavar="FROM",
+                    help="the `from` of the row that was read; leaving waiting, repair or spec "
+                         "needs it")
+    _add_question(sp, "it waits for a person, with this question")
+    sp.add_argument("--repair", metavar="SPEC|BRANCH",
+                    help="somebody repairs it: an open spec, or the name of a branch")
+    sp.add_argument("--spec", help="it became this open spec")
+    sp.add_argument("--resolve", metavar="OUTCOME", help="close it with what came of it")
+    sp.add_argument("--proof", metavar="commit:SHA|spec:ID",
+                    help="with --resolve: the commit of the fix, or a spec archived as done; a "
+                         "high one needs it, or the person")
+    sp.add_argument("--dismiss", metavar="REASON",
+                    help="close it as no finding; a high one needs the person")
+    sp.add_argument("--reopen", metavar="WHY", help="back to open, with no destination")
+    sp.add_argument("--severity", choices=FINDING_SEVERITIES,
+                    help="with --why; lowering one from high needs the person")
+    sp.add_argument("--why", help="with --severity: why it changes")
+    sp.add_argument("--answer", help="what the person chose or said; every move out of waiting "
+                                     "needs it")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="an agent writes the person's literal word from this conversation")
+
+
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
@@ -752,6 +838,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--overwrite", action="append", metavar="ID[,ID]",
                     help="discard the stored numbers of these specs' records with no per-session detail")
     sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
+    sp.add_argument("--time-limit", type=float, default=90, metavar="SECONDS",
+                    help="give up reading the sessions after this long and write nothing "
+                         "(default 90, 0 for no limit)")
 
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
@@ -861,6 +950,7 @@ def _add_inspection(sub) -> None:
     _add_okrs(sub)
     _add_projects(sub)
     _add_steps(sub)
+    _add_findings(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
                                                  "task, open question or decision) and its "
@@ -1147,6 +1237,9 @@ DISPATCH: dict = _LazyDispatch({
     "project-set": "quenching.specs.commands.projects:cmd_project_set",
     "steps": "quenching.specs.commands.steps:cmd_steps",
     "step-set": "quenching.specs.commands.steps:cmd_step_set",
+    "findings": "quenching.specs.commands.findings:cmd_findings",
+    "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
+    "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",
@@ -1174,6 +1267,8 @@ def _force_utf8_output() -> None:
     already landed. That turns a successful `task --check` into a traceback and a nonzero
     exit, which the exit-code contract (0 ok / 1 findings / 2 refusal) reads as a finding.
     Encode output as UTF-8 and never let a glyph decide the exit code."""
+    if owns_streams():      # a server's verb answers in memory: the process's streams are not its to change
+        return
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -1225,10 +1320,11 @@ def main(argv: list[str]) -> int:
         from quenching.common.git import deadline
         from quenching.specs.backends.git import CREATE_DEADLINE_S
         limit = deadline(CREATE_DEADLINE_S)
-    with limit, said_store_read(root, args.json and args.cmd != "mcp"):
+    guarded = roles.action_of(args.cmd, args) is not None
+    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded) as cfg:
         try:
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
-            warning, refusal = roles.guard(args.cmd, args, root)
+            warning, refusal = roles.guard(args.cmd, args, root, cfg)
             if refusal:
                 return out.emit_err(args.json, refusal)
             out.roles = warning

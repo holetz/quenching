@@ -29,7 +29,8 @@ DEFAULT_BLOCKS = {("shared", "autonomy"): AUTONOMY_DEFAULTS,
                   ("shared", "worktreeSlots"): SLOTS, ("shared", "workHost"): WORK_HOST_DEFAULTS,
                   ("shared", "contextBudgets"): BUDGETS, ("shared", "cache"): CACHE_BAR,
                   ("shared", "quota"): QUOTA_BAR, ("shared", "ci"): CI_DEFAULTS,
-                  ("shared", "portal"): {"brand": {"logo": None, "name": None, "accent": None}}}
+                  ("shared", "portal"): {"language": "pt-BR",
+                                          "brand": {"logo": None, "name": None, "accent": None}}}
 
 
 def _read_repository(root: str) -> tuple[dict, dict]:
@@ -99,6 +100,8 @@ def effective(root: str) -> dict:
     for found in (user, repo_info, local):
         if found.get("duplicateKeys"):
             warnings.append(duplicate_keys_message(found["path"], found["duplicateKeys"]))
+    warnings += [f"user layer: {key} is a project key (ignored)" for key in user["ignoredKeys"]
+                 if key.endswith(".rolePolicy")]
     if "shared.codex" in declared:
         # the Codex executor was removed: a leftover block is named, never refused, so the
         # doctor and the deploy of an already-installed target stay green for one version

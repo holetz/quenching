@@ -142,7 +142,7 @@ record:
 | `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path — the go the session read in the conversation (`by: human-in-context`) or one the client confirmed (`by: human`) —, autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |
 | `branch: {base, work}` | `execute`, or `git:branch` when it hands off there | yes | after a merge, git cannot say what the base was |
 | `pr: {number, url, date}` | `git:pr:create` | no | which pull request carries this spec, before any merge decides its fate — restampable because a PR may be reopened or recreated |
-| `reviewed: {date}` | `conclude` | no | that a human read the whole branch diff |
+| `reviewed: {date, by, commit, fixed, open, repair, spec, question, dismissed}` | `conclude` | no | who read the whole branch diff, at which head, and how many findings came of it ([findings.md](findings.md)) — `date` alone is the old form and that of a store that keeps no findings |
 | `merge: {strategy, subject, pr}` | `git:merge` | yes | the strategy was a choice; the subject names the merge it produced; `pr` names the pull request when one came first, unwritable before it exists |
 | `outcome: done \| abandoned` | `conclude` | yes | the verdict on whether the work completed |
 

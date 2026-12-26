@@ -6,8 +6,9 @@ import { afterAll, describe, expect, it } from "vitest"
 import { guard } from "../src/guard.ts"
 import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
+import { entry } from "./entry.ts"
 import {
-  changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, verdict,
+  NOBODY, changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, verdict,
 } from "../src/judge.ts"
 
 const HERE = new URL(".", import.meta.url).pathname
@@ -81,7 +82,8 @@ function plainLayout(tmp: string, branch: string, shape: NonNullable<Case["layou
   return join(tmp, shape.alias)
 }
 
-async function run(item: Case, index: number): Promise<{ decision: string; text: string }> {
+/** O checkout do caso no disco, o ambiente do guard e o evento com os caminhos dele. */
+function stage(item: Case, index: number | string) {
   let root = join(scratch, String(index))
   let primary = root
   if (item.worktree) {
@@ -105,6 +107,11 @@ async function run(item: Case, index: number): Promise<{ decision: string; text:
   const event = JSON.parse(JSON.stringify(item.event)
     .replaceAll("$ROOT", root.replaceAll("\\", "\\\\"))
     .replaceAll("$PRIMARY", primary.replaceAll("\\", "\\\\")))
+  return { root, env, event }
+}
+
+async function run(item: Case, index: number): Promise<{ decision: string; text: string }> {
+  const { root, env, event } = stage(item, index)
   switch (item.body) {
     case "commit-msg":
       return verdictOf(judgeCommitMessage(env, root, event.message))
@@ -149,4 +156,42 @@ describe("o corpus de conformidade dos hooks", () => {
       expect(got.text).toContain(item.expect.contains ?? "")
     })
   })
-})
+}, 60_000) // trava, não medida: um caso cria um repositório git, e sob carga passa dos 5 s do padrão
+
+describe("o corpus da shell pela entrada do plugin", () => {
+  const cases: Case[] = corpus.cases.filter((item: Case) => ["guard-shell", "deny-claude-coauthor"].includes(item.body))
+  /** A resposta do plugin a uma chamada: um `ask` é negado, e um aviso fica guardado para a sessão. */
+  const answer = async (item: Case, index: string, change: (command: string) => string = (command) => command) => {
+    const { env, event } = stage(item, index)
+    const wired = await entry(env, event.cwd)
+    const got = await wired.shell(change(event.tool_input.command))
+    return { ...got, warned: (wired.wired.pending.get("ses_1") ?? []).join("; ") }
+  }
+
+  cases.forEach((item, index) => {
+    it(item.name, async () => {
+      const got = await answer(item, `entry-${index}`)
+      const { decision, contains = "" } = item.expect
+      expect(got.decision).toBe(["deny", "ask"].includes(decision) ? "deny" : "allow")
+      if (got.decision === "deny") expect(got.by).toBe("execute.before")
+      expect(decision === "warn" ? got.warned : got.text).toContain(contains)
+      expect(got.text.includes(NOBODY)).toBe(decision === "ask")
+      expect(got.warned !== "").toBe(decision === "warn")
+    })
+  })
+
+  it("um comando negado sozinho é negado atrás de outro e na frente de outro", async () => {
+    const missed: string[] = []
+    const denied = cases.filter((item) => item.expect.decision === "deny" || item.expect.decision === "ask")
+    for (const [index, item] of denied.entries()) {
+      const around: Array<[string, (command: string) => string]> = [
+        ["echo hi &&", (command) => `echo hi && ${command}`], ["true;", (command) => `true; ${command}`],
+        ["x |", (command) => `x | ${command}`], ["&& true", (command) => `${command} && true`],
+      ]
+      for (const [at, [label, change]] of around.entries()) {
+        if ((await answer(item, `chain-${index}-${at}`, change)).decision !== "deny") missed.push(`${label} ${item.name}`)
+      }
+    }
+    expect(missed).toEqual([])
+  }, 120_000)
+}, 60_000)

@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import time
 
 from quenching.common.cache import cache_path
@@ -17,10 +16,10 @@ from quenching.common.remote import github_slug, is_github, normalize_remote, re
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
 from quenching.common.leak import guard_store_write, shown_error
-from quenching.common.output import shell_line
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.azure import azure_predecessor_ids
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
-                                           read_only_refusal, transport_read_only)
+                                           refuse_write)
 from quenching.specs.backends.hybrid import (GH_BODY_MAX, GH_PART_MAX, hybrid_join,
                                              hybrid_project, hybrid_split, hybrid_title_join,
                                              hybrid_unwrap, hybrid_unwrap_part, hybrid_wrap,
@@ -184,8 +183,8 @@ def _gh_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
     lookup, and a paginated listing of a busy repository legitimately takes seconds."""
     import subprocess
     reads = _gh_is_read(argv)
-    if not reads and transport_read_only():
-        raise read_only_refusal("gh", argv)
+    if not reads:
+        refuse_write("gh", argv, cwd)
     if not os.path.isdir(cwd):
         return 1, "", f"not a directory: {cwd}"
     # ONLY IDEMPOTENT CALLS ARE REPEATED: reads and whole-value PATCH/PUT/DELETE. A timeout can
@@ -481,7 +480,7 @@ def announce_listing_suspect(repo: str, open_issues: int | None) -> None:
                    f"unknown, so this empty front is unproven")
     else:
         message = listing_suspect_message(repo, open_issues)
-    print(f"warning: {message}; {GH_LISTING_SUSPECT_REMEDY}", file=sys.stderr)
+    print(f"warning: {message}; {GH_LISTING_SUSPECT_REMEDY}", file=stderr())
 
 
 def resolve_github_repo(cwd: str) -> tuple[str, int | None, dict]:
@@ -1171,7 +1170,7 @@ class GitHubBackend(SpecBackend):
             # backend only without breaking the other (§Design), so the create proceeds
             # untyped and only says why.
             print(f"note: workItemType '{type_key}' has no `github` name declared in "
-                  f"{config_name_for(self.cwd)} — no type applied to this issue", file=sys.stderr)
+                  f"{config_name_for(self.cwd)} — no type applied to this issue", file=stderr())
         self._sync_parts(number, chunks)
         # A new issue is blocked by nothing yet: every wanted dependency is an add.
         wanted = azure_predecessor_ids(fresh["frontmatter"], number)

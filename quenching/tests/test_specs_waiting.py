@@ -59,6 +59,27 @@ class TheRule(unittest.TestCase):
         self.assertEqual((1, None, 1), (by["caio"]["specs"], by["caio"]["minutes"],
                                         by["caio"]["noBasis"]))
 
+    def test_a_finding_waits_for_who_answers_for_its_spec_while_that_is_open(self):
+        infos = {"1": spec({"owner": "bia"}), "2": spec({"owner": "bia"}, phase="archive")}
+
+        def row(ident, source, state="waiting", overdue=False):
+            return {"id": ident, "severity": "high", "theme": None, "about": None,
+                    "source": {"stage": "review", "spec": source, "commit": None, "key": None},
+                    "status": {"state": state, "at": "2026-11-02T10:00:00Z"}, "from": state,
+                    "ageDays": 40, "overdue": overdue, "settle": False, "next": "cq",
+                    "reported": {"title": "## Do it", "effect": "e", "recommendation": "r",
+                                 "question": {"text": "Which?", "options": ["a", "b"]}}}
+        rows = [row("f1", 1), row("f2", 2), row("f3", None, "open", True), row("f4", 1, "open"),
+                row("f5", 9, "repair", True)]
+        found = waiting.entries(infos, [], cfg(), findings=rows)
+        self.assertEqual([("f1", ["bia"]), ("f2", []), ("f3", []), ("f5", [])],
+                         [(e["finding"], e["people"]) for e in found])
+        self.assertNotIn("Do it", str([{**e, "reported": 0} for e in found]))
+        self.assertEqual({"title", "recommendation", "question"}, set(found[0]["reported"]))
+        by = {g["person"]: g for g in waiting.groups(found, cfg())}
+        self.assertEqual((0, None, 0), tuple(by["bia"][k] for k in ("specs", "minutes", "noBasis")))
+        self.assertEqual(3, len(by[None]["items"]))
+
     def test_no_directory_is_one_group_and_no_address_leaves(self):
         address = "x@" + "example.com"
         infos = {"1": spec({"owner": address}, stage="ready"), "2": spec(blocked=True)}
@@ -147,7 +168,7 @@ class Contract(unittest.TestCase):
                              / "assets" / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
         effort = schema["$defs"]["specRow"]["properties"]["effort"]
         self.assertEqual({"agent", "human"}, set(effort["properties"]))
-        self.assertEqual("1.27.0", schema["x-version"])
+        self.assertEqual("1.28.0", schema["x-version"])
 
 
 if __name__ == "__main__":

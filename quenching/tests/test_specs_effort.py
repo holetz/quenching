@@ -19,8 +19,11 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from test_specs_git_backend import GitStoreFixture
 from quenching.mcp import server
+from quenching.specs import backends as backends_mod
 from quenching.specs import effort, iterations, roles, service, waiting
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands import effort as effort_mod
@@ -618,6 +621,85 @@ class TheVerb(unittest.TestCase):
         self.person_fixes()
         self.effort(agent="400", why="w")
         self.assertEqual(before, forecast())
+
+
+ATTENDED = SPEC.replace("title: One\n", "title: One\n"
+                        "humanEffort: {decide: 5, review: 5, act: 0, via: human}\n")
+MEASURED = SPEC.replace("title: One\n", "title: Done\noutcome: done\n"
+                        "agentTime: {total: 30}\nreviewed: {date: 2026-12-02}\n")
+
+
+class TheHistoryIsReadOnlyWhenAsked(GitStoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.root = self.clone("store")
+        self.backend = GitBackend(self.root)
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+        self.addCleanup(backends_mod._BACKEND_CACHE.pop, self.root, None)
+        self.backend.create_spec("plans", ATTENDED)
+        self.backend.create_spec("archive", MEASURED)
+        counted = mock.patch.object(self.backend, "read_archived_marked",
+                                    side_effect=self.backend.read_archived_marked)
+        self.reads = counted.start()
+        self.addCleanup(counted.stop)
+
+    def served(self, *argv) -> str:
+        code, out, err = server.dispatch(cli.main, ["--root", self.root, *argv])
+        self.assertEqual(0, code, err or out)
+        return out
+
+    def test_the_text_listing_never_reads_the_archive(self):
+        for lean in ((), ("--lean",)):
+            self.served("list", "--no-fetch", *lean)
+        self.assertEqual(0, self.reads.call_count)
+        self.served("list", "--no-fetch", "--full", "--json")
+        self.assertEqual(1, self.reads.call_count)
+
+    def test_the_server_reads_the_archive_once_until_it_changes(self):
+        for _ in range(2):
+            self.served("status", "1", "--no-fetch", "--json")
+        self.assertEqual(1, self.reads.call_count)
+        self.backend.create_spec("archive", MEASURED)
+        self.served("status", "1", "--no-fetch", "--json")
+        self.assertEqual(2, self.reads.call_count)
+
+    def samples(self) -> list[float]:
+        return [r["minutes"] for r in effort_mod._history(self.backend)]
+
+    def fresh(self) -> list[float]:
+        return [r["minutes"] for r in effort_mod._history(GitBackend(self.root))]
+
+    def test_a_refused_read_of_the_feed_is_not_kept(self):
+        # Left out of the history by its status when the feed is read, so a refusal changes the answer.
+        self.backend.create_spec("plans", MEASURED.replace("reviewed: {date: 2026-12-02}\n", ""))
+        info, _ = self.backend.read_spec(max(int(s["id"]) for s in self.backend.list_specs("plans")))
+        self.backend.move_spec(info, "archive")
+        healthy = self.fresh()
+        read = self.backend.list_events
+        refusal = backends_mod.base.BackendRefusal({"code": "sp-git-failed", "message": "x"})
+        with mock.patch.object(self.backend, "list_events", side_effect=[refusal, read(None, None)]):
+            refused = self.samples()
+            again = self.samples()
+        self.assertNotEqual(healthy, refused)
+        self.assertEqual(healthy, again)
+
+    def test_a_write_between_the_key_and_the_read_is_not_kept(self):
+        before = self.fresh()
+        self.backend.fetch_on_read = False
+        ref = f"refs/remotes/origin/{self.backend.branch}"
+        tip = self.backend._git_ok("test", "rev-parse", ref).decode().strip()
+        read = self.backend.list_events
+
+        def written(*args):
+            self.backend.create_spec("archive", MEASURED.replace("total: 30", "total: 60"))
+            return read(*args)
+
+        with mock.patch.object(self.backend, "list_events", side_effect=written):
+            during = self.samples()
+        self.assertEqual([30.0, 60.0], during)
+        self.backend._git_ok("test", "update-ref", ref, tip)
+        self.backend._tip_memo = None
+        self.assertEqual(before, self.samples())
 
 
 if __name__ == "__main__":

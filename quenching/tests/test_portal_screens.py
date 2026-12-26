@@ -1,11 +1,13 @@
 """What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
 answers plain text, so a component is read as the words it would show."""
 import _paths  # noqa: F401
+import re
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
+from _portal_words import WORDS
 from quenching.portal.panels import all_panels
 
 SCREENS = Path(__file__).resolve().parent.parent / "assets" / "portal" / "shell" / "screens"
@@ -19,6 +21,7 @@ const dayMonth = (d) => d || "";
 """
 #: Names the screens import that the stubs above already define.
 OWN = ("html", "plural", "dayMonth")
+COUNTS = re.findall(r"^export (const (floor|told) = .*)$", (SCREENS / "tarefas" / "detail.js").read_text("utf-8"), re.M)
 
 
 def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
@@ -29,8 +32,11 @@ def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
         end = text.index(";\n", at)
         statement, text = text[at:end + 2], text[:at] + text[end + 1:]
         names += statement[statement.index("{") + 1:statement.index("}")].split(",")
-    silent = "".join(f"const {n} = () => '';\n" for n in sorted({n.strip() for n in names} - {"", *own}))
-    source = stubs + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
+    names = {n.strip() for n in names} - {"", "LANGUAGE", "tr", "trn", *own}
+    # how a count is said is what these tests read: it comes from the module that ships it
+    counts = {name: line for line, name in COUNTS} if names & {name for _, name in COUNTS} else {}
+    silent = "".join(f"const {n} = () => '';\n" for n in sorted(names - set(counts)))
+    source = WORDS + stubs + "".join(f"{line}\n" for line in counts.values()) + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
     done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
     if done.returncode:
         raise AssertionError(done.stderr[-2000:])
@@ -211,7 +217,7 @@ assert.equal(locked(), true);
     def test_changing_the_layer_after_the_preview_drops_it(self):
         self.editor("""
 await settle(preview(), changed);
-act('aria-label="Camada"', "onChange=", "local");
+act("select aria-label=", "onChange=", "local");
 assert.equal(locked(), true);
 """)
 

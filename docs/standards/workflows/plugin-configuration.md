@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093
 maintainer: quenching
 ---
 
@@ -58,8 +58,9 @@ replaces the user's value whole, never merged into it, and a key only the user d
 The merged result is what `namespace()` and `data` return, so no reader changes.
 
 Only the namespaces (`shared`, `specs`, `ops`, `proof`, `delivery`) count there. The root `backend`
-and the pre-envelope flat keys describe one repository, so they are ignored and listed in
-`userConfig.ignoredKeys`. A missing file is a no-op; an unreadable one is reported in
+and the pre-envelope flat keys describe one repository, and `rolePolicy` (under `specs` or `shared`)
+is the team's, so they are ignored and listed in `userConfig.ignoredKeys`; `cq config show --effective`
+also warns about the `rolePolicy`. A missing file is a no-op; an unreadable one is reported in
 `userConfig.unparseable` and never fatal. A namespace the repository declares as a non-object
 stays invalid. `present` and `path` still describe only the repository file.
 
@@ -100,7 +101,7 @@ Where a local value lands depends on the key's **scope**, declared once in the k
   `localConfig.ignored`, and `show --effective` names it in `warnings`; an editor shows the key
   locked to the project layer.
 - `machine` — a property of the machine the checkout runs on: `shared.worktreeSlots` (all but
-  `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds`. The
+  `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.quota.intervalSeconds`. The
   local value wins over every file.
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
@@ -114,6 +115,30 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
 layer, whose key the repository replaces whole.
+
+## A repeated, emptied or unreadable key
+
+JSON keeps the last of two equal keys, so a repeated key drops a declaration. `cq config check`,
+`cq doctor` and `cq specs doctor` (`sp-config-layer`) name every repeated key of the repository, user
+and local files. **Only the reader of a protection refuses over one**; every other command goes on
+with the last declaration. The repetition counts when it is of the key, of one below it, or of one
+above it when some declaration, a dropped one included, holds the key. The parsed keys decide, so a
+key written with an escape (`\u0064enylistFile`) counts, and a repeated `shared` that never holds the
+denylist stops no write.
+
+| Protection | Repeated | Emptied, or not a readable file |
+| --- | --- | --- |
+| `shared.denylistFile`, in any layer | the store write, the sync and the leak gate refuse `leak-denylist-invalid` | a user or local layer that is there and is not a readable file refuses the same way |
+| `people` and `rolePolicy`, in the store branch or the repository file, and `people` in the user layer | the guarded writes refuse `sp-role-policy-unread`; reads go on. A declaration the store branch makes does not depend on the file | the repository file and the store branch refuse the same way |
+| the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
+| `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
+
+A file that is **missing**, or that names no `backend`, beside a `quenching` store branch refuses the
+writes to the tracker its remote would imply
+([management-model.md](management-model.md) §Roles and the write policy).
+
+"There and not a readable file" is a directory, a broken link (of the file or of its
+folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
 
 ## Writing a key
 
@@ -164,8 +189,9 @@ and writes nothing. The document is built from the owning modules' own default c
 
 `init` refuses an existing file (exit 2, `cq-config-present`) and never merges into a file a human
 edited. `cq config check` flattens the file to dotted leaves and lists the seeded leaves it lacks
-(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`) — exit 1 when
-either list is non-empty, exit 2 when the file is absent or not an object — and reads only the
+(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
+`malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
+— exit 1 when any list is non-empty, exit 2 when the file is absent or not an object — and reads only the
 repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
@@ -255,7 +281,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
-| `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
+| `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
@@ -403,6 +429,14 @@ nothing. It is a project key, read by the hook from the repository file only
 layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
+## The `shared.git.agentRelease` key
+
+`shared.git.agentRelease` is a boolean, off by default and a project key. `true` lets an agent's
+`cq git release push` publish without a person's confirmation. The verb reads it only from
+`.agents/quenching.json` of the remote's default branch, so it takes effect once it has landed there
+and no local edit turns it on
+([versioning-release.md](../ci-cd/versioning-release.md)).
 
 ## The `shared.git.testRequired` key
 
@@ -559,7 +593,7 @@ explicit flag wins over the key.
 | `shared.okfValidate` | `{warnAsError: boolean, ignoreGlobs: list of strings}` | `false`, `[]` | `cq knowledge validate`; wins key by key over `.claude/hooks/hooks-config.local.json` and `hooks-config.json` |
 | `shared.contextBudgets` | `{main, worker, conductor}`, positive integers | `200000` / `200000` / `150000` | `cq components session context` per role: the worker number is a **size estimate**, measured and never a stop, the conductor's is a stop checked between waves, and the main number is an offer; `cq specs estimate --worker-budget` uses `worker` |
 | `shared.components` | `{usageWindowDays}`, a positive integer | `60` | `cq components status`: a skill no session invoked in that many days and no other body cites is listed as `sk-unused` (info) — a candidate to retire, never deleted; it is emitted by `status` alone, never by the doctor, because it reads the machine's transcripts |
-| `shared.cache` | `{rebuildLimitUsd, warnMinutes, ttlMinutes: auto \| 5 \| 60, costStyle: dollars \| times, autoCompactMinutes, autoCompactMinTokens}` | `0.5` / `15` / `auto` / `dollars` / `0` / `100000` | the `quenching-cache` plugin's bar, through `cq config show --effective`; its long-chat line is `shared.contextBudgets.main`. `autoCompactMinutes` > 0 makes the OpenCode port compact an idle chat that many minutes before its 1-hour cache expires, when the prefix holds at least `autoCompactMinTokens` (spec 2349) |
+| `shared.cache` | `{rebuildLimitUsd, warnMinutes, ttlMinutes: auto \| 5 \| 60, costStyle: dollars \| times, autoCompactMinutes, autoCompactMinTokens}` | `0.5` / `15` / `auto` / `dollars` / `0` / `100000` | the `quenching-cache` plugin's bar, through `cq config show --effective`; its long-chat line is `shared.contextBudgets.main`. `autoCompactMinutes` > 0 makes the `quenching-cache` OpenCode plugin compact an idle chat that many minutes before its 1-hour cache expires, when the prefix holds at least `autoCompactMinTokens` (spec 2349) |
 | `shared.quota` | `{warnPercent, dangerPercent: integers 1–100, intervalSeconds: integer ≥ 60, showSonnet: boolean}` | `70` / `90` / `300` / `true` | the `quenching-quota` OpenCode plugin's 5-hour and weekly band, through `cq config show --effective`; one usage reading is reused for `intervalSeconds`, never under 60 s |
 | `shared.autonomy.maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot` (see the autonomy block); the launch ceiling lives only there |
 | `shared.workHost` | `{target, dockerContext, runner, remoteRoot, syncFlags, syncExclude, pullBack, protectedPaths, minFreeGb}` | disabled | `cq config host --plan`; see [work-host.md](work-host.md) |
@@ -567,6 +601,7 @@ explicit flag wins over the key.
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
 | `shared.workspace.vscode` | boolean | `false` | `cq deploy` seeds `.vscode/settings.json` (`files.exclude` for the four generated trees, `chat.agent.maxRequests: 100`) and `.vscode/tasks.json` (the zero-token tasks of `common/workspace.py`) when true, and `cq doctor` reports both; read from the repository document only |
+| `shared.portal.language` | `pt-BR` or `en` | `pt-BR` | `cq portal serve`: the language of the portal's own words, dates and numbers, unless a host gives another; an unsupported value leaves pt-BR, and the page and `cq doctor` say so; see [specs-portal.md](../architecture/specs-portal.md) §The language |
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
@@ -580,7 +615,15 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 `specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
 limits above, its keys are **project** keys read from the repository file only, and a
 wrong shape **refuses** rather than falling back: they name commands that run or that the flow
-announces, or dates a typo would silently move.
+announces, or dates a typo would silently move. A file that does not parse, whose `specs` is not an
+object, that is there and is not a readable file, or that declares `specs`, `specs.release` or a key
+below it twice, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
+a broken file never reads as an undeclared key; `cq specs doctor` reports it as a finding.
+
+The reader of `blockVulnerabilityFrom` alone also refuses what would leave it off with no word: a null
+`specs.release` or key, a key anywhere in the file that looks like it and is read by nothing, and a
+`.claude/quenching.json` without it over an `.agents/quenching.json` that has any of these, declares it,
+repeats it or cannot be read.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
@@ -593,6 +636,7 @@ announces, or dates a typo would silently move.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
 `window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when
@@ -689,8 +733,8 @@ say which store the specs live in; it never carries anything that authenticates.
 ## A narrow read keeps the read signals
 
 `cq specs config --fields` (`specs_read(verb="config", fields=[…])`) answers only the asked paths,
-except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal` or
-`configProviderRefusal`: each one with a value follows the asked paths, so empty values never read
+except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal`,
+`configProviderRefusal` or `configUnread`: each one with a value follows the asked paths, so empty values never read
 as "nothing declared" over a file that could not be read. The exit code stays 0, and a sound
 configuration adds no key.
 

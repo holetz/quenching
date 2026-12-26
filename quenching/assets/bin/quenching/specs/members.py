@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 
+from quenching.common.output import say as print
 from quenching.common.git import unattended
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root

@@ -62,6 +62,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/doctor.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/ecosystems.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/front.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/frontmatter.py": "source",
@@ -77,6 +79,8 @@
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/jsonc.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/language.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/leak.py": "source",
 
@@ -109,6 +113,8 @@
     ".agents/quenching/assets/bin/quenching/common/text.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/version.py": "source",
 
@@ -209,6 +215,8 @@
     ".agents/quenching/assets/bin/quenching/deploy/translate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/tree.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/deploy/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/design/align.py": "source",
 
@@ -362,6 +370,10 @@
 
     ".agents/quenching/assets/bin/quenching/portal/deploy_data.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/host.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
@@ -391,6 +403,8 @@
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/words.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/checks.py": "source",
 
@@ -520,6 +534,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/granular.py": "source",
@@ -589,6 +605,8 @@
     ".agents/quenching/assets/bin/quenching/specs/effort.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
@@ -668,7 +686,11 @@
 
     ".agents/quenching/assets/bin/quenching/toolchain/model.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/toolchain/outdated.py": "source",
+
     ".agents/quenching/assets/bin/quenching/toolchain/probe.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/toolchain/sources.py": "source",
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
 
@@ -795,6 +817,10 @@
     ".agents/quenching/assets/portal/shell/js/numbers.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/shell.js": "source",
+
+    ".agents/quenching/assets/portal/shell/js/words.js": "source",
+
+    ".agents/quenching/assets/portal/shell/lang/en.json": "source",
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 

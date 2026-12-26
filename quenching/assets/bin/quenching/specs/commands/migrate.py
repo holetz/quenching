@@ -19,7 +19,6 @@ import json
 import os
 import re
 import signal
-import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
@@ -29,13 +28,13 @@ from quenching.common.config import (config_path, declared_provider, detect_prov
                                      repository_document)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.leak import guard_text
-from quenching.common.output import shell_line
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.common.remote import without_credentials
 from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import BackendRefusal, writes_admitted
 from quenching.specs.backends.git import (conflict_refusal, open_git_backend,
                                            said_element_conflict, store_delta)
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
@@ -365,7 +364,11 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
         by_id = {i["id"]: i for i in after}
         for spec_id in open_ids:
             try:
-                client.update(cards.card_number(by_id[spec_id]), cards.card_state(by_id[spec_id]))
+                # The batch just gave the repository its store branch, beside which nobody writes to
+                # a tracker no file names; these items are the ones this command read.
+                with writes_admitted(getattr(source, "cwd", None)):
+                    client.update(cards.card_number(by_id[spec_id]),
+                                  cards.card_state(by_id[spec_id]))
             except BackendRefusal as exc:
                 report["cardErrors"].append({"id": spec_id, "message": exc.err.get("message")})
         report["ok"] = report["ok"] and not report["cardErrors"]
@@ -576,6 +579,20 @@ def left_behind(source, infos: list[dict]) -> dict[str, int]:
     return {kind: count for kind, count in loss.items() if count}
 
 
+def _refuse_findings(source, label: str) -> None:
+    """Refuse the move while `source` holds a finding. No acknowledgement passes it: a tracker has
+    no place for them, and nothing would list them again. Counted by file name, so one nobody can
+    read counts and one held in both folders counts once."""
+    store_files = getattr(source, "store_files", None)
+    folders = tuple(elements.prefix(kind) for kind in ("finding", "finding-closed"))
+    held = {path.rpartition("/")[2] for path in (store_files() if store_files else {})
+            if path.startswith(folders)}
+    if held:
+        raise _refuse("sp-migrate-findings", f"the store holds {len(held)} finding(s), open and "
+                      f"closed, and {label} has no place for them — nothing was written; "
+                      "--accept-loss does not pass this", findings=len(held))
+
+
 def _said_loss(loss: dict[str, int]) -> str:
     return ", ".join(f"{count} {LOSS_KINDS[kind]}" for kind, count in loss.items())
 
@@ -688,7 +705,8 @@ def migrate_to_tracker(source, target, profile: TrackerProfile, *, write: bool,
 
     What the store holds and no tracker keeps is counted in `loss`; the write refuses while it
     is not empty, unless `accept_loss` acknowledges it. The `okr` record never moves: its
-    evidence stays in the store."""
+    evidence stays in the store. A store with a finding raises at once, dry run included."""
+    _refuse_findings(source, profile.label)
     infos, unreadable = read_front(source)
     loss = left_behind(source, infos)
     items, problems, rewritten = landing(
@@ -1015,7 +1033,7 @@ def _interruptible():
 
 
 def _say_created(old: int, new: int) -> None:
-    print(f"created: {old} -> {new}", file=sys.stderr, flush=True)
+    print(f"created: {old} -> {new}", file=stderr(), flush=True)
 
 
 def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: TrackerProfile,

@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
@@ -63,7 +63,7 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
-`openBlock` of `specStatus` and `specRow`).
+`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -148,7 +148,10 @@ an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
   `cq specs doctor` reports each as a `warn`: `sp-directory-malformed` (not a list, or an entry
   without `id`/`name`, dropped), `sp-directory-duplicate-id` (the first kept),
   `sp-directory-unknown-member` (a member who is no person, kept), `sp-directory-unknown-role`
-  (kept) and `sp-directory-email` (the value dropped). `cq specs config` shows both keys.
+  (kept) and `sp-directory-email` (the value dropped). An entry of
+  `people` nobody can then be matched to also leaves the policy unread, an error of the doctor;
+  one whose handles are all e-mails stops only an actor who matches nobody
+  (§Roles and the write policy). `cq specs config` shows both keys.
 - **Reading it.** `cq specs people [--role R] [--team T]`, `cq specs teams` and `cq specs whoami`,
   each with `--json` and `--contract management/v1`; the MCP serves them as
   `specs_read(verb="people" | "teams" | "whoami")`. The directory is edited in the file; no verb
@@ -574,6 +577,12 @@ and no PR to close it, and a note has no date and holds nothing.
   names an unreadable step and one linked to something gone; a move to a tracker counts the steps it
   leaves (`steps`), since only the git store holds them.
 
+## Findings
+
+A **finding** is a store element too, with two folders in place of one: what a review or a build saw
+and nobody corrected on the spot. It enters no kind of `management/v1` and no count of specs. Its
+states, who decides each and what counts as proof are in [findings.md](findings.md).
+
 ## Notes
 
 A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
@@ -970,6 +979,62 @@ stamping an approval.
   project portal, which calls the verbs in-process, asks it before each panel write for that
   write's action (`capture`, `prioritize`, `approve`), always as a person (never an agent run) and without an override. A read pays
   nothing: the config and the actor are loaded only for a guarded write.
+- **A policy that exists and was not read is never the default one.** Every guarded write, from
+  the command line, the MCP server or a running portal, refuses with `sp-role-policy-unread`
+  (exit 2), naming the file, when `.agents/quenching.json` (or `.claude/quenching.json`) is there
+  and is not a readable JSON object (syntax, a BOM, no read permission, a directory or a dangling
+  link in its place), or when it or the store branch's `quenching.json` declares `specs`,
+  `people`, a person's `id`, `name`, `roles`, `handles` or one handle, `rolePolicy`, its `mode`, `agents`,
+  `actions` or one action's list with the wrong JSON type. A git store with no `origin` remote refuses the
+  same way. No message of this refusal, nor of `storeRead`, names an absolute path of the machine: a
+  remote that is a local folder, plain or `file://`, goes by its name (`<origin>`). A branch `quenching.json` that is not a JSON object with an object
+  `specs` refuses the same way, and so does a `people` list with **an entry nobody can be matched
+  to**, whose person would write as an unknown actor: an `id` or a `name` that is missing, `null`,
+  blank or an e-mail, or an `id` an earlier and different entry has.
+  An absent file (except beside a store branch, the next rule), an absent or `null` key and an unknown role or
+  mode name behave as described here. Only those two are judged: a personal file (the user or the
+  local layer) with a wrong type never refuses a write, and never replaces a `people` the
+  repository declares. A `rolePolicy` in either is ignored, whether the repository declares one or
+  not: in a person's own file it would lift the default for that person.
+- **A person with only e-mails as handles** (an Azure UPN) is still matched by `id` or `name`. While
+  the policy is in mode `enforce`, an actor who matches nobody may be that person, so their guarded
+  writes refuse with `sp-role-policy-unread`; whoever matches somebody writes as usual. The way out is
+  a handle that is no e-mail, or `QUENCHING_ACTOR` with the actor's own `id`.
+- **A tracker nobody declared.** Where the file is missing, or names no `backend`, the tracker is
+  inferred from the remote. A repository that has the store branch is never written to that way: every
+  write to the tracker refuses with `sp-role-policy-unread`, one no role guards included, and
+  the message says what the file lacks. Reads go on. The branch is looked for by name, in this clone
+  (the head, the `origin` tracking ref, the pending ref) and then with one `ls-remote` that prompts
+  nobody, kept for 60 seconds. When the remote gives no answer, a missing file refuses, and a file
+  that was read and names no backend does not. A repository that never had the branch keeps the
+  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git
+  --thin-open-cards` is the exception: it goes on writing to the items it read, on a rerun too.
+- **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
+  `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
+  They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when
+  it does not. `pr merge --wait` asks once, before the wait.
+- **An open store keeps its policy.** A process that opened the git store or a tracker (the portal, the
+  MCP server) goes on writing to it after the configuration file is gone or no longer names it, so the
+  store's own configuration stays in effect, with the `people` and `rolePolicy` the
+  file declared when it last named the store (kept from the read that opened the store on) where the
+  branch declares none. A file that is there
+  replaces both only when it lists at least one usable person (an `id` and a `name`, neither an
+  e-mail), and its `rolePolicy` alone always applies. A file that names the store again decides anew,
+  and one that names another store than an open tracker has that store opened by the next command.
+- **Only what restricts outlives the file.** A `rolePolicy` kept from a file that is gone counts when it
+  is in mode `enforce` and refuses something the default admits: `agents: enforce`, or an action
+  without one of its default roles. `mode: off`, `mode: warn` or an action that only gains roles goes
+  with the file, and the default stands. It is kept or dropped whole.
+- **A policy that was not read stays unread.** A process that refused because of the file goes on
+  refusing after that file is gone, until it reads one that names the store, or that lists its own
+  usable people. A server is otherwise restarted.
+- **The check and the write use one read.** A guarded command opens its store before the role check
+  and judges the configuration that opened it. A store that did not open stays closed until the
+  command ends, so a file that comes back in between lets no write through.
+- **An unread policy is said by the reads.** `cq specs doctor` answers the error
+  `sp-role-policy-unread` (exit 1), and `cq specs roles` carries `policyUnread`
+  (`{code, message, config?}`) with every action `allowed: false`, `why: policy-unread`; its `mode`,
+  `agents` and role lists are then the defaults. The key is absent while the policy is read.
 - **The decision degrades to allow.** In order: `mode: off` checks nothing; with no person in
   `specs.people` the write passes untouched — a repository without a directory sees no change;
   an actor `resolve_actor` leaves ambiguous, unknown, or matched to a person with no roles
@@ -1155,10 +1220,20 @@ in the same commit, so no command logs anything and no new verb can forget to.
   the step that matched; `team`/`area` are the spec's declared frontmatter values.
 - **Never** a value, a section body or an e-mail: `fields` carries names only. Whoever needs a value
   reads the spec.
+- **The trace.** The first line of each write to a spec also carries `wrote`: for each path the write
+  changed, the first 16 hex digits of the SHA-256 of the path, and the blob it left there or null.
+  A write with no event of its own (an artifact, a change no key or heading shows) gets a line of
+  kind `artifact`, with neither actor nor fields. The store reads them to tell what landed and what
+  another clone changed ([spec-backend.md](../architecture/spec-backend.md)); no reader of this
+  version is given `wrote` or an `artifact` line, so the contract has neither. An older `cq` over the
+  same store shows both as they are, in its `--contract management/v1` output too, until that clone
+  is updated. The path is a digest because nothing here is pruned, and the name of an artifact may
+  have to go.
 - **Surviving the sync.** Event paths belong to no spec: the pending replay carries the local file
   while the remote left it alone and merges by event `id` when it did not; a write landing during a
   sync is rescued onto the pushed commit; the collapsing push writes the whole tree, events
-  included. Only events of specs whose document the commit really changes are kept, so a write put
+  included. Only events of specs whose document the commit really changes (any path of the spec, for an
+  `artifact` line) are kept, so a write put
   back to its base text and a spec `push --drop` discards leave none — "nothing to send" holds.
 - **Reading.** `cq specs activity [--since 7d|2w|YYYY-MM-DD|ISO] [--until …] [--spec] [--actor]
   [--team] [--area] [--kind] [--limit N] [--json] [--contract management/v1]` (default `--since
@@ -1171,11 +1246,13 @@ in the same commit, so no command logs anything and no new verb can forget to.
   CLI and the MCP share it; `cq specs context` reads the whole period. `--team T` matches the
   event's `team` or an actor who is a member of `T` in the directory. The MCP serves it as
   `specs_read(verb="activity")`; the project portal has no activity read (spec 2692). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
-  `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
-  in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
-- **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, so
-  200 writes a day are about 40 KB a day and 15 MB a year on the branch, and a read by period loads
-  only its days. A pruning verb, rewriting only old days, is added by a later member if a real
+  `activity`, whose rows validate as `event`. A line that is not an event, one with a byte that is
+  not UTF-8 included, is skipped and counted in `skipped`, never fatal. It stays in its file: a
+  write appends after it and the merge at push keeps the remote's bytes. A store other than git
+  refuses with `sp-activity-unsupported`.
+- **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, and
+  `wrote` adds about 75 per path, so 200 writes a day are about 55 KB a day and 20 MB a year on the
+  branch, and a read by period loads only its days. A pruning verb, rewriting only old days, is added by a later member if a real
   store's size asks for it.
 
 ## The model the members extend
@@ -1193,7 +1270,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `milestone` | `{id, name, due, team?, owner?, doneWhen?, delivered?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.milestone`; the plan on `specStatus` | spec 753 (built) |
 | `okr` | `{id, name, period?, owner?, state, text?, keyResults?, history?}`; `okrList`, `okrDetail` | spec 2796 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
-| `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
+| `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues, policyUnread?}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays, attention?, agentMinutes?, agentOrigin?}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `effort` | `{agent: {minutes, origin, by, why, date}, human: {decide, review, act, total, origin, by, why, date}}` on `specStatus` — the two fields are never summed; `origin` null is no basis | spec 2800 (built) |
 | `effortTotals` | `{specs, agent, human}` as `effort` of `milestoneDetail`, `projectDetail` and `epic` | spec 2802 (built) |

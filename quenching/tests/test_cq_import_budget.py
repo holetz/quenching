@@ -22,7 +22,8 @@ PACKAGE_CEILING = 62
 STATUS_MODULE_CEILING = 200
 STATUS_PACKAGE_CEILING = 63
 FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal",
-             "quenching.mcp.catalog")  # the verb suggestion's, on a usage error alone
+             "quenching.mcp.catalog",  # the verb suggestion's, on a usage error alone
+             "contextvars")  # `_contextvars`, the built-in, exports the same `ContextVar`
 
 
 def base_env() -> dict[str, str]:

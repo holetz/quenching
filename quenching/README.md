@@ -171,6 +171,9 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-align toolchain` | Probes applicability, inventories the target's toolchain artifacts, applies only mechanical and bounded structural repairs, and reports target-owned build policy. |
 | `/quenching-align status toolchain` | Reports applicability, manifests, locks, language pins, tool configuration and `tc-*` findings without writing. |
 
+`cq toolchain outdated` lists the newer versions and known vulnerabilities of `uv`, npm and GitHub
+Actions pinned by SHA. A release shows it before the tests, and it runs on demand at any time.
+
 ### The delivery front — workflows, reachability and release shape
 
 | Command | Does |
@@ -301,6 +304,8 @@ when it starts from the base branch, recorded as `branch: {base, work}`, each ta
 with its sha on the task line; step 5g never writes `origin/HEAD` and aims a declared security-review hook at the work checkout's `origin/<base>...HEAD` diff, so the review sees the worktree and not the base). `cq specs export --spec <slug> | --all` dumps the canonical markdown to disk on demand —
 write-only, nothing reads it back, so it is never a second store.
 `cq specs serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` is an alias of `cq portal serve` (below), over the root `cq specs` resolved. The old portal it served, with `--sessions`, `--chat` and the `specs.chat` keys, was removed (spec 2695, [ADR 0028](../docs/decisions/0028-aposentar-o-portal-antigo.md)). `/quenching-specs board` launches the portal.
+
+`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the git store (the other stores keep none). `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
 
 `cq config show --effective [--json]` prints every configuration key with its effective value and the layer it came from (`default`, `user`, `repository`, `branch`), plus the path and state of each layer; it only reads.
 
@@ -686,16 +691,24 @@ them, and `cq deploy --target <repo> --check` reports drift in between. Going ba
 git checkout, to a source that lacks the commit the target was deployed from, needs
 `--allow-regress`; without it `--write` refuses and lists the commits that would be taken back.
 
+A release may ask something of the repository itself. The deploy reads the installed version, asks
+each upgrade action's read-only checks and prints what is pending, in order; it runs none of them.
+The pending ids stay in `.agents/.quenching-upgrade.json`, `cq doctor` names them and
+`/quenching-align` handles them before its first front. `cq deploy --actions` lists them again, with
+the command line or the steps of each, and `cq deploy --settle-actions` drops what is done. See
+[`architecture/upgrade-actions.md`](../docs/standards/architecture/upgrade-actions.md).
+
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and
-`cq git release push <version>` sends the primary branch and the tag together, and
+`cq git release push <version>` sends the primary branch and the tag together (an agent's call takes a
+person's confirmation, unless the remote's default branch declares `shared.git.agentRelease: true`), and
 `cq git release publish <version>` turns the pushed tag into the GitHub Release. See
 [`ci-cd/versioning-release.md`](../docs/standards/ci-cd/versioning-release.md) for the release
 contract.
 
 <!-- quenching-proof-readme-start -->
-<!-- quenching-proof-readme-sha256 4daeccb0a03c8e4ecb7f0698634ce7484f08732006587c74e3190789c0b9a4d4 -->
+<!-- quenching-proof-readme-sha256 05db50f7d3eaf33b28994b3dd6859d7bed2f119d82a6cf627bbdf910b3d78c97 -->
 ## Declared proof layers
 
 ### tests
@@ -709,7 +722,7 @@ contract.
 ### Declared cost contract
 - Temp root: `isolated` — outside the repository, removed when the run ends
 - Workers: `auto`
-- Task scope: `python3 -m scripts.toolchain.test --affected`
+- Task scope: `python3 -m scripts.toolchain.test <path>`
 - Close scope: `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh`
 - CI scope: `bash scripts/verify_repo.sh`
 <!-- quenching-proof-readme-end -->

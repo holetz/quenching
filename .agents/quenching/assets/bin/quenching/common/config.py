@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 from typing import Protocol
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
@@ -99,6 +101,43 @@ def shadowed_config_path(repo_root: str) -> str | None:
     home = os.path.join(repo_root, CONFIG_FILE)
     if os.path.isfile(home) and os.path.isfile(os.path.join(repo_root, CLAUDE_CONFIG_FILE)):
         return home
+    return None
+
+
+UNREADABLE = "it is there and cannot be read as a file"
+
+
+def something_at(path: str) -> bool:
+    """Whether `path` holds something that did not count as a configuration file: a directory, a
+    dangling link (its folder's included), or a file a permission hides. A device (`/dev/null`) is a
+    file left empty."""
+    folder = os.path.dirname(path)
+    try:
+        return not stat.S_ISCHR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return os.path.islink(path) or os.path.islink(folder) and not os.path.exists(folder)
+    except OSError:
+        return True
+
+
+def hidden_config(repo_root: str) -> str | None:
+    """The configuration path of a repository with no file to read that still holds something."""
+    paths = [os.path.join(repo_root, name) for name in CONFIG_FILES]
+    if any(map(os.path.isfile, paths)):
+        return None
+    return next(filter(something_at, paths), None)
+
+
+def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
+    """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
+    one above it when some declaration, a dropped one included, holds the key. A provider that
+    lists the paths alone may hold it."""
+    declares = getattr(duplicates, "declares", lambda _key: True)
+    for path in duplicates or []:
+        for key in keys:
+            if (path == key or path.startswith((f"{key}.", f"{key}["))
+                    or key.startswith(f"{path}.") and declares(key)):
+                return path
     return None
 
 
@@ -538,13 +577,15 @@ def user_config_path() -> str:
 def _load_user_layer() -> dict:
     """Read the user layer: the same envelope, namespaces only.
 
-    The root `backend` and the pre-envelope flat keys describe one repository, so they are
-    ignored here and listed in `ignoredKeys`. An unreadable file is reported, never fatal.
+    The root `backend` and the pre-envelope flat keys describe one repository, and `rolePolicy` is
+    the team's guard, which a person's own file would lift: they are ignored here and listed in
+    `ignoredKeys`. An unreadable file is reported, never fatal.
     """
     path = user_config_path()
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None,
            "namespaces": {}, "ignoredKeys": []}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -559,6 +600,11 @@ def _load_user_layer() -> dict:
             out["namespaces"][key] = value
         else:
             out["ignoredKeys"].append(key)
+    for name in ("shared", "specs"):
+        block = out["namespaces"].get(name) or {}
+        if "rolePolicy" in block:
+            out["namespaces"][name] = {k: v for k, v in block.items() if k != "rolePolicy"}
+            out["ignoredKeys"].append(f"{name}.rolePolicy")
     out["ignoredKeys"].sort()
     return out
 
@@ -573,6 +619,7 @@ def _load_local_layer(repo_root: str) -> dict:
     path = local_config_path(repo_root)
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None, "namespaces": {}}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -615,11 +662,15 @@ def denylist_declaration(root: str) -> dict | None:
 
     The versioned file is answered first and with no `value`, because its reader refuses it. Then
     the local layer, the primary checkout's (a linked worktree has no copy of it) and the user's.
-    `unparseable` is a layer that cannot be read and cites the key."""
+    `unknown` says why, with no `value`, when a layer cites the key and what it declares cannot be
+    told: the file cannot be read, or repeats the key or `shared`."""
     space, name = DENYLIST_KEY.split(".")
     repo = find_repo_root(root)
     document, info, _refusal = repository_document(root)
+    twice = "`{}` is declared more than once in it".format
     block = (document or {}).get(space)
+    if repeated := repeated_key(info.get("duplicateKeys"), DENYLIST_KEY):
+        return {"layer": "repository", "path": info.get("path"), "unknown": twice(repeated)}
     if isinstance(block, dict) and name in block:
         return {"layer": "repository", "path": info.get("path")}
     layers = [("local", _load_local_layer(repo))]
@@ -628,10 +679,13 @@ def denylist_declaration(root: str) -> dict | None:
     if twin:
         layers.append(("local", _load_local_layer(twin)))
     for layer, read in (*layers, ("user", _load_user_layer())):
+        if repeated := repeated_key(read.get("duplicateKeys"), DENYLIST_KEY):
+            return {"layer": layer, "path": read["path"], "unknown": twice(repeated)}
         if name in (read["namespaces"].get(space) or {}):
             return {"layer": layer, "path": read["path"], "value": read["namespaces"][space][name]}
         if read["unparseable"] and name in (read_text(read["path"]) or name):
-            return {"layer": layer, "path": read["path"], "unparseable": True}
+            return {"layer": layer, "path": read["path"],
+                    "unknown": f"it cannot be read ({read['unparseable']})"}
     return None
 
 
@@ -688,10 +742,12 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         "present": os.path.isfile(path),
         "unparseable": None,
         "shadowedPath": None,
+        "duplicateKeys": None,
         "provider": provider,
         "providerHost": provider_host,
         "unknownProvider": provider_host if provider is None else None,
         "data": {},
+        "document": None,      # the repository's own declaration, before any merge
         "namespaces": {name: {} for name in NAMESPACES},
         "shared": {},
         "specs": {},
@@ -716,6 +772,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     user = _load_user_layer()
     out["userConfig"] = {"path": user["path"], "present": user["present"],
                          "unparseable": user["unparseable"],
+                         "duplicateKeys": user.get("duplicateKeys"),
                          "ignoredKeys": user["ignoredKeys"],
                          "keys": {name: sorted(value)
                                   for name, value in user["namespaces"].items()}}
@@ -728,13 +785,14 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["present"] = info["present"]
     out["unparseable"] = info["unparseable"]
     out["shadowedPath"] = info.get("shadowedPath")
+    out["duplicateKeys"] = info.get("duplicateKeys")
     if obj is None:
         if not info["unparseable"]:
             _apply_user_layer(out, user["namespaces"], {})
             _apply_local_layer(out, local["namespaces"], {})
         return out
 
-    out["data"] = obj
+    out["data"] = out["document"] = obj
     if out["unknownProvider"]:
         out["provider"] = declared_provider(origin_remote(root), obj.get("backend"))
         if out["provider"]:
@@ -765,17 +823,50 @@ def _apply_user_layer(out: dict, layer: dict, repo: dict) -> None:
     """Fill each namespace with the user's keys the repository does not declare.
 
     The repository wins key by key: a key present in the repository's namespace replaces the
-    user's value whole, never merges into it. A namespace the repository declares as a
+    user's value whole, never merges into it, except a malformed `artifactLanguage`, which gives
+    way to the user's valid one. A namespace the repository declares as a
     non-object stays invalid and the user layer does not paper over it.
     """
     for name, values in layer.items():
         if name in out["invalidNamespaces"] or (name in repo and not isinstance(repo[name], dict)):
             continue
-        merged = {**values, **(repo.get(name) or {})}
+        declared = dict(repo.get(name) or {})
+        if language_in(values) and not language_in(declared):
+            declared.pop("artifactLanguage", None)   # a malformed one must not hide this layer's
+        merged = {**values, **declared}
         out[name] = merged
         out["namespaces"][name] = merged
         if isinstance(out["data"], dict):
             out["data"] = {**out["data"], name: merged}
+
+
+# The BCP-47 shape. A primary subtag longer than three letters is grammatical and registered to
+# nothing, so `english` is not taken for a tag.
+_LANGUAGE_TAG = re.compile(
+    r"([a-z]{2,3}(-[a-z]{3}){0,3}(-[a-z]{4})?(-([a-z]{2}|\d{3}))?(-([a-z0-9]{5,8}|\d[a-z0-9]{3}))*"
+    r"(-[0-9a-wyz](-[a-z0-9]{2,8})+)*(-x(-[a-z0-9]{1,8})+)?|x(-[a-z0-9]{1,8})+)",
+    re.IGNORECASE | re.ASCII)
+
+
+def language_in(values: dict) -> str | None:
+    value = values.get("artifactLanguage")
+    tag = value.strip() if isinstance(value, str) else ""
+    return tag if _LANGUAGE_TAG.fullmatch(tag) else None
+
+
+def artifact_language(root: str) -> str | None:
+    """The declared artifact language: `shared.artifactLanguage`, else `specs.artifactLanguage`
+    (the store branch's over the file's), else None. The branch is read only without the shared
+    key."""
+    envelope = load_config(root, detect_provider_info=False)
+    shared = language_in(namespace(envelope, "shared"))
+    if shared:
+        return shared
+    values = namespace(envelope, "specs")
+    if (envelope["data"] or {}).get("backend") == "git":
+        from quenching.specs.backends.git import branch_config   # deferred: specs imports this
+        return language_in(branch_config(root)) or language_in(values)
+    return language_in(values)
 
 
 def namespace(config: dict, name: str) -> dict:

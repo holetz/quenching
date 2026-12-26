@@ -12,7 +12,6 @@ from unittest import mock
 
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
-from _timing import best_cpu, children_cpu
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-shell.py"
@@ -1122,22 +1121,27 @@ class ReadingCost(Repository):
 
     def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
         """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
-        recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
-        against the same reading of a quarter of the input (spec 2616), on the CPU the guard spends (spec
-        2863): the runner's load scales neither, a blow-up does not. Measured (spec 2619): linear growth is
-        ~4.8x, 3.2x-7.2x with 14 parallel runs on 12 cores; the guard with `TAIL_DEPTH` removed
-        (each level rereads the rest) is 12.9x and 26s, so the bound sits between the two."""
+        recursion limit; the push after them is denied at a bounded cost. The cost is work done, the
+        characters handed to the tokenizer, and never time, which a loaded runner blurs (spec 3102).
+        The bound is a ratio against the same reading of a quarter of the input (spec 2616): with the
+        tails cut at `TAIL_DEPTH` it is ~6x, with each level rereading the rest it is ~16x."""
         def heredocs(count):
-            return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 500 + "E-D\n") * count
+            return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 200 + "E-D\n") * count
                     + "git push --force origin x\n")
+
+        real, read = self.body.tokens_of, []
+
+        def counting(command, *args, **kwargs):  # it returns before the reading recurses: no frame added
+            read.append(len(command))
+            return real(command, *args, **kwargs)
+        self.body.tokens_of = counting
 
         costs = {}
         for count in (85, 340):
-            text, answers = heredocs(count), []
-            costs[count] = best_cpu(lambda: answers.append(run(text, self.root)), 2, children_cpu)
-            self.assertEqual("deny", answers[-1]["hookSpecificOutput"]["permissionDecision"])
-        # Linear growth is 4x (7.2x worst under load); the uncapped reading is 12.9x: allow 10x.
-        self.assertLess(costs[340], 10 * costs[85] + 1)
+            read.clear()
+            self.assertEqual("deny", self.out(heredocs(count))["hookSpecificOutput"]["permissionDecision"])
+            costs[count] = sum(read)
+        self.assertLess(costs[340], 9 * costs[85])
 
 
 class DeployedDispatcher(unittest.TestCase):
@@ -1199,6 +1203,72 @@ class NoMatchCost(unittest.TestCase):
                 self.assertEqual({}, body.decide(raw))
             for spy in (run, popen, opened, stat):
                 spy.assert_not_called()
+
+
+class HeredocAndCd(Repository):
+    """3104: a text here-document body, `cd` with options and `cd $HOME`."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+
+    def setUp(self):
+        super().setUp()
+        self.worktree = self.root / ".worktrees" / "w"
+        store = self.root / ".git" / "worktrees" / "w"
+        for path, text in ((self.root / ".git/refs/heads/feature", "0" * 40), (store / "commondir", "../.."),
+                           (store / "HEAD", "ref: refs/heads/wt"),
+                           (self.worktree / ".git", f"gitdir: {store}")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n")
+        home = mock.patch.dict(os.environ, {"HOME": str(self.root.parent)})
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_a_quoted_body_no_shell_reads_is_text(self):
+        body = 'x "$(\n`git worktree add /tmp/x` and git switch feature\nEOF'
+        for command in (f"cat > f <<'EOF'\n{body}", f'tee f <<"EOF"\n{body}\ngit status',
+                        f"cat > f <<'EOF'\n{body}\nbash f"):  # the known limit of a script run in the same call
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        for command in (f"bash <<'EOF'\n{body}", f"cat <<'EOF' | sh\n{body}",
+                        f"cat > f <<EOF\n{body}", f"$SHELL <<'EOF'\n{body}",
+                        'eval "$(cat <<\'EOF\'\n"$(git worktree add /tmp/x)"\nEOF\n)"'):
+            with self.subTest(command=command):
+                self.assertIn("deny", str(run(command, self.root)), command)
+
+    def test_a_cd_with_an_option_is_followed_into_the_main_checkout(self):
+        for command in (f'X={self.root}; cd -- "$X" && git switch feature', 'cd -P "$X" && git switch feature',
+                        "cd -L $X; git switch feature", f"cd -- {self.root} && git switch feature",
+                        f"cd -e -P {self.root}; env -C . git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch", cwd=self.worktree)
+
+    def test_a_leading_cd_into_a_worktree_lets_the_switch_through(self):
+        for target in (f"-- {self.worktree}", "-P .worktrees/w", f"-L -e {self.worktree}",
+                       "$HOME/repo/.worktrees/w", '"${HOME}/repo/.worktrees/w"', "-- $HOME/repo/.worktrees/w"):
+            with self.subTest(target=target):
+                self.assertSilent(f"cd {target} && git switch feature")
+
+    def test_a_link_into_the_main_checkout_is_resolved_before_the_switch_is_judged(self):
+        (self.root / "sub").mkdir()
+        link = self.root.parent / "link"
+        link.symlink_to(self.root / "sub")
+        for option in ("-L", "--", "-P"):
+            with self.subTest(option=option):
+                self.assertDenied(f"cd {option} {link} && git switch feature", "/quenching-git branch")
+
+    def test_every_other_shape_keeps_its_refusal(self):
+        wt = self.worktree
+        for command in (f"cd -- {wt}; git switch feature", f"cd -- {wt} | true && git switch feature",
+                        f"false || cd -- {wt} && git switch feature", f"cd -x {wt} && git switch feature",
+                        f"cd -- {wt} && git -C {self.root} switch feature",
+                        f"cd -- {wt} && git log && git switch feature && cd {self.root} && git switch feature",
+                        "cd -- $HOME/repo && git switch feature", "cd $HOME/repo && git switch feature",
+                        "cd $HOME/repo/nope/../.worktrees/w && git switch feature",
+                        "HOME=/tmp; cd $HOME/repo/.worktrees/w && git switch feature",
+                        "cd '$HOME/repo/.worktrees/w' && git switch feature",
+                        "cd $HOME/repo/.worktrees/w; git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch")
 
 
 if __name__ == "__main__":

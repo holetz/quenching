@@ -211,6 +211,13 @@ class Sync(Case):
         self.declare("~/gone.txt")
         self.assertEqual(sync_store(self.root)["code"], "leak-denylist-missing")
 
+    def test_a_repeated_key_holds_the_sync(self):
+        self.pending(f"org {TERM}")
+        pathlib.Path(self.root, ".agents", "quenching.local.json").write_text(
+            f'{{"shared": {{"denylistFile": {json.dumps(str(self.terms))}}}, "shared": {{}}}}',
+            encoding="utf-8")
+        self.assertEqual("leak-denylist-invalid", sync_store(self.root).get("code"))
+
     def push_error(self, backend: GitBackend) -> dict:
         with self.assertRaises(BackendRefusal) as caught:
             backend.push()
@@ -493,6 +500,74 @@ class Refusals(Case):
         self.refused("leak-denylist-inside")
         pathlib.Path(self.root, ".git", "info", "exclude").write_text("/terms.txt\n", encoding="utf-8")
         self.refused("sp-leak", f"org {TERM}")
+
+    def layer_text(self, text: str, name: str = "quenching.local.json") -> None:
+        pathlib.Path(self.root, ".agents", name).write_text(text, encoding="utf-8")
+
+    def test_a_repeated_key_never_drops_the_list(self):
+        """Spec 3098: JSON keeps the last declaration, and the list was gone in silence."""
+        held = f'"shared": {{"denylistFile": {json.dumps(str(self.terms))}}}'
+        for text in (f'{{{held}, "shared": {{}}}}', f'{{{held}, "shared": null}}',
+                     '{"shared": {"denylistFile": "~/terms.txt", "denylistFile": "~/other.txt"}}'):
+            for layer in ("local", "user", "versioned"):
+                with self.subTest(text=text, layer=layer):
+                    if layer == "user":
+                        self.user.write_text(text, encoding="utf-8")
+                    elif layer == "local":
+                        self.layer_text(text)
+                    else:
+                        self.layer_text('{"backend": "git", ' + text[1:], "quenching.json")
+                    self.assertIn("more than once", self.refused("leak-denylist-invalid")["message"])
+                    self.assertEqual((2, "leak-denylist-invalid"),
+                                     (self.leak_gate()[0], self.leak_gate()[1]["code"]))
+                self.user.unlink(missing_ok=True)
+                self.layer_text("{}")
+                self.layer_text('{"backend": "git"}', "quenching.json")
+
+    def test_an_escaped_key_under_a_repeated_parent_refuses_in_every_file(self):
+        """Spec 3098: the key was searched in the raw text, where an escape hides it."""
+        git = ("git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com")
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+        beside = pathlib.Path(self.tmp, "beside")
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(beside)], check=True,
+                       capture_output=True)
+        held = json.dumps(str(self.terms))
+        text = f'{{"shared": {{"\\u0064enylistFile": {held}}}, "shared": {{}}}}'
+        home = pathlib.Path(self.root, ".agents")
+        for name, path, root in (("local", home / "quenching.local.json", self.root),
+                                 ("primary checkout", home / "quenching.local.json", str(beside)),
+                                 ("user", self.user, self.root),
+                                 ("versioned", home / "quenching.json", self.root)):
+            with self.subTest(name):
+                before = path.read_text(encoding="utf-8") if path.exists() else None
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(leak.DenylistRefused) as caught:
+                    leak.denylist_source(root)
+                self.assertIn("more than once", str(caught.exception))
+                path.unlink() if before is None else path.write_text(before, encoding="utf-8")
+
+    def test_a_repetition_that_does_not_name_the_list_stops_no_write(self):
+        repeated = '"shared": {"worktreeSlots": {}}, "shared": {}, "specs": {}, "specs": {}'
+        self.layer_text(f"{{{repeated}}}")
+        self.user.write_text(f"{{{repeated}}}", encoding="utf-8")
+        self.layer_text(f'{{"backend": "git", {repeated}}}', "quenching.json")
+        GitBackend(self.root).create_spec("plans", spec("clean"))
+
+    def test_a_layer_that_is_there_and_is_no_file_refuses(self):
+        """Spec 3098: a directory in the place of the file read as no declaration."""
+        layer = pathlib.Path(self.root, ".agents", "quenching.local.json")
+        for path in (layer, self.user):
+            with self.subTest(path=path.name):
+                path.mkdir()
+                self.assertIn("cannot be read", self.refused("leak-denylist-invalid")["message"])
+                path.rmdir()
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_a_broken_link_in_the_place_of_a_layer_refuses(self):
+        self.user.symlink_to(self.home / "gone.json")
+        self.refused("leak-denylist-invalid")
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": os.devnull}):
+            GitBackend(self.root).create_spec("plans", spec("clean"))
 
     def test_a_broken_layer_that_cites_the_key_refuses(self):
         path = pathlib.Path(self.root, ".agents", "quenching.local.json")

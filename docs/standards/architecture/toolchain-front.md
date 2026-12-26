@@ -2,12 +2,12 @@
 type: standard
 title: Toolchain front
 description: The target repository's toolchain surface — manifests, locks, language pins and tool configuration, with explicit ownership boundaries and stable tc-* findings
-resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
+resource: quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/common/ecosystems.py, .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
 tags: [architecture, toolchain, dependencies, build, configuration]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository
+source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository; specs 3063 and 3093 (the dependency check)
 maintainer: quenching
 ---
 
@@ -134,6 +134,66 @@ The complete one-band mapping is:
 The remedy named for a finding is capability-shaped. A future verifier must prove that the
 concrete regeneration, bounded repair or handoff exists before presenting the finding; "fix the
 lock" without an available action is not a complete closure.
+
+## The dependency check
+
+`cq toolchain outdated` (`toolchain_read(verb="outdated")`) lists the newer versions and the known
+vulnerabilities of what the repository depends on. It writes nothing, and it runs on demand and at
+the start of a release ([release-flow.md](../workflows/release-flow.md) §The dependency check). It is
+the suggested default for a target; Dependabot and Renovate stay valid choices.
+
+| Ecosystem | Read from | Newer versions | Vulnerabilities |
+| --- | --- | --- | --- |
+| `uv` | every tracked `uv.lock` | `uv pip compile --exclude-newer`, for what the lock takes from PyPI | OSV |
+| `npm` | every tracked `package-lock.json` with `packages` | `npm view`, on the target's own registry, never past the `latest` tag | `npm audit` |
+| `github-actions` | actions pinned by SHA, placed by the version tag on that commit | the action's GitHub releases (`gh`) | OSV |
+
+- **State.** `measured` means every question about the ecosystem was answered. Anything else is
+  `not-measured` with its `reasons`, and never reads as up to date; what was found is still listed. A
+  declared ecosystem outside the table is `not-measured`.
+- **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
+  pinned by tag or branch, a package from git or a local path. It does not change the state; the names not asked about
+  (below) do.
+- **Updates cover direct dependencies**: the newest within the current major, and the newest beyond
+  it (`level`: `patch`, `minor`, `major`). **Vulnerabilities cover every locked package.** Neither
+  covers a package that is not asked about (below).
+- **The wait is 7 days**, a constant: a version published later is not proposed. A vulnerability's
+  `fixedIn` ignores the wait.
+- **A request carries package names and versions only.** `npm` runs over a throwaway lock rebuilt
+  from them; the names of the project and of its workspaces are never sent.
+- **The target's `.npmrc` is read in place**, through a symbolic link in the throwaway folder, so no
+  copy of its token exists. Where a link cannot be made, the copy is created readable by its owner
+  alone and takes the mode of the source. SIGTERM removes the folder.
+- **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
+  name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
+  - `uv`: a package the lock takes from a registry other than PyPI;
+  - `npm`: a package whose `resolved`, or whose scope, names a registry other than the default one npm
+    reports for the lock's folder (`npm config list`, so the person's own `.npmrc` and the environment
+    count), and one whose `resolved` the lock omits (`omit-lockfile-registry-resolved`).
+    `registry.npmjs.org` ties nothing, because npm itself rewrites that host to the default registry.
+    When npm does not tell its registry, nothing is asked;
+  - `github-actions`: an action goes to OSV only when GitHub says its repository is public.
+- **A range that cannot be ordered against the version holds.** Two pre-releases of one version follow
+  SemVer precedence; a wildcard or an unknown suffix counts as affected.
+- **A newer version tag without a dated release** makes the action `not-measured`, with the tag named,
+  a major one (`v5`) included. A tag on the commit of a dated release has its date. A tag counts only
+  in a shape the action publishes, taken from its dated releases and the pinned version: a major
+  of up to three digits, or a longer one, as a date or a build number has. The leading `v` does not
+  count, so `5.0.0` after `v4.1.0` is a reason. An action that moves from `v4.1.0` to an undated
+  `v2024.1.0` gives none.
+  A pinned commit that carries both is read by its version.
+- **A contradictory range holds what the contradiction is about.** An end (`fixed` or
+  `last_affected`) closes the interval open where it is met. One that meets none open contradicts the
+  events before it, and the versions between it and the end before it count as affected.
+- **OSV is asked at its own host only.** A redirect to another scheme, host or port is a reason and
+  is not followed.
+- **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
+  finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
+- **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
+  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy, or a configuration that
+  cannot be read.
+- Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
+  nothing.
 
 ## Mold and implementation boundary
 

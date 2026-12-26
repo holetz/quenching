@@ -11,6 +11,7 @@ import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../sr
 import { MAX_LINKS, disk, realPath, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { parts } from "../src/shell.ts"
+import { entry } from "./entry.ts"
 
 const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
@@ -558,11 +559,78 @@ describe("a sessão", () => {
 
   it("limpa o teste pendente com o comando declarado em `proof.cost.scopes`", async () => {
     const config = JSON.stringify({ proof: { cost: { scopes: { task: "npm test", ci: "make  check" } } } })
-    for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'"].entries()) {
+    for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'", "npm test>log", "npm test<input"].entries()) {
       const { entries, run } = await edited(`scopes-${index}`, { ".agents/quenching.json": config })
       expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
       for (const other of ["npm testx", "npm test:unit", "make checks", "ls"]) await run(other)
       expect(entries.has(PENDING_KEY), command).toBe(true)
+      await run(command)
+      expect(entries.has(PENDING_KEY), command).toBe(false)
+    }
+  })
+
+  it("limpa o teste pendente com um escopo que tem o lugar do alvo", async () => {
+    const cases: Array<[string, string[], string[]]> = [
+      ["npm test -- <path>", ["npm test -- a.test.ts", "cd app && npm  test -- 'a b.test.ts' -u"],
+        ["npm test", "npm test -- ", "npm test -- && ls", "sh -c 'npm test -- '", "xnpm test -- a"]],
+      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py -q", "sh -c 'pytest tests/a.py -q'"],
+        ["pytest tests/", "pytest", "pytest tests/a.py", "pytest tests/a.py -qx"]],
+      ["pytest {target}", ["pytest a.py", "pytest \"a b.py\""], ["pytest --version", "pytest '-x'", "pytest -q"]],
+      ["cd {pkg} && npm test", ["cd app && npm test"], ["cd x", "cd x && ls", "cd - && npm test"]],
+      ["run <a> then <b>", ["run x then y"], ["run x then", "run x then -y"]],
+      // Nenhum destes é um lugar: o escopo inteiro continua sendo comparado.
+      ["run ${VAR}", ["run ${VAR}"], ["run a"]],
+      ["awk '{print $1}'", ["awk '{print $1}'"], ["awk 'x"]],
+      ["pytest tests/{unit,int}", ["pytest tests/{unit,int}"], ["pytest tests/a"]],
+      ["cmd < in > out", ["cmd < in > out"], ["cmd a"]],
+    ]
+    for (const [index, [task, clears, keeps]] of cases.entries()) {
+      const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
+      for (const [position, command] of clears.entries()) {
+        const { entries, run } = await edited(`slot-${index}-${position}`, { ".agents/quenching.json": config })
+        for (const other of keeps) await run(other)
+        expect(entries.has(PENDING_KEY), `${task}: ${keeps}`).toBe(true)
+        await run(command)
+        expect(entries.has(PENDING_KEY), `${task}: ${command}`).toBe(false)
+      }
+    }
+  })
+
+  describe("options around the slot of a declared scope", () => {
+    const forms: Array<[string, string, boolean]> = [
+      ["pytest {target}", "pytest -q tests/x.py", true],
+      ["pytest {target}", "pytest -x -q tests", true],
+      ["pytest {target}", "pytest --version", false],
+      ["pytest {target}", "pytest -q", false],
+      ["pytest {target}", "pytest --version 2>&1", false],
+      ["pytest {target}", "pytest -k name", true], // accepted: the value of an option reads as the target
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v -q", true],
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v", false],
+      ["cd {pkg} && npm test", "cd x", false],
+      ["npm test -- <path>", "npm test -- --coverage a.test.ts", true],
+      ["python -m unittest <module>", "python -m unittest -v tests.test_a", true],
+      ["go test {package}", "go test -v ./pkg/...", true],
+    ]
+    for (const [index, [task, command, clears]] of forms.entries()) {
+      it(`${command} ${clears ? "clears" : "keeps"} the reminder of ${task}`, async () => {
+        const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
+        const { entries, run } = await edited(`option-${index}`, { ".agents/quenching.json": config })
+        await run(command)
+        expect(entries.has(PENDING_KEY)).toBe(!clears)
+      })
+    }
+  })
+
+  it("the scopes this repository declares still clear the pending test", async () => {
+    const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
+    const commands = [
+      "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
+      "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+      "bash scripts/verify_repo.sh",
+    ]
+    for (const [index, command] of commands.entries()) {
+      const { entries, run } = await edited(`declared-${index}`, { ".agents/quenching.json": declared })
+      expect(entries.has(PENDING_KEY)).toBe(true)
       await run(command)
       expect(entries.has(PENDING_KEY), command).toBe(false)
     }
@@ -573,6 +641,9 @@ describe("a sessão", () => {
       {},
       { ".agents/quenching.json": "{" },
       { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: " ", close: 7 } } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: "<command>" } } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: "npm test" } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: ["npm test"] } } }) },
     ]
     for (const [index, files] of targets.entries()) {
       const { entries } = await edited(`no-gate-${index}`, files)
@@ -774,6 +845,123 @@ describe("a ferramenta nativa worktree_create", () => {
     const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
     for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
     expect(touches).toEqual([])
+  })
+})
+
+describe("a chamada de shell pela entrada do plugin", () => {
+  /** Um checkout principal de verdade, em `work`, com a branch `feature` e uma worktree ligada em `linked`. */
+  const checkout = (name: string) => {
+    const root = realpathSync(repo(name, { git: { worktreeGuard: true } }))
+    rmSync(join(root, ".git"), { recursive: true })
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" })
+    git("init", "-q", "-b", "work")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("branch", "feature")
+    const linked = `${root}-linked`
+    git("worktree", "add", "-q", "-b", "other", linked)
+    return { root, linked }
+  }
+
+  it("julga o comando cru: o que vem atrás de outro é negado, no principal e só nele", async () => {
+    const { root, linked } = checkout("raw-chain")
+    const { shell } = await entry(environment(), root)
+    // As listas são as que o OpenCode dá a cada comando.
+    for (const [command, resources] of [
+      ["git switch feature", ["git switch feature"]],
+      ["echo hi && git switch feature", ["echo hi", "git switch feature"]],
+      ["cd . && git switch feature", ["git switch feature"]],
+      ["echo hi && git push --force origin main", ["echo hi", "git push --force origin main"]],
+      ["cat <<'E' | bash\ngit switch feature\nE", ["cat <<'E'", "bash"]],
+    ] as Array<[string, string[]]>) {
+      for (const options of [{ resources }, { resources, codemode: true }, { resources, tool: "opencode.shell" }]) {
+        expect(await shell(command, options), command).toMatchObject({ decision: "deny", by: "execute.before" })
+      }
+    }
+    expect((await shell("git status && ls", { resources: ["git status", "ls"] })).decision).toBe("allow")
+    expect((await shell(`cd ${linked} && git switch feature`, { resources: ["git switch feature"] })).decision).toBe("allow")
+  })
+
+  it("julga no `workdir` da chamada", async () => {
+    const { root, linked } = checkout("raw-workdir")
+    mkdirSync(join(root, "sub"))
+    const command = "git switch feature"
+    const inside = await entry(environment(), root)
+    expect((await inside.shell(command, { workdir: "sub" })).decision).toBe("deny")
+    expect((await inside.shell(command, { workdir: linked })).decision).toBe("allow")
+    const outside = await entry(environment(), linked)
+    expect((await outside.shell(command)).decision).toBe("allow")
+    expect((await outside.shell(command, { workdir: root })).decision).toBe("deny")
+    expect((await outside.shell(command, { workdir: "../raw-workdir" })).decision).toBe("deny")
+    vi.stubEnv("HOME", root)
+    expect((await outside.shell(command, { workdir: "~" })).decision).toBe("deny")
+    expect((await outside.shell(command, { workdir: "~/sub" })).decision).toBe("deny")
+    vi.unstubAllEnvs()
+  })
+
+  it("não julga o corpo de um here-document citado que nenhum shell lê (3090)", async () => {
+    const root = repo("heredoc-text")
+    const { shell } = await entry(environment(), root)
+    const body = "git push --force origin x"
+    const write = `cat > f <<'E'\n${body}\nE`
+    for (const [command, resources] of [
+      [`${write}\ntrue`, [write, "true"]],
+      [`cd /w\n${write}\npython3 -m pytest\nruff check .`, [write, "python3 -m pytest", "ruff check ."]],
+      [`cp a b\npython3 -I - <<"E"\nL=['${body}']\nE\ngit status`, ["cp a b", `python3 -I - <<"E"\nL=['${body}']\nE`, "git status"]],
+      [`cat <<-\\E > f\n\t${body}\n\tE\nls`, [`cat <<-\\E > f\n\t${body}\n\tE`, "ls"]],
+    ] as Array<[string, string[]]>) expect((await shell(command, { resources })).decision, command).toBe("allow")
+    for (const [command, resources] of [
+      [`bash <<'E'\n${body}\nE\ntrue`, [`bash <<'E'\n${body}\nE`, "true"]],
+      [`cat <<'E' | bash\n${body}\nE`, ["cat <<'E'", "bash"]],
+      [`true\n${write}\n${body}`, ["true", write, body]],
+    ] as Array<[string, string[]]>) expect((await shell(command, { resources })).decision, command).toBe("deny")
+  })
+
+  it("o pedido de permissão que não passou por `execute.before` tem cada recurso julgado sozinho", async () => {
+    const root = repo("resources-only")
+    const { shell, permission } = await entry(environment(), root)
+    const push = "git push --force origin main"
+    const write = `cat > f <<'E'\n${push}\nE`
+    expect(await permission(["echo hi", push])).toMatchObject({ decision: "deny", by: "evaluate" })
+    expect((await permission(["echo hi", "ls"])).decision).toBe("allow")
+    expect((await permission([write, "true"])).decision).toBe("allow")
+    // O texto que passou só vale na mensagem dele, para o que está nele, e no pedido de uma ferramenta.
+    const command = `${write}\ntrue`
+    expect((await shell(command, { resources: [write, "true"] })).decision).toBe("allow")
+    const source = { type: "tool", messageID: "msg_1" }
+    expect((await permission(["true"], { source })).decision).toBe("allow")
+    expect((await permission([`${push} -v`], { source })).decision).toBe("deny")
+    expect((await permission([push], { source: { type: "tool", messageID: "msg_0" } })).decision).toBe("deny")
+    expect((await permission([push], { source, sessionID: "ses_2" })).decision).toBe("deny")
+    expect((await permission([push])).decision).toBe("deny")
+  })
+
+  it("o ponteiro, o aviso e as pendências seguem a chamada, uma vez", async () => {
+    const root = repo("raw-reminders")
+    mkdirSync(join(root, "scripts"), { recursive: true })
+    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const { host, entries } = recorder(root)
+    const wired = guard(environment(), root, undefined, host)
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    const call = (command: string): ToolCall => ({ tool: "shell", sessionID: "ses_1", messageID: "msg_1", input: { command } })
+    await wired.tool(call("ls && python3 quenching/assets/bin/cq deploy --target . --write"))
+    expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
+    await wired.tool(call("cd . && bash scripts/verify_repo.sh"))
+    expect(entries.has(PENDING_KEY)).toBe(false)
+    expect(entries.get(POINTER_KEY)).toContain("spec 7")
+    await wired.tool(call("echo hi && gh pr merge 5 --squash"))
+    expect(wired.pending.get("ses_1")).toHaveLength(1)
+  })
+
+  it("a shell de outro servidor e uma chamada sem comando não são julgadas", async () => {
+    const { shell } = await entry(environment(), repo("other-shell"))
+    for (const tool of ["ssh_shell", "remote.bash", "shell_output"]) {
+      expect((await shell("git push --force origin main", { tool, resources: ["ls"] })).decision, tool).toBe("allow")
+    }
+    const wired = guard(environment(), repo("no-command"))
+    for (const input of [undefined, null, {}, { command: 7 }, { command: "" }]) {
+      expect(() => wired.tool({ tool: "shell", sessionID: "ses_1", input })).not.toThrow()
+    }
   })
 })
 
@@ -1130,5 +1318,37 @@ describe("2473: o delimitador somado ao da leitura da base e o custo com teto", 
   it("as entradas patológicas da revisão são negadas, e as dez vezes maiores também", () => {
     for (const command of PATHOLOGICAL) expect(decision(command)).toBe("deny")
     for (const command of [PATHOLOGICAL[0].repeat(10), PATHOLOGICAL[1].repeat(10)]) expect(decision(command)).toBe("deny")
+  })
+})
+
+describe("a permission request is skipped only for a command already judged", () => {
+  const primary = join(scratch, "judged-primary")
+  mkdirSync(join(primary, ".git", "refs", "heads"), { recursive: true })
+  writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+  writeFileSync(join(primary, ".git", "refs", "heads", "feature"), "0123456789012345678901234567890123456789\n")
+  mkdirSync(join(primary, RELATIVE, ".."), { recursive: true })
+  writeFileSync(join(primary, RELATIVE), JSON.stringify({ ...shipped, git: { worktreeGuard: true } }))
+
+  /** `line` goes through `execute.before`; then, in the same message, a request with `resource` arrives. */
+  const after = async (line: string, resource: string): Promise<string> => {
+    const real = await entry({ probe: disk, rules: new RulesReader(disk), env: {} } as any, primary)
+    expect((await real.shell(line, { resources: [line] })).decision).toBe("allow")
+    return (await real.permission([resource], { source: { type: "tool", messageID: "msg_1" } })).decision
+  }
+  const SWITCH = "git switch feature"
+
+  it("a quoted or heredoc text is not a judged command", async () => {
+    for (const line of [`echo "${SWITCH}"`, `echo "a; ${SWITCH}"`, `echo '(${SWITCH})'`, `cat <<'E'\n${SWITCH}\nE`]) {
+      expect(await after(line, SWITCH), line).toBe("deny")
+    }
+  })
+
+  it("a command of the judged line is not judged again", async () => {
+    const worktree = join(scratch, "judged-outside")
+    mkdirSync(worktree, { recursive: true })
+    for (const line of [`cd ${worktree} && ${SWITCH}`, `cd ${worktree} && X=1 ${SWITCH} 2>&1 | tail -1`,
+      `cd ${worktree} && echo $(${SWITCH})`, `cd ${worktree} && if true; then ${SWITCH}; fi`]) {
+      expect(await after(line, SWITCH), line).toBe("allow")
+    }
   })
 })

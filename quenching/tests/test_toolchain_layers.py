@@ -11,6 +11,7 @@ import importlib.util
 import pathlib
 import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 from types import SimpleNamespace
@@ -29,6 +30,18 @@ from scripts.toolchain import layers  # noqa: E402
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parent
 HAS_PYTEST = importlib.util.find_spec("pytest") is not None
+# Run with `-S`, so no installed package is importable. `None` in `sys.modules` then makes the import
+# of a standard module Windows lacks fail too. What the standard library itself needs of them on this
+# platform (`shutil` imports `posix`) is loaded first.
+LOAD_AS_WINDOWS = """
+import shutil, subprocess, sys, tempfile, unittest, unittest.mock
+sys.modules.update(dict.fromkeys(("crypt", "curses", "fcntl", "grp", "nis", "ossaudiodev", "posix",
+                                  "pty", "pwd", "readline", "resource", "spwd", "syslog",
+                                  "termios", "tty")))
+loader = unittest.TestLoader()
+loader.discover(sys.argv[1], pattern="test_toolchain_*.py")
+sys.exit("\\n".join(loader.errors) or 0)
+"""
 
 
 class Marker(unittest.TestCase):
@@ -65,6 +78,29 @@ class Marker(unittest.TestCase):
         self.assertTrue(collected, "no test collected under the integration marker")
         names = {pathlib.Path(path).name for path in collected}
         self.assertEqual(set(layers.INTEGRATION_MODULES), names)
+
+
+class LoadsOnTheWindowsJob(unittest.TestCase):
+    """The Windows job of the full gate installs nothing and has no POSIX modules. The guard lives
+    here because the selector runs this file on any change in the test folder."""
+
+    def load(self, folder: pathlib.Path) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-S", "-c", LOAD_AS_WINDOWS, str(folder)],
+                              cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
+                              timeout=300)
+
+    def test_every_toolchain_test_loads(self):
+        done = self.load(TESTS_DIR)
+        self.assertEqual(0, done.returncode, done.stderr)
+
+    def test_a_package_or_a_posix_module_is_caught(self):
+        for module in ("coverage", "fcntl"):
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as folder:
+                probe = pathlib.Path(folder) / "test_toolchain_probe.py"
+                probe.write_text(f"import {module}\n", encoding="utf-8")
+                done = self.load(probe.parent)
+                self.assertNotEqual(0, done.returncode)
+                self.assertIn(module, done.stderr)
 
 
 class ProseReadersStayLight(unittest.TestCase):

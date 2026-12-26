@@ -108,6 +108,13 @@ class GitStoreFixture(unittest.TestCase):
                              capture_output=True, check=True)
         return run.stdout.decode("utf-8")
 
+    @staticmethod
+    def unsent(backend) -> tuple:
+        """The pending commit's base and files, without what a push notes in it of what it sent."""
+        pending = backend._pending()
+        return backend._parent(pending), {path: blob for path, blob in backend._snapshot(
+            pending).blobs.items() if not path.startswith(git_mod.SENT_DIR)}
+
 
 class CanonicalEquivalence(GitStoreFixture):
     """The shared five-primitive sequence observes the same thing through every store."""
@@ -336,7 +343,7 @@ class CompareAndSwap(GitStoreFixture):
         a.write_spec(info_a, info_a["text"] + "\nfrom a\n")
         b.write_spec(info_b, info_b["text"] + "\nfrom b\n")   # local: nothing to collide with
         a.push()
-        pending = b._pending()
+        pending = self.unsent(b)
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0):
             with self.assertRaises(BackendRefusal) as caught:
                 b.push()
@@ -346,7 +353,7 @@ class CompareAndSwap(GitStoreFixture):
         local_blob, remote_blob = err["conflicts"][0]["localBlob"], err["conflicts"][0]["remoteBlob"]
         self.assertIn(local_blob[:12], err["message"])
         self.assertIn(remote_blob[:12], err["message"])
-        self.assertEqual(pending, b._pending())    # the local side is kept for recovery
+        self.assertEqual(pending, self.unsent(b))    # the local side is kept for recovery
         self.assertTrue(_sh(self.tmp, "--git-dir", os.path.join(b.repo_root, ".git"), "cat-file",
                             "-p", local_blob).endswith("from b\n"))
         self.assertTrue(b.read_spec(1)[0]["text"].endswith("from b\n"))   # reads keep local
@@ -458,11 +465,20 @@ class Reading(GitStoreFixture):
 
     def test_a_stale_ref_lock_ends_at_the_bound_with_gits_reason(self):
         backend, _ = self._held_lock()
-        start = time.monotonic()
-        with mock.patch.object(git_mod, "LOCK_RETRY_S", 0.3), \
+        now = [time.monotonic()]
+        start = now[0]
+
+        def wait(seconds):
+            now[0] += seconds
+
+        clock = SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=wait)
+        with mock.patch.object(git_mod, "time", clock), \
+                mock.patch.object(git_mod, "LOCK_RETRY_S", 0.3), \
                 self.assertRaises(BackendRefusal) as refused:
             backend._fetch()
-        self.assertLess(time.monotonic() - start, 5)
+        # The waits add up to the bound, on the store's own clock.
+        self.assertGreaterEqual(now[0] - start, 0.3)
+        self.assertLess(now[0] - start, 1)
         # The reason is git's own, whatever words this release gives a taken lock.
         self.assertIn("refs/remotes/origin/quenching", refused.exception.err["message"])
 

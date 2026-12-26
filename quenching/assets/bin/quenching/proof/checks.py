@@ -7,6 +7,8 @@ suite itself remains outside this pillar's execution boundary.
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
@@ -202,17 +204,27 @@ def check_scope_wide(inventory: ProofInventory) -> list[Finding]:
                    path=inventory.config_path)]
 
 
+# Where a task scope names its target: `<word>` or `{word}`, one name with no space or comma inside
+# and no `$` before it. The OpenCode guard's `SLOT` is the same rule.
+_TARGET_SLOT = re.compile(r"(?<!\$)(?:<[\w.-]+>|\{[\w.-]+\})")
+
+
 def check_task_wide(inventory: ProofInventory) -> list[Finding]:
     cost = inventory.cost
     if cost is None:
         return []
     task = cost.scopes.get("task")
     close = cost.scopes.get("close")
-    if not task or not close or task != close:
+    if not task:
         return []
-    return [_error("pf-task-wide",
-                   "the task scope is the close scope: every task pays the close's selection",
-                   path=inventory.config_path)]
+    if task == close:
+        message = "the task scope is the close scope: every task pays the close's selection"
+    elif not _TARGET_SLOT.search(unicodedata.normalize("NFC", task)):
+        message = ("the task scope has no slot for the target, such as `<path>`: every task runs the "
+                   "same command, whatever it touched")
+    else:
+        return []
+    return [_error("pf-task-wide", message, path=inventory.config_path)]
 
 
 def check_readme_stale(inventory: ProofInventory) -> list[Finding]:

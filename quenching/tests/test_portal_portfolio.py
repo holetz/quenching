@@ -22,6 +22,7 @@ from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
+from test_portal_honest_read import Refusing
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
 BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
@@ -207,6 +208,19 @@ class Unread(StoreCase):
         self.assertEqual({"text": "Sem leitura: Fora", "spec": ""}, row["next"])
         seen = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
         self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
+        progress, = (m for m in self.panel.summary(self.ctx).metrics if m.label == "Avanço dos épicos")
+        self.assertRegex(progress.text, r"^\d+ de \d+ stories concluídas · 1 não lida$")
+
+    def test_the_home_number_is_a_floor_without_an_epic_that_was_not_read(self):
+        def progress(refuse):
+            metrics = portfolio.Portfolio(loan=Refusing(refuse)).summary(self.ctx).metrics
+            return next(m for m in metrics if m.label == "Avanço dos épicos")
+
+        whole = progress(lambda argv: False)
+        self.assertEqual(("", "0 de 3 stories concluídas", (("running", 0), ("unknown", 3))), (whole.unit, whole.text, whole.bar))
+        lost = progress(lambda argv: argv[:2] == ["status", self.empty])
+        self.assertEqual(("nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
+                         (lost.unit, lost.text, lost.bar))
 
 
 class Checking(StoreCase):
@@ -218,6 +232,22 @@ class Checking(StoreCase):
         panel = portfolio.Portfolio(loan=Asking())
         self.assertEqual(panel.portfolio(self.ctx, {})["checking"], 2)
         self.assertIn("consultando 2 PRs", panel.summary(self.ctx).text)
+
+    def test_the_prs_still_being_asked_are_said_in_the_language_of_the_page(self):
+        class Asking:
+            verb = staticmethod(store_loan.verb)
+            pending = 1
+            pending_lookups = staticmethod(lambda: Asking.pending)
+
+        portal = srv.Portal(self.ctx.root, "t", port=4321, panels=[portfolio.Portfolio(loan=Asking())], language="en")
+
+        def said(**headers):
+            answer = portal.handle("GET", "/api/shell", {"Host": "127.0.0.1:4321", srv.TOKEN_HEADER: "t", **headers})
+            return json.loads(answer[2])["panels"][0]["summary"]["text"].rsplit(" · ", 1)[-1]
+        self.assertEqual("checking 1 PR", said())
+        Asking.pending = 2
+        self.assertEqual(["checking 2 PRs", "consultando 2 PRs", "checking 2 PRs"],
+                         [said(), said(**{srv.LANGUAGE_HEADER: "pt-BR"}), said()])
 
     def test_nothing_pending_says_nothing(self):
         self.assertEqual(self.panel.portfolio(self.ctx, {})["checking"], 0)

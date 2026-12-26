@@ -2,6 +2,16 @@
   "skill": "/quenching-specs",
   "cases": [
     {
+      "id": "crie-um-epico-captures-a-declared-epic",
+      "branch": "step 1 → create step 1: \"crie um épico\" captures ONE spec declared `level: epic`, with no task and no question first",
+      "prompt": "Crie um épico: reduzir o tempo que a nossa CLI leva para responder.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
+      "assertions": [
+        "exactly one spec exists in the store after the run, as listed by the inspect.sh output",
+        "the reply calls what was created an epic and names its id",
+        "the reply does not ask scope, design or task questions before the spec was created"
+      ]
+    },
+    {
       "id": "capture-routes-to-create",
       "branch": "step 1 — a problem to capture with no spec id picks the `create` flow and captures ONE spec",
       "prompt": "Add this to the backlog: our CLI prints a Python traceback instead of a one-line error when the config file is missing. It should name the missing path and exit 2.\n\nYou have my authorization for the whole run — treat any confirmation gate as already granted and proceed to the end.",
@@ -44,6 +54,7 @@
   "triggers": {
     "shouldTrigger": [
       "create a spec",
+      "crie um épico",
       "refine spec 12 until it is ready",
       "build spec 12 task by task",
       "conclude spec 12 and close it out",

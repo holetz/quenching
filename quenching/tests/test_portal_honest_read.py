@@ -60,7 +60,11 @@ globalThis.fetch = async (path, { method }) => {
   return { status, ok: status < 300, headers: { get: () => null },
     text: async () => { if (next === "torn") throw new TypeError("network"); return JSON.stringify(body); } };
 };
-const rest = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+// Counted turns of the event loop, never one long timer: a render chains timers, and on a loaded machine a
+// single `ms` timer expires before the next link of the chain is even scheduled.
+const rest = async (ms = 60) => {
+  for (let turn = 0; turn * 10 < ms; turn++) await new Promise((done) => setTimeout(done, 10));
+};
 const { html, render, api, useResource, ResourceView } = await import(ROOT + "/js/kit.mjs");
 const page = make("div");
 const words = () => page.text.replace(/\\s+/g, " ");
@@ -300,6 +304,30 @@ render(null, page);
 routes["/api/panels/tarefas/board"] = [whole];
 assert.doesNotMatch(await draw(), /ao menos|não pôde ser lido/);
 """, whole=self.board(), data=self.unread(epic=self.epic))
+
+    def test_the_label_of_a_column_says_the_count_the_screen_shows(self):
+        whole, short = self.board(), self.unread(epic=self.epic)
+        done = {"lane": "done", "title": "Concluída", "cards": [], "count": 40, "days": 14}
+        whole["lanes"] = [*(lane for lane in whole["lanes"] if lane["lane"] != "done"), done]
+        self.node("""
+const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+const labels = async (data, group) => {
+  render(null, page);
+  routes["/api/panels/tarefas/board"] = [data];
+  await show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
+  await page.all((n) => n.attrs["data-value"] === group)[0].click(); await rest();
+  return by("column").map((c) => { const seen = c.all((n) => (n.attrs.class || "") === "note num")[0].text.trim();
+    const [title, count] = [c.all((n) => n.localName === "h2")[0].text.trim(), c.attrs["aria-label"]];
+    const wanted = seen === "?" ? "não se sabe quantas specs" : `${seen} ${/^(ao menos )?1$/.test(seen) ? "spec" : "specs"}`;
+    assert.equal(count, `${title}: ${wanted}`);
+    return seen; });
+};
+for (const group of ["step", "feature", "complexity"]) {
+  assert.ok((await labels(short, group)).every((seen) => /^(ao menos \\d+|\\?)$/.test(seen)), group);
+  assert.ok((await labels(whole, group)).every((seen) => /^\\d+$/.test(seen)), group);
+}
+assert.ok((await labels(whole, "step")).includes("40"), "the concluded of the period, not only the newest ones drawn");
+""", whole=whole, short=short)
 
 
 if __name__ == "__main__":

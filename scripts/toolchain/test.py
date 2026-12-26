@@ -4,18 +4,20 @@ This is the task lane's entry point: `/quenching-specs execute` runs a task's `v
 per spec, in several worktrees at once, and a whole suite each time is the load this spec exists to
 remove. Three tiers, one script:
 
-* a task and a session run ``--affected`` — the diff's tests, without the heavy layer;
+* a task names the test file or directory it touched, which keeps its heavy layer;
 * the spec's close runs the whole gate with the suite in affected scope (``verify_repo.sh``);
 * CI and ``/release`` run everything, and the heavy layer runs there.
 
-``--affected`` also checks the paths the changed files cite, before any test: the gate's citation
-check would otherwise refuse a made-up path only at the close. A path made up in an untracked file
-is only warned about, since the gate does not read that file.
+``--affected`` is the branch's selection without the heavy layer, for a turn that edited many files.
+
+``--affected`` and explicit paths also check the paths the changed files cite, before any test: the
+gate's citation check would otherwise refuse a made-up path only at the close. A path made up in an
+untracked file is only warned about, since the gate does not read that file.
 
 ``--affected`` falls back to the whole suite whenever :mod:`scripts.toolchain.affected` cannot
 answer, and says which reason it hit. The heavy (`integration`) layer is filtered unless
-``--with-integration`` is given; the number deferred is printed, never silently dropped. Explicit
-paths win over the diff — a caller who named a test meant it.
+``--with-integration`` or an explicit path is given; the number deferred is printed, never silently
+dropped. Explicit paths win over the diff — a caller who named a test meant it.
 
 Usage::
 
@@ -232,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         print(os.environ.get(BASE_ENV) or default_base(root))
         return 0
     base = args.base or os.environ.get(BASE_ENV) or default_base(root)
-    if args.affected and not args.targets:
+    if args.affected or args.targets:
         refused = check_citations(root, base)
         if refused:
             return refused
@@ -246,10 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     python, xdist, note = interpreter(root)
     if note:
         print(f"[test] {note}", file=sys.stderr)
-    if not args.with_integration:
+    with_integration = args.with_integration or bool(args.targets)
+    if not with_integration:
         deferred = count_integration(root, targets, python)
         print(f"[test] integration: {deferred} test(s) deferred to the close", file=sys.stderr)
-    argv = build(targets, args.with_integration, extra, python, xdist)
+    argv = build(targets, with_integration, extra, python, xdist)
     print("[test] " + " ".join(argv), file=sys.stderr)
     entry = take_gate_lock(root, targets)
     try:

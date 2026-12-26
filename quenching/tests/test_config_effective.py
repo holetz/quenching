@@ -149,6 +149,16 @@ class LocalProvenance(EffectiveConfig):
         self.assertEqual((True, "repository"), (rows["shared.okfValidate.warnAsError"]["value"],
                                                 rows["shared.okfValidate.warnAsError"]["source"]))
 
+    def test_the_project_sets_the_auto_compaction_and_the_machine_fills_what_it_leaves_out(self):
+        key = "shared.cache.autoCompactMinutes"
+        for project, local, want in ((5, 20, (5, "repository")), (0, 20, (0, "repository")),
+                                     (None, 20, (20, "local")), (None, None, (0, "default"))):
+            with self.subTest(project=project, local=local):
+                self._repo({} if project is None else {"shared": {"cache": {"autoCompactMinutes": project}}})
+                self._local({} if local is None else {"shared": {"cache": {"autoCompactMinutes": local}}})
+                rows, _ = self._rows()
+                self.assertEqual(want, (rows[key]["value"], rows[key]["source"]))
+
 
 if __name__ == "__main__":
     unittest.main()

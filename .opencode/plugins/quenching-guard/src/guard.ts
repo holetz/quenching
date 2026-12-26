@@ -2,12 +2,13 @@
  * A fiação do plugin: o que cada hook da API de plugin V2 decide com o motor de `judge.ts`. A
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
-import { hostname } from "node:os"
+import { homedir, hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
+import { stripNoise } from "./shell.ts"
 import { isAbsolute, resolve } from "node:path"
 import { realPath } from "./probe.ts"
 
@@ -24,6 +25,8 @@ export interface PermissionEvaluation {
   readonly action: string
   readonly resources: ReadonlyArray<string>
   readonly metadata?: Record<string, unknown>
+  /** De que chamada vem o pedido. No Code Mode o `id` é o do `execute` externo; o `messageID` é o mesmo. */
+  readonly source?: { readonly type?: string; readonly messageID?: string }
   effect: "allow" | "deny" | "ask"
   message?: string
 }
@@ -32,6 +35,7 @@ export interface PermissionEvaluation {
 export interface ToolCall {
   readonly tool: string
   readonly sessionID: string
+  readonly messageID?: string
   readonly codemode?: boolean
   input: unknown
 }
@@ -76,6 +80,8 @@ const LEGACY_WORK_AREA = ".quenching"
 const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
 /** As ferramentas de edição, com ou sem o espaço de nomes: o `input` delas é o que o arquivo recebe. */
 const EDIT_TOOL = /(?:^|[._])(?:edit|write|multiedit|patch|apply_patch)$/i
+/** A shell nativa, com ou sem o espaço de nomes: a de outro servidor (`ssh_shell`) roda em outro lugar. */
+const SHELL_TOOL = /^(?:opencode[._])?(?:bash|shell|pwsh|powershell)$/i
 const WORKTREE_REFUSAL =
   "quenching: the native `worktree_create` makes a worktree outside the slot pool, with no lock, no `branch:` record and " +
   "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
@@ -85,7 +91,13 @@ const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
 /** Os caminhos que, existindo no checkout, são um gate de testes conhecido. */
 const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchain")]
 /** O que pode vir antes e depois de um comando declarado numa linha de shell. */
-const BOUNDARY = "[\\s;&|()'\"]"
+const BOUNDARY = "[\\s;&|()<>'\"]"
+/** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
+const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
+/** One argument in the target's slot, quoted or not; one starting with `-` is an option and does not fill it. */
+const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-|\\d+[<>])[^\\s;&|()<>'\"]+)"
+/** The options a command may carry before the slot, and between its argument and the fixed text; no table per tool. */
+const OPTIONS = "(?:-(?:[^\\s;&|()<>'\"]|'[^']*'|\"[^\"]*\")* )*"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -104,8 +116,69 @@ const EDIT_ACTIONS = new Set(["edit", "write", "patch", "apply_patch", "multiedi
 
 const asText = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
 
-function commandOf(event: PermissionEvaluation): string | null {
-  return asText(event.metadata?.command) ?? (event.resources.length ? event.resources.join(" ") : null)
+/** Os comandos que um pedido de permissão mostra: o cru, se vier, ou cada recurso como um comando próprio. */
+function commandsOf(event: PermissionEvaluation): string[] {
+  const raw = asText(event.metadata?.command)
+  return raw ? [raw] : event.resources.filter((resource) => !!resource)
+}
+
+/** Which positions of `text` bash reads outside quotes; a `$( )` or backtick inside double quotes reopens. */
+function bare(text: string): boolean[] {
+  const open: boolean[] = []
+  const frames: Array<{ quote: string; closer: string; depth: number }> = []
+  let quote = ""
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    open[index] = !quote
+    if (char === "\\" && quote !== "'") {
+      open[index] = false
+      open[(index += 1)] = false
+    } else if (quote === '"' && (char === "`" || (char === "$" && text[index + 1] === "("))) {
+      frames.push({ quote, closer: char === "`" ? "`" : ")", depth: 0 })
+      if (char === "$") open[(index += 1)] = true
+      open[index] = true
+      quote = ""
+    } else if (quote) {
+      if (char === quote) quote = ""
+    } else if (char === "'" || char === '"') {
+      quote = char
+    } else {
+      const frame = frames.at(-1)
+      if (!frame) continue
+      if (char === frame.closer && frame.depth === 0) quote = frames.pop()!.quote
+      else if (char === "(") frame.depth += 1
+      else if (char === ")") frame.depth -= 1
+    }
+  }
+  return open
+}
+
+/** What may sit between the separator and the command: keywords and assignments. */
+const LEAD = /(?:^|[;&|()\n`{])[ \t]*(?:(?:then|do|else|elif|if|while|until|time|!|\{|[A-Za-z_]\w*=[^\s;&|()]*)[ \t]+)*$/
+const TAIL = /^[ \t]*(?:$|[;&|()\n`<>}]|\d+[<>])/
+
+/** Whether `resource` is a command of `command`, whole and outside quotes, not just a text contained in it. */
+function commandOf(command: string, resource: string): boolean {
+  const text = stripNoise(command)
+  const piece = stripNoise(resource).trim()
+  if (!piece) return false
+  const open = bare(text)
+  for (let at = text.indexOf(piece); at >= 0; at = text.indexOf(piece, at + 1)) {
+    const lead = LEAD.exec(text.slice(0, at))
+    const tail = TAIL.exec(text.slice(at + piece.length))
+    if (!lead || !tail || !open[at]) continue
+    const before = lead[0] && ";&|()\n`{".includes(lead[0][0]) ? open[lead.index] : true
+    const after = tail[0].trim() ? open[at + piece.length + tail[0].search(/\S/)] : true
+    if (before && after) return true
+  }
+  return false
+}
+
+/** O diretório de uma chamada de shell, resolvido como o OpenCode resolve o `workdir` dela. */
+function workdirOf(input: { workdir?: unknown }, base: string): string {
+  const workdir = asText(input.workdir)
+  if (!workdir) return base
+  return resolve(base, /^~(?:\/|$)/.test(workdir) ? join(homedir(), workdir.slice(1)) : workdir)
 }
 
 function directoryOf(event: PermissionEvaluation, fallback: string): string {
@@ -126,9 +199,10 @@ export interface Guard {
   shell(event: ShellCreate): void
   /**
    * Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard` (sem ela, só avisa) e
-   * uma edição cujo conteúdo o `guard-edits` recusa.
+   * uma edição cujo conteúdo o `guard-edits` recusa. O comando de uma chamada de shell é julgado aqui,
+   * cru, como o modelo o escreveu.
    */
-  tool(event: ToolCall): void
+  tool(event: ToolCall): Promise<void> | void
   /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
   pointer(sessionID: string): Promise<void>
 }
@@ -194,9 +268,13 @@ export function guard(
       if (text === null) continue
       try {
         const scopes = JSON.parse(text.replace(/^\uFEFF/, ""))?.proof?.cost?.scopes
+        // Só o objeto que `proof/config.py` aceita: um texto viraria uma letra por comando.
+        if (typeof scopes !== "object" || Array.isArray(scopes)) return []
         return Object.values(scopes ?? {})
           .filter((value): value is string => typeof value === "string" && !!value.trim())
           .map((value) => value.trim().replace(/\s+/g, " "))
+          // Um escopo que começa pelo lugar do alvo não tem texto a comparar: qualquer comando o limparia.
+          .filter((value) => value.search(SLOT) !== 0)
       } catch {
         return []
       }
@@ -208,13 +286,17 @@ export function guard(
   const knowsGate = (root: string): boolean =>
     testScopes(root).length > 0 || GATE_PATHS.some((path) => env.probe.exists(join(root, path)))
 
-  /** Se `command` roda os testes: um dos caminhos fixos ou um escopo declarado inteiro. */
+  /** Se `command` roda os testes: um dos caminhos fixos, um escopo declarado inteiro ou um com o alvo no lugar. */
   const runsTests = (command: string): boolean => {
     if (TESTED.test(command)) return true
     const line = command.replace(/\s+/g, " ")
     return testScopes(sessionRoot()).some((scope) => {
-      const literal = scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      return new RegExp(`(?:^|${BOUNDARY})${literal}(?:$|${BOUNDARY})`).test(line)
+      // The fixed text holds on both sides of each slot; a slot at the end asks nothing after its argument.
+      const parts = scope.split(SLOT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      if (parts.length === 1) return new RegExp(`(?:^|${BOUNDARY})${parts[0]}(?:$|${BOUNDARY})`).test(line)
+      const end = parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
+      const pattern = parts.map((part) => part.replaceAll(" ", ` ${OPTIONS}`)).join(ARGUMENT)
+      return new RegExp(`(?:^|${BOUNDARY})${pattern}${end}`).test(line)
     })
   }
 
@@ -327,6 +409,47 @@ export function guard(
     await host.instruction(sessionID, PENDING_KEY, reasons.length ? reasons.join("; ") : null)
   }
 
+  // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
+
+  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
+  // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
+  const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
+    decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
+
+  /** O que se segue a uma chamada que passa: o aviso guardado, o ponteiro e as pendências. */
+  const passed = (sessionID: string, warns: string[], paths: string[], command: string | null): Promise<void> | void => {
+    note(sessionID, warns)
+    if (host) return begin(sessionID).then(() => track(sessionID, paths, command))
+  }
+
+  /** Por sessão, a última mensagem com chamada de shell e os comandos crus que passaram nela. */
+  const cleared = new Map<string, { messageID: string; commands: string[] }>()
+
+  /** Whether `execute.before` let through, in the same message, a command of which each resource is a command. */
+  const judged = (event: PermissionEvaluation): boolean => {
+    const held = cleared.get(event.sessionID)
+    return event.source?.type === "tool" && held !== undefined && held.messageID === event.source.messageID &&
+      held.commands.some((command) => event.resources.every((resource) => commandOf(command, resource)))
+  }
+
+  const shellCall = (event: ToolCall): Promise<void> | void => {
+    const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown }
+    const command = asText(input.command)
+    if (!command) return
+    const found = judge(command, workdirOf(input, base))
+    const refused = refusal(verdict(found))
+    if (refused !== null) {
+      void begin(event.sessionID)
+      throw new Error(refused)
+    }
+    if (event.messageID) {
+      const held = cleared.get(event.sessionID)
+      if (held?.messageID === event.messageID) held.commands.push(command)
+      else cleared.set(event.sessionID, { messageID: event.messageID, commands: [command] })
+    }
+    return passed(event.sessionID, found.warn, [], command)
+  }
+
   return {
     pending,
     pointer: writePointer,
@@ -336,10 +459,11 @@ export function guard(
       let command: string | null = null
       const edited: string[] = []
       if (SHELL_ACTIONS.has(action)) {
-        command = commandOf(event)
-        if (!command) return
+        const commands = commandsOf(event)
+        if (!commands.length || judged(event)) return
         const cwd = directoryOf(event, base)
-        found = merge(judgeShell(env, command, cwd), judgeCoauthor(env, command, cwd))
+        found = merge(...commands.map((each) => judge(each, cwd)))
+        command = commands.join("\n")
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
         edited.push(...event.resources)
         found = judgeEdit(env, edited, directoryOf(event, base))
@@ -348,16 +472,13 @@ export function guard(
         }
       }
       if (!found) return
-      const { decision, text } = verdict(found)
-      // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
-      if (decision === "deny" || decision === "ask") {
+      const refused = refusal(verdict(found))
+      if (refused !== null) {
         event.effect = "deny"
-        event.message = decision === "ask" ? `${text} ${NOBODY}` : text
+        event.message = refused
         return host ? begin(event.sessionID) : undefined
       }
-      if (decision === "warn") note(event.sessionID, found.warn)
-      if (!host) return
-      return begin(event.sessionID).then(() => track(event.sessionID, edited, command))
+      return passed(event.sessionID, found.warn, edited, command)
     },
     tool(event) {
       if (WORKTREE_TOOL.test(event.tool)) {
@@ -365,6 +486,7 @@ export function guard(
         note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
         return
       }
+      if (SHELL_TOOL.test(event.tool)) return shellCall(event)
       if (!EDIT_TOOL.test(event.tool)) return
       const changes = changesOf(event.input)
       if (!changes.length) return

@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/assets/bin/quenching/session/spec_sessions.py, quenching/assets/bin/quenching/session/active_time.py, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-22
+timestamp: 2026-12-26
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2750, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -277,6 +277,12 @@ minutes), `elapsed` (the minutes of the clock they cover), `sessions`, `runtime`
 that runs it; `conclude` measures its spec, and `--all --write` fills the archived ones in one local
 write. It is not `buildCost`, which holds tokens and
 whose build-only scope is still never inferred from a prompt.
+
+**The read is scoped and has a time limit.** Of the OpenCode store, only the session trees that hold
+a session of this repository are read: attribution goes up and down a tree, never across trees.
+Reading the sessions of both runtimes stops after `--time-limit` seconds (90 by default, 0 for none).
+Then nothing is measured or written, and `unavailable` says `time-limit`: a partial sum is never
+stored as the whole.
 
 **A measure is added to, never swapped.** `bySession` holds one entry per session,
 `<key>:<seconds>:<elapsed seconds>:<runtime initial><1 when a wait was not discounted>`, separated by
@@ -652,14 +658,14 @@ its cwd inside it. Any missing or contrary fact keeps it `preserved` with a name
 (`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
 `process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
-<id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
+<id> --expect-tip <tip> --confirm-inactive`, which judges that slot on facts read then and gives it back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
 available`, its merged branch deleted with `-d` — and never removes the directory. A slot whose
 `HEAD` no branch, remote-tracking branch or tag reaches is freed without that switch, and neither
 `release` nor `acquire` moves it until a ref names the commit. A free slot keeps
 that pool lock: `git worktree remove` without `-f -f` refuses a locked tree, so a client's own
 cleanup never deletes the warm `.venv`. The removal `cq git prune --worktree` performs unlocks a
-free slot first, on the fresh report, and puts the pool lock back if the removal fails; a free slot
+free slot first, on the facts read then, and puts the pool lock back if the removal fails; a free slot
 that already carries no lock is removed as it stands, and a failed removal leaves it unlocked. The release moves every file under the slot's
 `.quenching/handoff/` to the same place in the main checkout; a name already taken there gets a
 `-<slot>-<n>` suffix, so a handoff is never overwritten and never discarded.
@@ -667,13 +673,13 @@ that already carries no lock is removed as it stands, and a failed removal leave
 `/quenching-git cleanup` presents concise grouped choices over that manifest, local and remote
 decisions kept separate, archived slots as their own decision, and a live worktree or slot needs
 the owner's own confirmation that it is inactive.
-`cq git prune` re-reads a fresh report and refuses (exit 2) when the approved `--expect-tip` or
+`cq git prune` judges its own target on facts read at delete time and refuses (exit 2) when the approved `--expect-tip` or
 `--id` no longer matches, when a live worktree lacks `--expect-tip` or `--confirm-inactive`, or when
 the target is no longer eligible; deletes stay `-d`, no force, and the remote delete keeps its
 exact-tip lease. The command presents remote branches together with local branches and orphan worktrees
 in one human selection. A selected remote item is deleted only with the exact `git push origin
 --delete <branch>` action shown before confirmation. `origin/HEAD`, the resolved base, the current
-branch and every remote branch absent from the fresh report remain protected; a refusal leaves the
+branch and every remote branch a report read then would not list remain protected; a refusal leaves the
 server branch standing. This is a destructive cleanup action, not a consequence that any merge or
 PR record derives automatically.
 

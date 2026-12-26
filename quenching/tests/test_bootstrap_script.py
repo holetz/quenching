@@ -174,7 +174,7 @@ class TheBootstrapScript(unittest.TestCase):
         config = machine.home / ".config" / "opencode" / "opencode.json"
         config.parent.mkdir(parents=True)
         document = {"experimental": {"todo": True},
-                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"]}
+                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"]}
         document.update(extra or {})
         config.write_text(json.dumps(document), encoding="utf-8")
         return config
@@ -189,7 +189,7 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertNotIn("opencode-plugin", done.stdout)
         self.assertNotIn("claude-plugins", done.stdout)
         self.assertFalse(machine.calls.exists(), "the bootstrap ran `claude` without being asked to clean up")
-        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/"],
+        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"],
                          json.loads(config.read_text(encoding="utf-8"))["plugins"])
 
     def test_the_cleanup_unlists_only_the_retired_opencode_plugins_and_backs_the_file_up_once(self):
@@ -201,7 +201,8 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertIn("todo   opencode-cleanup", done.stdout)
         self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
-        self.assertEqual(["/x/mine"], document["plugins"])
+        # The restored bands are not retired: the cleanup leaves them listed.
+        self.assertEqual(["/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"], document["plugins"])
         self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
@@ -212,11 +213,11 @@ class TheBootstrapScript(unittest.TestCase):
         machine = self.machine(["opencode"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         config.parent.mkdir(parents=True)
-        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-cache"]\n}\n'
+        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-vitrine"]\n}\n'
         config.write_text(text, encoding="utf-8")
         done = machine.run("--write", "--cleanup-plugins")
         self.assertIn("manual opencode-cleanup", done.stdout)
-        self.assertIn('"/x/integrations/opencode-cache"', done.stdout)
+        self.assertIn('"/x/integrations/opencode-vitrine"', done.stdout)
         self.assertEqual(text, config.read_text(encoding="utf-8"))
 
     def test_the_cleanup_uninstalls_only_the_retired_claude_plugins_that_are_installed(self):

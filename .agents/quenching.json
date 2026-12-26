@@ -1,6 +1,7 @@
 {
   "backend": "git",
   "shared": {
+    "artifactLanguage": "en",
     "ci": {
       "enforce": "when-present"
     },
@@ -104,6 +105,7 @@
     "git": {
       "integrationBranch": "develop",
       "releaseBranch": "main",
+      "agentRelease": true,
       "branchNaming": "semantic",
       "branchPattern": "^((plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/[0-9]+-[a-z0-9-]+|develop|main)$",
       "protectBranches": true,
@@ -144,7 +146,7 @@
       "tempRoot": "isolated",
       "workers": "auto",
       "scopes": {
-        "task": "python3 -m scripts.toolchain.test --affected",
+        "task": "python3 -m scripts.toolchain.test <path>",
         "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
         "ci": "bash scripts/verify_repo.sh"
       }

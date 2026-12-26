@@ -200,44 +200,88 @@ def _call_name(node: ast.AST) -> str | None:
     return None
 
 
-def _bound_names(tree: ast.Module) -> list[str]:
-    """Every binding of a name, in any scope of the file; a star import binds `*`."""
-    names: list[str] = []
-    for node in ast.walk(tree):
+def _rebinds(tree: ast.Module, name: str) -> bool:
+    """The module binds `name` otherwise than by `def`: what a call of it runs is then unknown."""
+    if any(isinstance(node, ast.Global) and name in node.names for node in ast.walk(tree)):
+        return True
+    pending: list[ast.AST] = list(tree.body)
+    while pending:
+        node = pending.pop()
         if isinstance(node, ast.alias):
-            names.append(node.asname or node.name.split(".")[0])
-        elif isinstance(node, ast.arg):
-            names.append(node.arg)
-        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            names.append(node.id)
-        else:
-            # def, class, except and match names; `rest` is a match mapping's.
-            names += filter(None, (getattr(node, "name", None), getattr(node, "rest", None)))
-    return names
-
-
-def _int_functions(tree: ast.Module, guard: ast.stmt) -> set[str]:
-    """Module `def`s annotated `-> int`, above the guard, whose name the file binds only once."""
-    bindings = _bound_names(tree)
-    if "*" in bindings or "int" in bindings:
-        return set()
-    return {
-        node.name for node in tree.body[:tree.body.index(guard)]
-        if isinstance(node, ast.FunctionDef) and not node.decorator_list
-        and isinstance(node.returns, ast.Name) and node.returns.id == "int"
-        and bindings.count(node.name) == 1
-    }
-
-
-def _valid_exit_value(node: ast.AST | None, int_functions: set[str]) -> bool:
-    if node is None:
-        return True
-    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
-        return True
-    if isinstance(node, ast.Call):
-        return _call_name(node.func) == "main" \
-            or isinstance(node.func, ast.Name) and node.func.id in int_functions
+            if node.name == "*" or (node.asname or node.name.split(".")[0]) == name:
+                return True
+        elif isinstance(node, ast.Name):
+            if node.id == name and not isinstance(node.ctx, ast.Load):
+                return True
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and name in (getattr(node, "name", None), getattr(node, "rest", None)):
+            return True     # class, except and match names; `rest` is a match mapping's
+        # A function, class or lambda body binds in its own scope; the rest of the node does not.
+        scope = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda))
+        body = node.body if scope else []
+        inner = body if isinstance(body, list) else [body]
+        pending.extend(child for child in ast.iter_child_nodes(node) if child not in inner)
     return False
+
+
+def _is_text(node: ast.AST) -> bool:
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod, ast.Mult)):
+        return _is_text(node.left) or _is_text(node.right)
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+        and node.func.attr in ("format", "join") and _is_text(node.func.value)
+
+
+_NON_INTEGER_DISPLAYS = (ast.List, ast.Tuple, ast.Dict, ast.Set, ast.ListComp, ast.SetComp,
+                         ast.DictComp, ast.GeneratorExp)
+_NON_INTEGER_BUILTINS = {"str", "repr", "bool", "float"}
+
+
+def _wrong_call(name: str, tree: ast.Module, guard: ast.stmt) -> bool:
+    defs = [node for node in tree.body[:tree.body.index(guard)]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name]
+    if _rebinds(tree, name):
+        return False
+    if not defs:
+        return name in _NON_INTEGER_BUILTINS
+    function = defs[-1]
+    if function.decorator_list:
+        return False
+    if isinstance(function, ast.AsyncFunctionDef):
+        return True
+    returns = function.returns
+    declared = returns.value if isinstance(returns, ast.Constant) else _call_name(returns)
+    return declared not in ("int", "NoReturn", "Never")
+
+
+def _wrong_exit_value(node: ast.AST | None, tree: ast.Module, guard: ast.stmt) -> bool:
+    """The file itself shows the value to be outside the exit contract; what it cannot show is not."""
+    if node is None:
+        return False
+    if isinstance(node, ast.IfExp):
+        return any(_wrong_exit_value(branch, tree, guard) for branch in (node.body, node.orelse))
+    if isinstance(node, ast.BoolOp):
+        short = isinstance(node.op, ast.Or)     # the truth value that ends the evaluation
+        for operand in node.values[:-1]:
+            if not isinstance(operand, ast.Constant):
+                if _wrong_exit_value(operand, tree, guard):
+                    return True
+            elif bool(operand.value) is short:  # it ends here: a literal is skipped otherwise
+                return _wrong_exit_value(operand, tree, guard)
+        return _wrong_exit_value(node.values[-1], tree, guard)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return True
+    if isinstance(node, ast.Constant):
+        return node.value is not None and type(node.value) is not int
+    if isinstance(node, ast.UnaryOp):
+        return isinstance(node.op, ast.Not) or _wrong_exit_value(node.operand, tree, guard)
+    if isinstance(node, (ast.Compare, *_NON_INTEGER_DISPLAYS)) or _is_text(node):
+        return True
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+        and node.func.id != "main" and _wrong_call(node.func.id, tree, guard)
 
 
 def check_untyped_exit(inventory: Inventory) -> list[Finding]:
@@ -252,26 +296,26 @@ def check_untyped_exit(inventory: Inventory) -> list[Finding]:
         for statement in tree.body:
             if not _is_main_guard(statement):
                 continue
-            int_functions = _int_functions(tree, statement)
             for child in statement.body:
                 if isinstance(child, ast.Expr) and isinstance(child.value, ast.Call):
-                    if _call_name(child.value.func) == "main":
+                    call = child.value
+                    if _call_name(call.func) == "main":
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` discards main()'s exit status",
                             path=entry.path, entry_point=entry.path,
                         ))
-                elif isinstance(child, ast.Call):
-                    if _call_name(child.func) in {"exit", "SystemExit"} and not _valid_exit_value(
-                            child.args[0] if child.args else None, int_functions):
+                    elif ast.unparse(call.func) in {"sys.exit", "exit", "SystemExit"} \
+                            and _wrong_exit_value(
+                                call.args[0] if call.args else None, tree, statement):
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` exits with a non-contractual value",
                             path=entry.path, entry_point=entry.path,
                         ))
                 elif isinstance(child, ast.Raise) and isinstance(child.exc, ast.Call):
-                    if _call_name(child.exc.func) == "SystemExit" and not _valid_exit_value(
-                            child.exc.args[0] if child.exc.args else None, int_functions):
+                    if _call_name(child.exc.func) == "SystemExit" and _wrong_exit_value(
+                            child.exc.args[0] if child.exc.args else None, tree, statement):
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` raises SystemExit with a non-contractual value",

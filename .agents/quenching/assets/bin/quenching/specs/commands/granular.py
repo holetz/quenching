@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 
-from quenching.common.output import caller_root, root_arg
+from quenching.common.output import caller_root, root_arg, say as print, stdin
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
@@ -435,7 +434,7 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         # means and not merely by how stdin arrives — a plural request under it has no reading.
         return _refuse_scope(args, out, headings)
 
-    content = sys.stdin.read() if not sys.stdin.isatty() else ""
+    content = stdin().read() if not stdin().isatty() else ""
     if len(garbled := new_mojibake_words(content, info["text"])) >= MOJIBAKE_THRESHOLD:
         return refuse_mojibake(args, out, garbled)
     if code := refuse_omitted(args, out, content, info["id"]):

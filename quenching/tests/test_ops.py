@@ -766,49 +766,77 @@ class FindingFixtures(unittest.TestCase):
     def test_a_module_function_annotated_int_is_a_typed_exit(self):
         guard = "if __name__ == '__main__':\n    raise SystemExit(run())\n"
         typed = "def run() -> int:\n    return 0\n\n"
-        silent = (
-            typed + guard,
-            "def z(other):\n    local = print(end=other)\n\n" + typed + guard,
-        )
-        flagged = {
+        silent = {
+            "typed": typed + guard,
+            "after another call": "def z(other):\n    local = print(end=other)\n\n" + typed + guard,
             "local elsewhere": typed + "def y():\n    run = 1\n" + guard,
             "parameter elsewhere": typed + "def z(run):\n    pass\n" + guard,
             "method elsewhere": "class Box:\n    def run(self):\n        pass\n" + typed + guard,
             "imported": "from tool import run\n" + guard,
-            "unannotated": "def run():\n    return 0\n" + guard,
-            "optional": "def run() -> int | None:\n    return 0\n" + guard,
-            "other type": "def run() -> str:\n    return ''\n" + guard,
             "method": "class Box:\n    def run(self) -> int:\n        return 0\n" + guard,
             "attribute": typed + guard.replace("run()", "box.run()"),
             "rebound": typed + "run = print\n" + guard,
-            "redefined": typed + "def run():\n    return None\n" + guard,
             "rebound in guard": typed + guard.replace("    raise", "    run = print\n    raise"),
             "shadowed by import": typed + "from tool import run\n" + guard,
             "star import": typed + "from tool import *\n" + guard,
             "global": typed + "def swap():\n    global run\n    run = print\n" + guard,
             "int rebound": "int = str\n" + typed + guard,
             "decorated": "@wrap\n" + typed + guard,
-            "async": "async " + typed + guard,
             "conditional": "if True:\n    def run() -> int:\n        return 0\n" + guard,
             "defined after": guard + typed,
             "in a default": typed + "def z(a=(run := print)):\n    pass\n" + guard,
-            "in a keyword default": typed + "def z(*, a=(run := print)):\n    pass\n" + guard,
-            "in a lambda default": typed + "z = lambda a=(run := print): a\n" + guard,
-            "in a decorator": typed + "@(run := print)\ndef z():\n    pass\n" + guard,
-            "in a class decorator": typed + "@(run := print)\nclass Z:\n    pass\n" + guard,
-            "in a class base": typed + "class Z((run := object)):\n    pass\n" + guard,
-            "in a class keyword": typed + "class Z(metaclass=(run := type)):\n    pass\n" + guard,
-            "in an annotation": typed + "def z(a: (run := int)):\n    pass\n" + guard,
-            "in a return annotation": typed + "def z() -> (run := int):\n    pass\n" + guard,
-            "global inside a function": typed + "def swap():\n    global run\n    run += 1\n" + guard,
+            "quoted annotation": typed.replace("-> int", "-> 'int'") + guard,
+            "never returns": typed.replace("-> int", "-> NoReturn") + guard,
+            "unannotated but rebound": "def run():\n    return 0\nrun = make()\n" + guard,
         }
-        for source in silent:
-            with self.subTest(source=source):
+        flagged = {
+            "unannotated": "def run():\n    return 0\n" + guard,
+            "optional": "def run() -> int | None:\n    return 0\n" + guard,
+            "other type": "def run() -> str:\n    return ''\n" + guard,
+            "redefined": typed + "def run():\n    return None\n" + guard,
+            "async": "async " + typed + guard,
+            "local of the same name": "def run():\n    return 0\ndef y():\n    run = 1\n" + guard,
+        }
+        for name, source in silent.items():
+            with self.subTest(name):
                 self.assertEqual(check_untyped_exit(self._inventory(source)), [])
         for name, source in flagged.items():
             with self.subTest(name):
                 self.assertEqual([f.code for f in check_untyped_exit(self._inventory(source))],
                                  ["op-untyped-exit"])
+
+    def test_a_bare_exit_call_in_the_guard_is_judged(self):
+        guard = "import sys\nif __name__ == '__main__':\n    "
+        typed = "def run() -> int:\n    return 0\n\n"
+        untyped = "def run():\n    return 0\n\n"
+        for call in ("sys.exit('error')", "exit('error')", "SystemExit('error')", "sys.exit(run())"):
+            with self.subTest(call):
+                source = untyped + guard + call
+                self.assertEqual([f.code for f in check_untyped_exit(self._inventory(source))],
+                                 ["op-untyped-exit"])
+        for call in ("sys.exit(main())", "sys.exit(0)", "sys.exit()", "sys.exit(run())",
+                     "parser.exit('error')"):
+            with self.subTest(call):
+                self.assertEqual(check_untyped_exit(self._inventory(typed + guard + call)), [])
+
+    def test_an_exit_value_is_accused_only_when_the_file_shows_it_wrong(self):
+        head = ("import sys, subprocess\nfrom tool import cli, EXIT_OK\n"
+                "def run() -> int:\n    return 0\n\nif __name__ == '__main__':\n    ")
+        kept = ("1 if bad else 0", "None", "EXIT_OK", "cli()", "-1", "int(x)", "code or 0",
+                "subprocess.call(['a'])", "run() if bad else None", "cli() or 0", "x and 2", "'' or 0",
+                "0 and 'never'", "7 // 2")
+        wrong = ("'error'", "b'error'", "f'bad {x}'", "'bad: ' + x", "'bad %s' % x",
+                 "'bad {}'.format(x)", "str(x)", "True", "not ok", "a == b", "1.5", "-1.5",
+                 "[1]", "0 if ok else 'error'", "'error' if bad else 0",
+                 "failed and 'checks failed'", "ok or False", "a == b or 1", "3 / 2")
+        for value in (*kept, *wrong):
+            sources = (head + f"rc = run()\n    {call}({value})" for call in
+                       ("sys.exit", "exit", "raise SystemExit", "SystemExit"))
+            for source in sources:
+                with self.subTest(source.splitlines()[-1]):
+                    self.assertEqual([f.code for f in check_untyped_exit(self._inventory(source))],
+                                     ["op-untyped-exit"] if value in wrong else [])
+        self.assertEqual(check_untyped_exit(self._inventory(head + "rc = run(); sys.exit(rc)")), [])
 
     def test_a_bom_changes_no_finding(self):
         source = (

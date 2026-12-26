@@ -12,7 +12,7 @@ carries `type: standard` + a derived `resource:`; add each to [../index.md](../i
 
 * [test-cost.md](test-cost.md) — what a run may write, how many workers it may take and how much of
   the suite each tier runs: one temp root outside the repository, a git configuration of the run's
-  own, a shared worker budget and three scopes
+  own, a shared worker budget, three scopes and the batch run of the integration branch
 * [versioning-release.md](versioning-release.md) — The source version surfaces that
   `cq specs release` bumps together, with any marketplace plugin manifest and catalog entry (none today) moved to the same version
 
@@ -38,8 +38,11 @@ Per-subject ledger the verify gate reads. A subject is "done" only when every ca
 - `manifest-generation` — **deferred.** The manifest (`modules.json`) is
   hand-edited and small; nothing generates it today.
 - `pipeline-stages` — **present, inline.** `.github/workflows/ci.yml` is the plugin's own pipeline:
-  it runs on pushes to `main` and on pull requests (never on the `quenching` specs-store branch),
-  with one run per ref (`concurrency` cancels superseded runs) and a timeout per job. Jobs: `gate`
+  it runs on pushes and pull requests into `main` (never on the `quenching` specs-store branch),
+  and nightly on `develop` or by a manual start, with one run per ref (`concurrency` cancels
+  superseded runs, never a nightly one) and a timeout per job. On a red nightly, the `notice` job
+  opens or comments on one issue and the next green run closes it; each matrix cell keeps its junit
+  report. Jobs: `gate`
   (Python 3.11 and 3.13 matrix; the 3.13 cell runs `scripts/verify_repo.sh` with the runner's whole
   worker budget — one randomized, parallel suite pass under
   `pytest-randomly`/`pytest-xdist`/`pytest-cov`, measured through `sys.monitoring` against

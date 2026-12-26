@@ -163,6 +163,53 @@ class Recording(GitStoreFixture):
         self.assertEqual([(1, "create"), (2, "create"), (1, "section")],
                          [(e["spec"], e["kind"]) for e in events])
 
+    def _lines(self) -> list[dict]:
+        """Every line of the feed as the remote holds it, what no reader is given included."""
+        paths = subprocess.run(["git", "ls-tree", "-r", "--name-only", "quenching", "--",
+                                activity.EVENTS_DIR], cwd=self.remote, capture_output=True,
+                               text=True, check=True).stdout.split()
+        return [json.loads(line) for p in paths for line in self.remote_file(p).splitlines()]
+
+    def _blob(self, path: str) -> str:
+        return subprocess.run(["git", "rev-parse", f"quenching:{path}"], cwd=self.remote,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_every_write_leaves_the_trace_of_its_paths_and_no_reader_sees_it(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC)
+        backend.write_artifact(1, "client-name.md", "text\n")
+        backend.push()
+        doc, art = "specs/1.md", "specs/artifacts/1/client-name.md"
+        rows = self._lines()
+        self.assertEqual([("create", {activity.path_key(doc): self._blob(doc)}),
+                          ("artifact", {activity.path_key(art): self._blob(art)})],
+                         [(r["kind"], r["wrote"]) for r in rows])
+        self.assertNotIn("client-name", json.dumps(rows))
+        backend.remove_artifact(1, "client-name.md")
+        info, _ = backend.read_spec(1)
+        backend.move_spec(info, "archive")
+        self.assertEqual([("artifact", {activity.path_key(art): None}),
+                          ("archive", {activity.path_key(doc): None, activity.path_key(
+                              "specs/archive/1.md"): self._blob("specs/archive/1.md")})],
+                         [(r["kind"], r["wrote"]) for r in self._lines()[2:]])
+        listed, skipped = GitBackend(self.clone("b")).list_events()
+        self.assertEqual((["create", "archive"], 0), ([e["kind"] for e in listed], skipped))
+        self.assertFalse([e for e in listed if "wrote" in e])
+
+    def test_a_change_no_heading_shows_leaves_a_trace_and_a_write_put_back_leaves_none(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC)
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, DOC.replace("# Feed\n", "# Feed, renamed\n"))
+        backend.push()
+        self.assertEqual(["create", "artifact"], [r["kind"] for r in self._lines()])
+        sent = self.remote_tip()
+        backend.write_artifact(1, "h.md", "text\n")
+        backend.remove_artifact(1, "h.md")
+        self.assertIsNone(backend.pending_state())
+        self.assertEqual("unchanged", backend.push()["history"])
+        self.assertEqual(sent, self.remote_tip())
+
     def test_the_actor_is_the_directory_person_never_the_email(self):
         backend = GitBackend(self.clone("a"))
         backend.write_config({"people": [ANA]})
@@ -181,6 +228,84 @@ class Recording(GitStoreFixture):
             MemoryBackend().list_events()
         self.assertEqual("sp-activity-unsupported", caught.exception.err["code"])
 
+
+
+class DamagedFeed(GitStoreFixture):
+    """A byte that is not UTF-8 in a feed file: no reader ends in a traceback, and the store
+    keeps the bytes as they were (spec 3139)."""
+
+    BAD = b'{"at": "2026-01-01T00:00:00Z", "id": "bad-\xff", "kind": "field", "spec": 7}\n'
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("QUENCHING_ACTOR", None)
+        self.backend = GitBackend(self.clone("a"))
+        self.backend.create_spec("plans", DOC)
+        self.backend.push()
+        [self.path] = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "quenching", "--", activity.EVENTS_DIR],
+            cwd=self.remote, capture_output=True, text=True, check=True).stdout.split()
+
+    def held(self) -> bytes:
+        return subprocess.run(["git", "cat-file", "blob", f"quenching:{self.path}"],
+                              cwd=self.remote, capture_output=True, check=True).stdout
+
+    def damage(self) -> bytes:
+        """Append a damaged line to the feed file on the remote, as a hand edit would."""
+        data = self.held() + self.BAD
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(self.tmp, "index")}
+
+        def git(*args, stdin=None):
+            return subprocess.run(["git", *args], cwd=self.remote, env=env, input=stdin,
+                                  capture_output=True, check=True).stdout.decode().strip()
+        git("read-tree", "quenching")
+        blob = git("hash-object", "-w", "--stdin", stdin=data)
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{self.path}")
+        tree = git("write-tree")
+        git("update-ref", "refs/heads/quenching",
+            git("commit-tree", tree, "-p", self.remote_tip(), "-m", "damaged"))
+        return data
+
+    def add_section(self, backend: GitBackend, heading: str) -> None:
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"] + f"\n## {heading}\n\n- one\n")
+
+    def test_the_read_skips_and_counts_the_damaged_line_and_changes_nothing(self):
+        data = self.damage()
+        reader = GitBackend(self.clone("b"))
+        events, skipped = reader.list_events()
+        self.assertEqual((["create"], 1), ([e["kind"] for e in events], skipped))
+        with mock.patch("quenching.specs.backends.open_backend", return_value=(reader, {})):
+            code, raw = run_activity(reader.repo_root, since=None)
+        self.assertEqual((0, 1), (code, json.loads(raw)["skipped"]), raw)
+        self.assertEqual(data, self.held())
+
+    def test_the_merge_at_push_keeps_the_bytes_of_the_remote_file(self):
+        self.add_section(self.backend, "Risks")
+        data = self.damage()
+        self.backend.push()
+        self.assertTrue(self.held().startswith(data), self.held())
+        events, skipped = GitBackend(self.clone("b")).list_events()
+        self.assertEqual((["create", "section"], 1), ([e["kind"] for e in events], skipped))
+
+    def test_a_write_appends_to_a_damaged_file_and_keeps_its_bytes(self):
+        data = self.damage()
+        writer = GitBackend(self.backend.repo_root)
+        writer.fetch_now()
+        self.add_section(writer, "Risks")
+        writer.push()
+        self.assertTrue(self.held().startswith(data), self.held())
+        self.assertEqual(2, len(writer.list_events()[0]))
+
+    def test_a_write_put_back_on_a_damaged_file_leaves_nothing_to_send(self):
+        data = self.damage()
+        writer = GitBackend(self.backend.repo_root)
+        writer.fetch_now()
+        writer.write_artifact(1, "h.md", "text\n")
+        writer.remove_artifact(1, "h.md")
+        self.assertIsNone(writer.pending_state())
+        writer.push()
+        self.assertEqual(data, self.held())
 
 
 def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:

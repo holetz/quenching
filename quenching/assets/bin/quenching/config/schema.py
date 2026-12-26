@@ -284,6 +284,13 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
+   ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
+    "Read only from the `.agents` configuration of the remote's default branch, which must name the "
+    "published branch as its release branch. Off: a person confirms."),
+   ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
+    "pessoa. Lida só da configuração em `.agents` da branch padrão do remoto, que precisa nomear a "
+    "branch publicada como branch de release. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
@@ -321,7 +328,7 @@ _k("shared.cache.costStyle", "enum", CACHE_BAR["costStyle"], "cache", "either",
    ("Show cost as", "dollars at list price, or times more than a normal message."),
    ("Mostrar custo como", "dólares a preço de tabela, ou quantas vezes mais que uma mensagem normal."),
    choices=list(COST_STYLES))
-_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "machine",
+_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "either",
    "quenching-cache plugin (OpenCode)",
    ("Auto-compact lead (minutes)", "How early before a 1-hour cache expires an idle chat is compacted; 0 turns it off."),
    ("Compactação automática (minutos)", "Quanto antes de expirar o cache de 1 hora um chat ocioso é compactado; 0 desliga."),
@@ -369,9 +376,16 @@ _k("specs.card", "object", None, "specs", "project", "the card layer",
 _k("specs.cardAt", "enum", None, "specs", "project", "the card layer",
    ("Card created at", "When the card is created."), ("Card criado em", "Quando o card é criado."),
    choices=["capture"])
+_k("shared.artifactLanguage", "string", None, "specs", "project",
+   "cq git conventions, cq git release draft, cq specs new",
+   ("Artifact language", "The BCP-47 tag every written artifact uses: docs, specs, commits, PRs, "
+                         "changelog and release notes."),
+   ("Idioma dos artefatos", "A tag BCP-47 de todo artefato escrito: docs, specs, commits, PRs, "
+                            "changelog e notas de release."))
 _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
-   ("Artifact language", "The language spec documents are written in."),
-   ("Idioma dos artefatos", "O idioma em que as specs são escritas."))
+   ("Spec language (old key)", "Read only when shared.artifactLanguage is absent."),
+   ("Idioma das specs (chave antiga)", "Lida só quando shared.artifactLanguage não está "
+                                       "declarada."))
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
@@ -421,6 +435,13 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
+                                          "stops the release; absent, it is only reported."),
+   ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
+                                          "de uma dependência para o release; ausente, só é relatada."),
+   choices=["low", "moderate", "high", "critical"])
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
@@ -541,6 +562,12 @@ _k("shared.okfValidate.ignoreGlobs", "strings", [], "knowledge", "either",
    ("Globs ignorados", "Caminhos que a validação do conhecimento pula."))
 
 # — Project portal —
+_k("shared.portal.language", "enum", "pt-BR", "portal", "project", "cq portal serve",
+   ("Portal language", "The language of the portal's own words, dates and numbers. What a person wrote is "
+                       "never translated."),
+   ("Idioma do portal", "O idioma das palavras, das datas e dos números do portal. O que uma pessoa escreveu "
+                        "nunca é traduzido."),
+   choices=["pt-BR", "en"])
 _k("shared.portal.brand.logo", "string", None, "portal", "project", "cq portal serve",
    ("Portal logo", "Repo-relative path of an SVG or PNG of up to 256 KB, drawn for a dark "
                    "background; without it the portal shows the name."),

@@ -344,6 +344,35 @@ class CmdReleaseCommit(Lockstep):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.git("rev-list", "-n1", "9.10.0"), self.git("rev-parse", "HEAD"))
 
+    def ship_action(self, name: str, version: str) -> Path:
+        path = Path(self.tmp, "quenching", "assets", "upgrades", f"{name}.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        check = '{"cq": ["config", "check"], "yes": 0}'
+        path.write_text(f'{{\n  "version": "{version}",\n  "title": "t",\n  "runner": "person",\n'
+                        f'  "applies": {check},\n  "done": {check},\n  "do": ["next"]\n}}\n')
+        self.git("add", "-f", str(path))
+        self.git("commit", "-q", "-m", name, "--", str(path))
+        return path
+
+    def test_the_release_stamps_the_actions_still_at_next(self):
+        fresh, old = self.ship_action("2-new", "next"), self.ship_action("1-old", "9.0.0")
+        kept = old.read_text()
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["upgradeActions"]), (0, ["2-new"]), payload)
+        self.assertEqual(json.loads(fresh.read_text())["version"], "9.10.0")
+        self.assertEqual(json.loads(fresh.read_text())["do"], ["next"])
+        self.assertEqual(old.read_text(), kept)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_malformed_action_releases_nothing(self):
+        self.ship_action("2-new", "next")
+        self.ship_action("3-bad", "soon")
+        head = self.git("rev-parse", "HEAD")
+        code, payload = self._release_payload()
+        self.assertEqual((code, payload["code"], payload["partial"]),
+                         (2, "sp-release-upgrade-failed", False), payload)
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("tag", "-l")), (head, ""))
+
     def test_the_annotated_tag_carries_the_changelog_entry(self):
         self.install_deploy_stub(manifest=True, body=GENERATOR)
         write_text(os.path.join(self.tmp, "CHANGELOG.md"),
@@ -495,7 +524,8 @@ class RealRepoLockstep(unittest.TestCase):
         from quenching.common.modules import distribution_findings
         manifest = load_manifest(Path(REPO))
         self.assertNotIn("marketplace", manifest)
-        self.assertEqual([], manifest["plugins"])
+        # The plugins declared are opt-in by path: they go to no marketplace and carry no version.
+        self.assertEqual([("quenching-quota", False), ("quenching-cache", False)], [(p["name"], p["marketplace"]) for p in manifest["plugins"]])
         self.assertFalse(os.path.exists(os.path.join(REPO, ".claude-plugin/marketplace.json")))
         self.assertEqual([], distribution_findings(Path(REPO), manifest))
 

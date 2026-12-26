@@ -10,11 +10,11 @@ import json
 import re
 import os
 import subprocess
-import sys
 import threading
 import time
 from queue import Queue
 
+from quenching.common.output import say as print, stdin
 from quenching.common.config import (azure_detect, declared_alias_provider, detect_provider,
                                       origin_remote)
 from quenching.common.tools import spawn_argv
@@ -61,17 +61,41 @@ def remember_merged() -> None:
         _MERGED = {}
 
 
+class _Answers(int):
+    """How many answers changed, as one read saw it: the count, and the keys the read then asked.
+    Two are equal while the counts are and none of those keys is due to be asked again, so a
+    caller that keeps a read until this changes also lets it fall by age."""
+
+    def __new__(cls, count: int, lookups: DeferredLookups):
+        self = super().__new__(cls, count)
+        self.lookups, self.keys = lookups, set()
+        return self
+
+    def __eq__(self, other):
+        if not isinstance(other, int):
+            return NotImplemented
+        keys = self.keys | getattr(other, "keys", set())
+        return int(self) == int(other) and not any(map(self.lookups.due, keys))
+
+    def __ne__(self, other):
+        equal = self.__eq__(other)
+        return equal if equal is NotImplemented else not equal
+
+    __hash__ = int.__hash__
+
+
 class DeferredLookups:
     """PR lookups answered from memory and asked on background threads, for a server whose pages
     never wait on the provider. `MERGED` is final, and kept for the next run too (`merged_prs`); an
     open or failed answer is asked again after `RETRY_S`, the last one standing meanwhile. `reads`
-    counts the questions and `answers` the answers that changed one, so a caller that caches a read
-    knows whether it depends on them and when to redo it."""
+    counts the questions and `answers` the answers that changed one (`_Answers`), so a caller that
+    caches a read knows whether it depends on them and when to redo it."""
 
     RETRY_S = 600.0
 
     def __init__(self) -> None:
-        self.answers = 0
+        self._changed = 0
+        self._seen = _Answers(0, self)      # what the read running now asked
         self.reads = 0
         self._merged: dict[str, dict] = {}      # repository -> what earlier runs saw merged
         self._known: dict = {}      # key -> (answer or None, monotonic instant)
@@ -79,6 +103,25 @@ class DeferredLookups:
         self._queue: Queue = Queue()
         self._lock = threading.Lock()
         self._workers = 0
+
+    @property
+    def answers(self) -> int:
+        """The count, taken before a read: the keys asked from now on are that read's."""
+        self._seen = _Answers(self._changed, self)
+        return self._seen
+
+    @answers.setter
+    def answers(self, count: int) -> None:
+        self._changed = int(count)
+
+    def due(self, key) -> bool:
+        """Whether `key` holds an open or failed answer older than `RETRY_S` nobody is asking."""
+        with self._lock:
+            held = self._known.get(key)
+            if held is None or key in self._asking:
+                return False
+            got, at = held
+            return (got is None or got[0] == "OPEN") and time.monotonic() - at >= self.RETRY_S
 
     def get(self, key, ask, repository: str = "", pr: str = ""):
         """The answer held for `key`, or None; `ask` is queued when there is none worth keeping.
@@ -90,6 +133,7 @@ class DeferredLookups:
                 self._merged[repository] = merged_prs.load(repository)
             if pr in self._merged.get(repository, ()):
                 return self._merged[repository][pr]
+            self._seen.keys.add(key)
             held = self._known.get(key)
             if held is not None:
                 got, at = held
@@ -121,7 +165,7 @@ class DeferredLookups:
                 before = self._known.get(key, (None, 0))[0]
                 self._known[key] = (got, time.monotonic())
                 self._asking.discard(key)
-                self.answers += got != before       # the same answer changes no read
+                self._changed += got != before      # the same answer changes no read
                 if got and got[0] == "MERGED" and repository:
                     merged_prs.add(repository, pr, got)
 
@@ -460,7 +504,7 @@ def _batch_entries(args, out: Emitter):
     """`(entries, None)` read off stdin — a JSON list of `{spec, group?, after?, label?}` — or
     `(None, exit_code)` after a refusal. `after` is a list or a comma-separated string."""
     try:
-        raw = json.loads(sys.stdin.read() or "null")
+        raw = json.loads(stdin().read() or "null")
     except ValueError as exc:
         return None, _refuse(out, args, "sp-link-batch-bad", f"--batch reads a JSON list: {exc}")
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BATCH:

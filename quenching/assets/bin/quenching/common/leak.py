@@ -161,6 +161,11 @@ def denylist_source(root: str | None = None) -> tuple[Path, bool]:
     list; a declaration makes whichever is in force required. The key in the versioned file raises
     even under the variable, without repeating its value."""
     declared = denylist_declaration(root) if root else None
+    if declared and declared.get("unknown"):
+        raise DenylistRefused(
+            "leak-denylist-invalid", f"{declared['path']} may name `{DENYLIST_KEY}` and "
+            f"{declared['unknown']}, so the denylist in force is unknown; fix the file",
+            key=DENYLIST_KEY)
     if declared and declared["layer"] == "repository":
         raise DenylistRefused(
             "leak-denylist-versioned",
@@ -175,10 +180,6 @@ def denylist_source(root: str | None = None) -> tuple[Path, bool]:
 
 
 def _declared_path(root: str, declared: dict) -> Path:
-    if declared.get("unparseable"):
-        raise DenylistRefused(
-            "leak-denylist-invalid", f"{declared['path']} cites `{DENYLIST_KEY}` and is not valid "
-            "JSON, so the denylist it names is unknown; fix the file", key=DENYLIST_KEY)
     value = declared["value"]
     path = os.path.expanduser(value) if isinstance(value, str) else ""
     if not os.path.isabs(path):

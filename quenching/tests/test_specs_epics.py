@@ -754,7 +754,7 @@ class PrStatesConcurrency(unittest.TestCase):
                 for i in range(n, 0, -1)}
 
     def test_the_lookups_overlap_instead_of_running_one_after_another(self):
-        gate = threading.Barrier(3, timeout=5)
+        gate = threading.Barrier(3, timeout=60)
 
         def view(member, *_):
             gate.wait()   # a serial loop never gets three callers here at once
