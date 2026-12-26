@@ -653,6 +653,12 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     if brand.declared:
         report = {**report, "portalBrand": {"ok": not brand.problems, "problems": brand.problems}}
         human += f"\n  {portal_brand.line(brand)}"
+    from quenching.common import language as portal_language    # every `cq` call loads this module
+    language = portal_language.read(find_repo_root(resolved_root))
+    if language.declared:
+        report = {**report, "portalLanguage": {"ok": not language.problem, "language": language.code,
+                                               "problem": language.problem}}
+        human += f"\n  {portal_language.line(language)}"
     git_cache = untracked_cache_report(resolved_root)
     if git_cache is not None:
         report = {**report, "gitCache": git_cache}
