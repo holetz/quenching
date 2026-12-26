@@ -72,6 +72,19 @@ class ArtifactLanguage(unittest.TestCase):
         self.assertEqual("en", json.loads(self.cq(root, ["specs", "config"], "--json"))
                          ["artifactLanguage"])
 
+    def test_the_users_file_is_read_with_no_repository_file(self):
+        root = self.repo()
+        os.remove(os.path.join(root, ".agents", "quenching.json"))
+        subprocess.run(["git", "remote", "set-url", "origin", "https://github.com/o/r.git"],
+                       cwd=root, check=True)
+        user = os.path.join(os.path.dirname(root), "user.json")
+        Path(user).write_text(json.dumps({"shared": {"artifactLanguage": "de"}}), encoding="utf-8")
+        argvs = (ANSWERS["conventions"], ANSWERS["check"], ["specs", "config"])
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": user}):
+            found = [json.loads(self.cq(root, argv, "--json")).get("artifactLanguage")
+                     for argv in argvs]
+        self.assertEqual(["de"] * 3, found)
+
     def test_nothing_declared_adds_nothing(self):
         root = self.repo()
         for name, argv in ANSWERS.items():
