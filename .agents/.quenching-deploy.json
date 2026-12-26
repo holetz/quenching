@@ -938,6 +938,10 @@
 
     ".agents/quenching/references/components-command-new/taxonomy.md": "source",
 
+    ".agents/quenching/references/flows-align/align.md": "source",
+
+    ".agents/quenching/references/flows-align/status.md": "source",
+
     ".agents/quenching/references/front-align/mold.md": "source",
 
     ".agents/quenching/references/git/commit.md": "source",

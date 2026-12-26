@@ -108,7 +108,8 @@
           "specs-conclude",
           "specs-develop",
           "specs-execute",
-          "front-align"
+          "front-align",
+          "flows-align"
         ],
         "router": true
       }
