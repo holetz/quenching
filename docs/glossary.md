@@ -192,9 +192,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
   `## Tasks`, whatever the number of waves; a release spec is not one.
 - [**Finding**](standards/workflows/findings.md) (*achado*) — a defect or a risk somebody saw and did
-  not correct on the spot, kept as one file on the store branch until it is resolved or dismissed. It
-  is not a note, which is a message about a spec, nor a line of `## Execution`, which is a fact of one
-  build.
+  not correct on the spot, kept as one file on the store branch until it is resolved, dismissed or
+  returned to quenching. It is not a note, which is a message about a spec, nor a line of
+  `## Execution`, which is a fact of one build.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.
