@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135
 maintainer: quenching
 ---
 
@@ -245,6 +245,38 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   refuses naming that spec and the conflicting ones. A document whose blob differs from the one
   the caller read refuses the write the same way, and nothing is written. Writes to different
   specs from two clones therefore both land.
+- **What another clone changed, and what already landed, are read from the feed.** The branch keeps
+  no history, so no commit answers either question; the activity lines do, since each write sends its
+  own beside the text ([management-model.md](../workflows/management-model.md) §The activity feed).
+  A line of another clone for that spec, absent from the pending base, means the spec changed, also
+  when its text came back to the start: with different texts, the sync refuses. A line of this
+  clone's own that the remote holds means that write landed: it is not sent again, and what the
+  remote holds of it stands. Its `wrote` moves the base of the spec on to the text that landed, so a
+  later unsent write is judged against that text. Two sides with the same text in every path of a
+  spec never conflict. A line of an older `cq`, which has no `wrote`, settles nothing.
+  Only a write and a sync ask, with one `cat-file`, when there is an unsent write to a spec and the
+  remote moved. A read (`doctor` and `migrate` included) never asks, so it may show this clone's own
+  text over what the remote holds until the next write or sync; a write refused over it leaves the
+  pending ref settled, and reading again shows the remote's text. A loose artifact belongs to no
+  spec, and its last sync stands.
+- **The protection holds once every clone runs a version that has it (spec 3135).** Until then, a
+  clone on an older `cq` leaves no trace of an artifact it wrote, so one it puts back can still be
+  undone by a push of any clone; and its own pushes undo what another clone put back, sections and
+  records included. Only the clones that already run it are protected from each other.
+- **A push with no answer asks the remote once.** One fetch, of at most 10 s: a branch at the pushed
+  commit, or holding all it changed or every feed line it added, is a success. A branch where it
+  was is `sp-git-push-failed`, "nothing was written". Otherwise it is `sp-git-push-unanswered`:
+  whether it was written is not known, what was unsent is kept, and the next sync sends only what
+  did not land. A write sent at once (an element, the configuration, an archive move) is not kept:
+  read the store before repeating it. A capture reserves another number instead.
+- **The pending commit remembers what a push sent.** Before the network call, the push rewrites the
+  pending commit with one entry per path it sends, under `specs/.sent/` (`+/<path>` with the blob,
+  `-/<path>` for a removal), so a process killed during the push leaves the same note as a lost
+  answer. The replay never carries that folder: it does not reach the remote. While the note is
+  there, `status` counts those specs as unsent, and a sync fetches before it judges. If the push
+  landed, a later write is judged from what was sent, so a text put back to the start is a change
+  and is sent, or refused by name when another clone wrote the spec; if it did not land, nothing is
+  owed. A push thus keeps the unsent writes in a pending commit with another sha.
 - **Closing a sync.** The tracking ref moves from the tip the sync read to the pushed commit by
   compare-and-swap, so a newer tip another process fetched meanwhile stays. The pending ref is
   deleted by compare-and-swap against the pending commit the sync sent. A write that replaced it
@@ -254,7 +286,8 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   too, since only a sync deletes the pending ref and a write keeps it even when empty. When the
   pushed commit changed such a spec under that write, the new pending commit's parent keeps the
   document the write read, so the next sync refuses it as a conflict instead of overwriting the
-  remote.
+  remote. When that text is the same again, both also leave out the feed file that says another
+  clone changed it, for the same reason.
   Known limit: if a second sync from the same clone, or a fetch followed by a write, rebases a late
   write onto the pushed commit before the first sync's close runs, a late write back to the base
   text reads as remote drift and is lost. It takes three overlapping processes within milliseconds.
