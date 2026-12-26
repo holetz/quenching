@@ -15,6 +15,11 @@ denylist: a test that needs denylist terms writes a fixture of its own.
 processes inherit whichever is set. `conftest.py` imports this module for pytest; a test file run
 as a script has only its own import of it.
 
+**Session stores.** `$QUENCHING_OPENCODE_DB` and `$QUENCHING_TRANSCRIPTS_ROOT` point under the null
+device too, an inherited value included, so by default a test reads no session history of the machine:
+a test that needs one declares its own fixture. A test that unsets a variable, or hands a child a
+hand-built environment, with no fake home still reaches the real store.
+
 **The temp root.** A run that did not come through the gate (`scripts/verify_repo.sh`) resolves one
 here, through the same `scripts.toolchain.tmproot` the gate calls, and points `TMPDIR`/`TEMP`/`TMP`
 at a per-run directory under it so workers, `git` children and every `tempfile` call share it. The
@@ -128,6 +133,8 @@ os.environ["QUENCHING_DENYLIST_FILE"] = str(_empty_denylist)
 
 # A path under the null device cannot exist, nor be created.
 os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
+os.environ["QUENCHING_OPENCODE_DB"] = os.path.join(os.devnull, "no-opencode.db")
+os.environ["QUENCHING_TRANSCRIPTS_ROOT"] = os.path.join(os.devnull, "no-transcripts")
 
 # The Copilot client exports its home to every child, so a suite started from inside it would read
 # the operator's real store; the gate unsets these too. A test that needs one declares it itself.

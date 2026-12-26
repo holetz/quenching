@@ -1009,8 +1009,8 @@ stamping an approval.
   (the head, the `origin` tracking ref, the pending ref) and then with one `ls-remote` that prompts
   nobody, kept for 60 seconds. When the remote gives no answer, a missing file refuses, and a file
   that was read and names no backend does not. A repository that never had the branch keeps the
-  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git
-  --thin-open-cards` is the exception: it goes on writing to the items it read, on a rerun too.
+  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git`
+  only reads the tracker, so this stops neither the move nor its rerun.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when

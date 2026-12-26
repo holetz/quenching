@@ -5,7 +5,6 @@ Moved verbatim out of the pre-refactor specs script. `BackendRefusal` travels wi
 other."""
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 from collections.abc import Callable
@@ -217,18 +216,6 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
 
 #: Folder of a tracker opened by inference -> what judges a write there: a refusal, or None.
 WRITE_JUDGES: dict[str, Callable[[], dict | None]] = {}
-
-
-@contextlib.contextmanager
-def writes_admitted(cwd: str | None):
-    """Admit the writes to the tracker of `cwd` for the length of one command that a person ran to
-    change that tracker. The read-only guard still refuses them."""
-    judge = WRITE_JUDGES.pop(cwd, None) if cwd else None
-    try:
-        yield
-    finally:
-        if cwd and judge:
-            WRITE_JUDGES[cwd] = judge
 
 
 def refuse_write(tool: str, argv: tuple[str, ...], cwd: str) -> None:

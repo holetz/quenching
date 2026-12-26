@@ -665,6 +665,19 @@ def _add_findings(sub) -> None:
                     help="an agent writes the person's literal word from this conversation")
 
 
+def _add_repair_set(sub) -> None:
+    sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
+                                                    "its cases or one review of the head"))
+    sp.add_argument("spec")
+    sp.add_argument("--open", nargs="*", metavar="FINDING",
+                    help="take every finding of the review of these, by id or by the name of a "
+                         "repair; with none, write the list again from the ones that point here")
+    sp.add_argument("--cases", metavar="PATH", help="a JSON file `{base, cases, red}`, which "
+                                                    "replaces the list of cases")
+    sp.add_argument("--review", metavar="PATH",
+                    help="a JSON file with what the reviewer named and what each input gave")
+
+
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
@@ -954,6 +967,7 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
                                                  "task, open question or decision) and its "
@@ -1037,6 +1051,8 @@ def _add_inspection(sub) -> None:
     sp.add_argument("new_version", metavar="version", help="the new version, X.Y.Z")
 
     add_json(sub.add_parser("doctor", help="workspace shape; remedies declared"))
+    add_json(sub.add_parser("tracker-store", help="whether the specs are still kept in a tracker: "
+                                                  "exit 1 yes, 0 no, 2 unknown"))
 
 
 def _add_migrate_export_serve(sub) -> None:
@@ -1047,11 +1063,11 @@ def _add_migrate_export_serve(sub) -> None:
                                                  "unless --write"))
     sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
     sp.add_argument("--write", action="store_true",
-                    help="commit the batch to the branch, or create the work items "
-                         "(default: report only)")
-    sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
-                    help="with --write: rewrite every OPEN source issue / work item to the "
-                         "thin card; closed ones are never touched")
+                    help="commit the batch to the branch and name the git store in the "
+                         "configuration, or create the work items (default: report only)")
+    sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
+                    help="with --to git: read this tracker, whatever the configuration names; "
+                         "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
                     help="write although something is not carried: what a tracker cannot hold "
                          "(notes, artifacts, activity), or a value the branch holds differently")
@@ -1243,6 +1259,7 @@ DISPATCH: dict = _LazyDispatch({
     "findings": "quenching.specs.commands.findings:cmd_findings",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
+    "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",
@@ -1255,6 +1272,7 @@ DISPATCH: dict = _LazyDispatch({
     "context": "quenching.specs.commands.context:cmd_context",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
+    "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
@@ -1315,6 +1333,9 @@ def main(argv: list[str]) -> int:
     # the verb, and dropped when the call returns, so a process that dispatches more than once
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
+    if args.cmd == "tracker-store":
+        # Its exit 1 is an answer: what the other verbs open first must not be able to end it so.
+        return DISPATCH[args.cmd](args, root, out)
     overridden = False
     # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
     limit = contextlib.nullcontext()
