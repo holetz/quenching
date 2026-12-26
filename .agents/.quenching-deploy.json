@@ -494,8 +494,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/github.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/backends/hybrid.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/backends/lean_cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",

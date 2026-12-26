@@ -684,7 +684,7 @@ class _Quiet(Emitter):
         self.seen = obj
 
 
-STALE_CODES = ("sp-gh-stale-write", "sp-git-stale-write")
+STALE_CODES = ("sp-git-stale-write",)
 STALE_TRIES = 3
 STALE_PAUSE_S = 1
 

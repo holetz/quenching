@@ -16,12 +16,10 @@ from unittest.mock import patch
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs import backends
-from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli, epic, promote as promote_module
 from quenching.specs.commands.output import Emitter
 from quenching.specs.backends.git import GitBackend
-from test_specs_backends import GithubRemoteFixture
 from test_specs_git_backend import GitStoreFixture
 
 DELIVERY = ("branch:\n  base: main\n  work: plan/1-gone\npr:\n  number: 42\n"
@@ -114,29 +112,6 @@ class CompleteTheOutcome(unittest.TestCase):
         code, payload = self.promote(DELIVERY, dry_run=True)
         self.assertEqual((0, True, "done"), (code, payload["dryRun"], payload["outcome"]))
         self.assertEqual(self.before, self.backend.docs[self.spec_id])
-
-
-class GithubCompletesTheOutcome(unittest.TestCase):
-    def test_the_issue_gains_the_outcome_and_stays_closed(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        transport = GithubRemoteFixture()
-        backend = gh_mod.GitHubBackend("owner/repo", tmp.name,
-                                       types={"incidente": "Bug"}, open_issues=0)
-        with mock.patch.object(gh_mod, "_gh_run", side_effect=transport), \
-                patch.object(promote_module, "open_backend", return_value=(backend, {})):
-            backend.create_spec("archive", _document("assignee: dev\n" + DELIVERY))
-            number = max(transport.issues)
-            transport.issues[number]["state"] = "closed"
-            args = argparse.Namespace(json=True, spec=number, to=None, outcome="done",
-                                      force=False, dry_run=False)
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                code = promote_module.cmd_promote(args, tmp.name, Emitter())
-            self.assertEqual(0, code, out.getvalue())
-            info = backend.read_spec(number)[0]
-        self.assertEqual("closed", transport.issues[number]["state"])
-        self.assertEqual(("archive", "done"), (info["phase"], info["frontmatter"]["outcome"]))
-        self.assertEqual(42, int(info["frontmatter"]["pr"]["number"]))
 
 
 class TheNoOutcomeRemedyRunsOnTheGitStore(GitStoreFixture):

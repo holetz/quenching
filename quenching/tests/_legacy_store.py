@@ -24,8 +24,7 @@ except ModuleNotFoundError:
 import _fake_az
 import _fake_gh
 from quenching.common import remote as remotes
-from quenching.specs.backends.hybrid import (GH_PART_MAX, hybrid_project, hybrid_split, hybrid_wrap,
-                                             hybrid_wrap_part)
+from _legacy_hybrid import (GH_PART_MAX, hybrid_project, hybrid_split, hybrid_wrap, hybrid_wrap_part)
 from quenching.specs.parse import FIELD_KEYS, strip_frontmatter_keys
 
 CQ = str(pathlib.Path(remotes.__file__).resolve().parents[2] / "cq")

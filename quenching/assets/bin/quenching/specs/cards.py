@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends import github as gh_mod
@@ -240,7 +239,7 @@ class AzureCard(CardClient):
         self.states = states or {}
         self.columns = columns or {}
         self.types = types or {}
-        self._boards = None
+        self._board_fields: dict[str, str] = {}
 
     def _az(self, action: str, *argv: str):
         code, out, err = az_mod._az_run(self.cwd, "boards", *argv, "--org", self.org,
@@ -263,11 +262,11 @@ class AzureCard(CardClient):
         column = self.columns.get(state["board"], self.placement.get("boardColumn"))
         if not column:
             return None
-        if self._boards is None:
-            self._boards = az_mod.AzureBoardsBackend(
-                self.org, self.project, self.states, self.cwd, team=self.placement.get("team"),
-                types=self.types)
-        return self._boards._resolve_board_field(self._type_name(state)), column
+        name = self._type_name(state)
+        if name not in self._board_fields:
+            self._board_fields[name] = az_mod.azure_board_field(
+                self.cwd, self.org, self.project, self.placement.get("team"), name)
+        return self._board_fields[name], column
 
     def _fields(self, state: dict) -> list[str]:
         fields = []

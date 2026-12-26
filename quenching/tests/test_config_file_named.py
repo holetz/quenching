@@ -24,10 +24,11 @@ import _paths  # noqa: F401
 
 from quenching.common import config as common_config
 from quenching.git import pull
-from quenching.specs.backends import azure, github
+from quenching.specs.backends import azure
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.config import resolve_subject, resolve_type_key
+from quenching.specs.legacy.azure import azure_store_refusal
 
 ASSETS = pathlib.Path(__file__).resolve().parents[1] / "assets"
 CQ = ASSETS / "bin" / "cq"
@@ -171,31 +172,19 @@ class ConfigFileNamed(unittest.TestCase):
 
     def test_azure_backend(self):
         def opened(root: str) -> str:
-            return azure.open_azure_backend(root)[1]["message"]
+            return azure_store_refusal(load_specs_config(root))["message"]
 
         self.check({}, opened, ("needs the phase-to-state mapping",), neither=True, remote=AZURE)
         self.check({"specs": {"azureStates": {"plans": "Active", "archive": "Closed"}}}, opened,
                    ("needs `areaPath`",), remote=AZURE)
 
         def board(root: str) -> str:
-            backend = azure.AzureBoardsBackend("o", "p", {}, root)
             with mock.patch.object(azure, "azure_cache_read", return_value={}), \
                     self.assertRaises(BackendRefusal) as caught:
-                backend._resolve_board_field("Bug")
+                azure.azure_board_field(root, "o", "p", None, "Bug")
             return caught.exception.err["message"]
 
         self.check({}, board, ("needs `team`",), neither=True)
-
-    def test_github_type_without_a_name(self):
-        def created(root: str) -> str:
-            backend = github.GitHubBackend("o/r", root)
-            err = io.StringIO()
-            with mock.patch.object(backend, "_sync_parts", side_effect=InterruptedError), \
-                    contextlib.redirect_stderr(err), contextlib.suppress(InterruptedError):
-                backend._finish_create("plans", 1, "u", {"frontmatter": {"workItemType": "bug"}}, [])
-            return err.getvalue()
-
-        self.check({}, created, ("no type applied",), neither=True)
 
     def test_delivery_and_ops(self):
         self.check("{", lambda r: cq(r, "delivery", "inventory"), ("is not valid JSON",))

@@ -36,7 +36,7 @@ from quenching.specs import roles, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.hybrid import hybrid_wrap
+from _legacy_hybrid import hybrid_wrap
 from quenching.specs.commands import cli, fields
 
 GITHUB = "git@github.com:org/repo.git"

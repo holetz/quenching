@@ -103,10 +103,8 @@ _FILE_UNREAD: dict[str, tuple[str, str]] = {}
 # store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
 # reads them, and `unknown_leaves` leaves them to that warning.
 REMOVED_KEYS = ("iterations",)
-# `azurePlacement`'s recognised sub-keys. Only `areaPath` is required, and its absence is a
-# REFUSAL rather than a default — the same argument `azureStates` already carries, applied to
-# where a spec is born rather than what state it reads as. `open_azure_backend` is where that
-# refusal lives; this tuple only says which sub-keys `load_config` keeps.
+# `azurePlacement`'s recognised sub-keys, for the Azure Boards card and the reader of an old Azure
+# store. This tuple only says which ones `load_config` keeps.
 AZURE_PLACEMENT_KEYS = ("areaPath", "workItemType", "discoveryTag", "team",
                         "iterationPath", "boardColumn", "defaultSubject", "repository")
 # `discoveryTag`'s default. Unlike `areaPath`, this name is the TOOL's, not the project's —
@@ -285,13 +283,8 @@ def _read_profiles(out: dict, values: dict) -> None:
 
 
 def _read_placement(out: dict, values: dict) -> None:
-    # `azurePlacement` describes the PROJECT, not the backend — `subjects` and `tagCatalog`
-    # apply equally to `github`, so they are read here unconditionally, the same as
-    # `azurePlacement` and `azureColumns` themselves; a repository on `files` or `github`
-    # simply never has anything ask for them. Every sub-key is independently optional at this
-    # layer — `areaPath`'s absence is a REFUSAL, but that refusal belongs to
-    # `open_azure_backend`, which is the one caller in a position to say no spec was read or
-    # written; `load_config` only ever reports.
+    # `azurePlacement` describes the PROJECT, so it is read whatever the host. Every sub-key is
+    # optional here; the card and the reader of an old store refuse what they miss.
     placement_raw = values.get("azurePlacement")
     if isinstance(placement_raw, dict):
         out["azurePlacement"] = {k: placement_raw[k].strip()
