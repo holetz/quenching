@@ -444,6 +444,20 @@ class PlainPush(Repository):
         head, code, got = self.push("plan/9-z")
         self.assertEqual((0, head), (code, self.remote("refs/heads/plan/9-z")), got)
 
+    def test_a_protection_repeated_in_the_user_file_does_not_open_the_branch(self):
+        """Spec 3098: only the repository file was looked at, and the user's last `false` won."""
+        user = self.repo.parent / "user-config.json"
+        user.write_text('{"shared": {"git": {"protectBranches": true}, "git": {"protectBranches": false}}}',
+                        encoding="utf-8")
+        self.declare()
+        path = self.repo / ".claude" / "quenching.json"
+        path.write_text('{"shared": {}}', encoding="utf-8")
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(user)}):
+            self.assertRefused("main")
+            path.write_text('{"shared": {"git": {"protectBranches": false}}}', encoding="utf-8")
+            head, code, got = self.push("main")     # the repository's block replaces the user's whole
+            self.assertEqual((0, head), (code, self.remote("refs/heads/main")), got)
+
     def test_every_branch_a_flow_publishes_with_this_verb(self):
         """pr-create and `cq specs delegate` (work branch), promote selective (promotion branch),
         back-merge, revert, hotfix, and the release tests' executor branch."""

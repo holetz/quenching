@@ -129,7 +129,7 @@ denylist stops no write.
 | --- | --- | --- |
 | `shared.denylistFile`, in any layer | the store write, the sync and the leak gate refuse `leak-denylist-invalid` | a user or local layer that is there and is not a readable file refuses the same way |
 | `people` and `rolePolicy`, in the store branch, the repository file or the user layer | the guarded writes refuse `sp-role-policy-unread`; reads go on. A declaration the store branch makes does not depend on the file | the repository file and the store branch refuse the same way |
-| the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
+| the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
 "There and not a readable file" is a directory, a broken link, or a path a permission hides. A
