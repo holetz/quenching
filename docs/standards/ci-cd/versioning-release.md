@@ -36,7 +36,7 @@ and never leaves the file out of the commit in silence. The `/release` command r
 before the bump, so the surface-load checks are measured, not skipped.
 
 **The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
-released version into every upgrade action the source ships that is still at `next`
+released version into every action of the source's `upgrades` folder that is still at `next`
 ([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
 that does not hold the format refuses the release (`sp-release-upgrade-failed`) and undoes what the
 run wrote.

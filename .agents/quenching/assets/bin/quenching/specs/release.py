@@ -12,7 +12,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from quenching.common import upgrade
 from quenching.common.changelog import entry_body, has_entry
 from quenching.common.git import _git_run, path_text, status_records
 from quenching.common.io import read_text, write_text
@@ -39,6 +38,8 @@ _NEXT_VERSION_RE = re.compile(r'("version"\s*:\s*)"next"')
 def stamp_upgrade_actions(repo_root: str, version: str) -> list[str]:
     """Write `version` into every upgrade action still at `next`, and name those stamped; a file
     that does not hold the format raises before the release is committed."""
+    from quenching.common import upgrade   # outside `cq specs status`'s import budget
+
     stamped = []
     for path in sorted(Path(repo_root, UPGRADES).glob("*.json")):
         text = path.read_text(encoding="utf-8")
