@@ -268,7 +268,7 @@ def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
     held = 0
     for _version, group in groupby(past, key=cmp_to_key(compare)):
         # Events of one version are counted together: a range may close and reopen there.
-        held = min(held, 1) + sum(1 if kind == "introduced" else -1 for kind, _text in group)
+        held = min(held, 1) + (seen := [k == "introduced" for k, _ in group]).count(True) - (False in seen)
         held = max(held, 0)
     if not held and not (unsure and any(kind == "introduced" for kind, _text in past)):
         return False, None

@@ -627,6 +627,16 @@ class Versions(unittest.TestCase):
             with self.subTest(version=version):
                 self.assertEqual(expected, reach(version, *one)[0])
 
+    def test_two_ends_of_one_version_do_not_close_what_starts_there(self):
+        """Spec 3093: the second end was counted against the interval that starts at 5."""
+        for ends in (({"fixed": "5"}, {"fixed": "5"}), ({"fixed": "5"}, {"last_affected": "5"}),
+                     ({"fixed": "5"}, {"fixed": "5.0.0"})):
+            record = advisory("own/act", "GitHub Actions", {"introduced": "0"}, *ends,
+                              {"introduced": "5"}, {"fixed": "6"})
+            with self.subTest(ends=ends):
+                self.assertEqual((True, "6"),
+                                 sources._reach(record, "GitHub Actions", "own/act", "v5.1.0"))
+
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,
                             code="PYSEC-1", aliases=("CVE-1",)),
