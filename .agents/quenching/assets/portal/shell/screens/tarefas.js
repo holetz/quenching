@@ -7,7 +7,7 @@ import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText, may, RoleNote,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, madeNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 
 const PLACE = { before: "antes da", after: "depois da" };
@@ -90,10 +90,6 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
         <button type="submit" class="btn primary" disabled=${busy || !title.trim() || !problem.trim() || (subjects.length > 0 && !subject)} data-test="capture-save">Criar</button></div>
     </form><//>`;
 }
-
-// Uma contagem sobre um épico que não foi lido inteiro é um piso; um piso de zero não diz nada, então não se sabe.
-const floor = (n, partial) => (!partial ? n : n ? `ao menos ${n}` : "?");
-const told = (one, many) => (n, partial) => (partial && !n ? `${many}: não se sabe` : `${floor(n, partial)} ${n === 1 ? one : many}`);
 
 // Os épicos que não se leram: os cartões deles podem estar sem onda, sem bloqueio ou fora do quadro.
 function EpicsUnread({ epics, retry }) {

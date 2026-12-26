@@ -327,6 +327,63 @@ class UnreadPart(store.StoreCase, Screens):
         self.assertEqual({"key": "unread", "reason": f"stories da feature #{self.broken} não lidas"}, data["health"])
         self.assertEqual((whole["edges"], whole["critical_path"]), (data["edges"], data["critical_path"]))
 
+    def draw(self, body: str, refuse) -> None:
+        self.node(GRAPH + "const said = () => words().trim();\nawait draw(EPIC, 900);\n" + body, EPIC=self.read(refuse))
+
+    def test_the_screen_names_the_section_that_was_not_read_in_its_place(self):
+        for heading, near in (("Proposal", "Objetivo Não foi lido"), ("Validation", "Pronto quando Não foi lido")):
+            with self.subTest(heading=heading):
+                self.draw(f"""
+assert.match(said(), /{near}. Motivo: o blob não abre/);
+assert.equal(by("not-read").length, 1);
+assert.match(said(), /2 features · 4 stories/);
+assert.doesNotMatch(said(), /ao menos/);
+assert.equal(by("epic-graph").length, 1);
+routes["/api/panels/tarefas/epic"] = [{{ ...EPIC, unread: undefined, objective: "A proposta." }}];
+await button("Ler de novo").click(); await rest();
+assert.equal(by("not-read").length, 0);
+""", lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
+        self.draw("""assert.equal(by("not-read").length, 0);      // the proposal is what it quotes, and it was read""",
+                  lambda argv: argv[0] == "section" and argv[1] == self.epic and "Problem" in argv[2].split(","))
+
+    def test_the_screen_counts_a_floor_around_a_feature_that_was_not_read(self):
+        self.draw("""
+assert.match(said(), /2 features · ao menos 2 stories/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas ao menos 0 de 2 .*fora as de 1 feature não lida/);
+const row = page.all((n) => n.attrs["data-feature"] === BROKEN)[0];
+assert.match(row.text, /stories não lidas/);
+assert.doesNotMatch(row.text, /0 de 0|0%/);
+assert.match(by("members")[0].text.replace(/\\s+/g, " "), /Não foi lido. Motivo: o blob não abre/);
+assert.equal(by("epic-graph").length, 1);
+await row.all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
+const side = by("feature-detail")[0].text.replace(/\\s+/g, " ");
+assert.match(side, /Feature B.*Não foi lido. Motivo: o blob não abre.*Depende de Feature A.*Libera Não se sabe o que espera pelas stories dela/);
+assert.doesNotMatch(side, /Nada espera por ela/);
+""".replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[:2] == ["status", self.broken])
+
+    def test_with_no_story_read_the_count_is_not_known(self):
+        self.draw("""
+assert.match(said(), /2 features · stories: não se sabe/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas \\? fora as de 2 features não lidas/);
+""", lambda argv: argv[0] == "status" and argv[1] in (self.whole, self.broken))
+
+    def test_the_teams_count_a_floor_too(self):
+        self.node(GRAPH + """
+const team = { name: "Dados", lead: true, total: 3, done: 0, releases: 1, people: [], busy: [] };
+const feature = { spec: "7", label: "F1", title: "F", lane: "build", stories: [], criteria: [], criteria_text: "", about: "", waiting: [], milestones: [], depends_on: [], frees: [] };
+await draw(epicOf(four, [], { teams: [team], features: [feature] }), 900);
+assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /3 stories · 0 concluídas · 1 release/);
+await draw(epicOf(four, [], { teams: [team], features: [{ ...feature, unread: "x" }] }), 900);
+assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories · concluídas: não se sabe · ao menos 1 release/);
+""")
+
+    def test_the_section_of_a_feature_that_was_not_read_is_named_beside_it(self):
+        self.draw("""
+await page.all((n) => n.attrs["data-feature"] === BROKEN)[0].all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
+assert.match(by("feature-detail")[0].text.replace(/\\s+/g, " "), /Critérios de aceite Não foi lido. Motivo: o blob não abre/);
+assert.doesNotMatch(said(), /ao menos/);
+""".replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[0] == "section" and argv[1] == self.broken and "Validation" in argv[2].split(","))
+
     def test_an_epic_that_does_not_open_is_still_an_error(self):
         with self.assertRaises(pm.Refused):
             self.read(lambda argv: argv[:2] == ["status", self.epic])

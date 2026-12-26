@@ -34,6 +34,10 @@ export function toNotice(error) {
 export const madeNotice = (made) => (made.spec ? { kind: "ok", text: `Criada a #${made.spec}.`, href: viewHref("spec:" + made.spec) }
   : { kind: "ok", text: made.message || "Criada." });
 
+// Uma contagem sobre um épico que não foi lido inteiro é um piso; um piso de zero não diz nada, então não se sabe.
+export const floor = (n, partial) => (!partial ? n : n ? `ao menos ${n}` : "?");
+export const told = (one, many) => (n, partial) => (partial && !n ? `${many}: não se sabe` : `${floor(n, partial)} ${n === 1 ? one : many}`);
+
 export function Confirm({ text, action, onConfirm, onClose }) {
   const [busy, setBusy] = useState(false);
   const go = async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); onClose(); } };
