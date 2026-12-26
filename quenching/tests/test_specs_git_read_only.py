@@ -142,6 +142,7 @@ GIT_OTHER = {
     "release status": (READ, ["release", "status"]), "window show": (READ, ["window", "show"]),
     "window check": (READ, ["window", "check", "--base", "main", "--head", "HEAD"]),
     "worktree slots": (READ, ["worktree", "slots"]), "identity": (READ, ["identity", "--staged"]),
+    "leak": (READ, ["leak", "--staged"]),
     "preflight": ("the claims probe is skipped under the lock", ["preflight", "--probe-claims"]),
     "specs": (LOCAL, ["specs", "main", "--add", "1"]), "hooks": (LOCAL, ["hooks"]),
     "workarea": (LOCAL, ["workarea", "specs", "--spec", "1"]),

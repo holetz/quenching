@@ -122,6 +122,12 @@ inside one, probe only that front and mark the others skipped by scope.
   covers it, and it runs before the first front so every front reads it. Any other
   exit 2 puts its `remedy` in the plan. Exit 1: report `missing` and `unknown`, never rewrite a
   human-edited file. Exit 0 conforms.
+- **leaked secrets** (not a front, and only with `security` installed) — read `leak-check` in
+  `security_read(verb="audit")`. `relaxed`: run `security_read(verb="leak", all=true, generic_only=true)`.
+  Clean, offer to refuse a leak from now on, with
+  `config_write(verb="set", key="shared.git.leakCheck", value="block", layer="project")`; with
+  findings, name them and leave the warning. `missing`: name its `details.remedy`. Both are the
+  person's own choice, never covered by the batch OK, and neither breaks conformant.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
