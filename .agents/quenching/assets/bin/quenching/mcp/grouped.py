@@ -98,6 +98,7 @@ WHEN = {
     "config_host": "the work host and its dispatch plan",
     "proof_doctor": "static checks, without running the suite",
     "proof_ratchet": "coverage floors, from an existing artifact",
+    "toolchain_outdated": "newer versions and known vulnerabilities, asked over the network",
     "design_build": "emits every deterministic projection",
     "design_import": "folds DESIGN.md into tokens.json",
     "security_leak": "scans for secrets and private data: staged files or the whole tree",
