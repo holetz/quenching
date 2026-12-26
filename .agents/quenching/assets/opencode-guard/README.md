@@ -6,7 +6,7 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 
 | Rule | Where it comes from | How the plugin applies it |
 | --- | --- | --- |
-| a forced push (`--force`/`-f`, `--mirror`, a `+` refspec), `gh pr merge --admin` or `az repos pr update|create --bypass-policy true`, a PR to the release branch from a work branch (`gh pr create` or `gh pr new --base`, `az repos pr create --target-branch`), `gh pr edit --base` to it from any branch | `guard-shell.py` | `permission.hook("evaluate")` denies with the rule's message |
+| a forced push (`--force`/`-f`, `--mirror`, a `+` refspec), `gh pr merge --admin` or `az repos pr update|create --bypass-policy true`, a PR to the release branch from a work branch (`gh pr create` or `gh pr new --base`, `az repos pr create --target-branch`), `gh pr edit --base` to it from any branch | `guard-shell.py` | `tool.hook("execute.before")` throws the rule's message |
 | `git push` (a dry run and help aside) and `git branch -d`/`-D`/`--delete`, also inside `sh -c`, `env`, `xargs` and their like | `guard-shell.py` | **denied** with the flow and the `cq` call. The Claude Code hook asks a person instead; here the event carries no permission mode, so an `ask` cannot be told apart from one `--auto` approves |
 | a raw `gh pr merge` or `az repos pr update --status completed`/`--auto-complete true`, a branch or subject outside the declared patterns, a loop left in the background | `guard-shell.py` | the warning is held and delivered as an instruction entry |
 | an agent's `Co-Authored-By:` or `Generated with` in a commit or PR message | `deny-claude-coauthor.py` | denied, with its opt-out (`QUENCHING_ALLOW_AGENT_COAUTHOR=1`) |
@@ -26,6 +26,13 @@ those hooks, so this plugin applies the same rules **in process**, through the V
 The values (patterns, branches, the agent list, the generated surface) are never copied here: the
 plugin reads the `rules.json` that `cq deploy` writes beside the Python hook bodies, once, and again when its modification time changes. Absent or malformed, nothing is judged.
 
+A shell rule is applied in `tool.hook("execute.before")`, over the command as the model wrote it and in the
+call's `workdir`, as the Python bodies judge `tool_input.command`; a refusal is thrown with the rule's
+message. OpenCode calls that hook for the model, a subagent and Code Mode alike, and not for a command a
+person types with `!`. The shell permission carries one resource per command, with no `cd`, pipe or
+grouping, so it is judged only when `execute.before` did not see the call: each resource then counts as a
+command of its own.
+
 ## Cost
 
 A guard runs on every tool call, so the quiet path is free: a command with no `git`, `gh`, `nohup`,
@@ -37,7 +44,8 @@ that a quiet command touches nothing on disk.
 
 `tests/corpus.test.ts` runs every case of `quenching/tests/fixtures/hooks/cases.json` — the same file
 `quenching/tests/test_hook_conformance.py` runs through the Python bodies — so the two engines cannot
-diverge. Two rules are left out: the warning that `HEAD` is already published before an amend or a
+diverge. The shell cases also run through the hooks `register` installs, from the event OpenCode sends to
+the answer it reads. Two rules are left out: the warning that `HEAD` is already published before an amend or a
 rebase, which needs a `git` process, and the ephemeral-write warning of `guard-edits.py`, which
 judges the session's directory rather than the content.
 
@@ -62,6 +70,5 @@ npm run build   # tsc
 ## Limits
 
 The plugin is not a security boundary: it reads the command text, so an alias or a variable goes
-unseen. The permission hook is the denial path because the blocking contract of `tool.hook("execute.before")`
-is not documented. The shape of a shell permission's `metadata` is read defensively (`command`, then the
-resources; `cwd`, `workdir` or `directory`).
+unseen. A shell permission's `metadata` is read defensively (`command`, then the resources; `cwd`,
+`workdir` or `directory`).

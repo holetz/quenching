@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
@@ -741,11 +741,19 @@ applies the same rules in process through the V2 plugin API, and nothing in a ta
 changes. It judges by the `rules.json` the deploy writes beside the bodies (the same file the Python
 bodies read), never by a copy of the values.
 
-- **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
-  and edit rules of `guard-shell` (the pool and secret rules included), `deny-claude-coauthor` and
-  the path rules of `guard-edits` (the generated surface, the primary checkout).
+- **The shell rules run on `tool.hook("execute.before")`, over the raw command** (`guard-shell`, the
+  pool and secret rules included, and `deny-claude-coauthor`): `input.command` as the model wrote it,
+  in `input.workdir` or the session's directory, and a refusal is thrown with the rule's message. The
+  hook sees the model's calls, a subagent's and those made through Code Mode (OpenCode 2.6.7, proved
+  live on 2026-12-26). `shell.hook("create.before")` sees them too and also the command a person types
+  with `!`, where a throw answers 500, so nothing is refused there. **Never judge a text rebuilt from
+  the permission's `resources`**: they are one per command, without the `cd`, the pipe and the
+  grouping, and joining them hid a guarded command behind any other (spec 3103). A shell permission
+  that `execute.before` did not judge has each resource judged as a command of its own.
+- **The path rules of `guard-edits`** (the generated surface, the primary checkout) deny through
+  `permission.hook("evaluate")` (`effect: "deny"` with a `message`).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
-  hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  hands over an edit tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
   `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
   fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
