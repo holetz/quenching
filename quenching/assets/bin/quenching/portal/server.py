@@ -59,6 +59,7 @@ import secrets
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future, TimeoutError as Late
 from contextvars import ContextVar, copy_context
@@ -70,8 +71,8 @@ from quenching.common.git import unattended
 from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
-from quenching.common.output import OK, emit, printable, refuse
-from quenching.portal.extension import Extension, Guest, HostRefused, mount, plain, tell
+from quenching.common.output import OK, emit, printable, refuse, stdout
+from quenching.portal.extension import FAILURES, Extension, Guest, HostRefused, mount, plain, tell
 from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, check,
                                     weight)
 from quenching.portal.panels import all_panels
@@ -82,6 +83,8 @@ COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
 #: The creation forms whose answer the server remembers.
 MAX_KEYS = 256
+#: Under a host: how many of them each person keeps, and all of them together.
+MAX_KEYS_EACH, MAX_KEYS_ALL = 32, 1024
 MAX_DEPTH = 32                  # no write sends a body nested deeper
 MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
 #: How long the shell waits for what the extensions' panels say of themselves, all together (seconds).
@@ -119,11 +122,36 @@ def _encoded(obj) -> bytes:
 
 
 def _json(status: int, obj) -> tuple[int, dict, bytes]:
-    return status, {"Content-Type": "application/json; charset=utf-8", **_HEADERS}, _encoded(obj)
+    return status, {"Content-Type": "application/json; charset=utf-8", "Content-Security-Policy": CSP,
+                    **_HEADERS}, _encoded(obj)
 
 
 def _error(status: int, code: str, message: str, extra: dict | None = None) -> tuple[int, dict, bytes]:
     return _json(status, {**(extra or {}), "ok": False, "code": code, "error": message, "message": message})
+
+
+def _refusal(refused: Refused) -> tuple[int, dict, bytes]:
+    """The answer of a `Refused`, which the code of a project may have built wrong: then it is a failure."""
+    try:
+        if not isinstance(refused.status, int) or not 400 <= refused.status <= 599:
+            raise ValueError("a refusal is a 4xx or a 5xx")
+        return _error(refused.status, plain(refused.code), plain(refused.message), plain(refused.extra))
+    except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
+        tell("a refusal", exc)
+        return _error(500, "sp-portal-failure", f"a refusal could not be answered: {type(exc).__name__}")
+
+
+class _Same:
+    """An object as part of a key, equal only to itself and never kept alive by it."""
+
+    def __init__(self, what: object) -> None:
+        self._ref, self._id = weakref.ref(what), id(what)
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Same) and (mine := self._ref()) is not None and mine is other._ref()
 
 
 def _validated(headers: dict, obj) -> tuple[int, dict, bytes]:
@@ -181,8 +209,9 @@ class Portal:
         self.panels = [*self._core(panels, core), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
-        self._answered: dict = {}       # (caller, route, key) -> (body sent, answer)
-        self._asking: dict = {}         # (extension's panel, caller) -> what it says of itself, while it is asked
+        self._answered: dict = {}       # (`_who`, route, key) -> (body sent, answer), the oldest first
+        self._asking: dict = {}         # (extension's panel, `_who`) -> what it says of itself, while it is asked
+        self._salt = secrets.token_bytes(32)
         self._keeping = threading.Lock()    # held only to change the two above
 
     def _core(self, panels: list[Panel] | None, core: Iterable[str] | None) -> list[Panel]:
@@ -235,6 +264,24 @@ class Portal:
         """Whether this request may see the project: the token, or the person the host answered for."""
         return self.check_token(headers) if self.caller_of is None else _CALLER.get() is not None
 
+    def _who(self) -> tuple | None:
+        """What must be the same for one request to be answered with what another one got, None on loopback: the id,
+        the person, the actions and the credential of the caller. Of a credential in text only a keyed digest is
+        kept; another object is only itself; one that cannot be told apart is never the same twice."""
+        caller = _CALLER.get()
+        if caller is None:
+            return None
+        held = caller.credential
+        if isinstance(held, (str, bytes)):
+            data = held if isinstance(held, bytes) else held.encode("utf-8", "surrogatepass")
+            held = type(held).__name__, hmac.digest(self._salt, data, "sha256")
+        elif held is not None:
+            try:
+                held = _Same(held)
+            except TypeError:
+                held = object()
+        return caller.id, caller.person, caller.actions, held
+
     def redeem_nonce(self, given: str | None) -> bool:
         """The one-use nonce of the printed URL: true once, then never again."""
         with self.lock:
@@ -279,10 +326,16 @@ class Portal:
     def handle(self, method: str, target: str, headers: dict[str, str],
                body: bytes = b"") -> tuple[int, dict, bytes]:
         # Every request, so no route can forget it: a push or fetch made while answering asks nobody.
-        headers = {k.lower(): v for k, v in headers.items()}
+        given, headers = headers, {k.lower(): v for k, v in headers.items()}
+        if len(headers) != len(given):      # two spellings of one header: whoever reads it may read the other
+            return _error(400, "sp-portal-repeated-header", "a header is repeated in another case")
         with unattended():
             if self.caller_of is None:
-                return self._handle(method, target, headers, body)
+                try:
+                    return self._handle(method, target, headers, body)
+                except SystemExit as exc:
+                    tell(method, exc)
+                    return _error(500, "sp-portal-failure", "the portal failed: SystemExit")
             return self._handle_for(method, target, headers, body)
 
     def _handle_for(self, method: str, target: str, headers: dict[str, str],
@@ -301,8 +354,8 @@ class Portal:
             finally:
                 _CALLER.reset(held)
         except Refused as refused:
-            return _error(refused.status, refused.code, refused.message, refused.extra)
-        except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
+            return _refusal(refused)
+        except FAILURES as exc:  # noqa: BLE001 — named in the answer and on stderr
             tell(f"{method} {printable(target.partition('?')[0][:200])}", exc)      # a target that cannot be parsed too
             return _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
 
@@ -352,8 +405,11 @@ class Portal:
         if not self.admitted(headers):
             return _error(401, "sp-portal-token", "a valid token is required for the files of an extension")
         try:
+            # what the link leads to may have changed since the start
+            if file.resolve().suffix != file.suffix or not file.is_file():
+                raise FileNotFoundError(file)
             content = file.read_bytes()
-        except OSError:
+        except (OSError, RuntimeError):
             return _error(404, "sp-portal-not-found", "a file the extension declared cannot be read")
         kind = "text/css" if file.suffix == ".css" else "text/javascript"
         return 200, {"Content-Type": f"{kind}; charset=utf-8", "Content-Security-Policy": CSP, **_HEADERS}, content
@@ -375,13 +431,20 @@ class Portal:
             return _error(500, "sp-portal-assets", "the portal assets are not installed")
         root = self.assets.resolve()
         file = (root / name).resolve()
-        if root not in file.parents or not file.is_file():
+        part = file.relative_to(root).parts if root in file.parents else ()
+        # the files of a screen are served while its panel is mounted
+        closed = part[:1] == ("screens",) and not self._serves(part[1].removesuffix(".js"))
+        if not part or closed or not file.is_file():
             return _error(404, "sp-portal-not-found", f"no such asset: /{name}")
         ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         if file.suffix == ".js":
             ctype = "text/javascript"
         return 200, {"Content-Type": f"{ctype}; charset=utf-8", "Content-Security-Policy": CSP,
                      **_HEADERS}, file.read_bytes()
+
+    def _serves(self, panel_id: str) -> bool:
+        panel = self.panel(panel_id)
+        return panel is not None and not isinstance(panel, Guest)
 
     def _api(self, method, path, query, headers, body):
         if method not in ("GET", "POST"):
@@ -474,7 +537,7 @@ class Portal:
     def _ask(self, guest: Guest) -> Future:
         """What `guest` says of itself to this person, on a thread of its own. One question at a time for each: while
         a panel does not answer, who asks again waits for the same one."""
-        key = (guest.id, caller.id if (caller := _CALLER.get()) else "")
+        key = (guest.id, self._who())
         with self._keeping:
             if (asked := self._asking.get(key)) is not None:
                 return asked
@@ -612,12 +675,12 @@ class Portal:
                     answer = {**answer, **self._store_read(), **self._denied()}
                 return _validated(headers, answer)
         except Refused as refused:
-            return _error(refused.status, refused.code, refused.message, refused.extra)
-        except Exception as exc:  # noqa: BLE001 — see `_broke`
+            return _refusal(refused)
+        except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             return self._broke(panel, name, exc)
 
     @staticmethod
-    def _broke(panel: Panel, name: str, exc: Exception) -> tuple[int, dict, bytes]:
+    def _broke(panel: Panel, name: str, exc: BaseException) -> tuple[int, dict, bytes]:
         """The answer of an extension's read or write that failed, without its message, which may quote a credential.
         A failure of the core goes on to who called the server."""
         if not isinstance(panel, Guest):
@@ -632,8 +695,7 @@ class Portal:
         key = data.get("form_key")
         if not isinstance(key, str) or not 0 < len(key) <= 100:
             return run()
-        caller = _CALLER.get()
-        kept = (caller.id if caller else None, route, key)
+        kept = (self._who(), route, key)
         if (held := self._answered.get(kept)) is not None:
             sent, answer = held
             if sent != data:
@@ -659,8 +721,14 @@ class Portal:
     def _keep(self, key: tuple, answered: tuple) -> None:
         with self._keeping:
             self._answered[key] = answered
-            if len(self._answered) > MAX_KEYS:
-                del self._answered[next(iter(self._answered))]
+            if key[0] is None:
+                over = len(self._answered) > MAX_KEYS and next(iter(self._answered))
+            else:       # the person's own oldest goes first, whatever they sent it with
+                own = [k for k in self._answered if k[0][0] == key[0][0]]
+                over = own[0] if len(own) > MAX_KEYS_EACH else \
+                    len(self._answered) > MAX_KEYS_ALL and next(iter(self._answered))
+            if over:
+                del self._answered[over]
 
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
@@ -682,15 +750,26 @@ class Portal:
         try:
             with panel.writing if guest else self.lock:
                 result = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data)
+            result = plain(result) if guest else result
         except Refused as refused:
-            return _error(refused.status, refused.code, refused.message, refused.extra)
-        except Exception as exc:  # noqa: BLE001 — see `_broke`
+            return _refusal(refused)
+        except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             return self._broke(panel, name, exc)
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it
         payload = result if isinstance(result, dict) else {"result": result}
         return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
+
+
+def _joined(headers) -> dict[str, str]:
+    """The headers of a request by name. A repeated one is all its values, never one of them chosen: a name a proxy
+    added after the one the browser sent is then nobody's."""
+    joined: dict[str, str] = {}
+    for name, value in headers.items():
+        name = name.lower()
+        joined[name] = value if name not in joined else joined[name] + ("; " if name == "cookie" else ", ") + value
+    return joined
 
 
 def respond(request, method: str, handle) -> None:
@@ -709,7 +788,7 @@ def respond(request, method: str, handle) -> None:
     else:
         body = request.rfile.read(min(length, MAX_BODY + 1)) if length else b""
         try:
-            status, headers, payload = handle(method, request.path, dict(request.headers), body)
+            status, headers, payload = handle(method, request.path, _joined(request.headers), body)
         except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
             print(f"cq portal serve: {type(exc).__name__}: {exc}", file=sys.stderr)
             status, headers, payload = _error(500, "sp-portal-failure", f"{type(exc).__name__}: {exc}")
@@ -814,7 +893,7 @@ def cmd_serve(args) -> int:
                    "readOnlyReason": why},
          f"quenching portal — {root} ({getattr(store, 'name', '')}) — "
          f"{'read-write' if not why else 'read-only: ' + why}\n{url}\nCtrl-C to stop")
-    sys.stdout.flush()
+    stdout().flush()        # the verb's own stream when `cq specs serve` started it
     lender.warm(root, store)
     if args.open:
         import webbrowser

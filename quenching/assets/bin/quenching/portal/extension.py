@@ -25,6 +25,9 @@ from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem,
 CONTRACT = "1.0"
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
+#: What the code of a project may raise without taking the portal down: `sys.exit` too, which would end the event loop
+#: of the host. A `KeyboardInterrupt` is the person at the terminal, and goes on.
+FAILURES = (Exception, SystemExit)
 _VERSION = re.compile(r"([0-9]{1,4})\.([0-9]{1,4})")
 
 
@@ -84,7 +87,13 @@ def _servable(path: object, suffix: str) -> str:
     """Why `path` cannot be served as `suffix`, or ""."""
     if not isinstance(path, Path) or not path.is_absolute():
         return f"must be an absolute path, not {path!r}"
-    return "" if path.suffix == suffix else f"must be a {suffix} file, not {path.name}"
+    if path.suffix != suffix:
+        return f"must be a {suffix} file, not {path.name}"
+    try:        # a link is served by what it leads to
+        led = path.resolve()
+    except (OSError, RuntimeError):
+        return f"{path.name} leads nowhere"
+    return "" if led.suffix == suffix else f"{path.name} leads to a file that is not {suffix}"
 
 
 def plain(value: Any) -> Any:
@@ -175,7 +184,7 @@ class Guest(Panel):
             return
         try:
             self.panel.renew(ctx)
-        except Exception as exc:  # noqa: BLE001 — it keeps what it had, and the others are asked
+        except FAILURES as exc:  # noqa: BLE001 — it keeps what it had, and the others are asked
             tell(f"panel {self.id}: renew", exc)
 
     def unknown(self, reason: str = "", **more: Any) -> dict[str, Any]:
@@ -201,7 +210,7 @@ class Guest(Panel):
             if not isinstance(found.waiting, int) or not isinstance(found.overlap, int):
                 raise TypeError("the counts must be whole numbers")
             return plain(found.payload())
-        except Exception as exc:  # noqa: BLE001 — one panel's failure is its own state
+        except FAILURES as exc:  # noqa: BLE001 — one panel's failure is its own state
             tell(f"panel {self.id}: summary", exc)
             return self.unknown(f"o resumo falhou: {type(exc).__name__}")
 
@@ -223,12 +232,12 @@ class Guest(Panel):
         inbox, today = [], []
         try:
             inbox = self._items(self.panel.inbox(ctx), InboxItem, "id", "title", "state", "href", "since", "kind", "text")
-        except Exception as exc:  # noqa: BLE001 — said by `partial`
+        except FAILURES as exc:  # noqa: BLE001 — said by `partial`
             tell(f"panel {self.id}: inbox", exc)
             summary["partial"] = True
         try:
             today = self._items(self.panel.today(ctx), Event, "at", "title", "text", "href", "state")
-        except Exception as exc:  # noqa: BLE001 — the events of the day are lost, nothing waits on them
+        except FAILURES as exc:  # noqa: BLE001 — the events of the day are lost, nothing waits on them
             tell(f"panel {self.id}: today", exc)
         return summary, inbox, today
 
@@ -244,6 +253,22 @@ class Mounted:
     files: Mapping[str, Path] = field(default_factory=dict)
 
 
+def _peek(item: Any, name: str) -> str:
+    """The text `item` declares as `name`, or "": read again for a placeholder, when it may be what failed."""
+    try:
+        found = getattr(item, name, "")
+        return found if isinstance(found, str) else ""
+    except FAILURES:
+        return ""
+
+
+def _message(exc: BaseException) -> str:
+    try:
+        return str(exc)
+    except FAILURES:
+        return "it cannot say why"
+
+
 def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str]) -> Guest:
     """One entry of `panels` mounted, or its placeholder."""
     panel, reason = None, ""
@@ -256,19 +281,19 @@ def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, .
         if panel.id in taken:
             raise _Breach(f"panel id {panel.id} is already used, by the core or by another panel")
         return Guest(extension.name, panel.id, panel, sections=sections)
-    except Exception as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
+    except FAILURES as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
         # the host is starting and nobody asked yet: its terminal gets the whole message, the page only a breach
         print(f"quenching portal: extension {extension.name}: panel {number} was not mounted: "
-              f"{type(exc).__name__}: {exc}", file=sys.stderr)
-        reason = f"não foi montado: {exc if isinstance(exc, _Breach) else type(exc).__name__}"
+              f"{type(exc).__name__}: {_message(exc)}", file=sys.stderr)
+        reason = f"não foi montado: {_message(exc) if isinstance(exc, _Breach) else type(exc).__name__}"
     named = panel if panel is not None else entry
-    own, title, section = (getattr(named, name, None) for name in ("id", "title", "section"))
-    if not (isinstance(own, str) and _NAME.fullmatch(own) and own not in taken):
+    own, title, section = (_peek(named, name) for name in ("id", "title", "section"))
+    if not _NAME.fullmatch(own) or own in taken:
         own = f"{extension.name}-panel-{number}"
         while own in taken:
             own += "-x"
-    title = title or getattr(entry, "__name__", "")
-    return Guest(extension.name, own, reason=reason, title=title if isinstance(title, str) else "",
+    title = title or _peek(entry, "__name__")
+    return Guest(extension.name, own, reason=reason, title=title,
                  section=section if section in sections else "settings")
 
 
@@ -309,4 +334,4 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
     return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files)
 
 
-__all__ = ["CONTRACT", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "plain", "tell"]
+__all__ = ["CONTRACT", "FAILURES", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "plain", "tell"]

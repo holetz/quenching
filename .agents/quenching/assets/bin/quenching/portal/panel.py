@@ -64,7 +64,9 @@ class Request:
 class Caller:
     """The person of one request, as the host that embeds the portal vouches for them.
 
-    `id` is what keeps one person's state apart from another's. `actions` is what they may do, nothing by default.
+    `id` is what keeps one person's state apart from another's. `actions` is what they may do of the extensions' own
+    (`<extension>:<name>`), nothing by default. An action of the core is refused here rather than ignored: a host that
+    already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
     handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it."""
 
@@ -80,6 +82,9 @@ class Caller:
             raise ValueError("a caller's person must be text")
         if isinstance(self.actions, str) or not all(isinstance(a, str) for a in self.actions):
             raise ValueError("a caller's actions must be a set of names")
+        if core := sorted(set(self.actions).intersection(ACTIONS)):
+            raise Refused(500, "sp-portal-core-action", f"the host names {', '.join(core)} in `Caller.actions`, and no "
+                                                        "action of the core is granted there")
         object.__setattr__(self, "actions", frozenset(self.actions))
 
 

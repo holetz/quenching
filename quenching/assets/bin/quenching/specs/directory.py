@@ -182,8 +182,9 @@ def resolve_actor(root: str, cfg: dict | None = None) -> dict:
         cfg = load_config(root)
     acting = ACTING.get()
     if acting is not None:
-        found = match_actor(cfg.get("people") or [], override=acting)
-        return {**found, "via": found["via"] and "host"}
+        # an id and nothing else: a handle may be another person's name for themselves
+        actor, _ = _one(cfg.get("people") or [], lambda p: p["id"] == acting)
+        return {"actor": actor, "via": "host" if actor else None, "ambiguous": []}
     name, email = git_identity(root)
     return match_actor(cfg.get("people") or [], override=os.environ.get(ACTOR_ENV),
                        name=name, email=email)

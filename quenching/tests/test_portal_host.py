@@ -1,6 +1,7 @@
 """A host that mounts the portal (`quenching.portal.host`, spec 3078): the two ways in, what an extension serves, what a
 person may do, and what never passes from one person to another."""
 import contextlib
+import email
 import io
 import json
 import os
@@ -22,12 +23,16 @@ from quenching.portal import host
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels
-from quenching.specs import store_loan
+from quenching.specs import directory, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 JSON = {"Content-Type": "application/json"}
 WHO = "X-Who"
+
+
+class Token:
+    """A credential that is an object of the host's."""
 
 
 class Jobs(pm.Panel):
@@ -253,6 +258,51 @@ class Files(Case):
         self.assertEqual(404, self.ask(portal, "/screens/jobs.js")[0])
 
 
+    def test_a_link_is_judged_by_what_it_leads_to(self):
+        folder = pathlib.Path(self.tmp)
+        (folder / "key.pem").write_text("PRIVATE", "utf-8")
+        link = folder / "linked.js"
+        try:
+            link.symlink_to(folder / "key.pem")
+        except OSError:
+            self.skipTest("this system makes no links")
+        self.jobs.screen = link
+        self.assertIn("leads to a file that is not .js", self.embedded().mounted.panels[0].reason)
+        with self.assertRaises(ex.HostRefused):
+            self.make(token="t", extensions=[ex.Extension("acme", ex.CONTRACT, files={"a.js": link})])
+        link.unlink()
+        link.symlink_to(folder / "common.js")
+        portal = self.embedded()
+        self.assertEqual(200, self.ask(portal, "/screens/jobs.js")[0])
+        link.unlink()
+        link.symlink_to(folder / "key.pem")         # moved after the start
+        self.assertEqual(404, self.ask(portal, "/screens/jobs.js")[0])
+
+    def test_the_files_of_a_screen_that_is_not_mounted_are_not_served(self):
+        portal = self.embedded(panels=None, assets=srv.assets_dir(), core=["inicio", "tarefas"])
+        for name, status in (("inicio.js", 200), ("tarefas.js", 200), ("tarefas/detail.js", 200), ("deploy.js", 404),
+                             ("configuracao.js", 404), ("portfolio.js", 404), ("portfolio/gantt.js", 404),
+                             ("%64eploy.js", 404), ("tarefas/../deploy.js", 404), ("../screens/deploy.js", 404)):
+            with self.subTest(name=name):
+                self.assertEqual(status, self.ask(portal, f"/static/screens/{name}")[0])
+        self.assertEqual(404, self.ask(portal, "/static/js/../screens/deploy.js")[0])
+        whole = self.make(token="t", panels=None, assets=srv.assets_dir())
+        self.assertEqual(200, whole.handle("GET", "/static/screens/deploy.js", {"Host": f"127.0.0.1:{base.PORT}"})[0])
+
+    def test_every_answer_carries_the_policy(self):
+        portal = self.embedded()
+        for target, who in (("/api/frame", "ana"), ("/api/shell", "ana"), ("/nope", "ana"), ("/api/frame", "stranger")):
+            headers = portal.handle("GET", target, {WHO: who})[1]
+            self.assertEqual(srv.CSP, headers["Content-Security-Policy"], (target, who))
+
+    def test_a_repeated_header_never_picks_one_of_its_values(self):
+        portal = self.embedded()
+        status, _, raw = portal.handle("GET", "/api/frame", {"X-Who": "ana", "x-who": "bia"})
+        self.assertEqual((400, "sp-portal-repeated-header"), (status, json.loads(raw)["code"]))
+        message = email.message_from_string("X-Who: ana\nx-who: bia\nCookie: a=1\nCookie: b=2\n\n")
+        self.assertEqual({"x-who": "ana, bia", "cookie": "a=1; b=2"}, srv._joined(message))
+
+
 class Allowed(Case):
     def test_an_extensions_write_needs_its_action_from_the_host(self):
         portal = self.embedded()
@@ -265,7 +315,7 @@ class Allowed(Case):
         self.assertEqual([("ana", {"run": 1})], self.jobs.wrote)
 
     def test_no_write_of_a_work_screen_runs_whatever_the_host_allows(self):
-        self.people = {"ana": pm.Caller("ana", {*pm.ACTIONS, "", "acme:operate"}, person="ana")}
+        self.people = {"ana": pm.Caller("ana", {"", "acme:operate"}, person="ana")}
         portal = self.embedded()
         for write in ("add", "free", "refuse", "nope"):
             status, body = self.ask(portal, f"/api/panels/notes/{write}", body={"text": "x"})
@@ -306,6 +356,15 @@ class Allowed(Case):
         self.assertEqual(403, self.post("/api/panels/jobs/stamp", {})[0])
 
 
+    def test_an_action_of_the_core_in_a_callers_actions_is_refused_and_not_ignored(self):
+        for action in pm.ACTIONS:
+            with self.subTest(action=action):
+                status, body = self.ask(self.make(caller=lambda r, a=action: pm.Caller("ana", {a, "acme:operate"})),
+                                        "/api/frame")
+                self.assertEqual((500, "sp-portal-core-action"), (status, body["code"]))
+                self.assertIn(action, body["message"])
+
+
 class Apart(Case):
     """Nothing kept between requests passes from one person to another."""
 
@@ -327,6 +386,55 @@ class Apart(Case):
         self.assertEqual([1, 1, 2, 2, 1], answers)
         status, reused = self.ask(portal, "/api/panels/jobs/repair", "bia", {**body, "text": "two"})
         self.assertEqual((409, "sp-portal-key-reused", []), (status, reused["code"], reused["created"]))
+
+    #: One login, and what makes two of its callers different.
+    ONE = (dict(credential="secret-a"), dict(credential="secret-b"), dict(credential=b"secret-a"), dict(person="ana"),
+           dict(actions={"acme:operate", "acme:more"}), dict(credential=Token()), dict(credential=Token()),
+           dict(credential={"token": "a"}))
+
+    def test_one_login_with_another_credential_person_or_actions_replays_no_form(self):
+        portal = self.embedded()
+        for n, given in enumerate(self.ONE, 1):
+            self.people = {"x": pm.Caller("x", **{"actions": {"acme:operate"}, **given})}
+            with self.subTest(given=given):
+                self.assertEqual(n, self.ask(portal, "/api/panels/jobs/repair", "x", {"form_key": "k"})[1]["n"])
+        kept = repr([(k, v[0]) for k, v in portal._answered.items()])
+        self.assertNotIn("secret", kept, "a credential is never kept in clear")
+        self.people = {"x": pm.Caller("x", {"acme:operate"}, credential="secret-a")}
+        self.assertEqual(1, self.ask(portal, "/api/panels/jobs/repair", "x", {"form_key": "k"})[1]["n"], "the same one is")
+
+    def test_one_login_with_another_credential_person_or_actions_shares_no_summary(self):
+        release, asked = threading.Event(), []
+        self.addCleanup(release.set)
+
+        class Held(Jobs):
+            def summary(self, ctx):
+                asked.append(ctx.caller)
+                release.wait(20)
+                return pm.Summary("ok")
+        portal = self.embedded(Held())
+        callers = [pm.Caller("x", **given) for given in self.ONE]
+        with mock.patch.object(srv, "GUEST_WAIT", 0.05):
+            for caller in [*callers, *callers[:-1]]:        # a mapping cannot be told apart, so it is never the same
+                self.people = {"x": caller}
+                self.ask(portal, "/api/shell", "x")
+        self.assertEqual(callers, asked)
+        self.assertEqual([c.credential for c in callers], [c.credential for c in asked])
+
+    def test_one_persons_forms_push_out_only_their_own(self):
+        self.people = {who: pm.Caller(who, {"acme:operate"}) for who in ("ana", "bia")}
+        portal = self.embedded()
+        send = lambda who, key: self.ask(portal, "/api/panels/jobs/repair", who, {"form_key": key})[1]["n"]  # noqa: E731
+        first = send("bia", "mine")
+        for n in range(300):
+            self.people["ana"] = pm.Caller("ana", {"acme:operate"}, credential=str(n))
+            send("ana", f"k{n}")
+        self.assertEqual(first, send("bia", "mine"))
+        self.assertLessEqual(len(portal._answered), 40)
+        for n in range(1200):
+            self.people = {"p": pm.Caller(f"p{n}", {"acme:operate"})}
+            send("p", "k")
+        self.assertLessEqual(len(portal._answered), 1024)
 
     def test_people_asking_at_once_get_their_own_answers(self):
         both = threading.Barrier(2, timeout=5)
@@ -400,6 +508,61 @@ class Contained(Case):
         self.assertNotIn("abc", self.said.getvalue())
         self.assertEqual(200, self.ask(portal, "/api/shell")[0])
 
+    def test_sys_exit_in_the_code_of_a_project_ends_no_request_and_ctrl_c_goes_through(self):
+        def leave(*_):
+            raise SystemExit(3)
+
+        def stop(*_):
+            raise KeyboardInterrupt
+
+        class Leaving(Jobs):
+            def reads(self):
+                return {"go": leave, "stop": stop}
+
+            def writes(self):
+                return {"go": pm.Action(leave, "acme:operate")}
+            available = inbox = today = renew = leave
+        self.portal = self.make(leave, Leaving(), token=base.TOKEN)
+        embedded = self.embedded(leave, Leaving())
+        self.assertEqual("não foi montado: SystemExit", self.portal.mounted.panels[0].reason)
+        for target, body in (("/api/panels/jobs/go", None), ("/api/panels/jobs/go", {})):
+            self.assertEqual((500, "sp-portal-failure"), (lambda s, b: (s, b["code"]))(*self.ask(embedded, target, body=body)))
+        self.assertEqual((500, 500), (self.get("/api/panels/jobs/go")[0], self.post("/api/panels/jobs/go", {})[0]))
+        self.lender.refresh = lambda root: None
+        self.assertEqual(200, self.ask(embedded, "/api/refresh", body={})[0])
+        self.assertEqual(500, self.ask(self.make(caller=leave), "/api/frame")[0])
+        with mock.patch.object(self.notes, "reads", return_value={"go": leave}):
+            self.assertEqual((500, 500), (self.get("/api/panels/notes/go")[0], self.ask(embedded, "/api/panels/notes/go")[0]))
+        with self.assertRaises(KeyboardInterrupt):
+            self.ask(embedded, "/api/panels/jobs/stop")
+
+    def test_a_panel_whose_name_cannot_be_read_is_a_placeholder(self):
+        class Shy(Jobs):
+            @property
+            def id(self):
+                raise RuntimeError("token=abc")
+            title = section = id
+
+        class Mute(RuntimeError):
+            def __str__(self):
+                raise SystemExit(1)
+
+        def mute():
+            raise Mute
+        guests = self.make(Shy(), mute, self.jobs, token="t").mounted.panels
+        self.assertEqual([("acme-panel-1", "não foi montado: RuntimeError"), ("acme-panel-2", "não foi montado: Mute"),
+                          ("jobs", "")], [(g.id, g.reason) for g in guests])
+
+    def test_a_refusal_built_wrong_is_a_failure_and_escapes_nowhere(self):
+        for wrong in (pm.Refused(403, "c", "m", {"x": object()}), pm.Refused(200, "c", "m"), pm.Refused("403", "c", "m"),
+                      pm.Refused(403, "c", object())):
+            def refusing(*_, wrong=wrong):
+                raise wrong
+            self.jobs.boom = refusing
+            for portal, target in ((self.make(caller=refusing), "/api/frame"), (self.embedded(), "/api/panels/jobs/boom")):
+                status, body = self.ask(portal, target)
+                self.assertEqual((500, "sp-portal-failure"), (status, body["code"]))
+
     def test_another_contract_refuses_the_portal(self):
         with self.assertRaises(ex.HostRefused):
             self.make(token="t", extensions=[ex.Extension("acme", "99.0")])
@@ -439,6 +602,16 @@ class RealStore(Store):
                     self.assertFalse(json.loads(raw).get("writable"))
                     self.assertNotIn(self.a.encode(), raw)
         self.assertTrue(ask("/api/panels/tarefas/spec?id=1", "b@x"))
+
+    def test_a_login_that_equals_somebodys_handle_is_not_them(self):
+        config = {"people": [{"id": "joao", "name": "Joao", "roles": ["po"], "handles": {"github": "maria"}},
+                             {"id": "ana", "name": "Ana", "roles": ["dev"]}]}
+        found = []
+        for person in ("maria", "joao", "ana", "Ana", ""):
+            with store_loan.acting("x", person):
+                actor = directory.resolve_actor(self.a, config)
+                found.append((actor["actor"] and actor["actor"]["id"], actor["via"]))
+        self.assertEqual([(None, None), ("joao", "host"), ("ana", "host"), (None, None), (None, None)], found)
 
     def test_a_host_in_a_process_of_its_own_loads_the_deployed_core(self):
         """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension."""
