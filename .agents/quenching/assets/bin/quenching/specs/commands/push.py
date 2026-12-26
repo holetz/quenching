@@ -7,7 +7,7 @@ beside the code result instead of undoing it. A card that could not follow a pus
 is a warning beside the result (`cardFailures`), never a failed sync."""
 from __future__ import annotations
 
-from quenching.common.config import repository_document
+from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.output import OK
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import (discard_lines,
@@ -16,13 +16,12 @@ from quenching.specs.commands.output import Emitter
 
 
 def _git_store(root: str):
-    """The git store when the repository declares one, else None (a tracker has nothing
-    pending). Read from the repository's own declaration, so deciding costs no fetch."""
+    """The git store, or None when the repository names another. Read from the repository's own
+    declaration, so deciding costs no fetch."""
     document, _, refusal = repository_document(root)
     if refusal:
         return None, refusal
-    backend = (document or {}).get("backend")
-    if not (isinstance(backend, str) and backend.strip() == "git"):
+    if not keeps_git_store(document):
         return None, {}
     return open_git_backend(root)
 

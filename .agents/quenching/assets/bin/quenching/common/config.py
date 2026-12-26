@@ -333,6 +333,25 @@ def origin_remote(root: str) -> str:
             or _git(repo, "remote", "get-url", "origin").strip())
 
 
+#: The names of the spec stores quenching no longer opens: the trackers, read only by the migration.
+TRACKER_STORES = ("github", "azure-boards")
+
+
+def store_declaration(document: dict | None) -> str:
+    """Which spec store `document`, the repository's own file, declares: `git`, `tracker`, or
+    `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
+    named = (document or {}).get("backend")
+    named = named.strip() if isinstance(named, str) else ""
+    if named in TRACKER_STORES:
+        return "tracker"
+    return "git" if named == "git" else "unknown" if named else "undeclared"
+
+
+def keeps_git_store(document: dict | None) -> bool:
+    """Whether the specs of the repository are on its store branch: it says so, or names no store."""
+    return store_declaration(document) in ("git", "undeclared")
+
+
 def declared_backend(root: str) -> object:
     """The root `backend` as the repository declares it, or None."""
     return (repository_document(root)[0] or {}).get("backend")
@@ -863,7 +882,7 @@ def artifact_language(root: str) -> str | None:
     if shared:
         return shared
     values = namespace(envelope, "specs")
-    if (envelope["data"] or {}).get("backend") == "git":
+    if keeps_git_store(envelope["data"]):
         from quenching.specs.backends.git import branch_config   # deferred: specs imports this
         return language_in(branch_config(root)) or language_in(values)
     return language_in(values)

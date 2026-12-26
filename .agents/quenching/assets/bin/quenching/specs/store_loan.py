@@ -14,7 +14,7 @@ import threading
 import time
 from contextvars import ContextVar
 
-from quenching.common.config import find_repo_root, repository_document
+from quenching.common.config import find_repo_root, keeps_git_store, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import own_streams
@@ -269,9 +269,9 @@ _SENDERS_LOCK = threading.Lock()
 
 def _outbox(root: str) -> GitBackend | None:
     """A git store of its own for `root`, so sending shares no instance with the verbs and no read
-    waits on the network; None when there is nothing to send to (a tracker backend, no remote)."""
+    waits on the network; None when there is nothing to send to (no git store, no remote)."""
     document, _, refusal = repository_document(root)
-    if refusal or (document or {}).get("backend") != "git":
+    if refusal or not keeps_git_store(document):
         return None
     repo = find_repo_root(root)
     url = origin_url(repo)

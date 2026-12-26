@@ -67,12 +67,10 @@ def forget_replaced_tracker(root: str) -> None:
             _BACKEND_CACHE.pop(root, None)
 
 
-def held_store(root: str) -> tuple[bool, str | None]:
-    """`(held, backend)`: whether this process opened a store for `root`, whose verbs go on writing
-    there whatever the file says now, and the backend the file named then (None: inferred)."""
-    if isinstance(_BACKEND_CACHE.get(root), GitBackend):
-        return True, "git"
-    return root in _TRACKERS, _TRACKERS.get(root)
+def held_store(root: str) -> bool:
+    """Whether this process holds the git store of `root` open: its verbs go on writing there
+    whatever the file says now."""
+    return isinstance(_BACKEND_CACHE.get(root), GitBackend)
 
 
 def undeclared_tracker(root: str, cfg: dict) -> dict | None:
