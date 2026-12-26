@@ -82,8 +82,40 @@ def _places(rows: list[dict]) -> dict[str, int]:
     return {r["id"]: n for n, r in enumerate(ranked, 1)}
 
 
+_OPTIONS = {"repair": "reparar", "spec": "criar uma spec", "resolve": "encerrar como resolvido",
+            "dismiss": "descartar", "reopen": "reabrir"}
+_SEVERITY = {"high": "alta", "medium": "média", "low": "baixa"}
+
+
+def _finding_wait(item: Mapping[str, Any]) -> dict:
+    """A finding that waits, its texts between quotes: an agent wrote them about code it read."""
+    said, status, days = item["reported"], item["status"], item["ageDays"]
+    asks, ref = said["question"], status.get("ref")
+    if asks.get("computed"):
+        asked = f"a spec {ref} já foi arquivada: falta dizer o que houve" if item["settle"] else \
+            f"nenhuma spec assumiu o reparo {_quoted(ref)} há {days} dias" if ref else \
+            f"sem destino há {days} dias: o que fazer com ele?"
+        options = [_OPTIONS.get(o, o) for o in asks["options"]]
+    else:
+        asked = f"pergunta sem resposta: {_quoted(asks['text'])}"
+        options = [_quoted(o) + (" (recomendada)" if n == asks["recommended"] else "")
+                   for n, o in enumerate(asks["options"], 1)]
+    source = item["source"]["spec"]
+    return {"finding": str(item["finding"]), "source": None if source is None else str(source),
+            "id": f"finding-{item['finding']}", "title": _quoted(said["title"]), "kind": "finding",
+            "since": str(item.get("since") or ""), "minutes": None,
+            "reason": f"severidade {_SEVERITY[item['severity']]}, {asked} — opções: {'; '.join(options)} — "
+                      f"recomendação: {_quoted(said['recommendation'])}"}
+
+
+def _quoted(text: Any) -> str:
+    return json.dumps(str(text), ensure_ascii=False)
+
+
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
+    if item["kind"] == "finding":
+        return _finding_wait(item)
     if item["kind"] == "step":
         due = f", prevista para {item['due']}" if item.get("due") else ", sem data"
         asked = "proposta por um agente, falta uma pessoa confirmar" if item["state"] == "proposed" \
@@ -150,6 +182,9 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         return label if wait.get("holdsNothing") else f"{label} espera", href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+    if wait.get("finding"):     # it has no screen: the spec it was seen in, else the list
+        source = wait.get("source")
+        return (f"achado da #{source}", f"#/tarefas/spec:{source}") if source else ("achado", "#/tarefas/decide")
     if wait.get("milestone"):
         return f"marco {wait['milestone']}", f"#/portfolio/marcos/{quote(wait['milestone'])}"
     return f"projeto {wait['project']}", f"#/portfolio/projeto/{quote(wait['project'])}"
