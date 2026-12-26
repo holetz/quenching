@@ -86,6 +86,7 @@ class World:
                          {"tag_name": "v1.1.0", "published_at": OLD}]
         self.osv_down = False
         self.told: list[str] = []
+        self.public: set[str] = set()   # each name that reached a public registry or OSV
 
     def run(self, argv, cwd, *, stdin="", env=None):
         self.told.append(" ".join(argv) + "\n" + stdin)
@@ -93,6 +94,7 @@ class World:
             raise sources.Unanswered(f"`{argv[0]}` is not installed")
         if argv[0] == "uv":
             wanted = stdin.split()
+            self.public |= {name.split("<")[0] for name in wanted}
             if any(name not in self.uv for name in wanted):
                 return 1, "", "not found in the package registry"
             return 0, "".join(f"{n.split('<')[0]}=={self.uv[n]}\n" for n in wanted), ""
@@ -114,6 +116,7 @@ class World:
             code = path.rpartition("/")[2]
             return next(r for found in self.records.values() for r in found if r["id"] == code)
         self.told.append(json.dumps(body))
+        self.public |= {query["package"]["name"] for query in body["queries"]}
         return {"results": [{"vulns": [{"id": r["id"]} for r in
                                        self.records.get(query["package"]["name"], [])]}
                             for query in body["queries"]]}
@@ -333,6 +336,19 @@ class Outdated(unittest.TestCase):
         part = self.part()
         self.assertEqual(["lint", "lint"], [r["name"] for r in part["updates"]])
         self.assertEqual("not-measured", part["state"])
+
+    def test_a_private_python_package_reaches_no_public_registry(self):
+        """Defect 1 of spec 3093: `web` is private, and PyPI has a 99.0.0 of the same name."""
+        self.write("uv.lock")
+        (self.root / "uv.lock").write_text(LOCK.replace(
+            '"1.2.0"\nsource = { registry = "https://pypi.org/simple" }',
+            '"1.2.0"\nsource = { registry = "https://r.example/simple" }'), encoding="utf-8")
+        self.world.uv["web"] = "99.0.0"
+        part = self.part()
+        self.assertEqual({"lint", "deep"}, self.world.public)
+        self.assertEqual({"lint"}, {row["name"] for row in part["updates"]})
+        self.assertEqual("not-measured", part["state"])
+        self.assertEqual(["uv.lock: web (from a registry other than PyPI)"], part["notCompared"])
 
     def test_a_private_registry_is_not_sent_to_osv(self):
         self.write("uv.lock")

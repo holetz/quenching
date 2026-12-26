@@ -1,7 +1,8 @@
 """Ask each ecosystem's own source which versions exist and which are vulnerable.
 
 A request carries package names and versions, nothing else of the repository: npm runs over a
-throwaway lock rebuilt from them, and OSV gets them one by one. Nothing in the target is written.
+throwaway lock rebuilt from them, and OSV gets them one by one. A name another registry serves, or
+one whose registry cannot be told, is not sent and is named so. Nothing in the target is written.
 What a source could not answer comes back as a reason, never as an empty answer.
 """
 from __future__ import annotations
@@ -53,6 +54,14 @@ class Answer:
     def add(self, other: "Answer") -> None:
         for name in vars(self):
             getattr(self, name).extend(getattr(other, name))
+
+
+def _not_asked(answer: Answer, lock: str, names: Iterable[str], why: str) -> None:
+    """Name the packages nothing was sent about: the ecosystem is not measured without them."""
+    if names := sorted(names):
+        answer.not_compared += [f"{lock}: {name} ({why})" for name in names]
+        answer.reasons.append(f"{len(names)} package(s) of {lock} not asked about, {why}: "
+                              f"{', '.join(names[:5])}{', ...' if names[5:] else ''}")
 
 
 # --- versions -----------------------------------------------------------------------------------
@@ -405,12 +414,10 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
                 public.append((name, version))
             else:
                 elsewhere.add(name)
-    if elsewhere:
-        answer.reasons.append(f"{len(elsewhere)} package(s) of a registry other than PyPI were not "
-                              f"sent to OSV: {', '.join(sorted(elsewhere)[:5])}")
+    _not_asked(answer, lock, elsewhere, "from a registry other than PyPI")
 
     current = {name: max(versions[name], key=lambda text: version_key(text) or ((), False, 0))
-               for name in sorted(direct & set(versions))}
+               for name in sorted(direct & set(versions) - elsewhere)}
     python = re.search(r"\d+\.\d+", str(data.get("requires-python") or ""))
     ask = (str((root / lock).parent), python.group() if python else None, cutoff)
     newest = _uv_versions(*ask, {name: name for name in current}, answer.reasons)
