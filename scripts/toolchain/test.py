@@ -49,6 +49,8 @@ BASE_ENV = "QUENCHING_TEST_BASE"
 WORKERS_ENV = "QUENCHING_TEST_WORKERS"
 CITATION_EXAMPLES = 3
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
+LOCK = "uv.lock"
+SYNC = "uv sync --frozen"
 
 
 def default_base(root: pathlib.Path) -> str:
@@ -74,21 +76,57 @@ def _asks_for_workers(extra: list[str]) -> bool:
 VENV_PYTHONS = (".venv/bin/python", ".venv/Scripts/python.exe")
 
 
-def interpreter(root: pathlib.Path) -> tuple[str, bool, str | None]:
-    """The python that runs pytest, whether it has xdist, and the `[test]` note to print.
+def primary_checkout(root: pathlib.Path) -> pathlib.Path | None:
+    """The repository's primary checkout, the first worktree git lists; None when git cannot say."""
+    try:
+        proc = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=root,
+                              capture_output=True, text=True)
+    except OSError:
+        return None
+    if proc.returncode:
+        return None
+    for line in proc.stdout.splitlines():
+        if line.startswith("worktree "):
+            return pathlib.Path(line[len("worktree "):])
+    return None
 
-    The current one when it has xdist; else the worktree's `.venv` when it answers
-    `import pytest, xdist`; else the current one, serial, saying so."""
-    if HAS_XDIST:
-        return sys.executable, True, None
+
+def same_lock(root: pathlib.Path, other: pathlib.Path) -> bool:
+    """Whether both checkouts hold a byte-identical `uv.lock`; a missing one is a difference."""
+    try:
+        return (root / LOCK).read_bytes() == (other / LOCK).read_bytes()
+    except OSError:
+        return False
+
+
+def venv_with_xdist(checkout: pathlib.Path) -> str | None:
+    """The python of this checkout's `.venv`, when it answers `import pytest, xdist`."""
     for rel in VENV_PYTHONS:
-        candidate = root / rel
+        candidate = checkout / rel
         if not candidate.is_file():
             continue
         probe = subprocess.run([str(candidate), "-c", "import pytest, xdist"], capture_output=True)
         if probe.returncode == 0:
-            return str(candidate), True, f"interpreter: {candidate} ({sys.executable} has no xdist)"
-    return sys.executable, False, f"serial: {sys.executable} has no xdist"
+            return str(candidate)
+    return None
+
+
+def interpreter(root: pathlib.Path) -> tuple[str, bool, str | None]:
+    """The python that runs pytest, whether it has xdist, and the `[test]` note to print.
+
+    The current one when it has xdist; else the worktree's `.venv`; else the primary checkout's,
+    only under the same `uv.lock`; else the current one, serial, naming the command that makes a
+    `.venv`."""
+    if HAS_XDIST:
+        return sys.executable, True, None
+    python = venv_with_xdist(root)
+    if not python:
+        primary = primary_checkout(root)
+        if primary and same_lock(root, primary):
+            python = venv_with_xdist(primary)
+    if python:
+        return python, True, f"interpreter: {python} ({sys.executable} has no xdist)"
+    return sys.executable, False, f"serial: {sys.executable} has no xdist; run `{SYNC}`"
 
 
 def build(targets: list[str], with_integration: bool, extra: list[str],
@@ -257,7 +295,10 @@ def main(argv: list[str] | None = None) -> int:
     entry = take_gate_lock(root, targets)
     try:
         env = {**os.environ, gate_lock.HELD_ENV: entry} if entry else None
-        return subprocess.call(argv, cwd=root, env=env)
+        code = subprocess.call(argv, cwd=root, env=env)
+        if not xdist:
+            print(f"[test] {note}", file=sys.stderr)  # a cut output keeps the last line
+        return code
     finally:
         if entry:
             gate_lock.release(gate_lock.lock_root(root), entry)

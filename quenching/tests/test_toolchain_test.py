@@ -113,6 +113,60 @@ class Interpreter(unittest.TestCase):
         self.assertEqual((sys.executable, False), bare[:2])
         self.assertNotIn("-n", runner.build(["a"], True, [], chosen, xdist))
 
+    def checkouts(self, tmp: str, lock: str | None, primary_lock: str = "lock\n"):
+        """A primary with a `.venv` and a linked worktree without one, in a real repository."""
+        primary, tree = pathlib.Path(tmp) / "primary", pathlib.Path(tmp) / "tree"
+        primary.mkdir()
+        for argv in (["init", "-q"], ["config", "user.email", "test@example.com"],
+                     ["config", "user.name", "Test"], ["commit", "-qm", "seed", "--allow-empty"],
+                     ["worktree", "add", "-q", "--detach", str(tree)]):
+            subprocess.run(["git", *argv], cwd=primary, check=True)
+        (primary / "uv.lock").write_text(primary_lock)
+        if lock is not None:
+            (tree / "uv.lock").write_text(lock)
+        return primary.resolve(), tree, self.venv(primary.resolve())
+
+    def interpret(self, tree: pathlib.Path):
+        real = subprocess.run
+
+        def run(argv, *args, **kwargs):
+            if argv[0] == "git":
+                return real(argv, *args, **kwargs)
+            return subprocess.CompletedProcess(argv, 0)
+
+        with mock.patch.object(runner, "HAS_XDIST", False), \
+                mock.patch.object(runner.subprocess, "run", side_effect=run):
+            return runner.interpreter(tree)
+
+    def test_the_primary_venv_runs_the_suite_under_the_same_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, tree, python = self.checkouts(tmp, "lock\n")
+            chosen, xdist, note = self.interpret(tree)
+        self.assertEqual((str(python), True), (chosen, xdist), note)
+        self.assertIn("-n", runner.build(["a"], True, [], chosen, xdist))
+
+    def test_another_or_a_missing_lock_is_serial_and_names_the_command(self):
+        for lock in ("moved\n", None):
+            with self.subTest(lock=lock), tempfile.TemporaryDirectory() as tmp:
+                _, tree, _ = self.checkouts(tmp, lock)
+                chosen, xdist, note = self.interpret(tree)
+            self.assertEqual((sys.executable, False), (chosen, xdist))
+            self.assertTrue(note.startswith("serial:"), note)
+            self.assertIn("uv sync --frozen", note)
+
+    def test_a_serial_run_says_it_again_after_pytest(self):
+        with mock.patch.object(runner, "interpreter",
+                               return_value=("/v/python", False, "serial: run `uv sync --frozen`")), \
+                mock.patch.object(runner.subprocess, "call",
+                                  side_effect=lambda *a, **k: print("pytest ran", file=sys.stderr) or 3), \
+                mock.patch.object(runner, "take_gate_lock", return_value=None), \
+                mock.patch.object(runner, "count_integration", return_value=0), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(3, runner.main([]))
+        lines = err.getvalue().strip().splitlines()
+        self.assertEqual("[test] serial: run `uv sync --frozen`", lines[-1])
+        self.assertEqual(2, lines.count(lines[-1]))
+
     def test_main_prints_the_note_and_runs_the_chosen_python(self):
         with mock.patch.object(runner, "interpreter", return_value=("/v/python", True, "interpreter: /v/python")), \
                 mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
