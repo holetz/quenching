@@ -44,6 +44,8 @@ i. **A red that is not this spec's has its own route, never a dismissal.** Run i
 Else: `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
 Then `specs_external(verb="push")`.
 
+**A task that needs the CI of the spec's own PR** sweeps first (`conclude` step 6), opens the PR, and `conclude` sweeps again only over what changed after it.
+
 **Pause if:** a task is unclear; implementation reveals a design problem (→ `/quenching-specs develop`); a
 task contradicts a `/docs/standards/` contract (surface it and let the human pick — revise the
 standard via `/quenching-knowledge add`, or the spec via `/quenching-specs develop`); attempts stop converging; or the user
