@@ -1930,11 +1930,18 @@ class GitBackend(SpecBackend):
                                  current if path == paths[closed] else None, finding)
             return changes, None
 
+        self._judged_again(apply, f"element finding {ident}", "a change of a finding", written,
+                           ("sp-finding-", "sp-unknown-"))
+
+    def _judged_again(self, apply, message: str, what: str, written: list[bool],
+                      codes: tuple[str, ...]) -> None:
+        """`_send_at_once`, and once more after a fetch when a cached view was judged and nothing
+        was written, by a refusal of `codes` or by an answer that needs no write."""
         def send() -> BackendRefusal | None:
             try:
-                self._send_at_once(apply, f"element finding {ident}", "a change of a finding")
+                self._send_at_once(apply, message, what)
             except BackendRefusal as exc:
-                if not str(exc.err.get("code")).startswith(("sp-finding-", "sp-unknown-")):
+                if not str(exc.err.get("code")).startswith(codes):
                     raise
                 return exc
             return None
@@ -1950,6 +1957,50 @@ class GitBackend(SpecBackend):
             refused = send()
         if refused:
             raise refused
+
+    def open_repair(self, spec_id: int, change) -> None:
+        """One spec's document and the findings its repair takes, in ONE commit sent at once.
+
+        `change(document, findings, phases, look)` gets the document, `{id: (finding, closed)}` with
+        None for one nobody can read, the folder of each spec and `look(spec)`, the `(folder,
+        frontmatter)` of another one or None. It returns `(document, {id: finding})`, or None to
+        write nothing, and runs again on a lost push, over the newer view."""
+        written: list[bool] = []
+
+        def apply(snapshot):
+            index = self._index(snapshot)
+            if spec_id not in index:
+                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                               f"'{self.branch}'", id=spec_id)
+            places = {i: (path, closed) for closed, kind in enumerate(("finding", "finding-closed"))
+                      for path in snapshot if (i := elements.ident_of(kind, path))}
+            texts = self._readable([snapshot.blobs[path] for path, _ in places.values()])
+            held = {i: (elements.parse(texts[snapshot.blobs[path]], i), bool(closed))
+                    for i, (path, closed) in places.items()}
+
+            def look(other: int):
+                return (index[other][0], self._derive(snapshot, other, *index[other])[
+                    "frontmatter"]) if other in index else None
+
+            doc_path = index[spec_id][1]
+            document = snapshot[doc_path][1]
+            wrote = change(document, held, {i: phase for i, (phase, _) in index.items()}, look)
+            if wrote is None:
+                return {}, None
+            text, moved = wrote
+            written.append(True)
+            changes: dict[str, str | None] = {}
+            if text != document:
+                changes[doc_path] = guard_store_write(text, self.repo_root, document,
+                                                      BackendRefusal)
+            for ident, finding in moved.items():
+                path = places[ident][0]
+                self._element_change(changes, path, ident, texts[snapshot.blobs[path]],
+                                     held[ident][0], finding)
+            return changes, None
+
+        self._judged_again(apply, f"repair {spec_id}", "a repair", written,
+                           ("sp-repair-", "sp-finding-", "sp-unknown-"))
 
     # -- one artifact across the specs ------------------------------------------ #
     def _spec_artifacts(self, snapshot, name: str) -> dict[int, str]:
@@ -1974,15 +2025,18 @@ class GitBackend(SpecBackend):
         self._element_read(name, None)
         return rows
 
-    def update_spec_artifact(self, spec_id: int, name: str, change) -> None:
+    def update_spec_artifact(self, spec_id: int, name: str, change, what: str = "a contribution",
+                             judged: str | None = None) -> None:
         """One spec's document and one of its artifacts, in ONE commit sent at once.
 
         `change(document, artifact, held, specs)` gets the document, the artifact's text (None
         when there is none), the objectives the store holds as elements and the `specs`
         namespace of the branch, and returns `(document, artifact)`, or None to write nothing.
         It runs again on a lost push, over the newer view, so two writers of one artifact keep
-        both rows."""
+        both rows. With `judged`, a refusal whose code starts with it, or an answer that writes
+        nothing, is judged again after a fetch when the view was a cached one."""
         path = self._artifact_path(spec_id, name)
+        written: list[bool] = []
 
         def apply(snapshot):
             index = self._index(snapshot)
@@ -2000,6 +2054,7 @@ class GitBackend(SpecBackend):
             if wrote is None:
                 return {}, None
             text, artifact = wrote
+            written.append(True)
             changes: dict[str, str | None] = {}
             if text != document:
                 changes[doc_path] = guard_store_write(text, self.repo_root, document,
@@ -2010,7 +2065,11 @@ class GitBackend(SpecBackend):
                                                   BackendRefusal)
             return changes, None
 
-        self._send_at_once(apply, f"artifact {int(spec_id)} {name}", "a contribution")
+        message = f"artifact {int(spec_id)} {name}"
+        if judged:
+            self._judged_again(apply, message, what, written, (judged,))
+        else:
+            self._send_at_once(apply, message, what)
 
     def update_elements(self, kind: str, change, label: str) -> None:
         """Write any number of elements, and the `specs` configuration with them, in ONE commit
