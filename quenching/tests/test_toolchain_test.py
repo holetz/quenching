@@ -288,14 +288,16 @@ class TheResolvedBase(unittest.TestCase):
 
 
 class Citations(unittest.TestCase):
-    """The task lane refuses a made-up path in a file the gate reads, and warns on an untracked one."""
+    """The task lane refuses a made-up path in a file the gate reads and in a build's new file, and
+    only warns on a draft of the primary checkout."""
 
     def run_affected(self, text: str, name: str = "fixture.py",
                      nested: str | None = None, staged: bool = False,
                      rewrite: str | None = None,
-                     scope: str = "--affected") -> tuple[int, str, bool]:
+                     scope: str = "--affected", linked: bool = False,
+                     ignored: bool = False) -> tuple[int, str, bool]:
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
+            root = pathlib.Path(tmp, "primary")
             for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
                 copy = root.joinpath("quenching", *relative)
                 copy.parent.mkdir(parents=True, exist_ok=True)
@@ -303,6 +305,15 @@ class Citations(unittest.TestCase):
             for argv in (["init", "-q"], ["config", "user.email", "test@example.com"],
                          ["config", "user.name", "Test"], ["add", "."], ["commit", "-qm", "fixture"]):
                 subprocess.run(["git", *argv], cwd=root, check=True)
+            if linked:
+                tree = pathlib.Path(tmp, "linked")
+                subprocess.run(["git", "worktree", "add", "-q", str(tree)], cwd=root, check=True)
+                root = tree
+            if ignored:
+                exclude = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=root,
+                                         check=True, capture_output=True, text=True).stdout.strip()
+                (root / exclude).parent.mkdir(parents=True, exist_ok=True)
+                (root / exclude).write_text(f"{name}\n", encoding="utf-8")
             # `staged` puts it where the gate reads; a task's new test is untracked when `verify:` runs.
             (root / name).write_text(text, encoding="utf-8")
             if staged:
@@ -348,13 +359,55 @@ class Citations(unittest.TestCase):
 
     def test_an_untracked_file_is_warned_about_and_the_tests_run(self):
         missing = ["/".join(("docs", f"nope-{n}.md")) for n in range(5)]
-        for name in ("draft.py", "a\u00e7\u00e3o.py"):
-            with self.subTest(name=name):
-                code, output, ran = self.run_affected(f"PATHS = {missing}\n", name=name)
+        for name, scope in (("draft.py", "--affected"), ("a\u00e7\u00e3o.py", "--affected"),
+                            ("draft.py", "quenching/tests/test_git.py")):
+            with self.subTest(name=name, scope=scope):
+                code, output, ran = self.run_affected(f"PATHS = {missing}\n", name=name, scope=scope)
                 self.assertEqual(0, code, output)
                 self.assertTrue(ran)
                 self.assertIn("5 finding(s) in untracked files", output)
                 self.assertEqual(3, output.count(f"{name}: "), output)
+
+    def assert_untracked_refusal(self, name: str, **kwargs) -> None:
+        missing = "/".join(("docs", "a.md"))
+        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name=name, **kwargs)
+        self.assertEqual(1, code, output)
+        self.assertFalse(ran)
+        self.assertIn(missing, output)
+        self.assertIn(f"untracked, judged: {name}", output)
+        self.assertIn("info/exclude", output)
+
+    def test_a_new_file_of_a_linked_worktree_stops_the_run(self):
+        for scope in ("--affected", "quenching/tests/test_git.py"):
+            with self.subTest(scope=scope):
+                self.assert_untracked_refusal("fresh.py", linked=True, scope=scope)
+
+    def test_an_unreadable_diff_still_judges_a_new_file_of_a_linked_worktree(self):
+        check = runner.citation_check
+
+        def tracked_tree_passes(root, argv, paths=None):
+            # The fixture's minimal tree cannot be measured whole, which is not what is under test.
+            if argv == ["--half", "2"]:
+                return subprocess.CompletedProcess([], 0, b"", b"")
+            return check(root, argv, paths)
+
+        with mock.patch.object(runner.affected, "changed_paths", side_effect=ValueError("no base")), \
+                mock.patch.object(runner, "citation_check", tracked_tree_passes):
+            self.assert_untracked_refusal("fresh.py", linked=True)
+
+    def test_an_untracked_file_named_as_the_target_stops_the_run(self):
+        for scope in ("fixture.py", "./fixture.py::test_x"):
+            with self.subTest(scope=scope):
+                self.assert_untracked_refusal("fixture.py", scope=scope)
+
+    def test_an_ignored_file_is_never_judged(self):
+        missing = "/".join(("docs", "a.md"))
+        for linked, scope in ((True, "--affected"), (False, "draft.py")):
+            with self.subTest(linked=linked):
+                code, output, ran = self.run_affected(f'PATH = "{missing}"\n', name="draft.py",
+                                                      linked=linked, ignored=True, scope=scope)
+                self.assertEqual(0, code, output)
+                self.assertTrue(ran)
 
     def test_an_untracked_nested_repository_is_skipped(self):
         code, output, ran = self.run_affected("VALUE = 1\n", nested="sub")
