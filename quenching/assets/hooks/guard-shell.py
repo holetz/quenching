@@ -8,6 +8,8 @@ Denies:
   checkout off its branch (`judge_switch`): the default, integration and release branches, a new
   branch (`-b`, `-c`, `--orphan`, `--track`), a file restore and any linked worktree pass; `-B`, `-C`
   and `--force-create` over a branch that already exists are denied, and `--force` creates nothing;
+  two whole commands pass (`spared`): `git -C <separate clone> switch <name>`, and `git worktree add
+  <new dir> … && git -C <new dir> switch <name>`;
 * `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
   `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
@@ -1240,8 +1242,87 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
+# --- the two switches spared: a separate clone, and a worktree the same command creates ----------
+
+_start = None  # the directory of the call one `judge` reads
+WORD = "[A-Za-z0-9_./][A-Za-z0-9_./@+-]*"  # nothing a shell expands, and never an option
+CLONE_SWITCH = re.compile(rf"git -C ({WORD}) (?:switch|checkout) {WORD}")
+NEW_WORKTREE_SWITCH = re.compile(rf"git worktree add ({WORD})(?: -b {WORD})?(?: {WORD})? && git -C \1 switch {WORD}")
+GIT_HEAD = re.compile(r"(?:ref: refs/\S+|[0-9a-f]{40,64})\s*")
+# What `git rev-parse --local-env-vars` lists: any of them may take `git -C <dir>` elsewhere.
+GIT_ELSEWHERE = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+                 "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+                 "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+                 "GIT_SHALLOW_FILE", "GIT_COMMON_DIR")
+
+
+def spared() -> bool:
+    """Whether the whole command is one of the two closed forms, read from `_start`, that cannot move
+    the primary checkout. Anything unsure, an error included, is not."""
+    clone, new = CLONE_SWITCH.fullmatch(_command), NEW_WORKTREE_SWITCH.fullmatch(_command)
+    if not (clone or new) or not _start or any(name in os.environ for name in GIT_ELSEWHERE):
+        return False
+    try:
+        if new:  # git makes the folder a worktree, or the `&&` stops
+            return ".." not in new[1].split("/") \
+                and not os.path.lexists(os.path.join(_start, new[1].rstrip("/") or "/"))
+        place = os.path.join(_start, clone[1])
+        home = os.path.realpath(place)
+        return os.path.samefile(place, home) and stands_alone(home) and set_apart(home)
+    except (OSError, ValueError):
+        return False
+
+
+def stands_alone(home: str) -> bool:
+    """Whether git takes `home` for a repository whose git directory is all its own: a `.git` folder
+    with no link in it and no work tree declared elsewhere."""
+    git = os.path.join(home, ".git")
+    names = os.listdir(git)
+    if "commondir" in names or any(os.path.islink(path) for path in (git, *(os.path.join(git, n) for n in names))):
+        return False
+    if not all(os.path.isdir(path) and os.access(path, os.X_OK)
+               for path in (os.path.join(git, "objects"), os.path.join(git, "refs"))):
+        return False
+    with open(os.path.join(git, "HEAD"), encoding="utf-8") as handle:
+        head = handle.read()
+    with open(os.path.join(git, "config"), encoding="utf-8") as handle:
+        return GIT_HEAD.fullmatch(head) is not None and "worktree" not in handle.read().lower()
+
+
+def set_apart(home: str) -> bool:
+    """Whether `home` has no `rules.json` of its own and is not the repository of the call, of the
+    session's project or of the `rules.json` above it, which must be one and the same."""
+    relative = _rules().RELATIVE
+    if os.path.lexists(os.path.join(home, relative)):
+        return False
+    above = os.path.dirname(home)
+    while not os.path.isfile(os.path.join(above, relative)) and os.path.dirname(above) != above:
+        above = os.path.dirname(above)
+    owner = above if os.path.isfile(os.path.join(above, relative)) else None
+    call, *others = [common_store(place) for place in (_start, project_directory(), owner) if place]
+    return not os.path.samefile(call, os.path.join(home, ".git")) \
+        and all(os.path.samefile(call, other) for other in others)
+
+
+def common_store(place: str) -> str:
+    """The git directory shared by every worktree of the repository holding `place`, links followed.
+    Raises where there is none or git would not take it for one."""
+    root = repository(os.path.realpath(place))
+    if root is None:
+        raise ValueError(place)
+    git = git_folder(root)
+    pointer = os.path.join(git, "commondir")
+    if os.path.lexists(pointer):
+        with open(pointer, encoding="utf-8") as handle:
+            git = os.path.join(git, handle.read().strip())
+    for name in ("HEAD", "objects", "refs"):
+        os.stat(os.path.join(git, name))
+    return git
+
+
 def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
-    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
+    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch, unless the
+    whole command is one of the two forms `spared` answers for."""
     target = switch_target(subcommand, args)
     root = repository(directory)
     if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
@@ -1264,6 +1345,8 @@ def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> No
                 return
         elif not moves_head(subcommand, name, directory, root):
             return
+    if spared():
+        return
     found["deny"].append(
         f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
         "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
@@ -2368,10 +2451,10 @@ def judge(command: str, directory) -> dict:
     each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
     (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
     extra readings and the verdict is never looser than the base reading's."""
-    global _answers, _command, _deadline
+    global _answers, _command, _deadline, _start
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
-    _answers, _command, _deadline = {}, command, None
+    _answers, _command, _deadline, _start = {}, command, None, directory
     began = time.monotonic()
     try:
         for split in splits:
@@ -2386,7 +2469,7 @@ def judge(command: str, directory) -> dict:
             if found["deny"]:
                 break
     finally:
-        _answers, _command, _deadline = None, "", None
+        _answers, _command, _deadline, _start = None, "", None, None
     return found
 
 

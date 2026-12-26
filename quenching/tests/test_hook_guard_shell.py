@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -886,6 +887,83 @@ class WorktreePool(Repository):
         self.assertWarned("git worktree add /tmp/x", "shared.git.worktreeGuard")
         self.assertWarned(f"git worktree add --detach {self.slot()}", "--detach")
         self.assertSilent(f"git worktree add {self.slot()}")
+
+
+class ClosedSwitchForms(Repository):
+    """The two whole commands `spared` lets through, and what about the disk or the session stops them."""
+    settings = {**FLOW, "worktreeGuard": True}
+    CLONE = "git -C tmp/v switch feature"
+
+    def setUp(self):
+        super().setUp()
+        self.clone = self.root / "tmp" / "v"
+        for place in (self.root, self.clone):
+            place.mkdir(parents=True, exist_ok=True)
+            if place is self.clone:
+                git(place, "init", "-q", "-b", "main")
+            git(place, "commit", "-q", "--allow-empty", "-m", "one")
+            git(place, "branch", "feature")
+        here = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": ""})
+        here.start()
+        self.addCleanup(here.stop)
+
+    def denied(self, command=CLONE, cwd=None):
+        self.assertDenied(command, "/quenching-git branch", cwd=cwd)
+
+    def test_a_separate_clone_is_let_through_until_its_folder_is_no_longer_one(self):
+        self.assertSilent(self.CLONE)
+        (self.clone / ".git").rename(self.clone / "gone")
+        self.denied()  # an ordinary folder of the primary again
+        (self.clone / ".git").mkdir()
+        self.denied()  # an empty `.git`, which git skips
+        (self.clone / ".git").rmdir()
+        (self.clone / "gone").rename(self.clone / ".git")
+        self.assertSilent(self.CLONE)
+
+    def test_a_link_in_the_git_directory_or_to_it_is_denied(self):
+        store = self.clone / ".git"
+        store.rename(self.root / "tmp" / "store")
+        store.symlink_to(self.root / "tmp" / "store", target_is_directory=True)
+        self.denied()
+        store.unlink()
+        (self.root / "tmp" / "store").rename(store)
+        (store / "HEAD").unlink()
+        (store / "HEAD").symlink_to(self.root / ".git" / "HEAD")
+        self.denied()
+
+    def test_the_folder_that_holds_the_primary_git_directory_is_denied(self):
+        shutil.rmtree(self.clone / ".git")
+        (self.root / ".git").rename(self.clone / ".git")
+        (self.root / ".git").symlink_to(self.clone / ".git", target_is_directory=True)
+        self.denied()
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder that cannot be entered")
+    def test_objects_git_cannot_enter_are_denied(self):
+        objects = self.clone / ".git" / "objects"
+        objects.chmod(0o600)
+        self.addCleanup(objects.chmod, 0o755)
+        self.denied()
+
+    def test_an_environment_that_points_git_elsewhere_is_denied(self):
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT"):
+            with self.subTest(name=name), mock.patch.dict(os.environ, {name: "x"}):
+                self.denied()
+
+    def test_the_call_and_the_project_must_be_in_the_primary(self):
+        outside = self.root.parent
+        self.denied(f"git -C {self.clone} switch feature", cwd=outside)
+        self.denied("git -C . switch feature", cwd=self.root)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root)}):
+            self.assertSilent(self.CLONE)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(outside)}):
+            self.denied()
+
+    def test_a_worktree_the_command_creates_must_not_exist_yet(self):
+        command = "git worktree add .worktrees/repo-slot-5 -b plan/5-x && git -C .worktrees/repo-slot-5 switch feature"
+        self.assertSilent(command)
+        (self.root / ".worktrees").mkdir()
+        (self.root / ".worktrees" / "repo-slot-5").symlink_to("nowhere")
+        self.denied(command)
 
 
 class SecretCopies(Repository):
