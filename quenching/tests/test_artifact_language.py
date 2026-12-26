@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 
@@ -100,6 +101,17 @@ class ArtifactLanguage(unittest.TestCase):
     def test_a_malformed_shared_key_leaves_the_specs_key_in_force(self):
         root = self.repo(shared=["en"], specs="pt-BR")
         self.assertEqual(dict.fromkeys(ANSWERS, "pt-BR"), self.tags(root))
+
+    def test_a_malformed_value_yields_to_the_users_file(self):
+        for key in ("shared", "specs"):
+            with self.subTest(key=key):
+                root = self.repo(**{key: "english"})
+                user = os.path.join(os.path.dirname(root), "user.json")
+                Path(user).write_text(json.dumps({key: {"artifactLanguage": "es"}}),
+                                      encoding="utf-8")
+                with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": user}):
+                    self.assertEqual(dict.fromkeys(ANSWERS, "es"), self.tags(root))
+                    self.assertEqual([f"{key}.artifactLanguage"], self.check(root)["malformed"])
 
     def test_config_check_is_silent_about_a_tag_and_about_nothing_declared(self):
         for value in (None, "en", "pt-BR", "zh-Hant-TW", "es-419", "x-house"):
