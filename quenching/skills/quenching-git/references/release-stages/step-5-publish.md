@@ -16,7 +16,8 @@ git_read(verb="release_proof", commit="HEAD")
 ```
 - `proved` → the tag waits for no CI run on the primary, and a full suite the target's standard asks
   for before the tag is not run again here. What the standard asks beyond that suite still runs.
-- `red` has a run → **stop before `release_tag`**: name the run. `autonomous` returns `needs-human:`.
+- `red` has a run → **stop before `release_tag`**: name the run and, when it was cancelled after a job
+  ended red, its `jobs`. Fixing it, or a re-run that ends green, clears it. `autonomous` returns `needs-human:`.
 - Anything else, a refusal included → everything the target's standard asks for runs, as if nothing
   had been read.
 

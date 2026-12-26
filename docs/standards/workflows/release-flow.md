@@ -66,7 +66,9 @@ with members `unstamped` is still pending.
 - **`proved`** (exit 0): every check the primary requires ended green on this content, by the push or by
   the PR that brought it. The tag waits for no run on the primary, and a full suite the target's
   standard asks for is not repeated.
-- **A run in `red`** stops the tag: some run of the CI ended red on this content.
+- **A run in `red`** stops the tag: some run of the CI ended red on this content, or was cancelled after
+  one of its jobs had ended red. Where the host does not say how the jobs of a cancelled run ended, the
+  answer is `unknown`. A cancelled run with no red job decides nothing.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 

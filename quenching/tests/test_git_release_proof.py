@@ -141,6 +141,46 @@ class OnGitHub(Proof):
         got = self.proof(code=1)
         self.assertEqual(("not-proved", [2]), (got["state"], [r["id"] for r in got["red"]]))
 
+    def cancelled_beside_a_green_one(self, *rows: tuple, total: int | None = None) -> None:
+        """An older green run, and a newer one cancelled with the jobs `rows` (name, conclusion, attempt)."""
+        self.promote()
+        self.answer(merge=runs(run(2, "push", "cancelled")), head=runs(run(1, "pull_request")))
+        listed = [{"name": n, "conclusion": c, "run_attempt": a} for n, c, a in rows]
+        self.host.answers = {"/runs/2/jobs": {"total_count": len(rows) if total is None else total, "jobs": listed},
+                             **self.host.answers}
+
+    def test_a_job_that_ended_red_in_a_cancelled_run_is_never_proved(self):
+        self.cancelled_beside_a_green_one(("Gate", "failure", 1), ("Lint", "cancelled", 1))
+        got = self.proof(code=1)
+        self.assertEqual(("not-proved", [(2, ["Gate"])]), (got["state"], [(r["id"], r["jobs"]) for r in got["red"]]))
+        self.assertIn("run 2", got["reasons"][0])
+        self.assertIn("Gate", got["reasons"][0])
+
+    def test_a_cancelled_run_with_no_red_job_changes_nothing(self):
+        self.cancelled_beside_a_green_one(("Gate", "cancelled", 1), ("Lint", "success", 1))
+        got = self.proof()
+        self.assertEqual(("proved", []), (got["state"], got["red"]))
+        self.assertEqual(1, sum("/runs/2/jobs?filter=all" in call for call in self.host.calls))
+        self.assertFalse(any("/runs/1/jobs?filter=all" in call for call in self.host.calls))
+
+    def test_a_job_is_judged_by_the_last_attempt_that_ended_it(self):
+        cases = {"the re-run was cancelled before it": ((("Gate", "failure", 1), ("Gate", "cancelled", 2)), "not-proved"),
+                 "the re-run ended it green": ((("Gate", "failure", 1), ("Gate", "success", 2)), "proved"),
+                 "the re-run ended it red": ((("Gate", "success", 1), ("Gate", "timed_out", 2)), "not-proved")}
+        for name, (rows, state) in cases.items():
+            with self.subTest(name=name):
+                self.setUp()
+                self.cancelled_beside_a_green_one(*rows)
+                self.assertEqual(state, self.proof(code=0 if state == "proved" else 1)["state"])
+
+    def test_the_jobs_of_a_cancelled_run_read_in_part_or_not_at_all_are_unknown(self):
+        self.cancelled_beside_a_green_one(("Gate", "cancelled", 1), total=2)
+        self.assertEqual("unknown", self.proof(code=1)["state"])
+        for answer in ((1, "", "HTTP 403"), {"jobs": []}, []):
+            with self.subTest(answer=answer):
+                self.host.answers["/runs/2/jobs"] = answer
+                self.assertEqual("unknown", self.proof(code=1)["state"])
+
     def test_only_the_required_check_proves(self):
         self.promote()
         cases = {"another job": jobs(Lint="success"), "skipped": jobs(Gate="skipped"), "red": jobs(Gate="failure")}
@@ -248,6 +288,14 @@ class OnAzure(Proof):
         self.assertEqual([2], [r["id"] for r in self.proof(code=1)["red"]])
         self.answer(self.build(2, "individualCI", self.merge, result="partiallySucceeded"))
         self.assertEqual(("not-proved", []), (lambda g: (g["state"], g["red"]))(self.proof(code=1)))
+
+    def test_a_cancelled_build_is_unknown_because_the_list_names_no_job(self):
+        self.answer(self.build(1, "pullRequest", "f" * 40, **self.pr),
+                    self.build(2, "individualCI", self.merge, result="canceled"))
+        got = self.proof(code=1)
+        self.assertEqual("unknown", got["state"])
+        self.assertIn("build 2", got["reasons"][0])
+        self.assertEqual(1, sum("/build/" in call for call in self.host.calls))
 
     def test_another_pr_or_an_older_push_of_this_one_is_left_out(self):
         self.answer(self.build(1, "pullRequest", "f" * 40, branch="refs/pull/8/merge", source=self.head),

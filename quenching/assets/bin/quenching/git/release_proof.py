@@ -13,6 +13,12 @@ Git says what is the same content; the host says which runs happened on it. No l
   policies on Azure DevOps) to have ended well in a run that counts, and no run that counts to have
   ended red. A green run of a workflow nobody requires proves nothing, and with no required check the
   answer is `unknown`: nothing says which run is the gate.
+* **A cancelled run can hide a red.** A job that ended red in a cancelled run that counts makes the content
+  `not-proved`, and the run enters `red` with those `jobs`. On GitHub every attempt is read and a job is
+  judged by the last one that ended it, because a re-run cancelled before the job answered nothing about
+  the earlier red. A summary job that runs always ends red when its parts were cancelled: it counts too,
+  and a re-run of that run clears it. Jobs not read whole are `unknown`. On Azure DevOps the list names no
+  job, so a cancelled build that counts is `unknown`.
 * **`repeated`** lists each workflow that ended green on the content more than once, by push or PR,
   with the minutes of each run. It does not depend on the verdict.
 
@@ -42,6 +48,7 @@ PAGE = 100
 AZURE_TOP = 200
 RED = ("failure", "timed_out", "startup_failure", "failed")
 GREEN = ("success", "succeeded")
+CANCELLED = ("cancelled", "canceled")
 OWN_EVENTS = ("push", "workflow_dispatch", "schedule", "merge_group",
               "individualCI", "batchedCI", "manual")
 PR_EVENTS = ("pull_request", "pullRequest")
@@ -144,6 +151,20 @@ class GitHub:
                                   row.get("run_started_at"), row.get("updated_at")))
         return found
 
+    def red_jobs(self, run: dict) -> list[str]:
+        """The jobs of a cancelled run whose last attempt that ended them ended them red."""
+        what = f"the jobs of the cancelled run {run['id']}"
+        page = self._api(f"actions/runs/{run['id']}/jobs?filter=all&per_page={PAGE}", what)
+        jobs = page.get("jobs") if isinstance(page, dict) else None
+        if not isinstance(jobs, list) or page.get("total_count") != len(jobs):
+            raise Unanswered(f"{what}: the list did not come whole")
+        last: dict[str, tuple[int, bool]] = {}
+        for job in jobs:
+            if job.get("conclusion") in (*GREEN, *RED):
+                name, ended = str(job.get("name")), (job.get("run_attempt") or 0, job["conclusion"] in RED)
+                last[name] = max(last.get(name, ended), ended)
+        return sorted(name for name, (_attempt, red) in last.items() if red)
+
     def passed(self, runs: list[dict], wanted: list[str]) -> set[str]:
         """The required checks a completed run holds green. A skipped job satisfies GitHub's own
         rule and judges nothing, so it is not one."""
@@ -206,6 +227,10 @@ class Azure:
                           "definition": str(definition.get("id"))})
         return found
 
+    def red_jobs(self, run: dict) -> list[str]:
+        raise Unanswered(f"build {run['id']} of {run['workflow']} was cancelled on this content, and the "
+                         "list of builds does not say how its jobs ended")
+
     def passed(self, runs: list[dict], wanted: list[str]) -> set[str]:
         return {run["definition"] for run in runs if run["completed"] and run["conclusion"] in GREEN}
 
@@ -219,6 +244,21 @@ def _repeated(runs: list[dict]) -> list[dict]:
             for name, rows in sorted(by_workflow.items()) if len(rows) > 1]
 
 
+def _cancelled_red(host: "GitHub | Azure", runs: list[dict]) -> list[dict]:
+    """The cancelled runs with a red job. One that is found decides, though another did not answer."""
+    red, unanswered = [], None
+    for run in runs:
+        if run["completed"] and run["conclusion"] in CANCELLED:
+            try:
+                if jobs := host.red_jobs(run):
+                    red.append({**run, "jobs": jobs})
+            except Unanswered as exc:
+                unanswered = unanswered or exc
+    if unanswered and not red:
+        raise unanswered
+    return red
+
+
 def judge(host: "GitHub | Azure", content: dict) -> dict:
     """`{state, required, runs, red, repeated, reasons}` of one content."""
     out: dict = {"state": "unknown", "required": [], "runs": [], "red": [], "repeated": [], "reasons": []}
@@ -226,9 +266,11 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
         out["runs"] = runs = host.runs(content)
         out["repeated"] = _repeated(runs)
         out["red"] = [run for run in runs if run["completed"] and run["conclusion"] in RED]
+        out["red"] = out["red"] or _cancelled_red(host, runs)
         if out["red"]:
             out["state"] = "not-proved"
             out["reasons"] = [f"run {r['id']} of {r['workflow']} ended {r['conclusion']} on this content"
+                              + (f", after its job {', '.join(r['jobs'])} ended red" if r.get("jobs") else "")
                               for r in out["red"]]
             return out
         out["required"] = wanted = host.required()
