@@ -91,7 +91,7 @@ The hand-written specs tools name their arguments apart from the CLI:
 | --- | --- |
 | `specs_read(verb="status", spec=X)`, `specs_read(verb="show", spec=X, tasks=[T])` | `cq specs status X`, `cq specs show X --task T` |
 | `specs_read(verb="section", spec=X, headings=H, moment=M, scope=S)` | `cq specs section X "H"` / `--moment M --scope S` |
-| `specs_write(verb="section_write", spec=X, heading=H, body=B)` | `cq specs section X "H" --write` with `B` on stdin |
+| `specs_write(verb="section_write", spec=X, heading=H, body=B)` | `cq specs section X "H" --write` with `B` on stdin (`append=true` is `--append`) |
 | `specs_write(verb="record", spec=X, name=N, fields={"k": "v"})` | `cq specs record X N --set k=v` |
 | `specs_write(verb="task", spec=X, action=A, task=T, reason=R, subject=S, commit=C, replaced_by=P)` | `cq specs task X --check T --subject S --commit C` (`A` is the flag: `--check`, `--uncheck`, `--block` or `--descope`, the last two with `--reason R`; `--descope` may add `--replaced-by P`) |
 | `specs_write(verb="discover", spec=X, text=F)` (`F` starts `blocked:`, `unblocked:`, `decision:` or `claim:`) | `cq specs discover X "F"` |

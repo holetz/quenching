@@ -71,7 +71,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   `Agent`/`Task` result returns. When an orchestrator (or, in economy mode, a `spec-runner`) returns
   `blocked` with `NOTE: needs-human: …` and the question is answered — by the human, or by this
   session as the delegated owner — write the answer as a dated bullet in the composite's `## Design`
-  first (step 4's read, append, write), then hand it back to the SAME agent with
+  first (step 4's append), then hand it back to the SAME agent with
   `SendMessage({to: <agentId>})`, naming the composite and the bullet: the transcript is still warm. **The
   window is a measurement:** read `components_read(verb="session_cache")` (`boundaries`, per harness
   and model) and compare it with the elapsed time (`docs/standards/automation/context-discipline.md`
@@ -197,10 +197,9 @@ then the composite and the members are created with the same `specs_write(verb="
 A composite this session creates (the round's, the human one) is born whole: one
 `specs_write(verb="create", name=<title>, complexity=<level>, sections=[{"heading": "Problem", …},
 {"heading": "Design", …}])`, since an empty `## Problem` fails `validate` with `sp-empty-section`.
-A reused one's `## Design` is a read, an append and one write, because `section_write` replaces
-the section: `specs_read(verb="section", spec=<epic>, headings="Design")`, the round's dated
-bullets appended, the body back through `specs_write(verb="section_write", spec=<epic>,
-heading="Design", body=<body>)`. Either way the `## Design` carries the **autonomy
+A reused one's `## Design` is added to, never rewritten:
+`specs_write(verb="section_write", spec=<epic>, heading="Design", append=true, body=<the dated
+bullets>)`, the body holding only this round's addition. Either way the `## Design` carries the **autonomy
 policy** (the step 1 `shared.guidance.autopilot` verbatim, when declared; forced execution, push, PR and merge of every member after a verifier PASS, authorized by
 this invocation, with its date) and **every decision this session took as the delegated owner**,
 each a dated bullet with the evidence it rests on — the step 1 dirty-checkout answer, an abandoned
