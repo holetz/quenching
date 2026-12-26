@@ -663,6 +663,44 @@ class TheHistoryIsReadOnlyWhenAsked(GitStoreFixture):
         self.served("status", "1", "--no-fetch", "--json")
         self.assertEqual(2, self.reads.call_count)
 
+    def samples(self) -> list[float]:
+        return [r["minutes"] for r in effort_mod._history(self.backend)]
+
+    def fresh(self) -> list[float]:
+        return [r["minutes"] for r in effort_mod._history(GitBackend(self.root))]
+
+    def test_a_refused_read_of_the_feed_is_not_kept(self):
+        # Left out of the history by its status when the feed is read, so a refusal changes the answer.
+        self.backend.create_spec("plans", MEASURED.replace("reviewed: {date: 2026-12-02}\n", ""))
+        info, _ = self.backend.read_spec(max(int(s["id"]) for s in self.backend.list_specs("plans")))
+        self.backend.move_spec(info, "archive")
+        healthy = self.fresh()
+        read = self.backend.list_events
+        refusal = backends_mod.base.BackendRefusal({"code": "sp-git-failed", "message": "x"})
+        with mock.patch.object(self.backend, "list_events", side_effect=[refusal, read(None, None)]):
+            refused = self.samples()
+            again = self.samples()
+        self.assertNotEqual(healthy, refused)
+        self.assertEqual(healthy, again)
+
+    def test_a_write_between_the_key_and_the_read_is_not_kept(self):
+        before = self.fresh()
+        self.backend.fetch_on_read = False
+        ref = f"refs/remotes/origin/{self.backend.branch}"
+        tip = self.backend._git_ok("test", "rev-parse", ref).decode().strip()
+        read = self.backend.list_events
+
+        def written(*args):
+            self.backend.create_spec("archive", MEASURED.replace("total: 30", "total: 60"))
+            return read(*args)
+
+        with mock.patch.object(self.backend, "list_events", side_effect=written):
+            during = self.samples()
+        self.assertEqual([30.0, 60.0], during)
+        self.backend._git_ok("test", "update-ref", ref, tip)
+        self.backend._tip_memo = None
+        self.assertEqual(before, self.samples())
+
 
 if __name__ == "__main__":
     unittest.main()
