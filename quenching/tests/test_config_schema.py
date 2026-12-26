@@ -187,7 +187,7 @@ class Validation(unittest.TestCase):
             "code": ["src/**"], "tests": ["tests/**"], "mode": "block"}}}}))
 
     def test_the_auto_compact_keys(self):
-        self.assertEqual(("integer", "machine", 0),
+        self.assertEqual(("integer", "either", 0),
                          tuple(REGISTRY["shared.cache.autoCompactMinutes"][k] for k in ("type", "scope", "default")))
         self.assertEqual(("integer", "either", 100_000),
                          tuple(REGISTRY["shared.cache.autoCompactMinTokens"][k] for k in ("type", "scope", "default")))
