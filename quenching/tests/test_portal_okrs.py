@@ -15,6 +15,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import test_specs_okrs as okr_tests
+from _portal_words import alone
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import okrs
@@ -121,12 +122,11 @@ class Screen(Case):
 
 #: Values that must survive the screen: it prefills them in pt-BR and reads them back.
 ROUND_TRIP = (0.5, 1.5, 1000, 1234567.89, -2.5, 10**15)
-NUMBERS_JS = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "numbers.js"
 
 
 def screen_formats(values):
     """What the screen writes in a field for each value: its own `formatNumber`, run by node."""
-    script = NUMBERS_JS.read_text("utf-8") + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(formatNumber)));"
+    script = alone("js/numbers.js") + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(formatNumber)));"
     run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                          encoding="utf-8", check=True)
     return json.loads(run.stdout)
