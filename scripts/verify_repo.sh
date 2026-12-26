@@ -395,6 +395,27 @@ run_check "functional-checks selfcheck" \
 run_check "functional-checks selftest" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selftest
 
+# The OpenCode quota band reads a credential and talks to the network, so its checks also hold the
+# security contour (one destination, one process, no write, no log, nothing for the model). They need
+# only `node`; the typecheck needs the local `npm ci`, and says so when it is absent.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-quota typecheck" "$INTEGRATIONS_SKIP_REASON"
+  skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
+else
+  if [ -d integrations/opencode-quota/node_modules ] && command -v npm >/dev/null 2>&1; then
+    run_check "opencode-quota typecheck" \
+      npm --prefix integrations/opencode-quota run build
+  else
+    skip_step "opencode-quota typecheck" "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked."
+  fi
+  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+    run_check "opencode-quota checks" \
+      bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node --experimental-strip-types tests/server.check.mjs && node tests/gui.check.mjs && node tests/surface.check.mjs'
+  else
+    skip_step "opencode-quota checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised."
+  fi
+fi
+
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
 # engines fails here. Its typecheck and vitest need the local `npm ci`: the CI, which has no
