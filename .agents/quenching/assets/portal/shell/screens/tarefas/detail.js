@@ -112,7 +112,7 @@ export function Malformed({ lines }) {
 const HEADING = {
   Problem: tr("Problema"), Proposal: tr("Proposta"), "Out of Scope": tr("Fora do escopo"), Impact: tr("Impacto"), Validation: tr("Critérios de aceite"),
   Design: tr("Desenho"), "Alternatives Considered": tr("Alternativas consideradas"), "Open Decisions": tr("Decisões em aberto"), Risks: tr("Riscos"),
-  Handoff: tr("Passagem"), Execution: tr("Execução"), Outcome: tr("Resultado"),
+  Handoff: tr("Passagem"), Execution: tr("Execução@@section"), Outcome: tr("Resultado"),
 };
 // As seções de cada aba; uma seção que nenhuma aba nomeia cai em "Desenho".
 const TAB_SECTIONS = { impact: ["Impact"], proof: ["Validation", "Outcome", "Handoff", "Execution"] };

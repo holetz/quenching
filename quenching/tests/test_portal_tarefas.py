@@ -21,6 +21,7 @@ import test_specs_okrs as okr_tests
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
@@ -253,6 +254,18 @@ class SpecFindings(okr_tests.VerbFixture):
         data = self.panel.spec(self.ctx, {"id": self.ident})
         self.assertEqual((["fica o nome"], []), (data["decisions"], data["discoveries"]))
         self.assertEqual({"open": 0, "list": f"cq specs findings --spec {self.ident}"}, data["findings"])
+
+    def test_the_refusal_of_a_subject_and_the_new_screen_sentences_are_said_in_both_languages(self):
+        for code, said in (("pt-BR", "`subject` é `risk` ou `decision`"), ("en", "`subject` is `risk` or `decision`")):
+            with self.subTest(code), words.speaking(code):
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.note(self.ctx, {"spec": self.ident, "text": "x", "subject": "outro"})
+                self.assertEqual(said, caught.exception.message)
+                self.assertEqual(said, words.tr("`subject` é `risk` ou `decision`"))
+        with words.speaking("en"):
+            self.assertEqual(["Open findings: {n}", "Open findings: not read", "Execution"],
+                             [words.entries("en")[k] for k in
+                              ("Achados em aberto: {n}", "Achados em aberto: não lidos", "Execução@@section")])
 
 
 class SpecOkrs(okr_tests.VerbFixture):
