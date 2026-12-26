@@ -689,35 +689,95 @@ function fedScripts(command: string): string[] {
   return fed
 }
 
-// Os programas que se sabe não rodarem a entrada como comandos de shell.
-const TEXT_PROGRAMS = ["[", "az", "cat", "cd", "chmod", "cp", "cq", "echo", "gh", "git", "grep", "head", "jq", "ls",
-  "mkdir", "mv", "node", "printf", "python", "python3", "rm", "sed", "tail", "tee", "test", "touch", "true", "wc"]
+// Os dois leitores que se sabe não rodarem um corpo: o arquivo em que ele é escrito e o texto de uma mensagem.
+const QUOTED_OPENER = /<<-?[ \t]*(?:'\w+'|"\w+"|\\\w+)/y
+const MESSAGE_START = /"\$\([ \t]*cat[ \t]*$/
+const MESSAGE_END = /[^\n]*\n[ \t]*\)"/y
+const BODY_MARK = "__heredoc_body__" // no lugar da abertura ou da substituição que se está situando
+// Uma palavra que agrupa ou redireciona o que segue: um `tee` sob ela pode entregar a saída a um leitor.
+const GROUPING_WORDS = ["{", "}", "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+  "case", "esac", "function", "coproc", "exec"]
+const SPANS_LIMIT = 16 // cada corpo se situa lendo o comando de novo
 
-/** Se todo comando de `text` é um dos `TEXT_PROGRAMS`; falso onde não tokeniza. */
-function textOnly(text: string): boolean {
-  let tokens: string[]
-  try {
-    tokens = lex(text)
-  } catch {
-    return false
+/** Se `BODY_MARK`, no lugar da abertura, é de um `cat > f` ou `tee f` no nível de cima, sem a saída seguir por
+ *  pipe e sem substituição de processo nem crase no comando. */
+function writtenToFile(probe: string): boolean {
+  const visible = stripNoise(probe)
+  if (visible.includes("`") || /[<>]\(/.test(visible)) return false
+  const tokens = lex(visible)
+  if (tokens.filter((word) => word === BODY_MARK).length !== 1 ||
+    tokens.some((word) => GROUPING_WORDS.includes(word) || (/^[;&|()\n<>]+$/.test(word) && /[()]/.test(word)))) return false
+  let left = tokens.indexOf(BODY_MARK)
+  let right = left
+  while (left > 0 && !isSeparator(tokens[left - 1])) left -= 1
+  while (right < tokens.length && !isSeparator(tokens[right])) right += 1
+  const after = right < tokens.length ? tokens[right].replaceAll("\n", "") : ""
+  const words = tokens.slice(left, right).filter((word) => word !== BODY_MARK)
+  if ((after.startsWith("|") && after !== "||") || (words[0] !== "cat" && words[0] !== "tee")) return false
+  let files = 0
+  const rest = words.slice(1)
+  while (rest.length) {
+    const word = rest.shift()!
+    if ((word === ">" || word === ">>") && rest.length) {
+      rest.shift()
+      files += 1
+    } else if (words[0] === "tee" && ["-a", "-i", "--append"].includes(word)) continue
+    else if (words[0] === "tee" && !word.startsWith("-") && !/[<>]/.test(word)) files += 1
+    else return false
   }
-  return segments(tokens).every((words) => {
-    const run = commandWords(withoutRedirects(words))
-    return !run.length || TEXT_PROGRAMS.includes(program(run[0]))
+  return files > 0
+}
+
+/** Se `BODY_MARK`, no lugar de um `$(cat <<…)` entre aspas duplas, é argumento de `git commit`, `git tag`,
+ *  `git notes`, `gh pr`, `gh issue` ou `gh release`. */
+function messageArgument(probe: string): boolean {
+  const tokens = lex(stripNoise(probe))
+  if (tokens.reduce((total, token) => total + token.split(BODY_MARK).length - 1, 0) !== 1) return false
+  return segments(tokens).some((segment) => {
+    let words = withoutRedirects(segment)
+    while (words.length && ASSIGNMENT.test(words[0])) words = words.slice(1)
+    let at = 1
+    let takes = false
+    if (words[0] === "git") {
+      while (["-C", "-c", "--no-pager"].includes(words[at])) at += words[at] === "--no-pager" ? 1 : 2
+      takes = ["commit", "tag", "notes"].includes(words[at])
+    } else takes = words[0] === "gh" && ["pr", "issue", "release"].includes(words[1])
+    return takes && words.slice(at + 1).some((word) => word.includes(BODY_MARK))
   })
 }
 
-/** O comando sem os corpos fechados de heredoc com delimitador entre aspas, quando nenhum shell os lê: todo
- *  comando dele, substituições incluídas, é um dos `TEXT_PROGRAMS`. O resto fica inteiro, como com `$'` e CR,
- *  que aqui não se leem. */
+/** Se o corpo em `command.slice(start, end)`, aberto em `opener`, é um que nenhum programa roda: escrito num
+ *  arquivo ou texto de mensagem. Falso onde o comando não se deixa ler assim. */
+function textBody(command: string, opener: number, start: number, end: number): boolean {
+  QUOTED_OPENER.lastIndex = opener
+  const found = QUOTED_OPENER.exec(command)
+  if (!found || command.includes(BODY_MARK)) return false
+  const openerEnd = opener + found[0].length
+  const newline = command.indexOf("\n", end)
+  const after = newline < 0 ? command.length : newline + 1
+  const message = MESSAGE_START.exec(command.slice(0, opener))
+  MESSAGE_END.lastIndex = end
+  const closed = MESSAGE_END.exec(command)
+  try {
+    if (message && closed && !command.slice(openerEnd, start).trim()) {
+      return messageArgument(command.slice(0, message.index + 1) + BODY_MARK + command.slice(end + closed[0].length - 1))
+    }
+    return writtenToFile(`${command.slice(0, opener)} ${BODY_MARK} ${command.slice(openerEnd, start)}${command.slice(after)}`)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    return false
+  }
+}
+
+/** O comando sem os corpos fechados de delimitador entre aspas que `textBody` situa. Os outros ficam, e todos
+ *  ficam com `$'`, com CR ou com mais de `SPANS_LIMIT`. */
 function withoutTextBodies(command: string): string {
   if (!command.includes("<<") || command.includes("$'") || command.includes("\r")) return command
-  const spans: Array<[number, number]> = []
-  const visible = stripNoise(command, false, undefined, false, {}, spans)
-  const ran = [visible, ...quotedSubstitutions(visible), ...backtickSubstitutions(visible)]
-  // uma substituição de processo (`> >(bash)`) esconde o leitor numa palavra de redirecionamento
-  if (!spans.length || /[<>]\(/.test(visible) || !ran.every(textOnly)) return command
-  for (const [start, end] of spans.reverse()) command = command.slice(0, start) + command.slice(end)
+  const spans: Array<[number, number, number]> = []
+  stripNoise(command, false, undefined, false, {}, spans)
+  if (spans.length > SPANS_LIMIT) return command
+  const skipped = spans.filter(([opener, start, end]) => textBody(command, opener, start, end))
+  for (const [, start, end] of skipped.reverse()) command = command.slice(0, start) + command.slice(end)
   return command
 }
 

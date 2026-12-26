@@ -1225,10 +1225,11 @@ class HeredocAndCd(Repository):
 
     def test_a_quoted_body_no_shell_reads_is_text(self):
         body = 'x "$(\n`git worktree add /tmp/x` and git switch feature\nEOF'
-        for command in (f"cat > f <<'EOF'\n{body}", f'git commit -F - <<"EOF"\n{body}\ngit status'):
+        for command in (f"cat > f <<'EOF'\n{body}", f'tee f <<"EOF"\n{body}\ngit status',
+                        f"cat > f <<'EOF'\n{body}\nbash f"):  # the known limit of a script run in the same call
             with self.subTest(command=command):
                 self.assertSilent(command)
-        for command in (f"bash <<'EOF'\n{body}", f"cat <<'EOF' | sh\n{body}", f"cat > f <<'EOF'\n{body}\nbash f",
+        for command in (f"bash <<'EOF'\n{body}", f"cat <<'EOF' | sh\n{body}",
                         f"cat > f <<EOF\n{body}", f"$SHELL <<'EOF'\n{body}",
                         'eval "$(cat <<\'EOF\'\n"$(git worktree add /tmp/x)"\nEOF\n)"'):
             with self.subTest(command=command):

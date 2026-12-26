@@ -344,7 +344,8 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
     A heredoc that never closes swallows the rest, as bash reads it; the swallowed text is appended
     to `tails`, a reading of its own that the caller judges apart. With `ansi`, a `$'...'` is read
     as bash's ANSI-C quote (`\\'` does not close it) and written back as a single-quoted word. `spans`
-    takes `(start, end)` of each closed body whose delimiter is quoted, its delimiter line left out. With
+    takes `(opener, start, end)` of each closed body whose delimiter is quoted: the index of its `<<`,
+    and the body without its delimiter line. With
     `inline`, a heredoc that never closes swallows nothing: its lines stay in the text, read as
     commands. With `deferred`, the bodies start at the first newline outside quotes, as bash reads
     them, never at a newline inside a quote opened on the `<<` line. With `paren`, a line that is
@@ -353,7 +354,7 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
     command = command.replace("\r", CR_MARK if split else "")
     out: list[str] = []
     quote, pending, substitution, index = None, [], False, 0
-    quoted: list[bool] = []  # per pending heredoc, whether its delimiter is quoted
+    openers: list = []  # per pending heredoc, the index of its `<<` when its delimiter is quoted, else None
     while index < len(command):
         char = command[index]
         if char == "\n":
@@ -389,14 +390,14 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
             if found:
                 end, word = found
                 pending.append(word)
-                quoted.append(any(mark in command[index:end] for mark in "'\"\\"))
+                openers.append(index if any(mark in command[index:end] for mark in "'\"\\") else None)
                 out.append(command[index:end])
                 index = end
                 continue
         out.append(char)
         index += 1
         if char == "\n" and pending and not (deferred and quote and not (quote == '"' and substitution)):
-            for word, literal in zip(pending, quoted):
+            for word, opened in zip(pending, openers):
                 start = index
                 closed, index = closing(command, index, word, paren)
                 if not closed and inline:
@@ -404,9 +405,9 @@ def strip_noise(command: str, split: bool = False, tails: list | None = None, an
                     break
                 if not closed and tails is not None and command[start:]:
                     tails.append(command[start:])
-                if closed and literal and spans is not None:
-                    spans.append((start, max(start, command.rfind("\n", start, index - 1) + 1)))
-            pending, quoted = [], []
+                if closed and opened is not None and spans is not None:
+                    spans.append((opened, start, max(start, command.rfind("\n", start, index - 1) + 1)))
+            pending, openers = [], []
     return "".join(out)
 
 
@@ -573,35 +574,103 @@ def fed_scripts(command: str) -> list[str]:
     return fed
 
 
-# The programs known not to run their input as shell commands.
-TEXT_PROGRAMS = ("[", "az", "cat", "cd", "chmod", "cp", "cq", "echo", "gh", "git", "grep", "head", "jq", "ls",
-                 "mkdir", "mv", "node", "printf", "python", "python3", "rm", "sed", "tail", "tee", "test",
-                 "touch", "true", "wc")
+# The two readers known not to run a body: a file it is written to and the text of a message.
+QUOTED_OPENER = re.compile(r"""<<-?[ \t]*(?:'\w+'|"\w+"|\\\w+)""")
+MESSAGE_START = re.compile(r'"\$\([ \t]*cat[ \t]*\Z')
+MESSAGE_END = re.compile(r'[^\n]*\n[ \t]*\)"')
+BODY_MARK = "__heredoc_body__"  # stands for the one opener or substitution being placed
+# A word that groups or redirects what follows: a `tee` under one may hand its output to a reader.
+GROUPING_WORDS = ("{", "}", "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+                  "case", "esac", "function", "coproc", "exec")
+SPANS_LIMIT = 16  # each body is placed by reading the command again
 
 
-def text_only(text: str) -> bool:
-    """Whether every command of `text` is one of `TEXT_PROGRAMS`; False where it does not tokenize."""
+def written_to_file(probe: str) -> bool:
+    """Whether `BODY_MARK`, in place of the opener, belongs to `cat > f` or `tee f`, at the top level,
+    its output not piped on, with no process substitution or backtick in the command."""
+    visible = strip_noise(probe)
+    if "`" in visible or re.search(r"[<>]\(", visible):
+        return False
+    tokens = lex(visible)
+    if tokens.count(BODY_MARK) != 1 or any(
+            word in GROUPING_WORDS or set(word) <= set(SEPARATORS + "<>") and set(word) & set("()")
+            for word in tokens):
+        return False
+    left = right = tokens.index(BODY_MARK)
+    while left and not is_separator(tokens[left - 1]):
+        left -= 1
+    while right < len(tokens) and not is_separator(tokens[right]):
+        right += 1
+    after = tokens[right].replace("\n", "") if right < len(tokens) else ""
+    words = [word for word in tokens[left:right] if word != BODY_MARK]
+    if after.startswith("|") and after != "||" or words[:1] not in (["cat"], ["tee"]):
+        return False
+    files, rest = 0, words[1:]
+    while rest:
+        word = rest.pop(0)
+        if word in (">", ">>") and rest:
+            rest.pop(0)
+            files += 1
+        elif words[0] == "tee" and word in ("-a", "-i", "--append"):
+            continue
+        elif words[0] == "tee" and not word.startswith("-") and not set(word) & set("<>"):
+            files += 1
+        else:
+            return False
+    return files > 0
+
+
+def message_argument(probe: str) -> bool:
+    """Whether `BODY_MARK`, in place of a `$(cat <<…)` between double quotes, is an argument of
+    `git commit`, `git tag`, `git notes`, `gh pr`, `gh issue` or `gh release`."""
+    tokens = lex(strip_noise(probe))
+    if sum(token.count(BODY_MARK) for token in tokens) != 1:
+        return False
+    for words in segments(tokens):
+        words = without_redirects(words)
+        while words and ASSIGNMENT.match(words[0]):
+            words = words[1:]
+        if words[:1] == ["git"]:
+            at = 1
+            while words[at:at + 1] in (["-C"], ["-c"], ["--no-pager"]):
+                at += 1 if words[at] == "--no-pager" else 2
+            takes = words[at:at + 1] in (["commit"], ["tag"], ["notes"])
+        else:
+            at = 1
+            takes = words[:1] == ["gh"] and words[1:2] in (["pr"], ["issue"], ["release"])
+        if takes and any(BODY_MARK in word for word in words[at + 1:]):
+            return True
+    return False
+
+
+def text_body(command: str, opener: int, start: int, end: int) -> bool:
+    """Whether the body at `command[start:end]`, opened at `opener`, is one no program runs: written
+    to a file, or the text of a message. False where the command cannot be read so."""
+    found = QUOTED_OPENER.match(command, opener)
+    if not found or BODY_MARK in command:
+        return False
+    newline = command.find("\n", end)
+    after = len(command) if newline < 0 else newline + 1
+    message, closed = MESSAGE_START.search(command, 0, opener), MESSAGE_END.match(command, end)
     try:
-        tokens = lex(text)
+        if message and closed and not command[found.end():start].strip():
+            return message_argument(command[:message.start() + 1] + BODY_MARK + command[closed.end() - 1:])
+        return written_to_file(command[:opener] + f" {BODY_MARK} " + command[found.end():start] + command[after:])
     except ValueError:
         return False
-    runs = (command_words(without_redirects(words)) for words in segments(tokens))
-    return all(not run or program(run[0]) in TEXT_PROGRAMS for run in runs)
 
 
 def without_text_bodies(command: str) -> str:
-    """The command without its closed here-document bodies with a quoted delimiter, when no shell
-    reads them: every command of it, substitutions included, is one of `TEXT_PROGRAMS`. Anything
-    else keeps the command whole, as do a `$'` and a CR, which this does not read."""
+    """The command without the closed bodies of a quoted delimiter that `text_body` places. Every
+    other body stays, as do all of them with a `$'`, a CR or more than `SPANS_LIMIT`."""
     if "<<" not in command or "$'" in command or "\r" in command:
         return command
     spans: list = []
-    visible = strip_noise(command, spans=spans)
-    ran = [visible, *quoted_substitutions(visible), *backtick_substitutions(visible)]
-    # a process substitution (`> >(bash)`) hides its reader inside a redirection word
-    if not spans or re.search(r"[<>]\(", visible) or not all(text_only(text) for text in ran):
+    strip_noise(command, spans=spans)
+    if len(spans) > SPANS_LIMIT:
         return command
-    for start, end in reversed(spans):
+    for start, end in reversed([(start, end) for opener, start, end in spans
+                                if text_body(command, opener, start, end)]):
         command = command[:start] + command[end:]
     return command
 

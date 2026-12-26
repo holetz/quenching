@@ -5,7 +5,7 @@ import type { Env } from "../src/judge.ts"
 /** Um recurso por comando, sem `cd`, pipe nem agrupamento: o que o OpenCode põe no pedido de permissão. */
 export const split = (command: string): string[] => {
   // a quoted text or the body of a quoted here-document is not split: to OpenCode, `bash -c 'a && b'` is one command
-  const parts = command.match(/<<-?[ \t]*'(\w+)'[\s\S]*?\n\1(?![^\n])|'[^']*'|"(?:\\.|[^"\\])*"|\\[\s\S]|&&|\|\|?|[;()]|[^'"\\&|;()<]+|[\s\S]/g) ?? []
+  const parts = command.match(/"\$\(cat <<-?[ \t]*'(\w+)'[\s\S]*?\n\1\n\)"|<<-?[ \t]*'(\w+)'[\s\S]*?\n\2(?![^\n])|'[^']*'|"(?:\\.|[^"\\])*"|\\[\s\S]|&&|\|\|?|[;()]|[^'"\\&|;()<]+|[\s\S]/g) ?? []
   const cut: string[] = [""]
   for (const part of parts) {
     if (/^(?:&&|\|\|?|[;()])$/.test(part)) cut.push("")
