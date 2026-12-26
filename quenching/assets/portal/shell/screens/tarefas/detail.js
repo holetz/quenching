@@ -519,7 +519,7 @@ export function DecideView({ tick }) {
     const open = Boolean(noting && noting.id === item.id && noting.person === (group.person || "-"));
     return html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
       <${Tag} tone=${item.kind === "approval" ? "accent" : item.kind === "step" ? "neutral" : "critical"}>${item.kind === "approval" ? "Aprovar" : item.kind === "step" ? "Etapa humana" : "Decidir"}<//>
-      <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note">${item.where} · ${item.gone ? html`<span data-test="decide-gone">saiu da fila enquanto você escrevia</span>` : item.reason}</span></div>
+      <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note" data-test=${item.gone ? "decide-gone" : undefined}>${item.where} · ${item.gone ? "saiu da fila enquanto você escrevia" : item.reason}</span></div>
       ${item.spec ? html`<span class="note" data-test="minutes">atenção: ${minutesText(item.minutes)}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
       ${d.writable && item.actions.includes("note") && (may(d, noteWrite(item)) || may(d, "tarefas/approve")) ? html`<span class="page-actions">

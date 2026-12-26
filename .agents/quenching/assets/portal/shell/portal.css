@@ -567,6 +567,7 @@ h3 + .rows { margin-top: 6px; }
 .member code { font-size: 12px; color: var(--muted); }
 .member .age { font-size: 11px; color: var(--muted); text-align: right; }
 .member-list { min-width: 640px; }
+.split h2 + .notice, .split h3 + .notice { margin-top: 8px; }
 .epic-graph .node rect { fill: var(--surface); stroke: var(--border); }
 .epic-graph .node.blocked rect { stroke: var(--fill-critical); stroke-width: 2; stroke-dasharray: 6 3; }
 .epic-graph .node.done rect { stroke: var(--fill-ok); }

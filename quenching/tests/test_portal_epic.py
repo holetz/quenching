@@ -379,7 +379,7 @@ assert.equal(by("not-read").length, 0);
     def test_the_screen_counts_a_floor_around_a_feature_that_was_not_read(self):
         self.draw("""
 assert.match(said(), /2 features · ao menos 2 stories/);
-assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas ao menos 0 de 2 .*fora as de 1 feature não lida/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas \\? de ao menos 2 .*fora as de 1 feature não lida/);
 const row = page.all((n) => n.attrs["data-feature"] === BROKEN)[0];
 assert.match(row.text, /stories não lidas/);
 assert.doesNotMatch(row.text, /0 de 0|0%/);

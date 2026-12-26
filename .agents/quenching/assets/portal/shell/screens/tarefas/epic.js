@@ -5,7 +5,7 @@ import {
   ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote, HEALTH,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
-import { read, write, viewHref, Notice, madeNotice, told, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, madeNotice, floor, told, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
 const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unread: "unknown" };
@@ -14,7 +14,7 @@ const ORDER = ["blocked", "build", "review", "unread", "design", "triage", "done
 const unreadCount = (members) => members.filter((m) => m.lane === "unread").length;
 const storiesTold = told("story", "stories"), releasesTold = told("release", "releases"), doneTold = told("concluída", "concluídas");
 // Uma feature que não foi lida deixa as stories dela fora da conta: o que se soma no épico é um piso.
-const doneOf = (done, total, partial) => (!partial ? `${done} de ${total}` : total ? `ao menos ${done} de ${total}` : "?");
+const doneOf = (done, total, partial) => (!partial ? `${done} de ${total}` : total ? `${floor(done, true)} de ao menos ${total}` : "?");
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
 // ---- o grafo -------------------------------------------------------------------------------------------------
