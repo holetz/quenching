@@ -127,8 +127,9 @@ line is named by its number. A leading byte order mark is ignored, so it never h
 same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
 ([`plugin-configuration.md`](../workflows/plugin-configuration.md)) is `warn` by default, so an upgrade
 never stops a team on an old finding, and `block` refuses. The private denylist counts when it exists
-or is declared, and is never required. A check that is missing or fails is one line on stderr and the
-operation goes on: exit 1 of `cq git leak` always means "refuse". The verb serves only the hooks, so no
+or is declared, and is never required. A check that is missing, fails or passes 60 seconds is one line
+on stderr and the operation goes on. Only exit 10 of `cq git leak` means "refuse": a Python that breaks
+exits 1. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
 generated grant names it (`HOOK_ONLY` in `mcp/coverage.py`).
 
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which

@@ -184,8 +184,8 @@ the hook fails open like its neighbours.
 `pre-push` call `cq git leak` after the identity check. It judges the staged version of each staged
 file, or the added lines, messages and emails of the commits the push publishes, and never the whole
 tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
-on; at `block` it is refused. The hook refuses on exit 1 alone: a check that is missing or fails is one
-line on stderr. What counts as a leak is owned by
+on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
+passes 60 seconds is one line on stderr, under `block` too. What counts as a leak is owned by
 [security-pillar.md](../architecture/security-pillar.md) §The leak gate.
 
 ## The branch protection githooks

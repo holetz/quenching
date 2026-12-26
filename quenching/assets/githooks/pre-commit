@@ -12,9 +12,9 @@ ROOT="$(git rev-parse --show-toplevel)"
 "$ROOT/.agents/quenching/bin/cq" git identity --staged --root "$ROOT"
 status=0
 "$ROOT/.agents/quenching/bin/cq" git leak --staged --root "$ROOT" || status=$?
-# 1 is the refusal of a declared block; anything else is a check that did not run, which fails open.
-[ "$status" -ne 1 ] || exit 1
-[ "$status" -eq 0 ] || echo "pre-commit: warning: cq exited $status; leaks were not judged" >&2
+# 10 is the refusal of a declared block; any other code is a check that did not run, which fails open.
+[ "$status" -ne 10 ] || exit 1
+[ "$status" -eq 0 ] || echo "pre-commit: warning: cq exited $status; leaks were not judged" >&2 || :
 BODY="$ROOT/.agents/quenching/assets/hooks/protect-branches.py"
 [ -f "$BODY" ] || exit 0
 status=0

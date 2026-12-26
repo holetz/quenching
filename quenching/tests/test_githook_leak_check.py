@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import _paths  # noqa: F401
@@ -21,6 +22,7 @@ ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 HOOKS = ASSETS / "githooks"
 CQ = ASSETS / "bin" / "cq"
 ZERO = "0" * 40
+REFUSED = 10     # never 1, which is how Python ends when it breaks
 INVENTED = "AKIA" + "INVENTED" * 2      # the shape of a key id, spelling out that it is none
 
 
@@ -43,8 +45,9 @@ class Repository(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
 
     def run_in(self, *argv, stdin: str = "") -> subprocess.CompletedProcess:
+        """A command in the repository; one that hangs fails the test instead of holding it."""
         return subprocess.run([str(a) for a in argv], cwd=self.root, env=self.env, input=stdin,
-                              capture_output=True, text=True, encoding="utf-8")
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
 
     def git(self, *args: str) -> subprocess.CompletedProcess:
         return self.run_in("git", *args)
@@ -81,7 +84,7 @@ class LeakVerb(Repository):
         self.mode("block")
         self.stage("a.txt", INVENTED)
         done = self.leak("--staged")
-        self.assertEqual(1, done.returncode)
+        self.assertEqual(REFUSED, done.returncode)
         self.assertIn("refused", done.stderr)
         self.assertNotIn(INVENTED, done.stderr)
         payload = json.loads(self.leak("--staged", "--json").stdout)
@@ -111,7 +114,7 @@ class LeakVerb(Repository):
         self.git("commit", "-q", "-m", "new")
         ref = f"refs/heads/main {self.head()} refs/heads/main "
         self.assertEqual(0, self.leak("--pre-push", stdin=ref + old + "\n").returncode)
-        self.assertEqual(1, self.leak("--pre-push", stdin=ref + ZERO + "\n").returncode)
+        self.assertEqual(REFUSED, self.leak("--pre-push", stdin=ref + ZERO + "\n").returncode)
 
     def test_a_check_that_fails_is_one_line_and_never_refuses(self):
         self.mode("block")
@@ -157,7 +160,7 @@ class LeakVerb(Repository):
         (self.root / ".agents" / "quenching.local.json").write_text(
             json.dumps({"shared": {"git": {"leakCheck": "warn"}}}), encoding="utf-8")
         self.stage("a.txt", INVENTED)
-        self.assertEqual(1, self.leak("--staged").returncode)
+        self.assertEqual(REFUSED, self.leak("--staged").returncode)
 
 
 @unittest.skipIf(os.name == "nt" or shutil.which("sh") is None, "POSIX sh githooks")
@@ -205,6 +208,70 @@ class ShippedHooks(Repository):
                 done = self.git(*argv)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual(1, done.stderr.count("leaks were not judged"), done.stderr)
+
+    def commits_and_pushes_unjudged(self, reason: str = ""):
+        """A commit and a push both go on, each saying one line and nothing else."""
+        for argv in (("commit", "-q", "-m", "one"), ("push", "-q", "origin", "main")):
+            with self.subTest(argv=argv):
+                done = self.git(*argv)
+                self.assertEqual(0, done.returncode, done.stderr)
+                said = [line for line in done.stderr.splitlines()
+                        if not line.startswith("identity gate")]
+                self.assertEqual(1, len(said), done.stderr)
+                self.assertIn("leaks were not judged", said[0])
+                self.assertIn(reason, said[0])
+
+    def test_a_check_that_breaks_anywhere_is_one_line_and_never_refuses(self):
+        assets = self.root.parent / "assets"
+        shutil.copytree(ASSETS / "bin", assets / "bin", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ASSETS / "modules.json", assets)
+        shutil.copy(ASSETS.parent / "VERSION", assets.parent)       # what `cq` knows its source by
+        broken = assets / "bin" / "quenching" / "common" / "governance.py"
+        self.launcher(f'exec {shlex.quote(sys.executable)} {shlex.quote(str(assets / "bin" / "cq"))} "$@"')
+        for mode, body in (("warn", None), ("warn", "raise SystemExit(1)"),
+                           ("block", "raise ImportError('broken')"), ("block", "import os; os._exit(1)"),
+                           ("block", "import os; os.kill(os.getpid(), 9)")):
+            with self.subTest(mode=mode, body=body):
+                self.mode(mode)
+                broken.unlink(missing_ok=True)
+                if body:
+                    broken.write_text(body + "\n", encoding="utf-8")
+                self.stage("a.txt", f"clean {body}\n")
+                self.commits_and_pushes_unjudged()
+
+    def test_a_check_that_hangs_is_ended_with_its_children_and_never_refuses(self):
+        self.mode("block")
+        tools = self.root.parent / "tools"
+        tools.mkdir()
+        pids = tools / "pids"
+        stalled = tools / "git"
+        stalled.write_text(
+            f'#!/bin/sh\ncase "$1 $2" in\n"cat-file --batch"|"show "*)\n'
+            f'  sleep 40.3166 & echo "$$ $!" >> {shlex.quote(str(pids))}; wait;;\nesac\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n', encoding="utf-8")
+        stalled.chmod(0o755)
+        short = ("import runpy, sys; sys.argv[0] = sys.argv.pop(1); "
+                 "sys.path.insert(0, sys.argv.pop(1)); import quenching.git.identity as verb; "
+                 "verb.LEAK_SECONDS = 2; runpy.run_path(sys.argv[0], run_name='__main__')")
+        cq = " ".join(shlex.quote(str(a)) for a in (CQ, CQ.parent))
+        self.launcher(f'[ "$2" != leak ] || PATH={shlex.quote(str(tools))}:$PATH\n'
+                      f'exec {shlex.quote(sys.executable)} -c {shlex.quote(short)} {cq} "$@"')
+        self.stage("a.txt", INVENTED)
+        self.commits_and_pushes_unjudged("2 s")
+        left = [int(pid) for pid in pids.read_text(encoding="utf-8").split()]
+        self.assertEqual(4, len(left))
+        deadline = time.monotonic() + 5
+        while (alive := [pid for pid in left if self.alive(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual([], alive)
+
+    @staticmethod
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
 
 if __name__ == "__main__":

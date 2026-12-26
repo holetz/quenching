@@ -13,9 +13,9 @@ REFS="$(cat)"
 printf '%s\n' "$REFS" | "$ROOT/.agents/quenching/bin/cq" git identity --pre-push --remote "$1" --root "$ROOT"
 status=0
 printf '%s\n' "$REFS" | "$ROOT/.agents/quenching/bin/cq" git leak --pre-push --remote "$1" --root "$ROOT" || status=$?
-# 1 is the refusal of a declared block; anything else is a check that did not run, which fails open.
-[ "$status" -ne 1 ] || exit 1
-[ "$status" -eq 0 ] || echo "pre-push: warning: cq exited $status; leaks were not judged" >&2
+# 10 is the refusal of a declared block; any other code is a check that did not run, which fails open.
+[ "$status" -ne 10 ] || exit 1
+[ "$status" -eq 0 ] || echo "pre-push: warning: cq exited $status; leaks were not judged" >&2 || :
 BODY="$ROOT/.agents/quenching/assets/hooks/protect-branches.py"
 [ -f "$BODY" ] || exit 0
 status=0
