@@ -1,6 +1,9 @@
 """`cq git preflight` against a throwaway repo with a bare origin and a fake `gh` on PATH."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -453,6 +456,66 @@ class AzureBuildPolicy(unittest.TestCase):
                                         return_value=(1, "", "no")) as tool:
             self.preflight._ci_probe("/r", "develop", None, "develop")
         self.assertNotIn("az", [c.args[1] for c in tool.call_args_list])
+
+
+class AzureDeclaredBranchOnDisk(unittest.TestCase):
+    """The branch comes from the repository's configuration file, not from a hand-made dict."""
+
+    URL = "https://dev.azure.com/acme-org/widget/_git/widget-repo"
+
+    def setUp(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import preflight
+        self.preflight = preflight
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = tmp.name
+        _git(self.repo, "init", "-q", "-b", "main")
+        _git(self.repo, "config", "user.email", "t@example.com")
+        _git(self.repo, "config", "user.name", "T")
+        _git(self.repo, "commit", "-q", "--allow-empty", "-m", "init")
+        _git(self.repo, "remote", "add", "origin", self.URL)
+        _git(self.repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        config = pathlib.Path(self.repo, ".agents", "quenching.json")
+        config.parent.mkdir()
+        config.write_text(json.dumps({"shared": {"git": {"integrationBranch": "develop"}},
+                                      "specs": {"backend": "git"}}), encoding="utf-8")
+
+    def ci(self, listing):
+        def tool(_cwd, *argv):
+            if argv[0] == "git":
+                return 0, self.URL + "\n", ""
+            if argv[1] != "rest":
+                return 0, "[]", ""
+            if "/policy/configurations?" in argv[3]:
+                return listing
+            return 0, json.dumps({"id": REPO_ID, "defaultBranch": "refs/heads/main"}), ""
+
+        out = io.StringIO()
+        args = argparse.Namespace(remote="origin", probe_claims=False, json=True)
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            # only `file` transport: a git command that reached for the host fails at once
+            with unittest.mock.patch.object(self.preflight, "_tool", side_effect=tool), \
+                    unittest.mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}), \
+                    contextlib.redirect_stdout(out):
+                self.preflight.cmd_preflight(args)
+        finally:
+            os.chdir(before)
+        payload = json.loads(out.getvalue())
+        return next(c for c in payload["checks"] if c["id"] == "ci"), payload["warnings"]
+
+    def test_the_declared_integration_branch_has_its_policy_read(self):
+        got, warnings = self.ci((0, json.dumps({"count": 0, "value": []}), ""))
+        self.assertEqual("absent", got.get("buildPolicy", {}).get("state"))
+        self.assertIn("no build policy applies to develop", warnings[0])
+
+    def test_an_unreadable_policy_is_unknown_and_never_absent(self):
+        got, warnings = self.ci((1, "", "TF401027: no permission"))
+        self.assertEqual(("unknown", "unreadable"),
+                         (got["status"], got.get("buildPolicy", {}).get("state")))
+        self.assertIn("unknown", warnings[0])
 
 
 if __name__ == "__main__":
