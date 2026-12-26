@@ -13,6 +13,99 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 12.2.0
+
+Minor release: the portal gets better at reading, on phones and at permissions, and the checks stop approving what
+they could not read and stop flagging what is correct. From this version on, release notes are written in English.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode and the
+MCP servers. What changes for existing users:
+
+- **Branch switches in the primary checkout** (3050): with `shared.git.worktreeGuard` on, Claude Code and OpenCode
+  now deny the agent a `git switch` or `git checkout` to another existing branch, a tag or a commit, including
+  through `--force`, `-B`, `-C` and `--force-create`. The default, integration and release branches, creating a new
+  branch, restoring files and anything inside a worktree stay allowed. The key is off by default.
+- **OpenCode plugin installed through `uvx`** (3011): a deploy run through `uvx` left the repository without
+  `quenching-guard`. The next `cq deploy --write` brings it back, and a source without it is refused with
+  `ct-deploy-guard-missing`, writing nothing.
+- **`okfValidate.warnAsError` written as text** (3014): a quoted `"true"` in `hooks-config*.json` no longer counts,
+  so warnings stop failing the command. A warning names the file and the key; write `true` without quotes.
+- **Audit and manifests** (3015, 3016, 3024): a repository may see findings that were always there and went
+  unreported, such as workflow permissions written in quotes and manifests that cannot be read.
+
+**Portal** (3027, 3028, 3029, 3030, 3031, 3032): a screen says when a read failed or came back incomplete, instead
+of showing old cards as current, and offers a retry. A button the person's role cannot use is hidden, and the screen
+says which role can. The Board also groups by person and by complexity, and a spec's position is one number on every
+screen. The spec page highlights the next task and the commit of each finished one. The epic graph fits the screen,
+its nodes can be reached from the keyboard, and the epic's health states its reason, in the Portfolio too: an epic
+past its date now shows as "Atrasado" (late). On phones the menu collapses, and the search says how many results
+were left out.
+
+**Spec store** (3020, 3042, 3053, 3055, 3056): two pushes at the same time retry instead of giving up on the first
+contention. When an abandoned `.lock` blocks the store, the refusal gives its path, its age and the command that
+removes it; quenching never deletes it. A merge strategy that does not exist is refused before it is written. On
+Azure Boards, linking an epic to its members uses the relation name `az` accepts.
+
+**Configuration** (3017, 3026, 3038): `cq specs config --fields a,b` returns only the requested fields, which saves
+tokens, and says when the file could not be read. `cq config export` refuses a document nested too deeply instead of
+crashing.
+
+**Checks** (3013, 3014, 3015, 3016, 3024, 3037, 3043, 3046, 3047): `cq ops registry` and `cq components registry
+reindex` refuse a write that would erase a person's text. `cq toolchain doctor` no longer approves a manifest it
+could not read. `cq security audit` reads quoted permissions and ignores text inside a script, and `cq security leak
+--staged` works with submodules. `cq ops doctor` and `cq proof doctor` stop flagging two correct cases: an exit
+through a function annotated `-> int`, and two fixtures that only share a name.
+
+**Worktrees, guards and texts** (3019, 3036, 3041, 3044, 3048): when the repository folder moves, quenching reports
+the broken slots and prints the repair command. The OpenCode reminder about pending tests appears only where it
+knows when to clear. In the PDF `cq design` generates, two paragraphs no longer run into one. `conclude` no longer
+points at a file the target repository does not have.
+
+**Known limits:**
+
+- Linking epics on Azure Boards was tested against a simulated `az`, not a real organization (3042).
+- When a lock never leaves the remote, `cq specs new` waits about 30 seconds before it falls back to a provisional
+  number (3056).
+- If the repository folder is renamed, a repaired slot keeps the old name and is not reused (3048).
+- The branch-switch denial also reaches a separate clone kept inside the guarded checkout; keep it outside (3050).
+- If `.agents/quenching.json` becomes unreadable while the portal is running, the portal stops enforcing roles until
+  the file is fixed; 12.1.0 behaves the same. `cq portal serve` refuses to start over an unreadable file. A fix is
+  queued (3068).
+- Only a wheel built straight from the checkout is supported; `uv build` without `--wheel` fails (3011).
+
+### Pull requests
+
+- fix(specs): An orphan `.lock` on the `quenching` ref blocked every spec commit, and the refusal gave no way out (#1505, spec 3055)
+- fix(specs): The merge record accepted a strategy that does not exist and then could not be corrected (#1506, spec 3053)
+- feat(portal): The epic graph fits the screen, any member shows its dependencies, and health states its reason (#1504, spec 3031)
+- fix(proof): `pf-loose-fixture` reported a copy when two fixtures only shared a name (#1503, spec 3047)
+- fix(ops): `op-untyped-exit` flagged `SystemExit(f())` even when `f` declares it returns `int` (#1502, spec 3046)
+- fix(specs): Step 7 of conclude pointed at `generated-listings.md`, which target repositories do not have (#1501, spec 3044)
+- fix(components): `registry reindex` replaced a filled trigger with a dash when the description had no quoted phrase (#1500, spec 3043)
+- feat(portal): The spec page shows the next task, the commit of each one and what is left to write (#1499, spec 3030)
+- fix(specs): On Azure, linking an epic's members passed `az` the internal relation name, which it refuses (#1498, spec 3042)
+- fix(design): Two neighbouring paragraphs ran into one in the PDF generated by Typst (#1497, spec 3041)
+- fix(git): Slots broke when the repository folder moved, and quenching did not say so (#1495, spec 3048)
+- feat(portal): The board leads to the decision queue, groups by person and complexity, and priority is one number (#1496, spec 3029)
+- feat(guards): Refuse an agent's branch switch in the primary checkout, where other sessions work (#1494, spec 3050)
+- feat(portal): The portal hides a button the person's role cannot use (#1493, spec 3028)
+- fix(specs): A simultaneous push to the store gave up on the first contention, as if permission were missing (#1492, spec 3056)
+- feat(portal): On phones the menu collapses, and the search says how many results were left out (#1491, spec 3032)
+- fix(specs): Asking for a few configuration fields hid that the file could not be read (#1490, spec 3038)
+- fix(security): The audit counted text inside a workflow script as a permission (#1488, spec 3037)
+- fix(portal): The board says when a read failed or came back incomplete, instead of showing old cards as current (#1489, spec 3027)
+- fix(config): `config export` crashed with RecursionError on a deeply nested document (#1487, spec 3026)
+- fix(guards): The pending-tests reminder never cleared in a repository with another gate (#1486, spec 3036)
+- fix(ops): `ops` ignored a registry of the wrong type, and the audit reported as missing a permission it had listed (#1485, spec 3024)
+- perf(specs): Reading the specs configuration returned whole catalogs to callers that need one field (#1483, spec 3017)
+- fix(specs): `claim_renew` answered `lost` and no spec flow said what to do (#1484, spec 3020)
+- fix(guards): The pending-tests reminder quoted a command the target repository does not have (#1482, spec 3019)
+- fix(toolchain): `toolchain doctor` approved a manifest it could not read (#1481, spec 3015)
+- fix(security): The audit missed quoted write permissions, and `leak --staged` crashed with submodules (#1480, spec 3016)
+- fix(deploy): Installing through `uvx` left the target without the OpenCode `quenching-guard` plugin (#1479, spec 3011)
+- fix(ops): `cq ops registry` erased a person's text, and `ops doctor` skipped scripts with a BOM (#1478, spec 3013)
+- fix(knowledge): An `ignoreGlobs` written as text silently turned off docs validation (#1477, spec 3014)
+
 ## 12.1.0
 
 Release menor: correções. O deploy e o bridge deixam de escrever ou apagar fora do lugar, os guards leem o que
