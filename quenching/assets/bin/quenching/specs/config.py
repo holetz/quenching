@@ -406,6 +406,15 @@ def _holds_git_store(root: str) -> bool:
     return holds_git_store(root)
 
 
+def _kept_roles(own: dict) -> tuple[str, ...]:
+    """The role declarations of a file that stopped naming the open store that still count: both
+    with a person the directory can read, or with people of the wrong type (an unread policy); else
+    its `rolePolicy` alone, when it has one."""
+    if _mistyped_role_key({"people": own.get("people")}) or read_directory(own)[0]:
+        return ROLE_KEYS
+    return ("rolePolicy",) if own.get("rolePolicy") is not None else ()
+
+
 def _something_at(path: str) -> bool:
     """Whether `path` holds something that did not count as a configuration file: a directory, a
     dangling link, or a file a permission hides."""
@@ -538,15 +547,15 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     own = _repository_values(envelope["document"] or {})
     # A personal layer fills what the repository leaves out and never replaces a role declaration.
     values.update({key: own[key] for key in ROLE_KEYS if key in own})
-    branch = _read_backend(out, obj, values, root)
-    out["backendDeclared"] = out["backendDeclared"] and out["present"]
-    if out["backend"] != "git" and own.get("people") in (None, []) and _holds_git_store(root):
-        # The file stopped naming the store and says nobody's role, and the writes still go to the
-        # store this process holds open: its policy fills what the file leaves out.
-        held = _store_values(out, root)
-        branch = {key: held[key] for key in ROLE_KEYS if key in held
-                  and (key == "people" or own.get(key) is None)}
-        values.update(branch)
+    # The file stopped naming the store, and the writes still go to the store this process holds
+    # open: its configuration stays in effect, but for the roles the file goes on declaring.
+    lost = not (isinstance(obj.get("backend"), str) and obj["backend"].strip() == "git") \
+        and _holds_git_store(root)
+    kept = {key: values.get(key) for key in _kept_roles(own)} if lost else {}
+    branch = _read_backend(out, {**obj, "backend": "git"} if lost else obj, values, root)
+    values.update(kept)
+    branch = {key: value for key, value in branch.items() if key not in kept}
+    out["backendDeclared"] = out["backendDeclared"] and out["present"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
     language = (language_in(namespace(envelope, "shared")) or language_in(values)
                 or language_in(namespace(envelope, "specs")))
