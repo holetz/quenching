@@ -5,7 +5,10 @@ import contextlib
 import http.server
 import io
 import json
+import os
 import pathlib
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -392,6 +395,76 @@ class Outdated(unittest.TestCase):
                 ("corp-bundle", tied), ("unplaced", "the lock omits `resolved` "
                                           "(npm's `omit-lockfile-registry-resolved`)"))},
             set(part["notCompared"]))
+
+    def npmrc_seen(self) -> list[pathlib.Path]:
+        """Run the check over an `.npmrc` with a fake token; the file npm found in its folder."""
+        self.write("package-lock.json")
+        settings = self.root / ".npmrc"
+        settings.write_text("//r.example/:_authToken=not-a-token\n", encoding="utf-8")
+        settings.chmod(0o600)
+        seen: list[pathlib.Path] = []
+        run = self.world.run
+
+        def spy(argv, cwd, **more):
+            if argv[0] == "npm":
+                lent = pathlib.Path(cwd, ".npmrc")
+                seen.append(lent)
+                self.assertEqual(settings.read_bytes(), lent.read_bytes())
+                self.look(lent)
+            return run(argv, cwd, **more)
+        with mock.patch.object(sources, "run", spy):
+            self.assertEqual("measured", self.part()["state"])
+        self.assertTrue(seen)
+        self.assertFalse(seen[0].parent.exists())
+        self.assertTrue(settings.is_file(), "the original stays")
+        return seen
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_npm_reads_the_token_in_place(self):
+        """Spec 3098: a killed check left a copy of the token in the temporary folder."""
+        self.look = lambda lent: self.assertTrue(lent.is_symlink())
+        self.npmrc_seen()
+
+    def test_a_copy_has_the_mode_of_the_source(self):
+        """Spec 3098: `600` became `664`."""
+        def look(lent):
+            self.assertFalse(lent.is_symlink())
+            self.assertEqual((self.root / ".npmrc").stat().st_mode, lent.stat().st_mode)
+        self.look = look
+        with mock.patch.object(pathlib.Path, "symlink_to", side_effect=OSError("no privilege")):
+            self.npmrc_seen()
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process with no signal to catch")
+    def test_a_terminated_check_leaves_no_folder_behind(self):
+        """Spec 3098: SIGTERM skipped the cleanup, and the copy of the token stayed."""
+        self.write("package-lock.json")
+        (self.root / ".npmrc").write_text("//r.example/:_authToken=not-a-token\n", encoding="utf-8")
+        place = self.root / "tmp"
+        place.mkdir()
+        script = (
+            "import pathlib, sys, tempfile, time\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "from quenching.toolchain import sources\n"
+            "tempfile.tempdir = sys.argv[3]\n"
+            "def no_link(*_): raise OSError('no privilege')\n"
+            "pathlib.Path.symlink_to = no_link\n"
+            "def run(argv, cwd, **_):\n"
+            "    print('asked', flush=True)\n"
+            "    time.sleep(60)\n"
+            "sources.run = run\n"
+            "sources.npm_answer(pathlib.Path(sys.argv[2]), 'package-lock.json', '2026')\n")
+        source = str(pathlib.Path(sources.__file__).resolve().parents[2])
+        with subprocess.Popen([sys.executable, "-c", script, source, str(self.root), str(place)],
+                              stdout=subprocess.PIPE, text=True) as process:
+            try:
+                assert process.stdout is not None
+                self.assertEqual("asked", process.stdout.readline().strip())
+                self.assertEqual(1, len(list(place.rglob(".npmrc"))))
+                process.terminate()
+                self.assertEqual(-signal.SIGTERM, process.wait(30))
+            finally:
+                process.kill()
+        self.assertEqual([], list(place.iterdir()))
 
     def test_a_lock_whose_root_is_marked_as_bundled_is_read_to_its_end(self):
         """Spec 3093: above the root there is only the root, so the walk never ended."""

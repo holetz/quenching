@@ -7,11 +7,13 @@ What a source could not answer comes back as a reason, never as an empty answer.
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -574,6 +576,39 @@ def _npm_updates(folder: str, name: str, versions: set[str], cutoff: str) -> lis
             for row in proposals(version, aged)]
 
 
+@contextlib.contextmanager
+def _throwaway_folder():
+    """A temporary folder that a SIGTERM removes too: the default action skips every `finally`. Only
+    the main thread may set a handler, and one the process already has is left alone."""
+    with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
+        ours = (threading.current_thread() is threading.main_thread()
+                and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)
+
+        def remove(number, _frame):
+            shutil.rmtree(folder, ignore_errors=True)
+            signal.signal(number, signal.SIG_DFL)
+            signal.raise_signal(number)
+        if ours:
+            signal.signal(signal.SIGTERM, remove)
+        try:
+            yield folder
+        finally:
+            if ours:
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def _lend_settings(settings: Path, folder: str) -> None:
+    """Let npm read the target's `.npmrc` from `folder`: in place, through a link, so that no copy of
+    its token exists. Where a link cannot be made, a copy nobody else could read at any moment."""
+    lent = Path(folder, ".npmrc")
+    try:
+        lent.symlink_to(settings.resolve())
+    except OSError:
+        with open(os.open(lent, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copy:
+            copy.write(settings.read_bytes())
+        shutil.copymode(settings, lent)
+
+
 def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     answer = Answer()
     packages = read_json(root / lock).get("packages")
@@ -607,11 +642,11 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     if not locked:
         return answer
 
-    with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
+    with _throwaway_folder() as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
         settings = (root / lock).parent / ".npmrc"   # the target's registry
         if settings.is_file():
-            shutil.copyfile(settings, Path(folder, ".npmrc"))
+            _lend_settings(settings, folder)
         try:
             default, scopes = _npm_registries(folder)
         except Unanswered as failed:
