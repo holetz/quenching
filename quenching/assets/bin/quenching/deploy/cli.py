@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from quenching.common import access
+from quenching.common import upgrade
 from quenching.common.git import real_git_path
 from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
@@ -1027,7 +1028,7 @@ def _destinations(target: Path, built: dict, previous: dict | None) -> set[str]:
     assets = f"{deploy_tree.PAYLOAD}/assets"
     rels = {*built["tree"], *(built.get("bootstrap") or {}), *_present(target, owned),
             *_strays(target, built, owned), *(built["manifest"].get("mcpFiles") or []),
-            *_mcp_recorded(previous), MANIFEST, PENDING, WRITTEN,
+            *_mcp_recorded(previous), MANIFEST, PENDING, WRITTEN, upgrade.PENDING_LIST,
             *(rel for rel in built["seeds"] if not (target / rel).exists()),
             # `_precompile` compiles this whole folder and `_sweep_bytecode_only` empties the other.
             assets, f"{assets}/bin/quenching", f"{assets}/bin/{DEPLOYING}",
@@ -1218,6 +1219,18 @@ def _write_bootstrap(target: Path, built: dict, written: list[str] | None = None
     return written
 
 
+def _write_upgrade(target: Path, keep: list[str] | None) -> None:
+    """Leave `keep` as the target's pending list, and no file when it is empty."""
+    if keep is None:
+        return
+    path = target / upgrade.PENDING_LIST
+    if not keep:
+        _unlink_owned(target, upgrade.PENDING_LIST)
+    elif _contained(target, path) and not path.is_symlink():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _replace(path, upgrade.pending_text(keep).encode("utf-8"))
+
+
 def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
@@ -1270,6 +1283,8 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
         if pointer.is_file() and pointer.read_text(encoding="utf-8").strip() == "@AGENTS.md":
             pointer.unlink()
     (target / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
+    # Before the manifest: an interrupted write still reads the old version and lists the same.
+    _write_upgrade(target, built.get("upgrade"))
     # Every text goes out as bytes: the deployed tree is LF on Windows too, and a merged user
     # file goes out with the line endings its text already carries.
     _replace(target / MANIFEST, dumps_hash_manifest(built["manifest"]).encode("utf-8"))
@@ -1338,6 +1353,15 @@ def _human(target: Path, built: dict, result: dict, written: bool) -> str:
     return "\n".join(lines)
 
 
+def _upgrade_human(report: dict) -> str:
+    if not any(report.values()):
+        return ""
+    from quenching.deploy import upgrade as deploy_upgrade
+    return "\n".join(["", "  upgrade actions:",
+                      *deploy_upgrade.lines(report["actions"], report["unknownIds"],
+                                            report["ignored"])])
+
+
 def _parser() -> argparse.ArgumentParser:
     p = NoAbbrevParser(prog="cq deploy",
                        description="install the quenching surface in a target repository")
@@ -1381,6 +1405,54 @@ def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> 
                        "the deploy would remove it, so nothing was written",
             "remedy": "deploy from a complete quenching checkout (`python3 quenching/assets/bin/cq "
                       "deploy`) or a wheel that carries the plugin"}
+
+
+def _upgrade_actions() -> tuple[dict | None, dict | None]:
+    """The actions of the running payload, `(refusal, None)` or `(None, actions)`."""
+    from quenching.deploy import upgrade as deploy_upgrade   # reads the MCP catalog
+    try:
+        return None, deploy_upgrade.load(deploy_tree.source_root())
+    except upgrade.PayloadError as exc:
+        return {"code": "ct-upgrade-payload", "message": f"{exc}; nothing was written",
+                "remedy": "run the deploy from a complete quenching checkout or wheel"}, None
+
+
+def _upgrade_state(args, target: Path, previous: dict | None,
+                   new: str) -> tuple[dict | None, dict | None]:
+    """What this deploy says of the upgrade actions: `(refusal, None)` or `(None, state)`.
+
+    `keep` is the pending list a write leaves, `None` when the file is not the deploy's to touch.
+    `--check` runs no check and only names the recorded ids."""
+    empty = {"actions": [], "unknownIds": [], "ignored": 0, "keep": None, "warnings": []}
+    if deploy_tree.self_hosted(target):   # the manifest follows the source: nothing to upgrade from
+        return None, empty
+    refusal, actions = _upgrade_actions()
+    if refusal:
+        return refusal, None
+    from quenching.deploy import upgrade as deploy_upgrade
+    try:
+        pending = upgrade.read_pending(target)
+    except upgrade.StateError as exc:
+        remedy = (f"restore {upgrade.PENDING_LIST} from git, or delete it to forget what was "
+                  "pending")
+        if args.write:
+            return {"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
+                    "message": f"{exc}; nothing was written", "remedy": remedy}, None
+        return None, {**empty, "warnings": [f"{exc}; {remedy}"]}
+    unknown = [action_id for action_id in pending.ids if action_id not in actions]
+    state = {**empty, "unknownIds": unknown, "ignored": pending.ignored}
+    if args.check:
+        return None, {**state, "actions": deploy_upgrade.recorded(actions, pending.ids)}
+    if previous is None:   # a fresh install is asked nothing
+        return None, empty
+    installed = previous.get("version")
+    installed = installed if isinstance(installed, str) else ""
+    ids = upgrade.candidates(actions, installed, new, pending.ids)
+    kept, report = deploy_upgrade.evaluate(actions, ids, target)
+    if actions and not upgrade.VERSION_SHAPE.fullmatch(installed):
+        state["warnings"] = ["the installed version is not X.Y.Z: every upgrade action was "
+                             "asked, and its checks decided"]
+    return None, {**state, "actions": report, "keep": [*kept, *unknown]}
 
 
 def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, dict | None]:
@@ -1484,12 +1556,17 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     if built["mcpMerge"]["opencode"]:
         # What the deploy wrote into the user's `opencode.json`, so a later run takes it out.
         built["manifest"]["opencodeConfig"] = built["mcpMerge"]["opencode"]
+    refusal, upgrades = _upgrade_state(args, target, previous, built["manifest"]["version"])
+    if refusal:
+        return refusal, None
+    built["upgrade"] = upgrades["keep"]
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
                           *_duplicate_key_warnings(target),
                           *_emptied_rules_warnings(target),
                           *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
+                          *upgrades["warnings"],
                           # The plugin this very deploy writes is no absence to warn about.
                           *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
                             else deploy_warning(guard_report(str(target), harnesses=harnesses)))]
@@ -1511,7 +1588,9 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     return None, {"built": built, "result": result, "installed": installed, "modules": modules,
                   "profiles": profiles, "harnesses": harnesses, "runtime": runtime,
                   "hooks_python": hooks_python,
-                  "regress": regress if regress and regress["known"] else None}
+                  "regress": regress if regress and regress["known"] else None,
+                  "upgrade": {key: upgrades[key]
+                              for key in ("actions", "unknownIds", "ignored")}}
 
 
 def _payload(target: Path, state: dict, written: bool) -> dict:
@@ -1524,7 +1603,8 @@ def _payload(target: Path, state: dict, written: bool) -> dict:
             "runtime": state["runtime"],
             "changes": result["changes"], "conflicts": result["conflicts"],
             "warnings": result.get("warnings", []),
-            "suggestions": result.get("suggestions", []), "written": written}
+            "suggestions": result.get("suggestions", []), "written": written,
+            "upgrade": state["upgrade"]}
 
 
 def deploy_plan(target: Path, modules: list[str] | None = None) -> tuple[dict | None, dict | None]:
@@ -1625,7 +1705,8 @@ def main(argv: list[str], before_write=None) -> int:
         if compile_warning:
             result["warnings"] = [*result["warnings"], compile_warning]
     payload = _payload(target, state, written)
-    emit(args.json, payload, _human(target, built, result, written))
+    emit(args.json, payload,
+         _human(target, built, result, written) + _upgrade_human(state["upgrade"]))
     if result["conflicts"]:
         return REFUSAL
     if written:
@@ -1656,6 +1737,8 @@ def remove_plan(target: Path, previous: dict) -> dict:
         changes.append(_change("settings", SETTINGS))
     mcp = _mcp_merge(target, {}, previous)
     changes.extend(_change("mcp", item["rel"]) for item in mcp["files"])
+    if (target / upgrade.PENDING_LIST).is_file():
+        changes.append(_change("delete", upgrade.PENDING_LIST))
     changes.append(_change("delete", MANIFEST))
     return {"changes": changes, "merged": merged, "mcp": mcp}
 
@@ -1672,7 +1755,7 @@ def _remove_main(target: Path, previous: dict | None, args) -> int:
         rel for rel in (listed if isinstance(listed, list) else []) if isinstance(rel, str))}
     present = _present(target, generated)
     refusal = _link_refusal(target, present | _present(target, {
-        SETTINGS, PENDING, WRITTEN, *_mcp_recorded(previous)}))
+        SETTINGS, PENDING, WRITTEN, upgrade.PENDING_LIST, *_mcp_recorded(previous)}))
     if refusal:
         return refuse(refusal, args.json, [])
     conflicts = _escaping(target, present)
