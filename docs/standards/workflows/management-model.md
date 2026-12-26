@@ -1218,9 +1218,11 @@ in the same commit, so no command logs anything and no new verb can forget to.
   changed, the first 16 hex digits of the SHA-256 of the path, and the blob it left there or null.
   A write with no event of its own (an artifact, a change no key or heading shows) gets a line of
   kind `artifact`, with neither actor nor fields. The store reads them to tell what landed and what
-  another clone changed ([spec-backend.md](../architecture/spec-backend.md)); no reader is given
-  `wrote` or an `artifact` line, so the contract has neither. The path is a digest because nothing
-  here is pruned, and the name of an artifact may have to go.
+  another clone changed ([spec-backend.md](../architecture/spec-backend.md)); no reader of this
+  version is given `wrote` or an `artifact` line, so the contract has neither. An older `cq` over the
+  same store shows both as they are, in its `--contract management/v1` output too, until that clone
+  is updated. The path is a digest because nothing here is pruned, and the name of an artifact may
+  have to go.
 - **Surviving the sync.** Event paths belong to no spec: the pending replay carries the local file
   while the remote left it alone and merges by event `id` when it did not; a write landing during a
   sync is rescued onto the pushed commit; the collapsing push writes the whole tree, events

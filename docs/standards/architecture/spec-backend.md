@@ -259,14 +259,24 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   text over what the remote holds until the next write or sync; a write refused over it leaves the
   pending ref settled, and reading again shows the remote's text. A loose artifact belongs to no
   spec, and its last sync stands.
+- **The protection holds once every clone runs a version that has it (spec 3135).** Until then, a
+  clone on an older `cq` leaves no trace of an artifact it wrote, so one it puts back can still be
+  undone by a push of any clone; and its own pushes undo what another clone put back, sections and
+  records included. Only the clones that already run it are protected from each other.
 - **A push with no answer asks the remote once.** One fetch, of at most 10 s: a branch at the pushed
   commit, or holding all it changed or every feed line it added, is a success. A branch where it
   was is `sp-git-push-failed`, "nothing was written". Otherwise it is `sp-git-push-unanswered`:
   whether it was written is not known, what was unsent is kept, and the next sync sends only what
   did not land. A write sent at once (an element, the configuration, an archive move) is not kept:
   read the store before repeating it. A capture reserves another number instead.
-  Known limit: with the remote still unreachable, a write that puts the text back to its base leaves
-  an empty pending commit, so the put-back is never sent and the text that landed stays.
+- **The pending commit remembers what a push sent.** Before the network call, the push rewrites the
+  pending commit with one entry per path it sends, under `specs/.sent/` (`+/<path>` with the blob,
+  `-/<path>` for a removal), so a process killed during the push leaves the same note as a lost
+  answer. The replay never carries that folder: it does not reach the remote. While the note is
+  there, `status` counts those specs as unsent, and a sync fetches before it judges. If the push
+  landed, a later write is judged from what was sent, so a text put back to the start is a change
+  and is sent, or refused by name when another clone wrote the spec; if it did not land, nothing is
+  owed. A push thus keeps the unsent writes in a pending commit with another sha.
 - **Closing a sync.** The tracking ref moves from the tip the sync read to the pushed commit by
   compare-and-swap, so a newer tip another process fetched meanwhile stays. The pending ref is
   deleted by compare-and-swap against the pending commit the sync sent. A write that replaced it
