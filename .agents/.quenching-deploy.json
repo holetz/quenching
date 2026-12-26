@@ -470,6 +470,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/parse.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/person.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/pricing.json": "source",
 
     ".agents/quenching/assets/bin/quenching/session/pricing.py": "source",
