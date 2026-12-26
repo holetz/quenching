@@ -11,7 +11,7 @@ import re
 import unittest
 
 import _paths  # noqa: F401 — must precede the `quenching` import in _surface
-from _surface import assert_contract, assert_tool_call
+from _surface import assert_contract, assert_tool_call, heading_titles
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FLOW = ROOT / "skills/quenching-specs/references/findings.md"
@@ -71,6 +71,32 @@ class FindingsFlow(unittest.TestCase):
     def test_the_router_evals_carry_the_pt_br_trigger(self):
         evals = json.loads((ROOT / "assets/evals/specs/router/evals.json").read_text(encoding="utf-8"))
         self.assertIn("responder os achados", evals["triggers"]["shouldTrigger"])
+
+
+class FindingsLine(unittest.TestCase):
+    QUESTIONS = ROOT / "references/specs-develop/questions.md"
+    CITERS = ("skills/quenching-specs/references/specs-conclude/step-9-report.md",
+              "skills/quenching-specs/references/autopilot.md",
+              "skills/quenching-align/SKILL.md")
+
+    def test_one_section_holds_the_three_forms(self):
+        raw = self.QUESTIONS.read_text(encoding="utf-8")
+        self.assertIn("The findings line", heading_titles(raw))
+        section = raw.split("### The findings line", 1)[1].split("\n## ", 1)[0]
+        for form in ("`Findings waiting for you: <n> — answer them with /quenching-specs findings`",
+                     "`Findings waiting for you: 0`",
+                     "`Findings waiting for you: not counted (<sp-code>)`"):
+            with self.subTest(form=form):
+                assert_contract(self, section, form, reader="the person reading the report")
+
+    def test_the_closing_steps_cite_it_and_copy_nothing(self):
+        for name in self.CITERS:
+            with self.subTest(body=name):
+                body = (ROOT / name).read_text(encoding="utf-8")
+                self.assertIn("§The findings line", body)
+                self.assertNotIn("Findings waiting for you", body)
+                assert_tool_call(self, re.sub(r"\s+", " ", body), "specs_read", verb="findings",
+                                 contains=("count=true",))
 
 
 if __name__ == "__main__":
