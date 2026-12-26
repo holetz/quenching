@@ -17,7 +17,7 @@ from quenching.common.output import emit
 from quenching.common.remote import without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.git.audit import _reflog
-from quenching.git.base import branch_flow
+from quenching.git.base import branch_flow, never_deleted
 from quenching.git import liveness
 from quenching.git.ignored import classify, declared_regenerable, ignored_entries
 from quenching.common.slot_paths import inside_dir
@@ -443,7 +443,9 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
     # between promotes, so it always reads as merged. `current` is excluded because you cannot delete the branch you are
     # standing on; cleanup (task 4.6) re-checks that at delete time regardless, this list is
     # a report, not a promise nothing else changed since.
-    protected = {base, flow["releaseBranch"], current}
+    primary = next((tree["path"] for tree in worktree_list(cwd)), cwd)   # outside a repo: none
+    protected = {base, flow["releaseBranch"], current, 
+                 *never_deleted(cwd, primary, remote, ask=False)}
 
     # `merged` is an ancestor of the base that carried work of its own; `gone` only adds to it,
     # because `prune` deletes with `branch -d`, which refuses a branch the base does not hold.

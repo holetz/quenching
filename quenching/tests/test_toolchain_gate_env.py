@@ -94,6 +94,10 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
         self._flags([], unreadable=True)
         self.assertEqual(self.bands, ("1", "1"))
 
+    def test_the_price_table_runs_the_cache_band_that_compares_it(self):
+        flags = self._flags(["quenching/assets/bin/quenching/session/pricing.json"])
+        self.assertEqual((flags, self.bands), ({"PLUGINS": "1"}, ("0", "1")))
+
     def test_the_hooks_corpus_runs_the_plugins_because_the_opencode_guard_reads_it(self):
         flags = self._flags(["quenching/tests/fixtures/hooks/cases.json"])
         self.assertEqual(flags, {"PLUGINS": "1"})
