@@ -1,5 +1,5 @@
-"""`_paths` isolates the client's session selectors, so a suite run directly measures the tree and
-never the operator's own Copilot session."""
+"""`_paths` isolates the client's session selectors and session stores, so a suite run directly
+measures the tree and never the operator's own sessions."""
 import _paths  # noqa: F401
 import os
 import pathlib
@@ -18,6 +18,23 @@ class CopilotSelectorTests(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], cwd=TESTS, env=env,
                               capture_output=True, text=True, check=True)
         self.assertEqual(done.stdout.strip(), "None None")
+
+
+class SessionStoreTests(unittest.TestCase):
+    def test_importing_paths_replaces_the_machine_session_stores(self):
+        operator = ["/operator/opencode.db", "/operator/projects"]
+        env = dict(os.environ, QUENCHING_OPENCODE_DB=operator[0], QUENCHING_TRANSCRIPTS_ROOT=operator[1])
+        code = ("import _paths\n"
+                "from quenching.session.commands.cache import opencode_db\n"
+                "from quenching.session.transcript import projects_root\n"
+                "print(opencode_db(None)); print(projects_root())")
+        done = subprocess.run([sys.executable, "-c", code], cwd=TESTS, env=env,
+                              capture_output=True, text=True, check=True)
+        stores = [pathlib.Path(line) for line in done.stdout.splitlines()]
+        self.assertEqual(len(stores), 2)
+        for store, inherited in zip(stores, operator):
+            self.assertNotEqual(store, pathlib.Path(inherited))
+            self.assertFalse(store.exists(), store)
 
 
 if __name__ == "__main__":

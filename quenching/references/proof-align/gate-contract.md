@@ -156,6 +156,23 @@ on the default branch only.
 
 The align reports and changes nothing: no CI file, no schedule state and no grant.
 
+### When the batch turns red
+
+Where a full run reaches the branch, ask the owner once: **when it ends red, who finds out, and
+where?** A red run nobody reads finds nothing. A notification step in the CI file does not answer
+it, so never guess it from there; an answer `AGENTS.md` already records is not asked again. With no
+answer, report it as not known. One queue somebody reads is enough: an issue or work item that the
+failing run opens and the next green run closes. The CI change is the owner's.
+
+## The shipped standard
+
+A third question, with findings or without and with no `pf-*` code: when the target has a
+`docs/standards/ci-cd/test-cost.md`, does it lack a section of the shipped one
+(`.agents/quenching/assets/knowledge/standards/ci-cd/test-cost.md`)? Compare the headings by subject,
+not by exact words: a translated or renamed section is there. Name the missing ones and ask once; on
+a yes, add those sections in the copy's language, leaving what the owner wrote as it is. No copy, or
+no shipped file in this install, is nothing to report.
+
 ## Finding codes
 
 The gate contract defines these codes:

@@ -222,6 +222,12 @@ class Coverage(unittest.TestCase):
                           ("git", "worktree", "adopt"), ("git", "identity"), ("git", "hooks")])
         self.assertEqual(coverage.cli_residue(("deploy",)), [("deploy",)])
 
+    def test_a_verb_only_the_hooks_run_adds_no_grant_and_splits_none(self):
+        self.assertIn(("git", "leak"), coverage.HOOK_ONLY)
+        self.assertEqual([], coverage.cli_residue(("git", "leak")))
+        self.assertNotIn(("git", "leak"), coverage.cli_residue(()))
+        self.assertEqual([("git",)], coverage.cli_residue(("git",), frozenset({"specs"})))
+
     def test_a_pillar_with_no_tool_below_collapses_to_one_path(self):
         self.assertEqual(coverage.cli_residue(("portal",)), [("portal",)])
         self.assertEqual(coverage.cli_residue(("specs", "sync")), [("specs", "sync")])
