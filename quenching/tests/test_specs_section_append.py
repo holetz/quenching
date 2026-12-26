@@ -1,11 +1,19 @@
 """`section --write --append`, and what a replacement that drops lines answers."""
+import io
+import json
 import subprocess
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_specs_git_backend as git_store
 from quenching.specs import mcp
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import granular
 from quenching.specs.commands.cli import build_parser
-from test_specs_section_write import _Workspace
+from quenching.specs.commands.output import Emitter
+from test_specs_section_write import _Args, _Workspace
 
 SPEC = """---
 title: Alpha
@@ -122,23 +130,25 @@ class TheWayBack(_Workspace):
         _, obj = self.write("", heading="Problem", clear=True)
         self.assertEqual(obj["removed"], 1)
 
-    def test_a_blob_backed_read_answers_the_restore_command(self):
-        subprocess.run(["git", "init", "-q", self.root], check=True)
-        blob = subprocess.run(["git", "-C", self.root, "hash-object", "-w", "--stdin"], input=SPEC,
-                              capture_output=True, text=True, check=True).stdout.strip()
-        read = self.backend.read_spec
 
-        def with_blob(spec):
-            info, error = read(spec)
-            info["_git_blob"] = blob
-            return info, error
-        self.backend.read_spec = with_blob
-        _, obj = self.write("outro\n", heading="Design")
-        self.assertEqual(obj["restore"], f"git cat-file -p {blob}")
+class TheWayBackOnTheGitStore(git_store.GitStoreFixture):
+    def test_restore_prints_the_document_as_it_was_before_the_write(self):
+        clone = self.clone("a")
+        backend = GitBackend(clone)
+        backend.create_spec("plans", SPEC)
+        spec_id = 1
+        before = backend.read_spec(spec_id)[0]["text"]
+        buf, stream = io.StringIO(), io.StringIO("outro\n")
+        args = _Args(spec=spec_id, heading="Design", write=True)
+        with mock.patch.object(granular, "open_backend", lambda _root: (backend, {})), \
+                mock.patch("sys.stdin", stream), redirect_stdout(buf):
+            code = granular.cmd_section(args, clone, Emitter())
+        obj = json.loads(buf.getvalue())
+        self.assertEqual((code, obj["removed"]), (0, 2), obj)
         self.assertNotIn("previous", obj)
-        back = subprocess.run(["git", "-C", self.root, *obj["restore"].split()[1:]],
+        back = subprocess.run(["git", "-C", clone, *obj["restore"].split()[1:]],
                               capture_output=True, text=True, check=True).stdout
-        self.assertEqual(back, SPEC)
+        self.assertEqual(back, before)
 
 
 if __name__ == "__main__":
