@@ -16,6 +16,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_server as base
+from test_specs_lost_config import STRICT, Tracker
 from test_specs_notes import Store
 from quenching.common import lent
 from quenching.portal import extension as ex
@@ -24,6 +25,7 @@ from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels
 from quenching.specs import directory, store_loan
+from quenching.specs.backends.base import READING_ONLY, BackendRefusal, refuse_write
 from quenching.specs.backends.memory import MemoryBackend
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -643,6 +645,89 @@ print(json.dumps(out))
                                  env={**os.environ, "QUENCHING_SPECS_NO_FETCH": "1"})
         self.assertEqual(0, run.returncode, run.stderr[-3000:])
         self.assertEqual([401, ["ana"], ["bia"], 200, True], json.loads(run.stdout.splitlines()[-1]))
+
+
+class UnreadPolicy(Tracker):
+    """A role policy nobody could read (specs 3089, 3098, 3105) refuses a write under a host too, and before the write:
+    no call that changes the tracker leaves, whoever the host names."""
+
+    #: What is wrong -> (the file when the portal opens, the file after it).
+    BROKEN = {"unreadable": ({"backend": "github", "specs": STRICT}, "{broken"),
+              "undeclared tracker": (None, None)}
+
+    def setUp(self):
+        super().setUp()
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        self.enterContext(mock.patch.dict(lent._LENT, {srv.STORE: host._LENDER}))
+        self.enterContext(mock.patch.object(host, "_start"))        # process-wide state
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.store_branch()
+
+    @contextlib.contextmanager
+    def broken(self, label, mount):
+        """What `mount()` opened, once its policy is lost; at the end nothing was written to the tracker."""
+        opened, left = self.BROKEN[label]
+        self.new_process()
+        self.file(opened)
+        mounted = mount()
+        self.file(left)
+        self.asked.clear()
+        yield mounted
+        self.assertEqual([], self.writes())
+
+    def test_a_work_screen_writes_nothing_for_anybody(self):
+        people = {"ana": pm.Caller("ana", person="ana"), "bruno": pm.Caller("bruno", person="bruno"), "zed": pm.Caller("zed")}
+
+        def mount():
+            return host.embed(self.path, lambda request: people.get(request.headers.get("x-who")))
+        for label in self.BROKEN:
+            with self.subTest(label), self.broken(label, mount) as portal:
+                for who in people:
+                    status, _, raw = portal.handle("POST", "/api/panels/tarefas/capture", {WHO: who, **JSON},
+                                                   b'{"title": "By a host", "problem": "x"}')
+                    self.assertEqual((403, "sp-read-only"), (status, json.loads(raw)["code"]), who)
+
+    def test_the_policy_refuses_under_the_server_and_apart_from_the_read_only_guard(self):
+        """With the guard of the request lifted, as spec 3080 will, what refuses is the policy, for a person it admits
+        too; with the guard on, the transport answers that it only reads."""
+        for label in self.BROKEN:
+            with self.subTest(label), self.broken(label, lambda: host.embed(self.path, lambda r: None)):
+                store = store_loan.open_store(self.path)[0]
+                for person in ("ana", "bruno", ""):
+                    with store_loan.acting("x", person):
+                        self.assertEqual("the specs store is read-only", store.write_blocker())
+                        with self.assertRaises(BackendRefusal) as refused:
+                            refuse_write("gh", ("issue", "create"), store.cwd)
+                        self.assertEqual("sp-read-only", refused.exception.err["code"])
+                        for only_reads in (True, False):
+                            held = READING_ONLY.set(only_reads)
+                            try:
+                                code, said = store_loan.verb(self.path, ["new", "by-a-host"])
+                                _, refusal = store_loan.guard("approve", self.path)
+                            finally:
+                                READING_ONLY.reset(held)
+                            self.assertEqual((2, "sp-role-policy-unread"), (code, said["code"]), said)
+                            self.assertEqual("sp-role-policy-unread", refusal["code"])
+
+    def test_on_loopback_an_extension_that_writes_to_the_store_never_runs(self):
+        jobs = Jobs()
+        extension = ex.Extension("acme", ex.CONTRACT, (jobs,), (ex.Section("engineering", "Engineering"),))
+
+        def mount():
+            server = host.serve(self.path, extensions=[extension])
+            self.addCleanup(server.server_close)
+            return server.portal
+        for label in self.BROKEN:
+            with self.subTest(label), self.broken(label, mount) as portal:
+                place = f"127.0.0.1:{portal.port}"
+                given = {"Host": place, "Origin": f"http://{place}", srv.TOKEN_HEADER: portal.token, **JSON}
+                for write in ("jobs/stamp", "jobs/plan", "tarefas/capture"):
+                    status, _, raw = portal.handle("POST", f"/api/panels/{write}", given, b'{"title": "x", "problem": "x"}')
+                    self.assertEqual((403, "sp-role-policy-unread"), (status, json.loads(raw)["code"]), write)
+                self.assertEqual([], jobs.wrote)
+                denied = json.loads(portal.handle("GET", "/api/frame", given)[2])["denied"]
+                self.assertIn(".agents/quenching.json", denied["jobs/stamp"])
 
 
 if __name__ == "__main__":
