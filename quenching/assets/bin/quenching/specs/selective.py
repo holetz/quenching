@@ -176,7 +176,7 @@ def _release_block(root: str) -> tuple[dict | None, dict]:
         return None, refusal
     if info.get("unparseable"):   # read as undeclared, it would turn every key here off in silence
         return _refusal(f"{info['path']} cannot be read: {info['unparseable']}")
-    if not info["present"] and info["name"] == DEFAULT_PROVIDER:
+    if document is None and info.get("name") == DEFAULT_PROVIDER:
         if hidden := hidden_config(find_repo_root(root)):
             return _refusal(f"{hidden} cannot be read: {UNREADABLE}")
     twice = [key for key in info.get("duplicateKeys") or []
