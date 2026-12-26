@@ -13,6 +13,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_nam
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
+                                     language_in,
                                      posix_path)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
@@ -175,26 +176,6 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
         return _common_detect_provider(root)
     host = _remote_host(remote)
     return host_provider(host), host
-
-
-def _language_in(values: dict) -> str | None:
-    value = values.get("artifactLanguage")
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def artifact_language(root: str) -> str | None:
-    """The declared artifact language: `shared.artifactLanguage`, else `specs.artifactLanguage`
-    (the store branch's over the file's), else None. The branch is read only without the shared
-    key."""
-    envelope = load_envelope(root, detect_provider_info=False)
-    shared = _language_in(namespace(envelope, "shared"))
-    if shared:
-        return shared
-    values = namespace(envelope, "specs")
-    if (envelope["data"] or {}).get("backend") == "git":
-        from quenching.specs.backends.git import branch_config
-        values = {**values, **branch_config(root)}
-    return _language_in(values)
 
 
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
@@ -459,7 +440,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # write may fall back on, since a list read from the branch may be stale by then.
     out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
     _read_backend(out, obj, values, root)
-    language = _language_in(namespace(envelope, "shared")) or _language_in(values)
+    language = language_in(namespace(envelope, "shared")) or language_in(values)
     if language:
         out["artifactLanguage"] = language
     if out["unknownProvider"] and out["backend"] == "git":

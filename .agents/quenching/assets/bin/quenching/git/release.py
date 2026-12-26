@@ -31,14 +31,13 @@ import sys
 from urllib.parse import quote
 
 from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_message, unreleased_body
-from quenching.common.config import infer_release_branch, load_config
+from quenching.common.config import artifact_language, infer_release_branch, load_config
 from quenching.common.git import _git, _git_run, origin_head_branch, status_records
 from quenching.common.io import read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
 from quenching.common.remote import azure_target, without_credentials
 from quenching.common.workref import branch_spec, merged_spec
 from quenching.mcp.server import confirm
-from quenching.specs.config import artifact_language
 from quenching.specs.roles import is_agent_run
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")

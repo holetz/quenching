@@ -19,11 +19,10 @@ import os
 import re
 
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.config import config_name_for, load_config, namespace
+from quenching.common.config import artifact_language, config_name_for, load_config, namespace
 from quenching.common.io import read_text
 from quenching.common.output import emit
 from quenching.common.workref import TYPES
-from quenching.specs.config import artifact_language
 
 STANDARDS_DIR = os.path.join("docs", "standards", "git")
 GIT_CONVENTION_KEYS = ("commitSubject", "branchName", "prTitle", "prBody", "mergeSubject")
