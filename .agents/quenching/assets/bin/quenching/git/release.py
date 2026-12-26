@@ -38,6 +38,7 @@ from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell
 from quenching.common.remote import azure_target, without_credentials
 from quenching.common.workref import branch_spec, merged_spec
 from quenching.mcp.server import confirm
+from quenching.specs.config import artifact_language
 from quenching.specs.roles import is_agent_run
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
@@ -175,6 +176,9 @@ def cmd_draft(args) -> int:
         written = True
     payload = {"ok": True, "version": version, "since": start, "to": end, "merges": rows,
                "exists": exists, "written": written, "path": CHANGELOG, "body": body}
+    language = artifact_language(repo)
+    if language:
+        payload["artifactLanguage"] = language
     human = f"## {version}\n\n{body}\n" + (f"\n(written to {CHANGELOG})" if written else "")
     emit(args.json, payload, human)
     return OK
