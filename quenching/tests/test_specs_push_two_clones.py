@@ -1,7 +1,9 @@
 """Two clones of one store (spec 3135): a push never undoes what the other clone wrote, a push that
 landed is never sent again, and two equal texts never conflict. Local bare remote."""
 
+import argparse
 import contextlib
+import io
 import json
 import os
 import unittest
@@ -14,6 +16,8 @@ from quenching.specs import activity
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import COUNTER_PATH, GitBackend
+from quenching.specs.commands import promote as promote_mod
+from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.fields import set_frontmatter_record
 
 LOST = (128, "fatal: Could not read from remote repository.")
@@ -217,7 +221,10 @@ class AfterALostAnswer(TwoClones):
 
     def test_the_next_push_settles_it_and_sends_nothing_twice(self):
         self.write(self.a, self.start + "\nA\n")
-        self.lose(self.a)
+        err = self.lose(self.a)
+        self.assertEqual("sp-git-push-unanswered", err["code"])
+        self.assertNotIn("nothing was written", err["message"])
+        self.assertIn("what was unsent is kept", err["message"])
         landed, ids = self.remote_tip(), self.events()
         self.assertEqual([1], GitBackend(self.a).pending_state()["specs"])
         self.assertEqual("unchanged", GitBackend(self.a).push()["history"])
@@ -338,6 +345,106 @@ class AfterALostAnswer(TwoClones):
         self.send(self.b, self.start)
         self.assertEqual([1], self.refused(self.a)["ids"])
         self.assertEqual(self.start, self.remote_file("specs/1.md"))
+
+
+class ThePushAsks(TwoClones):
+    """The remote answers right after the answer that was lost."""
+
+    def test_a_push_that_landed_is_a_success(self):
+        self.write(self.a, self.start + "\nA\n")
+        with self.lost_answer(back=True):
+            result = GitBackend(self.a).push()
+        self.assertEqual((self.remote_tip(), "collapsed"), (result["commit"], result["history"]))
+        self.assertIsNone(GitBackend(self.a).pending_state())
+        self.assertTrue(self.text(self.a).endswith("A\n"))
+        self.events()
+
+    def test_the_first_push_of_a_store_too(self):
+        _sh(self.remote, "update-ref", "-d", "refs/heads/quenching")
+        with self.lost_answer(back=True):
+            GitBackend(self.clone("c")).create_spec("plans", canonical._case_doc("First"))
+        self.assertIn("First", self.remote_file("specs/1.md"))
+
+    def test_an_archive_move_and_an_element_are_a_success_and_written_once(self):
+        backend = GitBackend(self.a)
+        with self.lost_answer(back=True):
+            backend.move_spec(backend.read_spec(1)[0], "archive")
+        self.assertEqual("archive", GitBackend(self.b).read_spec(1)[0]["phase"])
+        calls = []
+
+        def change(element, specs):
+            calls.append(element)
+            return {"id": "r1", "name": "R1", "due": "2027-03-01"}, specs
+        with self.lost_answer(back=True):
+            GitBackend(self.a).update_element("milestone", "r1", change)
+        self.assertEqual([None], calls)
+        self.assertEqual(["r1"], [e["id"] for e in GitBackend(self.b).list_elements("milestone")[0]])
+
+    def test_a_push_that_landed_under_another_one_is_a_success_and_undoes_nothing(self):
+        self.write(self.a, self.start + "\nA\n")
+        real = GitBackend._push
+
+        def push_and_be_followed(this, *args, **kw):
+            with mock.patch.object(GitBackend, "_push", real):
+                self.assertEqual(0, real(this, *args, **kw)[0])
+                self.send(self.b, self.start)
+            return LOST
+        with mock.patch.object(GitBackend, "_push", push_and_be_followed):
+            GitBackend(self.a).push()
+        self.assertIsNone(GitBackend(self.a).pending_state())
+        for path in (self.a, self.b):
+            self.assertEqual(self.start, self.text(path))
+
+    def test_the_second_try_refused_as_stale_after_the_first_landed_is_a_success(self):
+        real, calls, changes = GitBackend._git, [], []
+
+        def git(this, *argv, **kw):
+            result = real(this, *argv, **kw)
+            if this.repo_root == self.a and "push" in argv:
+                calls.append(result[0])
+                if len(calls) == 1:             # git repeats it with a larger buffer
+                    self.send(self.b, self.text(self.b, 2) + "\nB\n", 2)
+                    return 1, b"", "error: RPC failed; the remote end hung up unexpectedly"
+            return result
+
+        def change(element, specs):
+            changes.append(element)
+            return {"id": "r1", "name": "R1", "due": "2027-03-01"}, specs
+        with mock.patch.object(GitBackend, "_git", git):
+            GitBackend(self.a).update_element("milestone", "r1", change)
+        self.assertEqual(([0, 1], [None]), (calls, changes))
+        self.assertTrue(self.text(self.a, 2).endswith("B\n"))
+
+    def test_a_push_that_did_not_land_still_says_that_nothing_was_written(self):
+        self.write(self.a, self.start + "\nA\n")
+        before = self.remote_tip()
+        with mock.patch.object(GitBackend, "_push", return_value=LOST), \
+                self.assertRaises(BackendRefusal) as caught:
+            GitBackend(self.a).push()
+        self.assertEqual("sp-git-push-failed", caught.exception.err["code"])
+        self.assertIn("nothing was written", caught.exception.err["message"])
+        self.assertEqual(before, self.remote_tip())
+        self.assertEqual([1], GitBackend(self.a).pending_state()["specs"])
+
+    def test_an_element_with_no_answer_is_not_told_as_unsaved(self):
+        with self.lost_answer(), self.assertRaises(BackendRefusal) as caught:
+            GitBackend(self.a).update_element("milestone", "r1", lambda _, specs: (
+                {"id": "r1", "name": "R1", "due": "2027-03-01"}, specs))
+        message = caught.exception.err["message"]
+        self.assertNotIn("nothing was written", message)
+        self.assertIn("whether it was written is not known", message)
+        self.assertIn("read the store before you run the command again", message)
+
+    def test_a_promote_with_no_answer_does_not_say_that_the_spec_stayed(self):
+        self.write(self.a, "---\ntitle: One\n---\n\n## Problem\n\nx\n\n## Outcome\n\nStopped.\n")
+        args = argparse.Namespace(json=True, spec="1", to="archive", outcome="abandoned",
+                                  dry_run=False, force=False)
+        with mock.patch.object(promote_mod, "open_backend", return_value=(GitBackend(self.a), {})), \
+                self.lost_answer(), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(BackendRefusal) as caught:
+            promote_mod.cmd_promote(args, self.a, Emitter())
+        self.assertIn("whether the spec moved is not known", caught.exception.err["message"])
+        self.assertNotIn("did not move", caught.exception.err["message"])
 
 
 class TheCostOfARead(TwoClones):

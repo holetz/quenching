@@ -112,6 +112,13 @@ def _ref_disputed(said: str) -> bool:
     return bool(reasons) and all(r.startswith(_DISPUTED_REASONS) for r in reasons)
 
 
+def _no_answer(said: str) -> bool:
+    """Whether a failed push may have landed: the remote said no word on the ref, or it did only to
+    the second try, which the first may have made stale."""
+    return "[remote rejected]" not in said and (
+        _RETRIED_LINE in said or not any(marker in said for marker in _REJECTED_MARKERS))
+
+
 def _refusal(code: str, message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
 
@@ -2551,7 +2558,8 @@ class GitBackend(SpecBackend):
 
         Every attempt re-reads the pending ref; a stale lease fetches and retries up to
         `MAX_ATTEMPTS`; a remote that refuses the rewrite receives the same tree as a
-        fast-forward child of T (`history: appended`), unless that tree is T's own. A sync that
+        fast-forward child of T (`history: appended`), unless that tree is T's own. A push with no
+        answer asks the remote (`_ask_landed`): one that landed is a success. A sync that
         would leave the remote tree as it is pushes nothing, except a collapse `collapse` asks
         for. A spec changed on both sides refuses with both blobs and keeps the pending ref.
         Returns `path -> blob` for every text `apply` wrote; `self.last_sync` describes the
@@ -2629,10 +2637,14 @@ class GitBackend(SpecBackend):
                                       *(["-p", tip] if tip else []), "-m", text).decode().strip()
                 code, said = self._push(None, commit, **limit)
                 history = "appended"
-            if code == 0:
+            # An answer that never came says nothing of the push, so the remote is asked. The
+            # capture (`alone`) has its own way out, another number.
+            unsure = code != 0 and not alone and _no_answer(said)
+            landed, now = self._ask_landed(tip, commit) if unsure else (code == 0, commit)
+            if landed:
                 self._lift_refusal(pushed=True)
                 self._absent_at = None
-                self._close(pending, commit, tip)
+                self._close(pending, now, tip)
                 self.last_sync = {"commit": commit, "previous": tip, "history": history,
                                   "attempts": attempt + 1}
                 self._report_element_conflicts(replay.get("elements") or [])
@@ -2643,6 +2655,15 @@ class GitBackend(SpecBackend):
             disputed = said.strip() if _ref_disputed(said) else ""
             refused = "[remote rejected]" in said or \
                 not any(marker in said for marker in _REJECTED_MARKERS)
+            if refused and landed is None:
+                kept = "; what was unsent is kept, and the next `cq specs push` sends only what " \
+                       "did not land" if pending else ""
+                again = "; this change is sent at once and nothing was saved of it in this clone, " \
+                        "so read the store before you run the command again" if apply else ""
+                raise _refusal("sp-git-push-unanswered",
+                               f"pushing branch '{self.branch}' to '{self.remote}' got no answer: "
+                               f"{said.strip() or code}; whether it was written is not known"
+                               f"{kept}{again}", remote=self.remote)
             # A lock that stays ends the last attempt with git's own message.
             if (refused and not disputed) or (disputed and attempt == attempts - 1):
                 code_name = "sp-git-push-transport-retried" if _RETRIED_LINE in said \
@@ -2655,6 +2676,23 @@ class GitBackend(SpecBackend):
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {attempts} attempts were "
                        "rejected; nothing was written", attempts=attempts)
+
+    def _ask_landed(self, tip: str | None, commit: str) -> tuple[bool | None, str | None]:
+        """`(landed, the tip now)` of a push of `commit` over `tip` that got no answer, by one
+        fetch: whether the remote is at it, or holds all it changed or every feed line it added
+        under a later push. None when the remote does not say."""
+        try:
+            now = self._fetch(timeout=FRESH_FETCH_S)
+        except BackendRefusal:
+            return None, None
+        if now == commit or now == tip or now is None:
+            return now == commit, now
+        was, sent, held = self._full(tip) if tip else {}, self._full(commit), self._full(now)
+        if all(sent.get(p) == held.get(p) for p in set(was) | set(sent) if was.get(p) != sent.get(p)):
+            return True, now
+        there, missing = self._feed_news(self._snapshot(tip).blobs, (self._snapshot(now).blobs,),
+                                         self._snapshot(commit).blobs)
+        return (True if there and not missing else None), now
 
     def _guard_denylist(self, pending: str, tip: str | None, changes: dict) -> None:
         """Judge the pending names and texts about to be sent by the denylist this repository declares: one
