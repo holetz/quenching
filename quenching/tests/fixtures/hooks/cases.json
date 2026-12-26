@@ -19931,6 +19931,133 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lnk": "sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd ~/nope/..; git switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, `~` and a missing folder: cd ~/nope/..; git switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lnk": "sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd ~/nope/./../ || git switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, `~` and a missing folder, `||`: cd ~/nope/./../ || git switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lnk": "sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd ~/nope/../../../../../../../../../../../../..$ROOT; git switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, `~` and a missing folder towards a worktree: cd ~/nope/../../../../../../../../../../../../..$ROOT; git switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lnk": "sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd ~/../../../../../../../../../../../..$ROOT; git switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, passes, `~` towards a worktree: cd ~/../../../../../../../../../../../..$ROOT; git switch feature",
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }

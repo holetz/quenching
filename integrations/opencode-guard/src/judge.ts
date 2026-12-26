@@ -1060,7 +1060,8 @@ function judgeShellText(env: Env, words: string[], directory: string | null, kno
 
 /** `directory` after `cd target` as the text writes it: `moved` collapses `missing/..`, which bash does not. */
 function asWritten(directory: string | null, target: string): string | null {
-  const expanded = target === "~" || target.startsWith("~/") ? join(homedir(), target.slice(1)) : target
+  const tilde = target === "~" || target.startsWith("~/")
+  const expanded = tilde ? `${homedir().replace(/\/+$/, "")}${target.slice(1)}` || "/" : target
   if (isAbsolute(expanded)) return expanded
   return directory === null ? null : `${directory}${directory.endsWith("/") ? "" : "/"}${expanded}`
 }
