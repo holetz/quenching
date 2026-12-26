@@ -16918,6 +16918,7 @@
    "files": {
     ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.git/HEAD": "ref: refs/heads/main\n",
+    ".quenching/tmp/v/.git/objects/info/packs": "\n",
     ".quenching/tmp/v/.git/refs/heads/topic": "0123456789012345678901234567890123456789\n"
    },
    "event": {
@@ -16944,6 +16945,7 @@
    "files": {
     ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.git/HEAD": "ref: refs/heads/main\n",
+    ".quenching/tmp/v/.git/objects/info/packs": "\n",
     ".quenching/tmp/v/.git/refs/heads/topic": "0123456789012345678901234567890123456789\n"
    },
    "event": {
@@ -16970,6 +16972,7 @@
    "files": {
     ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.git/HEAD": "ref: refs/heads/main\n",
+    ".quenching/tmp/v/.git/objects/info/packs": "\n",
     ".quenching/tmp/v/.git/refs/heads/topic": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": true}}"
    },
@@ -16998,6 +17001,7 @@
    "files": {
     ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.git/HEAD": "ref: refs/heads/main\n",
+    ".quenching/tmp/v/.git/objects/info/packs": "\n",
     ".quenching/tmp/v/.git/refs/heads/topic": "0123456789012345678901234567890123456789\n"
    },
    "event": {
@@ -17025,6 +17029,7 @@
    "files": {
     ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
     ".quenching/tmp/v/.git/HEAD": "ref: refs/heads/main\n",
+    ".quenching/tmp/v/.git/objects/info/packs": "\n",
     ".quenching/tmp/v/.git/refs/heads/topic": "0123456789012345678901234567890123456789\n"
    },
    "event": {
@@ -17889,6 +17894,729 @@
     "expect": {
       "decision": "allow"
     }
+  },
+  {
+   "name": "shell: branch switch, an empty .git folder is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/objects-none": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, an empty .git folder is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/objects-none": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with only HEAD is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with only HEAD is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git file pointing nowhere is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git": "gitdir: ../gone\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git file pointing nowhere is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git": "gitdir: ../gone\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with no objects is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with no objects is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with no refs is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git with no refs is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git whose HEAD names nothing is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git whose HEAD names nothing is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git whose refs is a file is not a repository, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git whose refs is a file is not a repository, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a real clone is judged by itself, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, a real clone is judged by itself, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, a folder of a real clone is judged by the clone",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/sub/a": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x/sub switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, a .git file pointing at the main checkout moves it",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git": "gitdir: ../.git\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, --git-dir from a clone points back at the main checkout",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x --git-dir=../.git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, GIT_DIR from a clone points back at the main checkout",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd x && GIT_DIR=../.git git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a rules.json kept only in a subfolder counts, by -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": false
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "sub/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": true}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C sub switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a rules.json kept only in a subfolder counts, after a cd",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": false
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "sub/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": true}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd sub && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a rules.json in a subfolder does not reach the root",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": false
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "sub/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": true}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, the nearest rules.json decides",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "sub/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": false}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C sub switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, an unreadable rules.json in a subfolder does not hide the root's",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "sub/.agents/quenching/assets/hooks/rules.json": "{"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C sub switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a rules.json in a clone's subfolder counts",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/objects/info/packs": "\n",
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/.git/HEAD": "ref: refs/heads/main\n",
+    "x/.git/objects/info/packs": "\n",
+    "x/.git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    "x/sub/.agents/quenching/assets/hooks/rules.json": "{\"git\": {\"worktreeGuard\": true}}"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C x/sub switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
   }
  ]
 }

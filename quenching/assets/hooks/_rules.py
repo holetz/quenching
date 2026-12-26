@@ -24,8 +24,8 @@ def _read(path: str) -> dict:
         except (OSError, ValueError):
             document = None
             _UNREADABLE.append(path)
-        _CACHE[path] = document if isinstance(document, dict) else {}
-    return _CACHE[path]
+        _CACHE[path] = document if isinstance(document, dict) else None
+    return _CACHE[path] or {}
 
 
 def unreadable() -> list:
@@ -67,11 +67,20 @@ def git(start) -> dict:
     return _section(_read(path), "git") if path else {}
 
 
-def git_at(root: str) -> dict:
-    """The `shared.git` keys of the repository at `root` itself, never of one above it: a clone kept
-    inside a checkout does not take that checkout's keys."""
-    path = os.path.join(root, RELATIVE)
-    return _section(_read(path), "git") if os.path.isfile(path) else {}
+def git_within(start: str, root: str) -> dict:
+    """The `shared.git` keys of the nearest readable `rules.json` from `start` up to `root`, the root
+    of its repository, and never above it: a clone kept inside a checkout does not take its keys."""
+    path = start
+    while True:
+        candidate = os.path.join(path, RELATIVE)
+        if os.path.isfile(candidate):
+            document = _read(candidate)
+            if _CACHE[candidate] is not None:
+                return _section(document, "git")
+        parent = os.path.dirname(path)
+        if path == root or parent == path:
+            return {}
+        path = parent
 
 
 def generated(root: str) -> dict:

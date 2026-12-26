@@ -1074,6 +1074,9 @@ ADD_FLAGS = frozenset(("-f", "--force", "-d", "--detach", "--checkout", "--no-ch
                        "--relative-paths", "--orphan"))
 ADD_VALUES = frozenset(("-b", "-B", "--reason"))
 REPOINTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+# what may make a clone's switch act on the checkout above it: those, their options, a path in a `.git`
+ELSEWHERE = re.compile(r"GIT_(?:DIR|WORK_TREE|COMMON_DIR)|--git-dir|--work-tree|core\.worktree"
+                       r"|(?:^|[/=\s])\.git(?:/|\s|$)", re.I)
 
 
 def may_expand(words: list[str], marks: str = "$`(*?[{") -> bool:
@@ -1152,6 +1155,7 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
 
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
+HEAD_LINE = re.compile(r"ref:\s*refs/|[0-9a-fA-F]{40}")  # what git takes for a valid `HEAD`
 
 
 def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool, str | None] | None:
@@ -1254,38 +1258,100 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=None) -> None:
+def git_accepts(root: str) -> bool:
+    """Whether git takes the `.git` of `root` for a repository: a valid `HEAD`, `objects` and `refs`.
+    What cannot be read is not one, and the search goes on above it."""
+    git = os.path.join(root, ".git")
+    try:
+        if os.path.isfile(git):
+            with open(git, encoding="utf-8") as handle:
+                mark, _, pointer = handle.read().rstrip("\r\n").partition("gitdir: ")
+            if mark or not pointer or pointer != pointer.strip() or "\n" in pointer:
+                return False
+            git = os.path.join(root, pointer)
+        head = os.path.join(git, "HEAD")
+        if os.path.realpath(head) != os.path.join(os.path.realpath(git), "HEAD"):
+            return False  # a link: git follows it only as a ref name
+        with open(head, encoding="utf-8") as handle:
+            if not HEAD_LINE.match(handle.read()):
+                return False
+        common = git
+        if os.path.exists(os.path.join(git, "commondir")):
+            with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
+                common = os.path.join(git, handle.read().strip())
+    except (OSError, ValueError):
+        return False
+    # `/.` is there only for a folder that can be entered
+    return all(os.path.exists(os.path.join(common, name) + "/.") for name in ("objects", "refs"))
+
+
+def switch_places(directory: str, repointed: bool) -> list[tuple[str, str]]:
+    """`(folder, root)` of each checkout a switch run in `directory` may act on: the nearest one git
+    accepts, by the folder as `git -C` and as `cd` reach it (`..` after a link differs), plus every one
+    above it when the command may point git elsewhere (`repointed`). Where git accepts none, the
+    outermost `.git` stands for it."""
+    places = []
+    for start in dict.fromkeys(map(os.path.realpath, (directory, os.path.abspath(directory)))):
+        path, accepted, outermost = start, False, None
+        while True:
+            if os.path.exists(os.path.join(path, ".git")):
+                outermost = path
+                if git_accepts(path):
+                    accepted = True
+                    places.append((start, path))
+                    if not repointed:
+                        break
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
+        if outermost and not accepted:
+            places.append((start, outermost))
+    return places
+
+
+def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=None,
+                 repointed: bool = False) -> None:
     """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
     target = switch_target(subcommand, args)
-    root = repository(directory)
-    if target is None or root is None:
-        return
-    if os.path.abspath(directory) == created:
-        return  # in the worktree this command has just created
-    settings = _rules().git_at(root)
+    if target is None or directory is None or os.path.abspath(directory) == created:
+        return  # `created` is the worktree this command has just added
+    for start, root in switch_places(directory, repointed):
+        if moves_primary(subcommand, target, start, root):
+            found["deny"].append(
+                f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
+                "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
+                "acquire`) and switch there (`shared.git.worktreeGuard`).")
+            return
+
+
+def moves_primary(subcommand: str, target, directory: str, root: str) -> bool:
+    """Whether the switch moves the checkout at `root`, a guarded primary, off its branch."""
+    settings = _rules().git_within(directory, root)
     if settings.get("worktreeGuard") is not True:
-        return
-    homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
+        store = os.path.realpath(git_folder(root))  # a `.git` that leads to another checkout's moves that one
+        home = os.path.dirname(store)
+        if os.path.basename(store) != ".git" or home == os.path.realpath(root):
+            return False
+        settings = _rules().git_within(home, home)
+        if settings.get("worktreeGuard") is not True:
+            return False
+    homes = [os.path.realpath(home) for home in primaries_of(root) if home]
     if os.path.realpath(root) not in homes:
-        return
+        return False
     name, detach, reset = target
     if not detach:
         declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
-        default = remote_default(directory)
-        free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
+        default = remote_default(root)
+        free = {current_branch(root), default, *(b for b in declared if isinstance(b, str))}
         if default is None and not (isinstance(declared[1], str) and declared[1]):
             free |= {"main", "master"}
         if name in free:
-            return
+            return False
         if reset is not None:  # a new name only creates; an existing branch is also rewritten
-            if not ref_exists(git_folder(root), f"refs/heads/{name}"):
-                return
-        elif not moves_head(subcommand, name, directory, root):
-            return
-    found["deny"].append(
-        f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
-        "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
-        "acquire`) and switch there (`shared.git.worktreeGuard`).")
+            return ref_exists(git_folder(root), f"refs/heads/{name}")
+        return moves_head(subcommand, name, directory, root)
+    return True
 
 
 class Ask(str):
@@ -1543,14 +1609,14 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
-def judge_git(call, found: dict, created=None) -> None:
+def judge_git(call, found: dict, created=None, elsewhere: bool = False) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
     if subcommand == "clean":
         judge_clean(args, directory, found)
     if subcommand in ("switch", "checkout"):
-        judge_switch(subcommand, args, directory, found, created)
+        judge_switch(subcommand, args, directory, found, created, elsewhere)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
@@ -2257,6 +2323,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     following = _depth == 0
     created = None  # the worktree just added, while only `cd` joined by `&&` has followed
     repointed = any(name in token for token in tokens for name in REPOINTS)
+    elsewhere = any(ELSEWHERE.search(token) for token in tokens)
     for link, raw in linked_segments(tokens):
         check()
         added, created = created if link == "&&" else None, None
@@ -2277,7 +2344,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         if call:
             # a substitution in the segment, a redirect target or `<(` included, may run before git does
             bare = added and plain_git(stripped, directory) and not may_expand(raw, "$`(")
-            judge_git(call, found, added if bare else None)
+            judge_git(call, found, added if bare else None, elsewhere)
         if not repointed and not may_expand(raw, "$`("):
             created = created or created_folder(link, stripped, directory)
         judge_consent(stripped, found)

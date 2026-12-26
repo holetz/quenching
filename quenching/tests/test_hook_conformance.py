@@ -105,6 +105,8 @@ def plain_layout(tmp: pathlib.Path, branch: str, shape: dict) -> pathlib.Path:
         store.mkdir(parents=True)
         for git_dir in (tmp / ".git", store):
             (git_dir / "HEAD").write_text(head)
+            for name in ("objects", "refs"):  # without them git takes neither for a repository
+                (git_dir / name).mkdir()
         (root / ".git").write_text("gitdir: ../.git/modules/sub\n")
     elif shape.get("gitStore") or shape.get("gitPointer"):
         (tmp / "store").mkdir()

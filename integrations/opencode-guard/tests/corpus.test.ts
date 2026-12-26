@@ -64,8 +64,10 @@ function plainLayout(tmp: string, branch: string, shape: NonNullable<Case["layou
   else if (shape.submodule) {
     const store = join(tmp, ".git", "modules", "sub")
     mkdirSync(store, { recursive: true })
-    writeFileSync(join(tmp, ".git", "HEAD"), head)
-    writeFileSync(join(store, "HEAD"), head)
+    for (const gitDir of [join(tmp, ".git"), store]) {
+      writeFileSync(join(gitDir, "HEAD"), head)
+      for (const name of ["objects", "refs"]) mkdirSync(join(gitDir, name)) // sem elas o git não aceita o repositório
+    }
     writeFileSync(join(root, ".git"), "gitdir: ../.git/modules/sub\n")
   } else if (shape.gitStore || shape.gitPointer) {
     mkdirSync(join(tmp, "store"))

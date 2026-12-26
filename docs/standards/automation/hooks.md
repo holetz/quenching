@@ -514,9 +514,16 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 **The branch of the primary checkout.** Under `shared.git.worktreeGuard: true` only, `guard-shell`
 **denies** a `git switch` or `git checkout` that moves the primary checkout (git directory equal to the
 common one, `cd` and `git -C` followed) off what it has checked out, because every session working
-there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). The key is read
-from the `rules.json` at the root of the repository the command acts on, never from one above it, so a
-separate clone kept inside the checkout follows its own configuration. A switch in the folder that
+there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). The keys
+are read from the nearest readable `rules.json` between the folder of the command and the root of its
+repository, that root included, never from one above it: a separate clone kept inside the checkout
+follows its own configuration, and a file kept only in a subfolder counts for the commands run there. A
+`.git` marks a repository only when git would accept it (a valid `HEAD`, with `objects` and `refs`);
+otherwise the search goes on in the folder above, as git does, and a `.git` file that leads nowhere is
+treated the same, though git stops there. A `.git` that leads to the main checkout's is judged as the main
+checkout, and a command that names `GIT_DIR`, `--git-dir`, `--work-tree`, `core.worktree` or a path in a
+`.git` is judged in every repository above its folder too. The rule reads the files before the command
+runs, so a clone that the same command empties by another name (`rm -rf x && mkdir x`) goes unseen. A switch in the folder that
 `git worktree add` creates earlier in the same command is free only when the addition surely created
 it and the switch surely runs there: the folder did not exist, the addition is not after `||` and has
 only options known to create, nothing but a plain `cd` sits between the two, joined by `&&`, the
