@@ -66,6 +66,8 @@ finish_gate() {
   local scope="${TEST_SCOPE:-unknown}"
   if [ -n "$GATE_PART" ]; then scope=part; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
+  # After a red suite: the command that reruns only its failed tests, printed last and never run.
+  if [ "$rc" -ne 0 ] && [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
 }
@@ -77,10 +79,6 @@ trap finish_gate EXIT
 FAILED_STEPS=()
 record_failure() {
   FAILED_STEPS+=("$1")
-}
-# After a red suite: the command that reruns only its failed tests, printed and never run.
-print_rerun() {
-  if [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
 }
 
 run_check() {
@@ -324,7 +322,6 @@ if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
     exit 0
   fi
   printf '\nRepository verification FAILED (part %s): %s\n' "$GATE_PART" "${FAILED_STEPS[*]}" >&2
-  print_rerun
   exit 1
 fi
 # end part
@@ -454,7 +451,6 @@ fi
 if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
   printf '\nRepository verification FAILED: %d step(s) failed:\n' "${#FAILED_STEPS[@]}" >&2
   printf '  - %s\n' "${FAILED_STEPS[@]}" >&2
-  print_rerun
   exit 1
 fi
 printf '\nRepository verification passed.\n'
