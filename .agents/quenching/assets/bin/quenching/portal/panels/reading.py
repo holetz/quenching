@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
 from quenching.portal.panel import Refused
-from quenching.portal.words import day as written_day, noted, tr, trn
+from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import organises_work
 from quenching.specs.schema import is_abandoned
 
@@ -19,7 +19,8 @@ _LANE = {"captured": "triage", "proposed": "design", "designed": "design", "read
          "approved": "build", "executing": "build", "archive": "done"}
 #: The words of an epic's health, heaviest first.
 HEALTH = ("late", "risk", "unread", "on-time", "undated")
-_NUMBER = re.compile(r"^\s*(?:\d+[.)]\s*)?(?:(?:Onda|Wave)\s+\d+\s*[—–:-]\s*)?", re.IGNORECASE)
+_NUMBER = {code: re.compile(rf"^\s*(?:\d+[.)]\s*)?(?:{word}\s+\d+\s*[—–:-]\s*)?", re.IGNORECASE)
+           for code, word in (("pt-BR", "Onda"), ("en", "(?:Onda|Wave)"))}
 
 _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
 
@@ -90,7 +91,7 @@ def age_days(day: object) -> int | None:
 def wave_title(title: object, number: int) -> str:
     """The wave's own title without the number its heading carries (`2. Onda 2 — Telas` is `Telas`); "Onda N" when
     nothing else is left."""
-    name = _NUMBER.sub("", str(title or "")).strip()
+    name = _NUMBER[language()].sub("", str(title or "")).strip()
     if not name or name.isdigit():
         return tr("Onda {n}", n=number) if number else tr("Sem onda")
     return name[0].upper() + name[1:]

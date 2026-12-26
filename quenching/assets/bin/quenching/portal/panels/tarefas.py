@@ -1133,6 +1133,7 @@ class Tarefas(Panel):
                   "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx, found)]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
+                   **({} if g["person"] else {"name": tr("sem pessoa definida")}),
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
         return {"items": items, "groups": groups, "people": found["people"], "cli": f"{CQ} waiting --json",
                 **rights}

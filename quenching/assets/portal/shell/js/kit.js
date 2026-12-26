@@ -248,7 +248,8 @@ export const daysSince = (iso) => {
   return found ? Math.max(0, Math.floor((Date.now() - new Date(+found[1], found[2] - 1, +found[3])) / 86_400_000)) : null;
 };
 // "Onda 2 · Telas"; só "Onda 2" quando a onda não tem outro nome.
-export const waveName = (wave) => (wave.wave && !/^(?:Onda|Wave) \d+$/.test(wave.title) ? tr("Onda {wave} · {title}", { wave: wave.wave, title: wave.title }) : wave.title);
+const NUMBERED = LANGUAGE === "en" ? /^(?:Onda|Wave) \d+$/ : /^Onda \d+$/;
+export const waveName = (wave) => (wave.wave && !NUMBERED.test(wave.title) ? tr("Onda {wave} · {title}", { wave: wave.wave, title: wave.title }) : wave.title);
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---- componentes ---------------------------------------------------------------------------------------------

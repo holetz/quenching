@@ -22,6 +22,7 @@ from quenching.portal import host, words
 from quenching.portal import server as srv
 from quenching.portal.extension import HostRefused
 from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Refused, Summary
+from quenching.portal.panels.reading import wave_title
 
 PORTAL = Path(srv.__file__).resolve().parent
 EN = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
@@ -383,8 +384,10 @@ class Said(unittest.TestCase):
             self.assertEqual("1 story", words.trn("{n} story", "{n} stories", 1))
             self.assertEqual(["Dec 8, 2026"] * 2, [words.day("2026-12-08"), words.shown_day("2026-12-08")])
             self.assertEqual(["1 day late", "2 days late"], [words.trn("atrasado {n} dias@@one", "atrasado {n} dias", n) for n in (1, 2)])
+            self.assertEqual(["Open"] * 2, [wave_title(t, 1) for t in ("Wave 1 - Open", "Onda 1 - Open")])
             self.assertEqual(["Home", "Start"], [words.tr("Início"), words.tr("Início@@start")])
             self.assertEqual(["ação", "Bola", "Zelo"], sorted(["Zelo", "Bola", "ação"], key=words.order))
+        self.assertEqual(["Wave 1 - Open", "Open"], [wave_title(t, 1) for t in ("Wave 1 - Open", "Onda 1 - Open")])
         self.assertEqual(["Bola", "Zelo", "ação"], sorted(["Zelo", "Bola", "ação"], key=words.order))
         self.assertEqual(["2026-12-08", "Início", "atrasado 1 dias"], [
             words.shown_day("2026-12-08"), words.tr("Início@@start"), words.trn("atrasado {n} dias@@one", "atrasado {n} dias", 1)])
