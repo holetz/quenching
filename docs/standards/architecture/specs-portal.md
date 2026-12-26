@@ -123,19 +123,35 @@ starts it by itself, and no daemon or service keeps it alive.
 
 ## A read that failed or came back incomplete
 
-No screen shows old or partial data as if it were current and whole (spec 3027).
+No screen shows old or partial data as if it were current and whole (spec 3027), and no failed read takes an open screen
+down (spec 3069).
 
 - **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
   of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
   `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+- **An open screen outlives the frame.** Once the shell drew the screen of a panel, a summary that comes back failed, or
+  a panel that stopped being set up, is a notice above it: what failed, since when, why and "Tentar de novo". The panel
+  that was not open yet says "indisponível" in its place. A first `/api/shell` that fails keeps the navigation and the
+  screen opened over `/api/frame`, and the bell says that the notices were not read.
+- **One "Tentar de novo" asks for everything that failed.** `useResource` keeps the reads of the page that stand failed;
+  the button of `Stale`, of `ResourceView` or of the frame reads all of them and the frame again. The button of the frame
+  also moves the `tick`, so an extension's screen that reads by itself is told. No write is sent again.
+- **A refresh, good or failed, takes no text being typed**, its focus or its cursor. A form about an item of a list keeps
+  the item it was opened for: the row of Esperando stays, marked as out of the queue, and the reply to a note is drawn
+  outside the list (`NoteReply`). What the text answers does not change either: a change asked of a spec is still one when
+  the spec was approved meanwhile, and the reason for a date stays with its milestone. A row that changes place gives the
+  focus back (`useKeptFocus`). Leaving the screen, or a tab of it, still drops the text.
 - **What was not read is named where it would be**, with the reason and "Ler de novo" (`NotRead`), never as empty and
   never as zero. `spec` asks its sections in one call and, only when that is refused, one by one: it answers `unread`,
   `{heading: reason}`, and the rest of the page. With a section unread, `version` is null and `can_approve` false:
   nobody approves a text the screen did not show.
+  `epic` does the same with the sections it quotes. A feature that does not open has `unread`, why, and no stories; one of
+  its sections is named in its `unread_sections`. The health names the feature, and each count of stories without it reads
+  "ao menos N". An epic whose own `status` is refused is still an error.
 - **An epic that cannot be read is named on the board** (`epics_unread`: `id`, `title`, `reason`). The specs the store's
   index (`composites`) puts under it keep its name, without the wave. A board filtered by an epic not read whole
   (refused, or with a member line the grammar does not read) answers `partial`, and its counts read "ao menos N"; a
-  floor of zero is "não se sabe".
+  floor of zero is "não se sabe". The label of a column (`aria-label`) says the count the column shows.
 - **A GET cut by the network is asked once more**, after 200 ms, whether the request or the body was cut. An answer,
   even a 500, is not asked again, and a write never is: the first one may have reached the server. This is no timer:
   nothing is read that a person or a screen did not ask for.
@@ -350,14 +366,17 @@ age) lives in `portal/panels/reading.py`.
 
 **A tela de um épico** (spec 3031). O grafo tem uma onda por coluna: a largura do nó vai de 210 a 150 px conforme o
 espaço, e só abaixo disso ele rola, com um aviso. Uma aresta corre nos vãos, em faixa própria, e nunca cruza um nó que não
-é ponta dela; a crítica liga dois membros seguidos do caminho crítico. Cada nó com spec é um link com nome, e o que o
+é ponta dela; a crítica liga dois membros seguidos do caminho crítico, com o dobro da espessura e em `--accent-ink`, que
+fica em 4,5:1 ou mais sobre o cartão nos dois temas e com qualquer cor de marca, e o nome do nó diz "no caminho crítico".
+Cada nó com spec é um link com nome, e o que o
 teclado alcança entra inteiro na parte visível. Qualquer membro abre na sua linha "Depende de" e "Libera", tirados do
 `after` do épico e das features e do `dependsOn` do cronograma; uma feature responde pelas suas stories.
 
 **A saúde de um épico é uma regra só** (`reading.health`), com a mesma palavra e o mesmo motivo na tela do épico e no
 Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou épico
 vencido), `risk` (spec bloqueada), `unread` (nada disso, mas algo não foi lido: spec de outro store, linha do épico ou
-datas; a tela diz "Não julgada"), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
+datas; a tela diz "Não julgada"; as stories de uma feature que não abriu, só na tela do épico, porque o Portfólio as conta
+pelo cronograma), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
 
 **A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
 dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store

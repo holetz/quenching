@@ -92,7 +92,8 @@ assert.match(one("summary-failed").text, /14:02/);
 """)
 
     def test_a_first_read_of_the_shell_that_fails_leaves_the_screen_opened_over_the_frame(self):
-        for down in ('[500, { message: "o store quebrou" }]', '"cut"'):
+        for down, wanted in (('[500, { message: "o store quebrou" }]', r"/não puderam ser lidas desde as \d\d:\d\d.*o store quebrou/"),
+                             ('"cut"', r"/Sem resposta desde as \d\d:\d\d/")):
             for at in (0, 1):
                 with self.subTest(down=down, panel=at):
                     self.shell(f"""
@@ -111,7 +112,7 @@ fail();
 await rest(500);
 assert.match(said(), p.word);
 typed(field, p.field, "meio escrito");
-assert.match(said(), {'/não puderam ser lidas desde as \\d\\d:\\d\\d.*o store quebrou/' if down.startswith("[") else '/Sem resposta desde as \\d\\d:\\d\\d/'});
+assert.match(said(), {wanted});
 assert.doesNotMatch(one("notices").attrs["aria-label"], /nada espera|lendo/);
 """)
 

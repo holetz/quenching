@@ -33,7 +33,7 @@ def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
         names += statement[statement.index("{") + 1:statement.index("}")].split(",")
     names = {n.strip() for n in names} - {"", *own}
     # how a count is said is what these tests read: it comes from the module that ships it
-    counts = {name: line for line, name in COUNTS if name in names}
+    counts = {name: line for line, name in COUNTS} if names & {name for _, name in COUNTS} else {}
     silent = "".join(f"const {n} = () => '';\n" for n in sorted(names - set(counts)))
     source = stubs + "".join(f"{line}\n" for line in counts.values()) + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
     done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
