@@ -1277,7 +1277,7 @@ describe("2473: o delimitador somado ao da leitura da base e o custo com teto", 
   })
 })
 
-describe("o pedido de permissão que se deixa de julgar é o de um comando já julgado", () => {
+describe("a permission request is skipped only for a command already judged", () => {
   const primary = join(scratch, "judged-primary")
   mkdirSync(join(primary, ".git", "refs", "heads"), { recursive: true })
   writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
@@ -1285,7 +1285,7 @@ describe("o pedido de permissão que se deixa de julgar é o de um comando já j
   mkdirSync(join(primary, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(primary, RELATIVE), JSON.stringify({ ...shipped, git: { worktreeGuard: true } }))
 
-  /** `line` passa por `execute.before`; depois chega, na mesma mensagem, um pedido com `resource`. */
+  /** `line` goes through `execute.before`; then, in the same message, a request with `resource` arrives. */
   const after = async (line: string, resource: string): Promise<string> => {
     const real = await entry({ probe: disk, rules: new RulesReader(disk), env: {} } as any, primary)
     expect((await real.shell(line, { resources: [line] })).decision).toBe("allow")
@@ -1293,13 +1293,13 @@ describe("o pedido de permissão que se deixa de julgar é o de um comando já j
   }
   const SWITCH = "git switch feature"
 
-  it("um texto entre aspas ou num heredoc não é um comando julgado", async () => {
+  it("a quoted or heredoc text is not a judged command", async () => {
     for (const line of [`echo "${SWITCH}"`, `echo "a; ${SWITCH}"`, `echo '(${SWITCH})'`, `cat <<'E'\n${SWITCH}\nE`]) {
       expect(await after(line, SWITCH), line).toBe("deny")
     }
   })
 
-  it("um comando da linha julgada não é julgado de novo", async () => {
+  it("a command of the judged line is not judged again", async () => {
     const worktree = join(scratch, "judged-outside")
     mkdirSync(worktree, { recursive: true })
     for (const line of [`cd ${worktree} && ${SWITCH}`, `cd ${worktree} && X=1 ${SWITCH} 2>&1 | tail -1`,

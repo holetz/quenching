@@ -4,7 +4,7 @@ import type { Env } from "../src/judge.ts"
 
 /** Um recurso por comando, sem `cd`, pipe nem agrupamento: o que o OpenCode põe no pedido de permissão. */
 export const split = (command: string): string[] => {
-  // o texto entre aspas não se parte: para o OpenCode, `bash -c 'a && b'` é um comando só
+  // a quoted text is not split: to OpenCode, `bash -c 'a && b'` is one command
   const parts = command.match(/'[^']*'|"(?:\\.|[^"\\])*"|\\[\s\S]|&&|\|\|?|[;()]|[^'"\\&|;()]+|[\s\S]/g) ?? []
   const cut: string[] = [""]
   for (const part of parts) {

@@ -120,7 +120,7 @@ function commandsOf(event: PermissionEvaluation): string[] {
   return raw ? [raw] : event.resources.filter((resource) => !!resource)
 }
 
-/** Quais posições de `text` o bash lê fora de aspas; um `$( )` ou crase entre aspas duplas abre de novo. */
+/** Which positions of `text` bash reads outside quotes; a `$( )` or backtick inside double quotes reopens. */
 function bare(text: string): boolean[] {
   const open: boolean[] = []
   const frames: Array<{ quote: string; closer: string; depth: number }> = []
@@ -151,11 +151,11 @@ function bare(text: string): boolean[] {
   return open
 }
 
-/** O que pode vir entre o separador e o comando: palavras-chave e atribuições. */
+/** What may sit between the separator and the command: keywords and assignments. */
 const LEAD = /(?:^|[;&|()\n`{])[ \t]*(?:(?:then|do|else|elif|if|while|until|time|!|\{|[A-Za-z_]\w*=[^\s;&|()]*)[ \t]+)*$/
 const TAIL = /^[ \t]*(?:$|[;&|()\n`<>}]|\d+[<>])/
 
-/** Se `resource` é um comando de `command`, inteiro e fora de aspas, e não só um texto contido nele. */
+/** Whether `resource` is a command of `command`, whole and outside quotes, not just a text contained in it. */
 function commandOf(command: string, resource: string): boolean {
   const text = stripNoise(command)
   const piece = stripNoise(resource).trim()
@@ -420,7 +420,7 @@ export function guard(
   /** Por sessão, a última mensagem com chamada de shell e os comandos crus que passaram nela. */
   const cleared = new Map<string, { messageID: string; commands: string[] }>()
 
-  /** Se `execute.before` já deixou passar, na mesma mensagem, um comando de que cada recurso é um comando. */
+  /** Whether `execute.before` let through, in the same message, a command of which each resource is a command. */
   const judged = (event: PermissionEvaluation): boolean => {
     const held = cleared.get(event.sessionID)
     return event.source?.type === "tool" && held !== undefined && held.messageID === event.source.messageID &&

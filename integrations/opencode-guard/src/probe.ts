@@ -61,7 +61,7 @@ export interface Probe {
   /** Se o caminho existe (arquivo ou diretório). */
   exists(path: string): boolean
   isFile(path: string): boolean
-  /** Se o caminho é um diretório. Ausente: basta existir. */
+  /** Whether the path is a directory. Absent: existing is enough. */
   isDir?(path: string): boolean
   /** Os nomes de um diretório, ou null quando não há como listar. Ausente: nenhuma listagem. */
   list?(path: string): string[] | null

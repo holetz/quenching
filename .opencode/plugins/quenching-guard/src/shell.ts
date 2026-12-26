@@ -12,8 +12,8 @@ const METACHARACTERS = " \t\n;&|<>()" // o que termina a palavra do delimitador 
 const PREFIXES = ["then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
   "command", "exec", "while", "until"]
 // Os programas entre eles, com o `timeout`: lidos também quando chamados por caminho ou como `.exe`.
-/** Os programas que só rodam o resto da linha, pulados como o `timeout`: as opções que recebem valor e a
- *  forma das que não recebem. O `nohup` não tem nenhuma e está em `PREFIXES`. */
+/** The programs that only run the rest of the line, skipped as `timeout` is: the options that take a value and
+ *  the shape of the ones that take none. `nohup` has neither and is in `PREFIXES`. */
 const LAUNCHERS: Record<string, [string[], RegExp]> = {
   nice: [["-n", "--adjustment"], /^-\d+$/],
   ionice: [["-c", "-n", "--class", "--classdata"], /^(?:-t|--ignore)$/],
@@ -22,7 +22,7 @@ const LAUNCHERS: Record<string, [string[], RegExp]> = {
 }
 const WRAPPERS = ["time", "sudo", "env", "nohup", "command", "timeout", ...Object.keys(LAUNCHERS)]
 
-/** O que um lançador de `LAUNCHERS` roda, ou null: uma opção não lida com certeza o deixa onde está. */
+/** What a launcher of `LAUNCHERS` runs, else null: an option not read for sure leaves it where it is. */
 function launched(name: string, args: string[]): string[] | null {
   const [takes, flags] = LAUNCHERS[name]
   let index = 0
@@ -588,7 +588,7 @@ export const program = (word: string): string => basename(word).toLowerCase().re
 /**
  * O segmento a partir do programa: atribuições, palavras-chave e invólucros pulados. `byPath` lê também o
  * invólucro pelo nome do programa (`/usr/bin/env`, `env.exe`); quem liberaria mais por causa disso (um `cd`,
- * um `timeout`) lê só a forma nua. `launch` pula também os `LAUNCHERS`; quem já procura atrás deles desliga.
+ * um `timeout`) lê só a forma nua. `launch` skips the `LAUNCHERS` too; a caller that searches behind them turns it off.
  */
 export function commandWords(input: string[], byPath = true, launch = true): string[] {
   let words = input

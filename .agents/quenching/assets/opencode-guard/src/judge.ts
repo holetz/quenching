@@ -609,7 +609,7 @@ function bareShell(input: string[]): boolean {
 
 const FED_HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/
 
-/** `[linhas fora de corpo de heredoc, corpos que um shell lê, todos os corpos]`. */
+/** `[lines outside a heredoc body, the bodies a shell reads, every body]`. */
 function heredocFree(command: string): [string[], string[], string[]] {
   const lines = command.split("\n")
   const outside: string[] = []
@@ -647,7 +647,7 @@ function fedScripts(command: string): string[] {
   const [outside, fed, every] = heredocFree(command)
   let tokens: string[]
   try {
-    // os corpos já saíram, então um abridor que ficou sem a linha do delimitador não engole nada
+    // the bodies are already out, so an opener left without its delimiter line swallows nothing
     tokens = lex(stripNoise(outside.join("\n"), false, undefined, false, { inline: true }))
   } catch {
     return fed
@@ -662,7 +662,7 @@ function fedScripts(command: string): string[] {
       continue
     }
     if (words.length && withoutRedirects(words).length) {
-      // `( … ) | sh`, `{ …; } | sh`: o shell lê o que o grupo imprimiu, os heredocs dele junto
+      // `( … ) | sh`, `{ …; } | sh`: the shell reads what the group printed, its heredocs included
       if (piped && bareShell(words) && (closed || ["}", "done", "fi"].includes(previous[0]) && previous.length === 1)) {
         fed.push(...every.filter((body) => !fed.includes(body)))
       }
@@ -924,14 +924,14 @@ function envCall(input: string[], start: string | null): { command: string[]; di
   return moves ? { command: commandWords(words), directory } : null
 }
 
-// --- onde a troca de branch roda ---------------------------------------------------------------
+// --- where a branch switch runs -----------------------------------------------------------------
 
-/** O que vale para o texto em leitura: se os parênteses dele delimitam um `cd` (`tidy`), o `GIT_DIR` e afins
- *  que um `sh -c` herda, a fundura dele e o diretório do projeto da sessão. */
+/** What holds for the text being read: whether its parentheses scope a `cd` (`tidy`), the `GIT_DIR` and its like
+ *  a `sh -c` inherits, its depth and the session's project directory. */
 const scope: { tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null } = {
   tidy: true, inherited: [], depth: 0, project: null,
 }
-const STAYS = 8 // quantos diretórios um `cd` que falha pode deixar o shell
+const STAYS = 8 // how many directories a failed `cd` may leave the shell in
 const GIT_PLACE = /^(GIT_DIR|GIT_WORK_TREE)=([\s\S]*)$/
 const CASE_WORD = /(?<![\w-])case(?![\w-])/
 const QUOTED = /\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"/g
@@ -943,8 +943,8 @@ const placesIn = (words: string[]): Array<[string, string]> =>
     return found ? [[found[1], found[2]]] : []
   })
 
-/** Se todo token `(` e `)` de `command` é um que o bash lê como agrupamento: nenhum sozinho entre aspas ou
- *  escapado, sem padrão de `case`, e balanceados. Senão o `cd` também é lido como se escapasse. */
+/** Whether every `(` and `)` token of `command` is one bash reads as grouping: none quoted or escaped on its
+ *  own, no `case` pattern, and balanced. Else a `cd` is also read as leaking out. */
 function tidyParens(command: string): boolean {
   let text: string
   let tokens: string[]
@@ -970,7 +970,7 @@ function tidyParens(command: string): boolean {
   return depth === 0
 }
 
-/** O checkout primário do repositório que tem `directory`, senão o do projeto da sessão. */
+/** The primary checkout of the repository holding `directory`, else of the session's project. */
 function mainCheckout(env: Env, directory: string | null): string | null {
   for (const place of [directory, scope.project]) {
     const { literal, real } = primariesOf(env, place)
@@ -979,7 +979,7 @@ function mainCheckout(env: Env, directory: string | null): string | null {
   return null
 }
 
-/** O checkout primário do repositório que um valor de `--git-dir` nomeia, ou null. */
+/** The primary checkout of the repository a `--git-dir` value names, or null. */
 function checkoutOf(env: Env, path: string): string | null {
   if (env.probe.isFile(path)) {
     const { literal, real } = primariesOf(env, dirname(path))
@@ -990,8 +990,8 @@ function checkoutOf(env: Env, path: string): string | null {
   return common !== null && basename(common) === ".git" ? dirname(common) : null
 }
 
-/** O `GIT_DIR`, `GIT_WORK_TREE`, `--git-dir` e `--work-tree` que uma chamada `git` recebe: das palavras antes
- *  dela, do que herda e das opções globais (`rest` argumentos vêm depois delas). */
+/** The `GIT_DIR`, `GIT_WORK_TREE`, `--git-dir` and `--work-tree` a `git` call is given: from the words before
+ *  it, what it inherits and its global options (`rest` arguments follow them). */
 function gitPlaces(before: string[], words: string[], rest: number): Array<[string, string]> {
   const given = [...scope.inherited, ...placesIn(before)]
   const options = words.slice(1, words.length - rest - 1)
@@ -1005,8 +1005,8 @@ function gitPlaces(before: string[], words: string[], rest: number): Array<[stri
   return given
 }
 
-/** Julga um `git switch`/`checkout` rodado de `directory`. Null é o diretório que um `cd` deixou ilegível: o
- *  checkout primário, como para quem recebe `--git-dir`, `GIT_DIR` e afins. */
+/** Judges a `git switch`/`checkout` run from `directory`. Null is a directory a `cd` made unreadable: the
+ *  primary checkout, as for one given `--git-dir`, `GIT_DIR` and their like. */
 function judgeMoving(env: Env, before: string[], words: string[], directory: string | null, known: string | null,
   found: Found): void {
   const here = directory ?? mainCheckout(env, known)
@@ -1034,7 +1034,7 @@ function judgeMoving(env: Env, before: string[], words: string[], directory: str
   for (const place of new Set(places)) judgeSwitch(env, call.subcommand, call.args, place, found)
 }
 
-/** O texto constante dado a `sh -c` e afins, julgado como um comando rodado de `directory`. */
+/** The constant text given to `sh -c` and its like, judged as a command run from `directory`. */
 function judgeShellText(env: Env, words: string[], directory: string | null, known: string | null, found: Found,
   given: Array<[string, string]>): void {
   if (!words.length || !SHELLS.includes(program(words[0])) || scope.depth >= NESTING) return
@@ -1053,7 +1053,7 @@ function judgeShellText(env: Env, words: string[], directory: string | null, kno
     judgeReading(env, tokens, directory ?? mainCheckout(env, known), inner)
   } finally {
     Object.assign(scope, previous)
-    found.deny.push(...inner.deny) // o que só avisa ou pergunta fica com as regras da linha de fora
+    found.deny.push(...inner.deny) // what only warns or asks is left to the rules of the outer line
   }
 }
 
@@ -1066,9 +1066,9 @@ interface Place {
 
 const latest = (all: Array<string | null>): Array<string | null> => [...new Set(all)].slice(-STAYS)
 
-/** A troca de branch de cada segmento, e o texto de cada `sh -c`, onde o bash os roda. Com `scoped`, um `cd`
- *  dentro de `( )` ou `$( )` acaba com eles. Um `cd` para um diretório que não existe deixa o shell onde
- *  estava para o que não depende dele por `&&`. */
+/** The branch switch of each segment, and the text of each `sh -c`, where bash runs it. With `scoped`, a `cd`
+ *  inside `( )` or `$( )` ends with them. A `cd` to a directory that does not exist leaves the shell where it
+ *  was for what does not depend on it through `&&`. */
 function judgePlaces(env: Env, tokens: string[], start: string | null, found: Found, scoped: boolean): void {
   const moves = tokens.some((token) => token.includes("switch") || token.includes("checkout"))
   if (!moves && !tokens.some((token) => SHELLS.includes(program(token)))) return
@@ -1110,7 +1110,7 @@ function judgePlaces(env: Env, tokens: string[], start: string | null, found: Fo
           judgeMoving(env, [...assigned, ...before], run, base, state.known, found)
           judgeShellText(env, run, base, state.known, found, [...exported, ...placesIn(before)])
         }
-        // o `env -C`, que o `judgeEnv` só lê onde o shell foi
+        // `env -C`, which `judgeEnv` reads only where the shell went
         for (const base of state.stays) judgeEnvSegment(env, stripped, base, base, found)
       }
     }
@@ -1143,7 +1143,7 @@ function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: st
   const stripped = withoutRedirects(raw)
   const { follows, directory } = followedCd(stripped, from)
   let run = follows ? null : envCall(stripped, directory)
-  if (!run && !follows) { // `GIT_DIR=$(pwd)/.git git …`: o corte da substituição deixa uma palavra antes do `git`
+  if (!run && !follows) { // `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
     const at = stripped.findIndex((word) => basename(word) === "git")
     if (stripped.slice(0, Math.max(at, 0)).some((word) => GIT_PLACE.test(word) && word.endsWith("$"))) {
       run = { command: stripped.slice(at), directory }
