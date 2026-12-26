@@ -78,6 +78,7 @@ configuration home, `.agents/quenching.json` (or the legacy `.claude/quenching.j
     "measuredRoots": ["src"],
     "proofExclusions": [],
     "ratchetPath": null,
+    "orderProof": null,
     "cost": {
       "tempRoot": "isolated",
       "workers": "auto",
@@ -87,7 +88,7 @@ configuration home, `.agents/quenching.json` (or the legacy `.claude/quenching.j
 }
 ```
 
-`proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath` and `cost` are paths and
+`proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof` and `cost` are paths and
 declarations owned by this front. The shared loader discovers and parses the envelope; the proof
 adapter resolves these values relative to the repository root and applies the defaults and shape
 rules defined below. No proof declaration is read from the `ops` or `specs` namespace.
@@ -191,9 +192,19 @@ declaration describes what a build imports, while the proof front must also expo
 trees that coverage could silently omit. `measuredRoots` is the target's explicit declaration of
 which of those candidates the gate measures, and coverage configuration is checked against it.
 
-The implementation supports pytest only. A target whose proof root has no pytest configuration or
-whose declared runner is another framework receives an exit-2 refusal naming that constraint; it
-does not receive a partial report over rules written for pytest.
+A project that does not use pytest is read, not refused. The inventory names its `runner`:
+`pytest`, `unittest`, or `other` when there is no pytest configuration, no Python test under the
+proof root and a manifest of another language at the repository root. A check that reads something
+only Python or pytest has answers `not-applicable` once, under `conditional`, and raises no finding:
+`pf-unmarked` outside pytest, and `pf-empty-layer` and `pf-untested-entrypoint` for `other`, whose
+tests the front does not inventory.
+
+A CI line is the gate when it runs the declared `cost.scopes.ci` command or a known test runner of
+any language. With CI definitions and no such line, the front cannot tell: `conditional` says
+`undetermined` and no `pf-no-ci` is raised. `pf-no-ci` is an error when no CI definition exists.
+
+Order proof is read from a randomizing flag in a CI definition that runs the gate. Where no flag can
+be read, `proof.orderProof` declares in a sentence how order independence is proven.
 
 ## Gate rules
 
