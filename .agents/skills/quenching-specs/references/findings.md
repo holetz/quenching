@@ -127,7 +127,8 @@ and when an open spec is fixing it, move it there with `spec=<n>`, to be resolve
 archived as `done`. Recommend A when the person can name the commit, else C for an open spec and B
 otherwise. A refused proof (`sp-finding-proof-undelivered` with its `state`, `-unknown`, `-unchecked`,
 or `sp-finding-no-proof` for the own source) says which case it is and offers the same three;
-`no-outcome` also shows `cq specs promote <id> --outcome done`. A lower severity needs no proof.
+`no-outcome` also shows the person `cq specs promote <id> --outcome done`. <!-- cli: fallback -->
+A lower severity needs no proof.
 
 **Repair names.** Two findings are of one review when both have `source.stage` `review`, the same
 `source.spec` and the same first seven digits of `source.commit`, in lower case. Theme, date and run
@@ -143,7 +144,7 @@ A person who wants several in one repair names their ids in `/quenching-specs de
   `waiting` or `overdue` → ask once with the new row and its new `from`; else say its new state.
 - `sp-leak`, `sp-email-in-text`: rewrite the text without it.
 - No network (the send is refused): stop writing and print each unrecorded answer as its
-  `cq specs finding-set <id> --from <from> …` command, runnable later as printed.
+  `cq specs finding-set <id> --from <from> …` command, runnable later as printed. <!-- cli: fallback -->
 
 **Done when:** each answer of the round is recorded, is waiting for step 5, or is said as not recorded.
 
