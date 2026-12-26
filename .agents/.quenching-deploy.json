@@ -1136,6 +1136,8 @@
 
     ".agents/skills/quenching-specs/references/execute.md": "source",
 
+    ".agents/skills/quenching-specs/references/findings.md": "source",
+
     ".agents/skills/quenching-specs/references/handoff.md": "source",
 
     ".agents/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1357,6 +1359,8 @@
     ".claude/skills/quenching-specs/references/develop.md": "source",
 
     ".claude/skills/quenching-specs/references/execute.md": "source",
+
+    ".claude/skills/quenching-specs/references/findings.md": "source",
 
     ".claude/skills/quenching-specs/references/handoff.md": "source",
 

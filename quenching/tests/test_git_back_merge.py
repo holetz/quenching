@@ -25,9 +25,10 @@ class Provider:
     """`gh` over the fixture's `origin`: one PR main → develop, its checks and its merge."""
 
     def __init__(self, flow: Flow, *, checks=(GREEN,), listed=(), merges=True,
-                 merge_state="CLEAN") -> None:
+                 merge_state="CLEAN", required=("gate",)) -> None:
         self.flow, self.checks, self.listed, self.merges = flow, list(checks), list(listed), merges
         self.merge_state = merge_state
+        self.required = required
         self.calls: list[tuple] = []
         self.state = "OPEN"
 
@@ -44,6 +45,13 @@ class Provider:
         if argv[:2] == ("pr", "checks"):
             out = self.checks.pop(0) if len(self.checks) > 1 else self.checks[0]
             return 0, out, "" if out != "[]" else "no checks reported"
+        if argv[0] == "api":
+            if self.required is None:
+                return 1, "", "HTTP 404"
+            checks = [{"context": name} for name in self.required]
+            return 0, json.dumps([{"type": "deletion"}, {
+                "type": "required_status_checks",
+                "parameters": {"required_status_checks": checks}}]), ""
         if argv[:2] == ("pr", "merge"):
             if not self.merges:
                 return 1, "", "base branch policy prohibits the merge"
@@ -150,6 +158,42 @@ class BackMerge(unittest.TestCase):
         code, out = self.run_verb(gh)
         self.assertEqual((1, "failed", "open", URL), (code, out["reason"], out["action"], out["url"]))
         self.assertEqual(["create"], gh.verbs())
+
+    def judged(self, rows: list[tuple[str, str, str]], **provider) -> tuple[int, dict]:
+        """A back-merge over `(name, bucket, event)` rows."""
+        checks = json.dumps([dict(zip(("name", "bucket", "event"), row)) for row in rows])
+        provider.setdefault("merge_state", "UNSTABLE")
+        return self.run_verb(Provider(self.flow, checks=[checks], **provider))
+
+    OWN = ("gate", "pass", "pull_request")
+
+    def test_a_pending_push_run_does_not_hold_the_back_merge(self):
+        self.hotfix({"fix.txt": "fix\n"})
+        code, out = self.judged([self.OWN, ("gate", "pending", "push")])
+        self.assertEqual((0, "merged"), (code, out["action"]), out)
+
+    def test_what_still_holds_the_back_merge(self):
+        self.hotfix({"fix.txt": "fix\n"})
+        push = ("full", "pending", "push")
+        for reason, rows, provider in (
+                ("failed", [self.OWN, ("full", "fail", "push")], {}),
+                ("failed", [("gate", "fail", "pull_request"), push], {}),
+                ("pending", [self.OWN, push], {"required": ("gate", "full")}),
+                ("pending", [self.OWN, push], {"required": None}),
+                ("pending", [push], {}),
+                ("merge-state", [self.OWN, push], {"merge_state": "BLOCKED"}),
+                ("merge-state", [self.OWN], {})):
+            with self.subTest(reason=reason, rows=rows, **provider):
+                code, out = self.judged(rows, **provider)
+                self.assertEqual((1, reason), (code, out["reason"]), out)
+
+    def test_pr_merge_keeps_reading_every_check(self):
+        gh = Provider(self.flow, merge_state="UNSTABLE")
+        with mock.patch.object(pull, "_gh", side_effect=gh), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            pull._merge(SimpleNamespace(url=URL, wait=0, json=True, spec=None))
+        self.assertEqual("merge-state", json.loads(out.getvalue())["reason"])
+        self.assertNotIn("api", [call[0] for call in gh.calls])
 
     def test_checks_not_reported_yet_are_read_again_within_the_wait(self):
         self.hotfix({"fix.txt": "fix\n"})

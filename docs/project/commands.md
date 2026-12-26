@@ -66,8 +66,9 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 
 | Command | Does |
 | --- | --- |
-| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
+| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `findings`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage, the records as history, verifier and provider findings. |
+| `/quenching-specs findings` | The one place that asks about findings: groups them by theme, most severe first, asks through the client's question tool with the recommended option first, and records each answer as repair, spec or dismissed. `conclude`, `autopilot` and `align` only count the ones waiting. |
 | `/quenching-specs create` | ONE spec, ONE call, ONE closing screen — a sentence becomes `## Problem` and `summary:`; a plan file becomes every section it actually supports. |
 | `/quenching-specs develop` | Compose + refine in one pass: takes the spec to a closed ready set, argues with it, ends at the approval close. Records `refined:`; never edits code. |
 | `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time — clean tree, inline worktree cut from the base, `verify:` under the spec's policy, code and tick in ONE commit. |

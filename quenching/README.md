@@ -336,6 +336,7 @@ With `QUENCHING_SPECS_SYNC=1` and the `azure-boards` backend, every read is answ
 | Command | Role |
 | --- | --- |
 | `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
+| `/quenching-specs findings` | The one place that asks about findings: groups them by theme, most severe first, asks through the client's question tool with the recommended option first, and records each answer as repair, spec or dismissed. `conclude`, `autopilot` and `align` only count the ones waiting. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage with task progress, the frontmatter records as the history they narrate, the verifier results, and provider configuration findings. |
 | `/quenching-specs create` | ONE spec in `plans/`, ONE call, ONE closing screen — effort proportional to input, never an interrogation. A sentence becomes `## Problem` and `summary:`; a Claude Code plan file becomes every section it actually supports, mapped and never invented. Subject, type, tags and `complexity` are resolved and written with the capture, then shown — corrected or not — on the one screen at the end, which also offers to hand straight into `/quenching-specs develop` — whether that pass asks anything is the `complexity` the same screen shows. |
 | `/quenching-specs develop` | Two operations in ONE pass, both derived and neither offered as a choice: **compose** takes the spec from wherever its derived stage leaves it to a closed ten-section ready set, and **refine** argues with the composed spec and may overturn anything in it, the proposal included. Discovery resolution opens the pass, the approval close ends it — recommending approve, refine, or refine with the premortem against the spec's own signals. Questions grouped by dependency, each with an inline recommendation; one edit per pass, records `refined:`. Never edits code. |
@@ -407,7 +408,7 @@ Write verbs (`specs_write`) run the same CLI verbs, in the same process, and add
 | Verb (`specs_write`) | Arguments | Does |
 |---|---|---|
 | `create` | `name`, `title`, `type`, `tags`, `complexity`, `verification`, `level`, `sections` | captures a spec into `plans/`, its first bodies (`## Problem` among them) in the same write |
-| `section_write` | `spec`, `heading`, `body`, `scope`, `sections` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call) |
+| `section_write` | `spec`, `heading`, `body`, `scope`, `sections`, `append` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call); `append` adds to the section instead, and a replacement that drops lines answers the way back |
 | `record` | `spec`, `name`, `fields` | merges fields into a record; only `approved` is gated |
 | `task` | `spec`, `action` (check, uncheck, block, descope), `task`, `reason`, `subject`, `commit` | moves one checkbox |
 | `epic_add` | `epic`, `spec`, `after`, `group`, `label`, `move` | lists a spec as an epic item |
