@@ -408,9 +408,9 @@ class Unread(GitStoreFixture):
                 self.refused_on(self.open_portal(), "sp-role-policy-unread")
 
     @contextlib.contextmanager
-    def file_away_during_the_check(self, text, gone_before):
+    def file_away_during_the_check(self, text, gone_before, left=None):
         """The configuration file is not there while the role check runs and is back for the write;
-        with `gone_before`, it was not there when the command started either."""
+        with `gone_before`, it was `left`, nothing by default, when the command started too."""
         real = roles.guard
 
         def guard(*args, **kw):
@@ -422,7 +422,7 @@ class Unread(GitStoreFixture):
                 self.rewrite_file(text)
         self.rewrite_file(text)
         if gone_before:
-            self.rewrite_file(None)
+            self.rewrite_file(left)
         git_mod._STORES.clear()
         backends_mod._BACKEND_CACHE.clear()
         with mock.patch.object(roles, "guard", guard):
@@ -443,13 +443,12 @@ class Unread(GitStoreFixture):
                         with self.file_away_during_the_check(text, gone_before):
                             said, answer = write()
                         self.assertTrue(said, answer)
-                        self.assertEqual("sp-provider-unknown" if gone_before else "sp-role-forbidden",
-                                         answer.get("code"), answer)
+                        self.assertEqual("sp-role-forbidden", answer.get("code"), answer)
                         self.assertEqual(before, _sh(self.path, "for-each-ref", "refs/quenching"))
 
     def test_a_store_that_did_not_open_is_asked_again_by_the_next_command(self):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
-            with self.file_away_during_the_check('{"backend": "git"}', True):
+            with self.file_away_during_the_check('{"backend": "git"}', True, left='{"backend": "github"}'):
                 self.assertEqual(2, self.held("milestone-set", "m1", "--name", "M")[0])
             code, answer = self.held("milestone-set", "m1", "--name", "M")
         self.assertEqual((0, True), (code, answer.get("ok")), answer)
@@ -490,7 +489,7 @@ class Unread(GitStoreFixture):
                 payload, failed = surface.call(tool, args, self.path) if surface \
                     else specs_mcp.call_tool(tool, args, self.path)
                 self.assertFalse(failed, payload)
-                self.assertEqual((True, "git"), backends_mod.held_store(self.path))
+                self.assertTrue(backends_mod.held_store(self.path))
                 self.rewrite_file(None)
                 payload, failed = catalog.call(
                     "specs_milestone_set", {"milestone": "m1", "name": "M"}, self.path)

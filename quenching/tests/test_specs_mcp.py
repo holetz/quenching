@@ -746,10 +746,10 @@ class Writes(unittest.TestCase):
         self.assertEqual(self.backend.read_spec(2)[0]["phase"], "archive")
         self.assertEqual(self.backend.read_spec(2)[0]["frontmatter"]["outcome"], "done")
 
-    def test_push_without_a_git_store_is_a_tool_error_and_sends_nothing(self):
+    def test_push_without_a_remote_is_a_tool_error_and_sends_nothing(self):
         payload, failed, asked = self.call("specs_push", {})
         self.assertTrue(failed)
-        self.assertEqual("sp-push-no-store", payload["code"])
+        self.assertEqual("sp-git-no-remote", payload["code"])
         self.assertEqual([], asked)
 
     def test_a_flag_shaped_value_never_reaches_the_core(self):

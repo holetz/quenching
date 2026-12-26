@@ -37,9 +37,7 @@ is missing.
 is wrong: recompute and retry. `sp-stray-heading` (`source: stream`)
 or `sp-write-duplicate-heading` means `sections` is malformed: fix it and retry, never split it. `sp-no-subject`/`sp-subject-unknown`/`sp-type-unknown`
 means step 4 disagrees with the config RIGHT NOW: re-run `specs_read(verb="config")` and redo step 4 rather than retrying blind.
-`sp-az-workitemtype-only-answer` means a retired
-`azurePlacement.workItemType`: name the finding and its remedy verbatim, and stop, without migrating
-the config. Any other backend failure is reported verbatim, with its declared remedy only.
+Any other backend failure is reported verbatim, with its declared remedy only.
 **A failure after the issue was created** (a refusal carrying `issue`/`url`, or any `new` that
 died past its POST) is never retried blind: search by exact title first
 (`specs_read(verb="list", limit=200)`, every page, by title), and finish or reuse the issue that exists instead

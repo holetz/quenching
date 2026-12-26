@@ -64,20 +64,6 @@ class Serving(store.GitStoreFixture):
         said = self._first_payload(self._repo({"backend": "git"}), "specs", "serve")
         self.assertIn("url", said)
 
-    @unittest.skipIf(os.name == "nt", "the `az` stand-in is a shell script")
-    def test_sync_serve_prints_its_address_while_it_serves(self):
-        path = self._repo(AZURE)
-        store._sh(path, "remote", "set-url", "origin", "https://dev.azure.com/o/p/_git/r")
-        fake = os.path.join(self.tmp, "fake")
-        os.makedirs(fake)
-        with open(os.path.join(fake, "az"), "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\necho '{}'\n")
-        os.chmod(os.path.join(fake, "az"), 0o755)
-        said = self._first_payload(path, "specs", "sync", "serve",
-                                   PATH=fake + os.pathsep + os.environ["PATH"],
-                                   QUENCHING_SYNC_HOOK_SECRET="x")
-        self.assertEqual("azure-boards", said.get("backend"), said)
-
 
 if __name__ == "__main__":
     unittest.main()
