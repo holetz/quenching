@@ -274,11 +274,12 @@ function worktreeAdd(args: string[]): { destination: string | null; detached: bo
   return { destination, detached }
 }
 
-function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found): void {
+function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found, created: string[]): void {
   if (args[0] !== "add") return
   const { destination, detached } = worktreeAdd(args.slice(1))
   const root = repository(env, directory)
   const target = destination ? moved(directory, destination) : null
+  if (target !== null && !env.probe.exists(target)) created.push(resolve(target))
   // The base worktree the RED proof of a regression test is measured in.
   if (root !== null && target !== null && resolve(target) === resolve(root, RED)) return
   const problems: string[] = []
@@ -409,15 +410,20 @@ function movesHead(env: Env, subcommand: string, name: string, directory: string
 }
 
 /** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
-function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found): void {
+function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found, created: string[]): void {
   const target = switchTarget(subcommand, args)
   const root = repository(env, directory)
   if (target === null || directory === null || root === null) return
-  const settings = gitSettings(env, directory)
+  const here = resolve(directory)
+  // Numa worktree que este comando cria antes, e que ainda não existe.
+  if (created.some((path) => here === path || here.startsWith(path + sep))) return
+  // As chaves do próprio repositório, nunca as de um acima dele: um clone dentro do checkout não as herda.
+  const rules = env.rules.at(root)
+  const settings: Section = rules?.path === join(root, RELATIVE) ? rules.git : {}
   if (settings.worktreeGuard !== true) return
   const { literal, real } = primariesOf(env, directory)
-  const here = realPath(root)
-  if (![literal, real].some((home) => home !== null && realPath(home) === here)) return
+  const top = realPath(root)
+  if (![literal, real].some((home) => home !== null && realPath(home) === top)) return
   const [name, detach, reset] = target
   if (!detach) {
     const release = text(settings.releaseBranch)
@@ -827,11 +833,11 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   }
 }
 
-function judgeGit(env: Env, call: GitCall, found: Found): void {
+function judgeGit(env: Env, call: GitCall, found: Found, created: string[]): void {
   const { subcommand, args, directory } = call
-  if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
+  if (subcommand === "worktree") judgeWorktree(env, args, directory, found, created)
   if (subcommand === "clean") judgeClean(env, args, directory, found)
-  if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found)
+  if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found, created)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push(FORCE_REASON)
   }
@@ -1318,11 +1324,25 @@ export const judgeParts = {
   tolerant: judgeTolerant, prefix: judgePrefix, ansi: judgeAnsi,
 }
 
+/** Cada segmento com os separadores antes dele, sem as quebras de linha quando há outro (`&&` no fim da linha é `&&`). */
+function linkedSegments(tokens: string[]): [string, string[]][] {
+  const found: [string, string[]][] = [["", []]]
+  for (const token of tokens) {
+    const last = found[found.length - 1]
+    if (!isSeparator(token)) last[1].push(token)
+    else if (last[1].length) found.push([token, []])
+    else last[0] += token
+  }
+  return found.filter(([, words]) => words.length > 0).map(([link, words]) => [link.replaceAll("\n", "") || link, words])
+}
+
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
-  for (const raw of segments(tokens)) {
+  const created: string[] = [] // worktrees criadas até aqui, enquanto só `&&` veio depois
+  for (const [link, raw] of linkedSegments(tokens)) {
     check()
+    if (link !== "&&") created.length = 0
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
     if (words[0] === "cd" && words.length > 1 && commandWords(stripped, false)[0] === "cd") {
@@ -1333,7 +1353,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     }
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
-    if (call) judgeGit(env, call, found)
+    if (call) judgeGit(env, call, found, created)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
     const args = ghCall(words)

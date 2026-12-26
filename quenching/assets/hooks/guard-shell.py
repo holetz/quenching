@@ -600,14 +600,23 @@ def is_separator(token: str) -> bool:
     return bool(token) and set(token) <= set(SEPARATORS)
 
 
-def segments(tokens: list[str]) -> list[list[str]]:
-    found: list[list[str]] = [[]]
+def linked_segments(tokens: list[str]) -> list[tuple[str, list[str]]]:
+    """Each segment with the separators before it, newlines left out when another one is there
+    (`&&` at the end of a line is `&&`)."""
+    found: list[tuple[list[str], list[str]]] = [([], [])]
     for token in tokens:
-        if is_separator(token):
-            found.append([])
+        if not is_separator(token):
+            found[-1][1].append(token)
+        elif found[-1][1]:
+            found.append(([token], []))
         else:
-            found[-1].append(token)
-    return [words for words in found if words]
+            found[-1][0].append(token)
+    links = ("".join(before) for before, _ in found)
+    return [(link.replace("\n", "") or link, words) for link, (_, words) in zip(links, found) if words]
+
+
+def segments(tokens: list[str]) -> list[list[str]]:
+    return [words for _, words in linked_segments(tokens)]
 
 
 def program(word: str) -> str:
@@ -1035,12 +1044,14 @@ def worktree_add(args: list[str]) -> tuple[str | None, bool]:
     return destination, detached
 
 
-def judge_worktree(args: list[str], directory, found: dict) -> None:
+def judge_worktree(args: list[str], directory, found: dict, created: list) -> None:
     if args[:1] != ["add"]:
         return
     destination, detached = worktree_add(args[1:])
     root = repository(directory)
     target = moved(directory, destination) if destination else None
+    if target and not os.path.exists(target):
+        created.append(os.path.abspath(target))
     if root and target and os.path.realpath(target) == os.path.realpath(os.path.join(root, RED)):
         return  # the base worktree the RED proof of a regression test is measured in
     problems = []
@@ -1198,18 +1209,23 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
+def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=()) -> None:
     """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
     target = switch_target(subcommand, args)
     root = repository(directory)
-    if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
+    if target is None or root is None:
+        return
+    here = os.path.abspath(directory)
+    if any(here == path or here.startswith(path + os.sep) for path in created):
+        return  # in a worktree this command creates first, which does not exist yet
+    settings = _rules().git_at(root)
+    if settings.get("worktreeGuard") is not True:
         return
     homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
     if os.path.realpath(root) not in homes:
         return
     name, detach, reset = target
     if not detach:
-        settings = git_settings(directory)
         declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
         default = remote_default(directory)
         free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
@@ -1483,14 +1499,14 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
-def judge_git(call, found: dict) -> None:
+def judge_git(call, found: dict, created: list) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
-        judge_worktree(args, directory, found)
+        judge_worktree(args, directory, found, created)
     if subcommand == "clean":
         judge_clean(args, directory, found)
     if subcommand in ("switch", "checkout"):
-        judge_switch(subcommand, args, directory, found)
+        judge_switch(subcommand, args, directory, found, created)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
@@ -2195,8 +2211,11 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
-    for raw in segments(tokens):
+    created: list = []  # worktrees added so far, while only `&&` has followed
+    for link, raw in linked_segments(tokens):
         check()
+        if link != "&&":
+            created.clear()
         settled = following and in_place(raw)
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
@@ -2210,7 +2229,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
-            judge_git(call, found)
+            judge_git(call, found, created)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
         judge_braces(words, directory, found)

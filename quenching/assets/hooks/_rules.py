@@ -67,6 +67,13 @@ def git(start) -> dict:
     return _section(_read(path), "git") if path else {}
 
 
+def git_at(root: str) -> dict:
+    """The `shared.git` keys of the repository at `root` itself, never of one above it: a clone kept
+    inside a checkout does not take that checkout's keys."""
+    path = os.path.join(root, RELATIVE)
+    return _section(_read(path), "git") if os.path.isfile(path) else {}
+
+
 def generated(root: str) -> dict:
     """The generated surface (`prefixes`, `files`) the repository at `root` declares."""
     path = os.path.join(root, RELATIVE)
