@@ -8,6 +8,18 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# `--ci-proved` is the release's gate when the CI's full gate already judged HEAD's content
+# (`scripts/toolchain/ci_proof.py`): the same steps, with the unit suite cut to the tests that run
+# skipped. A proof that fails or cannot be read leaves the whole gate.
+CI_PROVED_ASKED=0
+case "${1:-}" in
+  "") ;;
+  --ci-proved) CI_PROVED_ASKED=1 ;;
+  *) printf 'FAILED: unknown argument "%s" (the only one is --ci-proved)\n' "$1" >&2; exit 2 ;;
+esac
+CI_PROVED=0
+RAN_STEPS=()
+
 # A harness that runs the gate exports its own live session selector (OPENCODE_SESSION_ID here).
 # A test that resolves a session must never measure the operator's session: the tree decides.
 unset OPENCODE_SESSION_ID CLAUDE_CODE_SESSION_ID
@@ -65,6 +77,8 @@ finish_gate() {
   # A part is a subset of the gate: its record says so, and no merge accepts it as proof.
   local scope="${TEST_SCOPE:-unknown}"
   if [ -n "$GATE_PART" ]; then scope=part; fi
+  # The suite ran in the CI, not here: no merge takes this record for a whole local gate.
+  if [ "${CI_PROVED:-0}" = 1 ]; then scope=ci-proved; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
   # After a red suite: the command that reruns only its failed tests, printed last and never run.
   if [ "$rc" -ne 0 ] && [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
@@ -84,6 +98,7 @@ record_failure() {
 run_check() {
   local name="$1"
   shift
+  RAN_STEPS+=("$name")
   printf '\n==> %s\n' "$name"
   printf '+ '
   printf '%q ' "$@"
@@ -266,6 +281,26 @@ if [ -n "$GATE_PART" ]; then
 fi
 # end split
 
+# ci proof
+if [ "$CI_PROVED_ASKED" = 1 ]; then
+  printf '\n==> CI proof of HEAD\n'
+  # The release writes its CHANGELOG entry before the gate; any other change is a content the CI
+  # never saw.
+  if ! git diff --quiet HEAD -- . ':(exclude)CHANGELOG.md'; then
+    printf 'the tree differs from HEAD beyond CHANGELOG.md — the whole gate runs.\n'
+  elif python3 -m scripts.toolchain.ci_proof --commit HEAD --write "$GATE_TMP"; then
+    CI_PROVED=1
+    WITH_COVERAGE=0
+    TARGETS=()
+    while IFS= read -r value; do
+      if [ -n "$value" ]; then TARGETS+=("${value%$'\r'}"); fi
+    done < "$GATE_TMP/skipped-tests"
+  else
+    printf 'the whole gate runs.\n'
+  fi
+fi
+# end ci proof
+
 # A red suite records its failures and the gate prints the command that reruns only those
 # (`scripts/toolchain/rerun.py`). It never runs it: the gate stays red. The last run's record goes
 # first, so a gate whose suite did not run never prints an old one.
@@ -291,7 +326,15 @@ fi
 if [ -n "${PYTEST_RANDOMLY_SEED:-}" ]; then
   pytest_args+=("--randomly-seed=$PYTEST_RANDOMLY_SEED")
 fi
-if [ -n "$SUITE_SKIP" ]; then
+if [ "$CI_PROVED" = 1 ]; then
+  if [ "${#TARGETS[@]}" -eq 0 ]; then
+    printf '\n==> unit tests\nSKIPPED: the CI ran the whole suite on this content and skipped no test.\n'
+  else
+    run_check "unit tests (only those the CI skipped)" \
+      uv run python -m pytest "${pytest_args[@]}" -rs
+  fi
+  printf '\n==> coverage floor\nSKIPPED: the CI run that proved HEAD checked the floor.\n'
+elif [ -n "$SUITE_SKIP" ]; then
   printf '\n==> unit tests\nSKIPPED: %s%s.\n' "$SUITE_SKIP" "$SKIP_SCOPE"
   if [ "$WITH_COVERAGE" = 1 ]; then
     printf '\n==> coverage floor\nSKIPPED: part 1 measures the whole suite and checks the floor.\n'
@@ -504,6 +547,7 @@ elif ! command -v claude >/dev/null 2>&1; then
   printf 'FAILED: surface-load checks — QUENCHING_FUNCTIONAL=1 but `claude` is not on PATH.\n' >&2
   record_failure "surface-load checks"
 else
+  RAN_STEPS+=("surface-load checks")
   printf '+ bash quenching/assets/checks/functional-checks.sh\n'
   functional_rc=0
   bash quenching/assets/checks/functional-checks.sh || functional_rc=$?
@@ -512,6 +556,23 @@ else
     record_failure "surface-load checks"
   fi
 fi
+
+# ci rest
+# What the CI skipped is read from its run, never from a list here: each step must have run now.
+if [ "${CI_PROVED:-0}" = 1 ]; then
+  while IFS= read -r step; do
+    step="${step%$'\r'}"
+    ran=0
+    for name in "${RAN_STEPS[@]-}"; do
+      if [ "$name" = "$step" ]; then ran=1; fi
+    done
+    if [ "$ran" = 0 ]; then
+      printf 'FAILED: %s — the CI skipped it and this run did not execute it\n' "$step" >&2
+      record_failure "$step (skipped by the CI and here)"
+    fi
+  done < "$GATE_TMP/skipped-steps"
+fi
+# end ci rest
 
 if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
   printf '\nRepository verification FAILED: %d step(s) failed:\n' "${#FAILED_STEPS[@]}" >&2
