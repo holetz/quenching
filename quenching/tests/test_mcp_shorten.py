@@ -10,7 +10,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 try:
@@ -18,6 +17,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from _timing import assert_linear
 from quenching.mcp import catalog, server, shorten
 from quenching.specs import backends, mcp
 from quenching.specs.backends.memory import MemoryBackend
@@ -163,13 +163,8 @@ class SectionsAreTheStores(unittest.TestCase):
         self.assertEqual(payload, shorten.document(payload, None))
 
     def test_many_open_fences_take_linear_time(self):
-        def seconds(size):
-            text = "## Problem\n" + "```x\n" * (size // 5)
-            began = time.perf_counter()
-            shorten.document({"ok": True, "id": 1, "document": text}, None)
-            return time.perf_counter() - began
-
-        self.assertLess(seconds(80_000), 0.5)
+        assert_linear(self, lambda text: shorten.document({"ok": True, "id": 1, "document": text}, None),
+                      lambda size: "## Problem\n" + "```x\n" * (size // 5), 10_000)
 
 
 class Repo(unittest.TestCase):

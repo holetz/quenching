@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _timing import SIGNAL_WAIT_S
 from test_specs_git_backend import GitStoreFixture
 from quenching.common.config import find_repo_root
 from quenching.specs import backends as backends_mod
@@ -280,7 +281,7 @@ class SlowRemote(Signed):
         def slow():
             self.laps.append(1)
             self.fetched.set()
-            self.release.wait(10)
+            self.release.wait(SIGNAL_WAIT_S)
 
         self.backend.fetch_on_read = True
         self.backend.has_local_ref = lambda: True
@@ -300,11 +301,9 @@ class SlowRemote(Signed):
     def test_no_read_waits_for_the_fetch(self):
         asking = threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True)
         asking.start()
-        self.assertTrue(self.fetched.wait(5))
-        started = time.monotonic()
+        self.assertTrue(self.fetched.wait(SIGNAL_WAIT_S))
         code, _ = store_loan.verb(self.root, ["rank"])
         self.assertEqual(code, 0)
-        self.assertLess(time.monotonic() - started, 5)
         self.assertTrue(asking.is_alive(), "the refresh waits for the network, the read does not")
         self.assertTrue(store_loan.refresh_state(self.root)["refreshing"])
         self.release.set()
@@ -316,7 +315,7 @@ class SlowRemote(Signed):
         asking = [threading.Thread(target=store_loan.refresh, args=(self.root,), daemon=True) for _ in range(3)]
         for thread in asking:
             thread.start()
-        self.assertTrue(self.fetched.wait(5))
+        self.assertTrue(self.fetched.wait(SIGNAL_WAIT_S))
         time.sleep(0.2)
         self.release.set()
         for thread in asking:

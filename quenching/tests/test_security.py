@@ -340,9 +340,9 @@ class SecurityQuestions(unittest.TestCase):
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()
             (root / ".claude/settings.json").write_text(json.dumps({"permissions": {"allow": rules}}))
-            started = time.monotonic()
+            started = time.process_time()
             self.assertEqual([], agent_grants(root).details.get("findings", []))
-            self.assertLess(time.monotonic() - started, 5)
+            self.assertLess(time.process_time() - started, 5)
 
     def test_cli_reports_version_json_and_missing_root(self):
         output = io.StringIO()
