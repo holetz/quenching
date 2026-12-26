@@ -166,8 +166,10 @@ the row's `from`:
 [repair.md](.agents/quenching/references/specs-execute/repair.md) §Where a repair stands, before any new
 spec; a `stopped` one takes §A stopped repair.
 
-An `open` row outside a scoped run is judged as step 6 judges a new one. A `waiting` row is the
-person's: name it in the report.
+An `open` row outside a scoped run is judged as step 6 judges a new one. Then use the person's
+answers: a `spec` row is in the queue as any spec; each name in `repair` that is not yet a spec is
+queued as one repair (`/quenching-specs develop repair <one finding id>`); a `waiting` row, and what
+depends on it, stays out. Never answer a finding, not even as the delegated owner.
 
 **A scoped run** (a declared epic or `milestone:<id>` in `$ARGUMENTS`) queues only the `order` of
 `specs_read(verb="next", epic=<id>|milestone=<id>, autonomous=true)`, in that order; its `leftOut`
@@ -316,6 +318,10 @@ record `closed` and the next step printed as the invocation to resume in a new s
 the flags asked for.
 
 ### 8. Final report
+End the report with the findings line of
+[questions.md](.agents/quenching/references/specs-develop/questions.md) §The findings line (after the
+next-step block, before the sheet's reply format), read with `specs_read(verb="findings", count=true)`.
+
 Print: in a scoped run, the `leftOut` rows with why; the launches used against `--max-launches` and the resumes it made; per composite, the merged
 specs with their PRs; the human composite and its members; every decision
 this session took as the delegated owner; specs in flight at the deadline, as `continue` with their
