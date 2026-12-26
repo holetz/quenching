@@ -55,9 +55,11 @@ def _gh_az_events(state):
 
 
 def pytest_configure(config):
-    if hasattr(config, "workerinput") or os.name == "nt" or not (
+    # A test that starts a pytest of its own must not record: its control would count as a test's call.
+    if hasattr(config, "workerinput") or os.name == "nt" or os.environ.get("QUENCHING_GH_AZ_RECORDING") or not (
             os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("QUENCHING_GH_AZ_RECORD")):
         return
+    os.environ["QUENCHING_GH_AZ_RECORDING"] = "1"
     import ctypes
     import shutil
     import subprocess
