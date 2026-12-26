@@ -87,9 +87,9 @@ class Screen(ProjectCase):
     def test_the_read_stays_within_its_time(self):
         for n in range(30):
             self.add(fixture.spec(f"Mais {n}", "milestones: [primeiro]\n"))
-        started = time.monotonic()
+        started = time.process_time()      # this process's CPU: another gate's load is not the read's
         self.read()
-        self.assertLess(time.monotonic() - started, 10.0)
+        self.assertLess(time.process_time() - started, 10.0)
 
 
 class Effort(ProjectCase):

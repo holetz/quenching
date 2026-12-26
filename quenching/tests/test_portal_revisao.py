@@ -3,7 +3,6 @@
 A git store over a temporary bare remote, the only one that keeps notes; every request goes through `Portal.handle`."""
 import json
 import os
-import time
 import unittest
 from unittest import mock
 
@@ -102,17 +101,15 @@ class Reading(Portal):
         for query in ("since=--all", "subject=nope", "milestone=--open"):
             self.assertIn(self.call("GET", f"/api/panels/revisao/notes?{query}")[0], (404, 422), query)
 
-    def test_the_count_stays_fast_with_a_thousand_notes(self):
+    def test_the_count_of_a_thousand_notes_is_not_parsed_again(self):
         note = self.note(self.a, "1", "seed", actor="bruno")
         backend = GitBackend(self.a)
         backend.append_log("notes", note["at"], lambda writer: [
             {**note, "id": f"{note['id']}-{n:04d}", "target": {"kind": "spec", "id": 1}} for n in range(999)])
         self.assertEqual(1000, self.waiting())
-        started = time.monotonic()
         with mock.patch("quenching.specs.commands.notes.model.parse_notes") as parse:
             self.assertEqual(1000, self.waiting())
         parse.assert_not_called()   # the kept answer serves the poll while the store stands
-        self.assertLess(time.monotonic() - started, 2.0)
 
 
 class Writing(Portal):

@@ -149,4 +149,4 @@ describe("o corpus de conformidade dos hooks", () => {
       expect(got.text).toContain(item.expect.contains ?? "")
     })
   })
-})
+}, 60_000) // trava, não medida: um caso cria um repositório git, e sob carga passa dos 5 s do padrão

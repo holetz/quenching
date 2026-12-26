@@ -263,7 +263,8 @@ class AdversarialTest(ReadinessCase):
         self.install("gitleaks")
         for mode, code in cases.items():
             with self.subTest(mode=mode), mock.patch.dict(os.environ, {"FAKE_GITLEAKS_MODE": mode}):
-                payload, exit_code = self.assess(timeout=1)
+                # Only the sleeping scanner is meant to run out of time.
+                payload, exit_code = self.assess(timeout=1 if mode == "sleep" else 60)
                 self.assertEqual(2, exit_code)
                 self.assertEqual("not-measured", self.coverage(payload)["secrets"]["state"])
                 self.assertEqual(code, payload["scanners"][0]["code"])
