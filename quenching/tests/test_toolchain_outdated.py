@@ -85,6 +85,7 @@ class World:
         self.tags = {"v1.0.0": PIN, "v1": PIN, "v1.1.0": NEXT, "v2.0.0": TAG}
         self.releases = [{"tag_name": "v2.0.0", "published_at": FRESH},
                          {"tag_name": "v1.1.0", "published_at": OLD}]
+        self.repository = {"full_name": "own/act", "private": False}
         self.osv_down = False
         self.told: list[str] = []
         self.public: set[str] = set()   # each name that reached a public registry or OSV
@@ -116,6 +117,8 @@ class World:
             return 0, json.dumps(self.views.get(argv[2], {"time": {}})), ""
         if argv[0] == "git":
             return 0, "".join(f"{sha}\trefs/tags/{tag}\n" for tag, sha in self.tags.items()), ""
+        if not argv[-1].endswith("/releases?per_page=100"):
+            return (0, json.dumps(self.repository), "") if self.repository else (1, "", "Not Found")
         return 0, json.dumps([{"html_url": "https://github.com/own/act/releases/tag/x", **item}
                               for item in self.releases]), ""
 
@@ -414,6 +417,32 @@ class Outdated(unittest.TestCase):
         self.assertEqual("not-measured", part["state"])
         self.assertIn("deep", part["reasons"][0])
         self.assertNotIn("deep", self.world.told[-1])
+
+    def test_a_private_action_is_not_named_to_osv(self):
+        """Defect 6 of spec 3093: OSV got the name of every action."""
+        self.write(".github/workflows/ci.yml")
+        for repository, why in (({"full_name": "own/act", "private": True}, "is private"),
+                                ({"full_name": "own/act"}, "does not say"), (None, "Not Found")):
+            with self.subTest(repository=repository):
+                self.world.repository = repository
+                part = self.part()
+                self.assertEqual(set(), self.world.public)
+                self.assertEqual("not-measured", part["state"])
+                self.assertIn(why, part["reasons"][0])
+                self.assertIn("Own/act not asked about in OSV", part["notCompared"][0])
+                self.assertEqual(1, len(part["updates"]))
+
+    def test_a_newer_tag_without_a_date_is_named(self):
+        """Defect 4 of spec 3093: one dated release hid every tag without a date."""
+        self.write(".github/workflows/ci.yml")
+        self.assertEqual("measured", self.part()["state"])
+        self.world.tags["v1.1"] = NEXT   # moves with v1.1.0, so it has its date
+        self.assertEqual("measured", self.part()["state"])
+        self.world.tags |= {"v1.9.0": "d" * 40, "v1.10.0": "e" * 40}
+        self.world.releases.append({"tag_name": "v1.9.0", "published_at": None})
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("2 tag(s) after v1.0.0 with no dated release: v1.9.0, v1.10.0", part["reasons"][0])
 
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")

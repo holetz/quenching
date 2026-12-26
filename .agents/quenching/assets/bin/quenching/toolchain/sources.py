@@ -657,8 +657,20 @@ def _action_releases(slug: str, cwd: str) -> list[dict]:
     return [item for item in said if isinstance(item, dict)] if isinstance(said, list) else []
 
 
-def _action(slug: str, shas: set[str], cwd: str, cutoff: str) -> tuple[str, list[str], Answer]:
-    """The action's own spelling of its name, the pinned versions and the updates."""
+def _public_name(slug: str, cwd: str) -> str:
+    """The action's own spelling of its name, only when GitHub says its repository is public."""
+    code, out, err = run(["gh", "api", "--hostname", "github.com", f"repos/{slug}"], cwd)
+    said = _json(out, "GitHub") if code == 0 else {}
+    if not isinstance(said, dict) or said.get("private") is not False or not said.get("full_name"):
+        why = ("its repository is private" if isinstance(said, dict) and said.get("private")
+               else f"GitHub does not say its repository is public: {_said(err)}")
+        raise Unanswered(f"{slug} not asked about in OSV, {why}")
+    return str(said["full_name"])
+
+
+def _action(slug: str, shas: set[str], cwd: str,
+            cutoff: str) -> tuple[str | None, list[str], Answer]:
+    """The name OSV may be asked about, the pinned versions and the updates."""
     answer = Answer()
     tags = _action_tags(slug, cwd)
     pinned = {}
@@ -667,25 +679,32 @@ def _action(slug: str, shas: set[str], cwd: str, cutoff: str) -> tuple[str, list
             pinned[sha] = _pinned_version(slug, sha, tags)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
+    name = None
+    try:
+        name = _public_name(slug, cwd)
+    except Unanswered as failed:
+        answer.reasons.append(str(failed))
+        answer.not_compared.append(str(failed))
     try:
         releases = _action_releases(slug, cwd)
     except Unanswered as failed:
         answer.reasons.append(str(failed))
-        return slug, list(pinned.values()), answer
-    named = re.match(r"https://github\.com/([^/]+/[^/]+)/",
-                     str(releases[0].get("html_url")) if releases else "")
-    published = {item.get("tag_name") for item in releases}
+        return name, list(pinned.values()), answer
+    # A moving tag (`v1.2`) has the date of the release on its commit.
+    dated = {tags.get(item.get("tag_name")) for item in releases if item.get("published_at")}
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
     for sha, version in pinned.items():
         now = version_key(version)
-        newer = [name for name in tags if "." in name and version_key(name) > now]
-        if newer and not published & set(newer):
-            answer.reasons.append(f"{slug} has tags after {version} and no dated release for them")
+        undated = sorted((tag for tag, commit in tags.items() if "." in tag and commit not in dated
+                          and version_key(tag) > now), key=version_key)
+        if undated:
+            answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
+                                  f"release: {', '.join(undated[-5:])}")
         answer.updates += [{"name": slug, **row, "currentSha": sha, "targetSha": tags[row["target"]]}
                            for row in proposals(version, aged)]
-    return named.group(1) if named else slug, list(pinned.values()), answer
+    return name, list(pinned.values()), answer
 
 
 def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
@@ -699,14 +718,15 @@ def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
                   answer.reasons)
     for _name, _versions, part in found:
         answer.add(part)
+    asked = [(name, versions) for name, versions, _part in found if name]
     try:
         # Asked by name alone: OSV matches no version of an action, so the ranges are read here.
         records = osv_records([{"package": {"name": name, "ecosystem": "GitHub Actions"}}
-                               for name, _versions, _part in found])
+                               for name, _versions in asked])
     except Unanswered as failed:
         answer.reasons.append(str(failed))
         return answer
-    for (name, versions, _part), known in zip(found, records):
+    for (name, versions), known in zip(asked, records):
         for version in versions:
             reached = [item for item in known if _reach(item, "GitHub Actions", name, version)[0]]
             answer.vulnerabilities += _osv_rows(name, version, reached, "GitHub Actions")
