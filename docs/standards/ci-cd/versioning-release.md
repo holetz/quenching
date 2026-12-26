@@ -52,6 +52,15 @@ ended stops the release.
 the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
 skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 
+Three cases that look green are not a proof:
+
+- the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
+  among those read is still not proved. The same holds for the job list of a cancelled run;
+- a cancelled run of the same tree holds a job that had already failed, in any attempt: not proved;
+- the checkout holds an untracked `*.py`, `*.so`, `*.pyd` or pytest config file that no committed
+  ignore rule hides, loaded or not: the whole gate runs without asking the CI, and names the files,
+  to be moved before running again.
+
 **The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
 released version into every action of the source's `upgrades` folder that is still at `next`
 ([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file

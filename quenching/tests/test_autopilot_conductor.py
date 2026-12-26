@@ -4,7 +4,7 @@ the resume channel of the invariants and the brief of step 5.
 A surface test pins what breaks, never how a sentence reads; see
 `docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin. What this
 file keeps is the step order and Done-when markers, the published calls (`git status --short`,
-the `## Design` read and write, `session_cache`, `SendMessage`), the cited section of
+the `## Design` append, `session_cache`, `SendMessage`), the cited section of
 `context-discipline.md`, the grant of the resume channel and the record fields a later round reads
 (`dirty:`, `resumes:`, `launches`). The behavior once pinned as sentences moves to evals (spec 2618
 task 1.5): telling the human's dirty paths from the run's; the two authorized answers and the stop
@@ -71,12 +71,9 @@ class DirtyBaseDecision(unittest.TestCase):
 
 
 class DecisionsPersistedInTheDesign(unittest.TestCase):
-    def test_step_4_reads_the_design_before_it_writes_it(self):
-        body = STEPS[4]["body"]
-        read = assert_tool_call(self, body, "specs_read", verb="section", contains=('"Design"',))
-        write = assert_tool_call(self, body, "specs_write", verb="section_write",
-                                 contains=('heading="Design"',))
-        self.assertLess(body.index(read), body.index(write), "the read must precede the write")
+    def test_step_4_appends_to_the_design(self):
+        assert_tool_call(self, STEPS[4]["body"], "specs_write", verb="section_write",
+                         contains=('heading="Design"', "append=true"))
 
     def test_the_design_is_written_before_the_launch_of_step_5(self):
         # The decisions land in step 4, which runs before step 5 launches anything.

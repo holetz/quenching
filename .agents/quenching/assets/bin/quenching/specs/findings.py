@@ -41,7 +41,7 @@ ABOUT_FLOWS = {
     "knowledge": ("add", "learn", "define", "glossary-backfill", "import", "import-memory",
                   "status"),
     "specs": ("create", "develop", "execute", "conclude", "triage", "status", "orchestrate",
-              "improve", "board", "handoff", "po", "autopilot"),
+              "improve", "board", "handoff", "po", "autopilot", "findings"),
 }
 OVERDUE_DAYS = 30
 MAX_WHERE, MAX_SHOWN = 10, 10

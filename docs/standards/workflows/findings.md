@@ -2,7 +2,7 @@
 type: standard
 title: Registry of findings
 description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its six states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
-resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
+resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
 tags: [workflows, specs, findings, review, autonomy]
 timestamp: 2026-12-26
 audience: both
@@ -115,11 +115,25 @@ the same place in quenching. With a candidate it writes nothing and answers exit
 `sp-finding-similar`. The caller reads them and stops, or repeats the call with `--distinct` and
 every id shown. `cq` finds candidates; whoever registers judges.
 
+## Who is asked, and when
+
+**Only `/quenching-specs findings` asks a person about findings.** It asks the `waiting` ones and
+those overdue; a theme given as input also asks its younger `open` ones. Each answer is written before
+the next round is asked, and one nobody gave leaves the finding as it was.
+
+`conclude`, `autopilot` and `align` neither ask nor stop: each ends with the findings line of
+`quenching/references/specs-develop/questions.md` §The findings line, `waiting` plus `overdue`, zero
+included. An unattended run writes nothing and never passes `--by human-in-context`, and the
+autopilot's delegated owner does not answer a finding: the next attended run reads it. The autopilot
+uses the answers in its next round: a `spec` one is queued, each repair name becomes one repair, a
+`waiting` one stays out.
+
 ## Who reads and who settles
 
 | Flow | What it does |
 | --- | --- |
 | `/quenching-specs autopilot` | step 2 settles each finding whose spec was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced and opens one [repair](repair.md) for it |
+| `/quenching-specs findings` | asks the person and records each answer: a repair, a spec or dismissed |
 | `/quenching-specs conclude` | registers what its review leaves unfixed and stamps `reviewed` with the counts; after the archive, closes the findings of every archived [repair](repair.md) |
 | `/quenching-specs triage` | lists the open ones under its table and changes none |
 | `cq specs waiting`, the portal | those that ask a person something, and the overdue ones |

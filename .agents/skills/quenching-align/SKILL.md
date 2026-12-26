@@ -25,7 +25,7 @@ is a scope (a path inside a front), and the flow is `align`.
 
 ## Where a front's text lives
 
-Each front's text lives in a reference its own module installs, never in a skill of its own:
+Each front's text lives in a reference its own module installs:
 `.agents/quenching/references/<front>-align/align.md` and `…/status.md` (`security` has the latter
 only), with its bands and contracts beside them. A front whose module is not installed has no
 folder: it is `not-installed: <module>`. The `knowledge` status is the `status` flow of
@@ -52,21 +52,17 @@ The one executable declaration of the order: a front runs after the one its `Dep
 | `opensource` — community, license and governance artifacts | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
 | `flows` — the git, release and specs flows | `.agents/quenching/references/flows-align/align.md` | `opensource` |
 
-Before the first front, read `cq modules --json` once
-([tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) §Routing into
-another module). A front whose module reports `enabled: false` is `not-installed: <module>`: it is
-skipped, named in the report, and its dependants depend on the nearest earlier front that ran.
+Before the first front, read `cq modules --json` once (the same
+`tool-resolution.md`, §Routing into another module). A front whose module reports `enabled: false` is `not-installed: <module>`: skipped,
+named in the report, and its dependants depend on the nearest earlier front that ran.
 
-`specs` and `git` have no row of their own: they own no local tree. `flows` is the one row over their
-live answers. `security` has no align: it is read in the status flow only.
+`specs` and `git` have no row: `flows` reads their live answers. `security` is read in the status flow only.
 
 Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means every
 front is eligible; a declared list limits the run to the fronts it names, in the order above, and
 `flows` is in when it names `flows`, `specs` or `git`. Report the others as skipped by profile.
 
 ## Workflow
-
-The **align** flow, and the default.
 
 ### Upgrade actions
 
@@ -121,7 +117,8 @@ findings is **conformant**.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An undeclared front is adoption work, not drift.
+align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human and
+ending with §Report's findings line. An undeclared front is adoption work, not drift.
 
 ### Authorization
 
@@ -187,14 +184,18 @@ Ask one yes at a time.
 ### Re-probe and convergence
 
 Re-run the applicability probes and cross-front edges after a pass. Check whether design added
-product/design standards, components changed the automation registry, ops changed the operations
-inventory or registry for `/docs/`, proof gained resources for generated listings, toolchain
-changed runtime/dependency evidence, delivery changed workflow reachability, opensource wrote a
-community artifact another front's catalog answer reads, or flows changed `.agents/quenching.json`. A changed edge
+standards, components changed the automation registry, ops changed the operations inventory or
+registry, proof gained resources for generated listings, toolchain changed runtime/dependency
+evidence, delivery changed workflow reachability, opensource wrote an artifact another front reads,
+or flows changed `.agents/quenching.json`. A changed edge
 justifies another pass under the same authorization; an unchanged pass with residue is residue, not
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
 
 ### Report
+
+Every report of this flow, the early "nothing to align" stop included, ends with the findings line:
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The findings line"])`,
+then `specs_read(verb="findings", count=true)`. It asks nothing and stops nothing.
 
 Report the upgrade actions settled and pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
@@ -202,7 +203,7 @@ cross-front edges that fired, and every deferred decision with its owning comman
 
 ## Flow: status (read-only)
 
-Read-only; writes nothing and asks nothing. For each front in scope (all of them, or the named one),
+Writes nothing and asks nothing. For each front in scope (all of them, or the named one),
 follow `.agents/quenching/references/<front>-align/status.md` and report its result in the front's
 own shape; a front not installed or skipped by profile is named with its reason. A named front that
 is not a front of the table is an error: list the fronts and stop.
@@ -219,5 +220,5 @@ audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 - Residue owned by `/quenching-knowledge add`, `/quenching-knowledge learn`,
   `/quenching-knowledge define`, `/quenching-specs develop`, `/quenching-specs conclude`
   or `/quenching-components command-new` goes to that command.
-- Never delete or retire a skill that `sk-unused` points at; usage is a signal, the human decides.
+- Never delete or retire a skill on `sk-unused`: the human decides.
 - The `.claude/` surface and any visual world are installed only on a front's own plan.

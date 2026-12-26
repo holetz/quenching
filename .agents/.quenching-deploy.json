@@ -1138,6 +1138,8 @@
 
     ".agents/skills/quenching-specs/references/execute.md": "source",
 
+    ".agents/skills/quenching-specs/references/findings.md": "source",
+
     ".agents/skills/quenching-specs/references/handoff.md": "source",
 
     ".agents/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1360,6 +1362,8 @@
 
     ".claude/skills/quenching-specs/references/execute.md": "source",
 
+    ".claude/skills/quenching-specs/references/findings.md": "source",
+
     ".claude/skills/quenching-specs/references/handoff.md": "source",
 
     ".claude/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1536,6 +1540,9 @@
       "warn-deploy-health",
       "spec-pointer",
       "report-check",
+      "test-required",
+      "test-required",
+      "test-required",
       "warn-git-add-all",
       "guard-shell",
       "scripts/hooks/guard-test-scope.py",
