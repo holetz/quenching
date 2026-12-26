@@ -95,7 +95,9 @@ const BOUNDARY = "[\\s;&|()<>'\"]"
 /** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
 const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
 /** One argument in the target's slot, quoted or not; one starting with `-` is an option and does not fill it. */
-const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-)[^\\s;&|()<>'\"]+)"
+const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-|\\d+[<>])[^\\s;&|()<>'\"]+)"
+/** The options a command may carry before the slot, and between its argument and the fixed text; no table per tool. */
+const OPTIONS = "(?:-(?:[^\\s;&|()<>'\"]|'[^']*'|\"[^\"]*\")* )*"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -291,8 +293,10 @@ export function guard(
     return testScopes(sessionRoot()).some((scope) => {
       // The fixed text holds on both sides of each slot; a slot at the end asks nothing after its argument.
       const parts = scope.split(SLOT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      const end = parts.length > 1 && parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
-      return new RegExp(`(?:^|${BOUNDARY})${parts.join(ARGUMENT)}${end}`).test(line)
+      if (parts.length === 1) return new RegExp(`(?:^|${BOUNDARY})${parts[0]}(?:$|${BOUNDARY})`).test(line)
+      const end = parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
+      const pattern = parts.map((part) => part.replaceAll(" ", ` ${OPTIONS}`)).join(ARGUMENT)
+      return new RegExp(`(?:^|${BOUNDARY})${pattern}${end}`).test(line)
     })
   }
 

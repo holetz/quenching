@@ -596,6 +596,31 @@ describe("a sessão", () => {
     }
   })
 
+  describe("options around the slot of a declared scope", () => {
+    const forms: Array<[string, string, boolean]> = [
+      ["pytest {target}", "pytest -q tests/x.py", true],
+      ["pytest {target}", "pytest -x -q tests", true],
+      ["pytest {target}", "pytest --version", false],
+      ["pytest {target}", "pytest -q", false],
+      ["pytest {target}", "pytest --version 2>&1", false],
+      ["pytest {target}", "pytest -k name", true], // accepted: the value of an option reads as the target
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v -q", true],
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v", false],
+      ["cd {pkg} && npm test", "cd x", false],
+      ["npm test -- <path>", "npm test -- --coverage a.test.ts", true],
+      ["python -m unittest <module>", "python -m unittest -v tests.test_a", true],
+      ["go test {package}", "go test -v ./pkg/...", true],
+    ]
+    for (const [index, [task, command, clears]] of forms.entries()) {
+      it(`${command} ${clears ? "clears" : "keeps"} the reminder of ${task}`, async () => {
+        const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
+        const { entries, run } = await edited(`option-${index}`, { ".agents/quenching.json": config })
+        await run(command)
+        expect(entries.has(PENDING_KEY)).toBe(!clears)
+      })
+    }
+  })
+
   it("the scopes this repository declares still clear the pending test", async () => {
     const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
     const commands = [
