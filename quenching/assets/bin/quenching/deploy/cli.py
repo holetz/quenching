@@ -1403,7 +1403,8 @@ def _actions_main(target: Path, args) -> int:
     payload = {"ok": True, "target": str(target), "upgrade": report}
     if args.settle_actions:
         payload["settled"] = settled
-    head = f"cq deploy {'--settle-actions' if args.settle_actions else '--actions'} — {target}"
+    head = (f"cq deploy --settle-actions — {target}" if args.settle_actions
+            else f"cq deploy --actions — {target}")
     lines = [head, *([f"  settled: {', '.join(settled)}"] if settled else []),
              *([] if left else ["  nothing pending"])]
     emit(args.json, payload, "\n".join(lines) + _upgrade_human(report))
