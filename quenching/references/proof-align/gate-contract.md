@@ -73,12 +73,18 @@ count (`auto` or a positive integer) and the `task`, `close` and `ci` commands. 
 declaration is a `pf-config-invalid` refusal.
 
 `pf-cost-undeclared` is raised when a target that declares layers leaves the contract whole or in
-part undeclared; the message names the missing keys. `pf-temp-shared` is raised when the declared
+part undeclared, and, with no layer declared, when `shared.ci.enforce` lets a merge rest on the
+local gate and `scopes.ci` is missing; the message names the missing keys and, for `scopes.ci`, the
+command the CI already runs. `pf-temp-shared` is raised when the declared
 temp root is `system`, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` when
 the task scope is the close scope or has no slot for the target: `<word>` or `{word}`, one name with no
 space or comma inside and no `$` before it, as in `npm test -- <path>`. A fixed command can only be the
 whole suite or a selection by diff. All four are judgement: moving a temp root, choosing a scope,
 narrowing a task and bounding workers are changes to the target's own runner.
+
+`cq proof run <task|close|ci>` runs a declared scope with no shell and, for `close` and `ci`, leaves
+the record a merge with no CI needs. `cost.rerun`, optional, is the command it names after a red run
+to repeat only what failed. The align offers both and runs neither.
 
 ## Projects that do not use pytest
 
@@ -162,7 +168,7 @@ The gate contract defines these codes:
 | `pf-order-unproven` | Test order independence has not been exercised with observable evidence. | `error` | structural* |
 | `pf-no-ci` | The repository holds no CI definition. | `error` | judgement |
 | `pf-untested-entrypoint` | An active operations entry point lacks test or not-applicable evidence. | `error` | judgement |
-| `pf-cost-undeclared` | A target that declares layers leaves the cost contract whole or in part undeclared. | `error` | judgement |
+| `pf-cost-undeclared` | A target that declares layers leaves the cost contract whole or in part undeclared, or a merge may rest on a local gate with no declared `scopes.ci`. | `error` | judgement |
 | `pf-temp-shared` | The declared temp root is the machine's directory, so each run writes the disk. | `error` | judgement |
 | `pf-scope-wide` | The close scope equals the CI scope, so every local run pays the whole suite. | `error` | judgement |
 | `pf-task-wide` | The task scope equals the close scope or has no slot for the target, so every task pays more than what it touched. | `error` | judgement |
