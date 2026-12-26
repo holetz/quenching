@@ -2,7 +2,7 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py
+resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py, scripts/toolchain/ci_proof.py
 tags: [release, versioning, lockstep, plugin, distribution]
 timestamp: 2026-12-20
 audience: both
@@ -32,8 +32,25 @@ makes no commit or tag. A file that was ignored before the run and would enter t
 because regeneration rewrote the `.gitignore` that hid it, is refused (exit 2,
 `sp-release-git-failed`, `step: ignored-file`): the verb names every such path, undoes what it wrote
 and never leaves the file out of the commit in silence. The `/release` command runs
-`QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
+`QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh --ci-proved`
 before the bump, so the surface-load checks are measured, not skipped.
+
+## The release takes the CI's proof
+
+**The CI's proof stands for the local suite.** A green full gate of the CI holds for the commit
+under the bump when git says the two trees are one and the run really judged that tree: a
+`pull_request` run judges the merge with the base, so the base must have been an ancestor of the
+head. Then the release runs locally only what the CI did not: the surface-load checks, and every step
+or test the CI skipped, read from the run itself and never from a list kept by hand. In doubt,
+everything runs: no CI, a run that is red, unanswered, partial or not the full gate, another tree, or
+a skip that cannot be read, keep the whole local gate. The run on the commit itself goes on existing:
+the release does not wait for it when the tree is already proved, and a red one that has already
+ended stops the release.
+
+`python3 -m scripts.toolchain.ci_proof --commit <rev>` is that reading (exit 0 proved, 1 not proved,
+2 could not tell), and `verify_repo.sh --ci-proved` asks it about `HEAD`. A skipped test is named by
+the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
+skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 
 **The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
 released version into every action of the source's `upgrades` folder that is still at `next`
