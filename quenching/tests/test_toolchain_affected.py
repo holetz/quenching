@@ -516,6 +516,28 @@ class JoinedNames(unittest.TestCase):
                 self.assertIn(f"{TESTS}/{test}.py", affected.select(REPO_ROOT, files=[path]).tests)
 
 
+class ResolvedNames(unittest.TestCase):
+    """Each name is resolved once per file, and a cycle answers as it did without that."""
+
+    def names(self, *lines):
+        return affected._file_names(ast.parse("\n".join(lines)))
+
+    def test_a_long_chain_of_reassigned_names_is_resolved_once_per_name(self):
+        lines = ["a0 = ROOT"]
+        for i in range(1, 20):
+            lines += [f'a{i} = a{i - 1} / "x"', f'a{i} = a{i - 1} / "y"']
+        with mock.patch.object(affected, "_spellings", wraps=affected._spellings) as spelled:
+            found = self.names(*lines, 'z = a19 / "f.py"')
+        self.assertIn("x/" * 19 + "f.py", found)
+        self.assertLess(spelled.call_count, 5_000)    # once per path would be over 500,000
+
+    def test_a_name_first_met_inside_a_cycle_is_resolved_again_outside_it(self):
+        lines = ['a = b / "in_a.py"', 'a = "top"', 'b = a / "in_b.py"']
+        found = self.names(*lines, "x = a / 'one.py'", "y = b / 'two.py'")
+        for name in ("top/one.py", "in_b.py/in_a.py/one.py", "top/in_b.py/two.py"):
+            self.assertIn(name, found)
+
+
 class MeasuredHoles(unittest.TestCase):
     """Each case is a red run the selector let through; the paths are the kind of change that broke it."""
 

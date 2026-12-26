@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import dataclasses
 import functools
+import gc
 import json
 import pathlib
 import re
@@ -362,7 +364,7 @@ def _edges_of(module: str, path: pathlib.Path, known: set[str]) -> set[str]:
 def _import_targets(text: str, package: tuple[str, ...]) -> frozenset[str]:
     """Every dotted name the imports of `text`, written inside `package`, may load."""
     found: set[str] = set()
-    for node in ast.walk(ast.parse(text)):
+    for node in _statements(ast.parse(text).body):
         if isinstance(node, ast.Import):
             targets = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -588,40 +590,76 @@ def _operands(node: ast.AST) -> list[ast.AST]:
     return [*([node.func.value] if attribute else []), *node.args]
 
 
-def _spellings(node: ast.AST, assigned: dict[str, list[ast.AST]],
-               seen: frozenset[str] = frozenset()) -> list[list[str | None]]:
-    """What `node` may spell as segments, through the names the module assigns; None is unknown."""
+# What a name spelled: (names looked up meanwhile, which of them were already being resolved,
+# the spellings). Only those names can change the answer, so it holds wherever they stand the same.
+_Resolved = dict[str, list[tuple[frozenset[str], frozenset[str], list[list[str | None]]]]]
+
+
+def _spellings(node: ast.AST, assigned: dict[str, list[ast.AST]], resolved: _Resolved,
+               looked: set[str], seen: frozenset[str] = frozenset()) -> list[list[str | None]]:
+    """What `node` may spell as segments, through the names the module assigns; None is unknown.
+
+    `seen` holds the names being resolved above `node`, which a cycle does not enter again;
+    `looked` collects every assigned name met. The answer may be a kept one: do not change it.
+    """
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [[node.value]]
-    if isinstance(node, ast.Name) and node.id in assigned and node.id not in seen:
+    if isinstance(node, ast.Name) and node.id in assigned:
+        looked.add(node.id)
+        if node.id in seen:
+            return [[None]]
+        for names, cut, kept in resolved.get(node.id, ()):
+            if seen & names == cut:
+                looked |= names
+                return kept
+        names = set()
         found = [spelling for value in assigned[node.id]
-                 for spelling in _spellings(value, assigned, seen | {node.id})]
-        return found[:16]
+                 for spelling in _spellings(value, assigned, resolved, names, seen | {node.id})][:16]
+        resolved.setdefault(node.id, []).append((frozenset(names), seen & names, found))
+        looked |= names
+        return found
     if _is_path_join(node):
         found = [[]]
         for operand in _operands(node):
             found = [head + tail for head in found
-                     for tail in _spellings(operand, assigned, seen)][:16]
+                     for tail in _spellings(operand, assigned, resolved, looked, seen)][:16]
         return found
     return [[None]]
+
+
+# Fields that never hold a literal or a join: a name's context and the operator of an expression.
+_LEAF_FIELDS = frozenset({"ctx", "op", "ops"})
+
+
+def _assignments(tree: ast.AST) -> Iterator[ast.Assign]:
+    """Every assignment in the order `ast.walk` meets them, which decides the spellings kept."""
+    pending = collections.deque([tree])
+    while pending:
+        node = pending.popleft()
+        if isinstance(node, ast.Assign):
+            yield node
+        for field in ("body", "handlers", "orelse", "finalbody", "cases"):
+            child = getattr(node, field, None)
+            if isinstance(child, list):
+                pending.extend(child)
 
 
 def _file_names(tree: ast.AST) -> frozenset[str]:
     """What a module's literals say about the files it names: after a folder that resolves, the
     folder and the name; where the folder does not resolve, the name alone."""
     assigned: dict[str, list[ast.AST]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    assigned.setdefault(target.id, []).append(node.value)
+    for node in _assignments(tree):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                assigned.setdefault(target.id, []).append(node.value)
     found: set[str] = set()
+    resolved: _Resolved = {}
     pending: list[ast.AST] = [tree]
     while pending:
         node = pending.pop()
         joined = _is_path_join(node)
-        if joined or isinstance(node, ast.Constant):
-            for spelling in _spellings(node, assigned):
+        if joined or (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            for spelling in _spellings(node, assigned, resolved, set()):
                 known: list[str] = []
                 for segment in spelling:
                     known = [] if segment is None else [*known, segment.strip("/")]
@@ -631,8 +669,15 @@ def _file_names(tree: ast.AST) -> frozenset[str]:
         if joined:
             # A literal the join consumed says no more than the join does.
             pending.extend(part for part in _operands(node) if not isinstance(part, ast.Constant))
-        else:
-            pending.extend(ast.iter_child_nodes(node))
+            continue
+        for field in node._fields:
+            if field in _LEAF_FIELDS:
+                continue
+            child = getattr(node, field, None)
+            if isinstance(child, list):
+                pending.extend(item for item in child if isinstance(item, ast.AST))
+            elif isinstance(child, ast.AST):
+                pending.append(child)
     return frozenset(found)
 
 
@@ -705,6 +750,18 @@ def _reduce(tests: list[str]) -> tuple[str, ...]:
 def select(root: pathlib.Path, base: str | None = None,
            files: list[str] | None = None) -> Selection:
     """The selection for `files`, or for the diff against `base`; never raises on doubt."""
+    # The syntax trees hold no cycles, and collecting while hundreds of them are built costs more
+    # than building them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        return _select(root, base, files)
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def _select(root: pathlib.Path, base: str | None, files: list[str] | None) -> Selection:
     try:
         changed = tuple(files) if files is not None else changed_paths(root, base)
     except ValueError as exc:
