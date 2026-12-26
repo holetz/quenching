@@ -338,13 +338,33 @@ and discuss under. The spec on the branch stays the source of truth.
   an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec
   under its own ID in one commit (open in `specs/`, closed in `specs/archive/`), copies the
-  specs-axis keys into the branch `quenching.json`, and prints the `.agents/quenching.json`
-  change. A list the branch already holds gains the entries only the file declares; a value the
-  branch holds differently stays, is printed, and refuses the write (`sp-migrate-data-loss`)
-  without `--accept-loss`. Only the keys under `remove` may leave the file. It then proves that the `git` listing equals the source modulo locator and reports
-  every difference. `--thin-open-cards` rewrites only open items to the thin card; closed ones
-  are never touched. The tracker backends stay supported, and `cq specs doctor` flags them as
-  deprecated.
+  specs-axis keys into the branch `quenching.json`, and only reads the tracker: its readers
+  (`specs/legacy/`) have no write method. A list the branch already holds gains the entries only
+  the file declares; a value the branch holds differently stays, is printed, and refuses the write
+  (`sp-migrate-data-loss`) without `--accept-loss`. Only the keys under `remove` may leave the
+  file, and a person takes them out. It then proves that every spec that moved equals its source modulo locator and
+  reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
+  backends stay supported, and `cq specs doctor` flags them as deprecated.
+  **The key is set last.** After the proof, `--write` sets `backend` to `git` in the repository file,
+  when that key names the tracker just read, and changes nothing else in it. A file it cannot write
+  is exit 1, `sp-migrate-config-not-set`. A key nobody declared stays undeclared.
+  **The same commit carries `.migration.json`**: the provider, the repository or project, the date and
+  a hash per spec. A run that stopped is run again: before the push nothing exists on either side,
+  after it the rerun only finishes the key. A rerun compares each spec by that record: the same text
+  is left alone; one edited only on the branch keeps the branch's text and is listed
+  (`keptOnBranch`); one edited in the tracker after it moved, or one the record does not know with
+  another text, refuses `sp-git-id-taken` by name; an id the branch lacks is imported. `--from
+  github|azure-boards` reads a tracker the key does not name, for a git store whose tracker still
+  holds specs.
+  **The move turns no card on.** A file that declares no card provider gives a branch with
+  `card.provider: "none"`, because the card of a moved spec is its old item, which the next
+  transition would rewrite. The report prints what turns it on.
+  **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
+  nobody can say, and `{inUse, provider, reason, count}` under `--json`. It opens no spec store. A
+  declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
+  (`migrated`); else one listing of the tracker the remote implies counts the specs the branch lacks
+  (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
+  none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
   **One function judges the specs for the dry run and the write, in both directions**: what the
   write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
   its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already

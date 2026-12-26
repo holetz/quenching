@@ -39,13 +39,14 @@ and for the flags no tool publishes
 | `specs_read(verb="steps")` | `.agents/quenching/bin/cq specs steps [<step>] [--open] [--spec <id>] [--json]` | the human steps, open first, each with its owner, due, links and, closed, its `result`; `status` of a spec carries its own under `steps` |
 | `specs_read(verb="validate")` | `.agents/quenching/bin/cq specs validate [--spec <id>] [--phase plans|archive|all] [--by-code] [--full] [--with-specs]` | the canonical heading set (the open specs by default; `--phase all` sweeps the archive too, `--spec` reaches any phase), the stage-scoped rule, the `sp-*` vocabulary. `--by-code` renders the same sweep as one line per `(code, severity)` with the count and the specs. Without `--spec` the sweep answers with that summary by default (the JSON omits the spec lists unless `--with-specs`); `--full` returns every finding of the store |
 | `specs_read(verb="doctor")` | `.agents/quenching/bin/cq specs doctor` | workspace shape: the two folders, strays, older layouts, each with its remedy |
-| — (CLI only) | `.agents/quenching/bin/cq specs migrate --to git\|azure\|github [--write]` | move a tracker backend onto the git store, or the store onto a tracker; dry run without `--write` |
+| `specs_read(verb="tracker_store")` | `.agents/quenching/bin/cq specs tracker-store [--json]` | whether specs are still kept in a tracker: **exit 1** yes, 0 no, 2 when nobody can say; `{inUse, provider, reason, count}`. It opens no store |
+| — (CLI only) | `.agents/quenching/bin/cq specs migrate --to git\|azure\|github [--from github\|azure-boards] [--write]` | move a tracker backend onto the git store, or the store onto a tracker; dry run without `--write`. `--to git` only reads the tracker, sets `backend` to `git` last and is safe to run again; `--from` names a tracker the configuration does not |
 | — (CLI only) | `.agents/quenching/bin/cq specs export --spec <id> \| --all [--out DIR]` | dump the canonical markdown to disk: a rescue copy that nothing reads back |
 | — (CLI only) | `.agents/quenching/bin/cq specs delegate <id> [--send] [--custom-agent NAME]` | the GitHub Copilot cloud agent's task: without `--send` it prints the delegation brief; with it, hands the brief to `gh agent-task create --base <branch.work>`. Refuses an unapproved spec, a missing `branch:`/projection/provider, a branch absent from `origin` and a missing projected runner agent |
 | `specs_external(verb="push")` | `.agents/quenching/bin/cq specs push [--drop <id>]…` | send every pending write of the clone in one push that leaves the store branch a single parentless commit; `--drop <id>` (repeatable) discards that spec's pending writes first, the unsent notes on it included. A repository that declares no git store refuses `sp-push-no-store` (exit 2) |
 
 A value that carries a line break or a control character refuses (`sp-bad-scalar`). The declared
-backend is read by `specs_read(verb="config")` and changed only by the align.
+backend is read by `specs_read(verb="config")` and changed only by the align and by `migrate --to git --write`.
 
 The template `specs_write(verb="create")` stamps is `assets/specs/templates/spec.md`, with the same
 content embedded in `.agents/quenching/bin/cq specs` for an install without assets: edit both. Keep
