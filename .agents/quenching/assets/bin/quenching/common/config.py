@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from typing import Protocol
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
@@ -101,6 +102,46 @@ def shadowed_config_path(repo_root: str) -> str | None:
     if os.path.isfile(home) and os.path.isfile(os.path.join(repo_root, CLAUDE_CONFIG_FILE)):
         return home
     return None
+
+
+UNREADABLE = "it is there and cannot be read as a file"
+
+
+def something_at(path: str) -> bool:
+    """Whether `path` holds something that did not count as a configuration file: a directory, a
+    dangling link, or a file a permission hides. A device (`/dev/null`) is a file left empty."""
+    try:
+        return not stat.S_ISCHR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return os.path.islink(path)
+    except OSError:
+        return True
+
+
+def hidden_config(repo_root: str) -> str | None:
+    """The configuration path of a repository with no file to read that still holds something."""
+    paths = [os.path.join(repo_root, name) for name in CONFIG_FILES]
+    if any(map(os.path.isfile, paths)):
+        return None
+    return next(filter(something_at, paths), None)
+
+
+def repeated_key(duplicates: list[str] | None, text: str | None, *keys: str) -> str | None:
+    """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
+    one above it in a `text` that names the key. A `text` that is not known may name it."""
+    for path in duplicates or []:
+        for key in keys:
+            above = key.startswith(f"{path}.")
+            if (path == key or path.startswith((f"{key}.", f"{key}["))
+                    or above and (text is None or f'"{key.rpartition(".")[2]}"' in text)):
+                return path
+    return None
+
+
+def repeated_in(read: dict, *keys: str) -> str | None:
+    """`repeated_key` over what a provider or a layer answered about its file."""
+    duplicates = read.get("duplicateKeys")
+    return repeated_key(duplicates, read_text(read.get("path") or ""), *keys) if duplicates else None
 
 
 class ConfigProvider(Protocol):
@@ -546,6 +587,7 @@ def _load_user_layer() -> dict:
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None,
            "namespaces": {}, "ignoredKeys": []}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -574,6 +616,7 @@ def _load_local_layer(repo_root: str) -> dict:
     path = local_config_path(repo_root)
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None, "namespaces": {}}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -616,11 +659,15 @@ def denylist_declaration(root: str) -> dict | None:
 
     The versioned file is answered first and with no `value`, because its reader refuses it. Then
     the local layer, the primary checkout's (a linked worktree has no copy of it) and the user's.
-    `unparseable` is a layer that cannot be read and cites the key."""
+    `unknown` says why, with no `value`, when a layer cites the key and what it declares cannot be
+    told: the file cannot be read, or repeats the key or `shared`."""
     space, name = DENYLIST_KEY.split(".")
     repo = find_repo_root(root)
     document, info, _refusal = repository_document(root)
+    twice = "`{}` is declared more than once in it".format
     block = (document or {}).get(space)
+    if repeated := repeated_in(info, DENYLIST_KEY):
+        return {"layer": "repository", "path": info.get("path"), "unknown": twice(repeated)}
     if isinstance(block, dict) and name in block:
         return {"layer": "repository", "path": info.get("path")}
     layers = [("local", _load_local_layer(repo))]
@@ -629,10 +676,13 @@ def denylist_declaration(root: str) -> dict | None:
     if twin:
         layers.append(("local", _load_local_layer(twin)))
     for layer, read in (*layers, ("user", _load_user_layer())):
+        if repeated := repeated_in(read, DENYLIST_KEY):
+            return {"layer": layer, "path": read["path"], "unknown": twice(repeated)}
         if name in (read["namespaces"].get(space) or {}):
             return {"layer": layer, "path": read["path"], "value": read["namespaces"][space][name]}
         if read["unparseable"] and name in (read_text(read["path"]) or name):
-            return {"layer": layer, "path": read["path"], "unparseable": True}
+            return {"layer": layer, "path": read["path"],
+                    "unknown": f"it cannot be read ({read['unparseable']})"}
     return None
 
 
