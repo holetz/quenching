@@ -600,6 +600,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
