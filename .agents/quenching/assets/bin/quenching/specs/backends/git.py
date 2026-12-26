@@ -33,6 +33,7 @@ import tempfile
 import time
 import zlib
 from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 from quenching.common import identity
 from quenching.common import git as common_git
@@ -430,6 +431,19 @@ class GitBackend(SpecBackend):
     def _shown_error(self, text: str) -> str:
         """git's own words as a message may carry them: no credential and no whole local path."""
         return normalize_paths(without_credentials(text), self.repo_root)
+
+    def shown_refusal(self, text: str) -> str:
+        """A refusal's message as a reader gets it: a remote that is a folder of this machine, a
+        plain path or `file://`, goes by its name, and no absolute path stays."""
+        url = self.remote_url or ""
+        folder = url if os.path.isabs(url) else ""
+        if url.lower().startswith("file://"):
+            folder = unquote(urlsplit(url).path)
+            if re.match(r"/[A-Za-z]:", folder):             # `file:///C:/x` is `C:/x` to git
+                folder = folder[1:]
+        for spelled in (url, folder, folder.rstrip("/")) if folder.strip("/") else ():
+            text = text.replace(spelled, f"<{self.remote}>")
+        return normalize_paths(text, self.repo_root)
 
     def _recovery(self) -> str:
         """What brings back an object of the branch this clone lost; `--refetch` is git 2.36."""
@@ -892,14 +906,14 @@ class GitBackend(SpecBackend):
             return {"code": "sp-store-read-refused", "refusal": "sp-git-ref-unread",
                     "message": "a ref of the store could not be read, so specs may be missing "
                                "from this answer or out of date: "
-                               + normalize_paths(unread, self.repo_root)}
+                               + self.shown_refusal(unread)}
         said = ("the role policy could not be read and remote "
                 f"'{self.remote}' was never reached from this repository, so nothing was checked "
                 "against it: " if self.never_reached else
                 "the store read was refused, so what the store branch holds "
                 "(configuration, milestones, objectives) may be missing or out of date: ")
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
-                "message": said + normalize_paths(str(err.get("message")), self.repo_root),
+                "message": said + self.shown_refusal(str(err.get("message"))),
                 **({"remedy": err["remedy"]} if err.get("remedy") else {})}
 
     def _fetched_fresh(self) -> bool:
@@ -3111,7 +3125,6 @@ def held_config(root: str) -> tuple[dict, dict | None]:
     """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
     for a configuration that could not be read, which a write must not take for an empty one. Its
     message names no absolute path of this machine."""
-    repo = find_repo_root(root)
     backend, _ = open_git_backend(root)
     if backend is None:
         why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
@@ -3120,13 +3133,11 @@ def held_config(root: str) -> tuple[dict, dict | None]:
         try:
             return backend.held_config(), None             # type: ignore[union-attr]
         except BackendRefusal as refused:
-            why, again = refused.err["message"], "run it again"
-            url = backend.remote_url                       # type: ignore[union-attr]
-            if url and os.path.isabs(url):
-                why = why.replace(url, f"<{DEFAULT_REMOTE}>")
+            why = backend.shown_refusal(refused.err["message"])     # type: ignore[union-attr]
+            again = "run it again"
     return {}, {"code": "sp-role-policy-unread", "exit": 2,
                 "message": "the role policy could not be read from the store branch, so nothing "
-                           f"was written; {again}: {normalize_paths(why, repo)}"}
+                           f"was written; {again}: {why}"}
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:

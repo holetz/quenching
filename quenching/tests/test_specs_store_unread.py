@@ -20,6 +20,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
+from quenching.common import git as common_git
 from quenching.common import lent
 from quenching.mcp import catalog
 from quenching.portal import server as srv
@@ -492,12 +493,21 @@ class Unread(GitStoreFixture):
     def test_a_remote_that_is_a_local_folder_is_not_named_by_its_path(self):
         _sh(self.path, "update-ref", "-d", GitBackend(self.path).tracking_ref)
         shutil.rmtree(self.remote)
-        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: ""}):
-            shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)
-            code, out, _ = self.approve()
-        answer = json.loads(out)
-        self.assertEqual((2, "sp-role-policy-unread"), (code, answer["code"]), out)
-        self.assertNotIn(os.path.basename(self.tmp), answer["message"])
+        folder = pathlib.Path(self.tmp, "gone away.git")
+        for kind, url in (("plain", str(folder)), ("file://", folder.as_uri()),
+                          ("file://, as typed", "file://" + folder.as_posix())):
+            _sh(self.path, "config", "remote.origin.url", url)
+            common_git._REMOTE_URLS.clear()
+            asks = {"write": lambda: json.loads(self.approve()[1]),
+                    "roles": lambda: json.loads(self.run_cli("roles", "--json")[1])["policyUnread"],
+                    "storeRead": lambda: json.loads(self.run_cli("list", "--json")[1])["storeRead"]}
+            for name, ask in asks.items():
+                with self.subTest(kind, answer=name), \
+                        mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: ""}):
+                    shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)
+                    message = ask()["message"]
+                    self.assertIn("<origin>", message)
+                    self.assertNotIn(os.path.basename(self.tmp), message)
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)
