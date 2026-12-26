@@ -99,6 +99,7 @@ class Rights(unittest.TestCase):
                 answer = json.loads(raw)
                 self.assertEqual((403, "sp-role-policy-unread"), (status, answer.get("code")))
                 self.assertIn(".agents/quenching.json", answer["message"])
+                self.assertIn(said, denied[key])
         code, answer = self.cli("new", "a-capture")
         self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
         payload, failed = specs_mcp.call_tool("specs_create", {"name": "another"}, self.root)
