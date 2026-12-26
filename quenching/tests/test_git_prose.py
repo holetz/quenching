@@ -291,6 +291,17 @@ class HotfixFlow(unittest.TestCase):
         self.assertEqual(text.count('verb="push"'),
                          sum(body.count('verb="push"') for body in routes.values()))
 
+    def test_the_publish_stage_reads_the_proof_of_head_before_the_tag(self):
+        # Structure (spec 3149): the read comes before the draft and the tag, and the stage reads the
+        # two fields that decide: `proved` and `red`.
+        text = (GIT_FLOWS / "release-stages" / "step-5-publish.md").read_text(encoding="utf-8")
+        proof = assert_tool_call(self, text, "git_read", verb="release_proof", contains=('commit="HEAD"',))
+        for verb in ("release_draft", "release_tag"):
+            self.assertLess(text.index(proof), text.index(f'git_write(verb="{verb}"'))
+        rule = text[text.index(proof):text.index("**a. Draft.**")]
+        for field in ("`proved`", "`red`"):
+            self.assertIn(field, rule)
+
     def test_every_file_tool_the_release_grants_is_used_by_a_stage(self):
         granted = re.search(r"^allowed-tools: (.*)$",
                             (GIT_FLOWS / "release.md").read_text(encoding="utf-8"), re.M).group(1)

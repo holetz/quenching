@@ -2,12 +2,12 @@
 type: standard
 title: Release flow — the conductor and the specs side
 description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
-resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), D1–D6; spec 2772; spec 2808; spec 2815; spec 3063
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), D1–D6; spec 2772; spec 2808; spec 2815; spec 3063; spec 3149 (the CI's proof)
 maintainer: quenching
 ---
 
@@ -59,6 +59,22 @@ missing or failing is `unknown`. With `newCommits`, an old one is asked about, n
 `unpushed` tag (on the local primary's own line; others are just `otherTags`) carries the push line
 or a person's decision: no flow moves or deletes a tag. A tag
 with members `unstamped` is still pending.
+
+**The publish stage takes the CI's proof of the same content.** Before a new version it asks
+`cq git release proof --commit HEAD` (`git_read(verb="release_proof")`):
+
+- **`proved`** (exit 0): every check the primary requires ended green on this content, by the push or by
+  the PR that brought it. The tag waits for no run on the primary, and a full suite the target's
+  standard asks for is not repeated.
+- **A run in `red`** stops the tag: some run of the CI ended red on this content.
+- **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
+  nothing is skipped.
+
+**The same content is the same tree**, never a similar name or a recent date. The runs of a PR count for
+its merge only when the two trees are equal and the primary was already in the PR's head: then whatever
+merge the PR's CI checked out had this tree. With no required check nothing says which run is the gate,
+so the answer is `unknown`. The proof covers what the required checks run, not what a target adds
+outside them. The executor of `specs.release.run` is never covered: it runs in another environment.
 
 **The release spec.** One spec conducts its own release. Several are carried by a **release spec**: a
 composite ([spec-composition.md](spec-composition.md)) titled `Release <YYYY-MM-DD> — <n>`, its members
