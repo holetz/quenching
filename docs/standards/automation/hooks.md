@@ -535,6 +535,17 @@ in the same call; a `"$( )"` or a backtick is read where the call starts, not af
 branch named by a substitution (`git checkout $(…)`); `eval`, `xargs`, `coproc`, `find -exec`,
 `env -i`/`-u`/`-S`, a process substitution. A guard against accidents, not against a way around.
 
+**Text bodies.** The search for substitutions inside double quotes skips the body of a closed
+here-document with a quoted delimiter only where its reader is known not to run it: it is written to a
+file (`cat > f`, `tee f`, at the top level, not piped on, with no process substitution, backtick,
+group or `exec` in the call), or it is the text of a message (a `"$(cat <<'E' … )"` that is an
+argument, after the subcommand, of `git commit`, `git tag`, `git notes`, `gh pr`, `gh issue` or
+`gh release`). Everywhere else the body is judged: no list of readers that run it is kept. A call with
+`$'`, a CR or more than 16 such bodies keeps them all judged. Limits: what a later command does with
+the file or the message is not followed, so a script or hook written and run in the same call passes.
+In OpenCode, a permission request that lists the `cat` of a message substitution as a resource of its
+own would have it judged alone and refused; whether it does was not measured.
+
 **`cd` with options.** A `cd` with `--`, `-P`, `-L` or `-e` is followed in a walk of its own that only
 adds denials. One shape lifts a refusal: a command starting `cd [options] <target> && git …`, the
 target an existing directory, its `cd` with one of those options or its target under
