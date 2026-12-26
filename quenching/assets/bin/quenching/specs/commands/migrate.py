@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone
 
 from quenching.common.config import (DEFAULT_PROVIDER, config_path, find_repo_root,
-                                     personal_layers, repository_document)
+                                     personal_layers, repository_document, store_declaration)
 from quenching.common.config import load_config as load_envelope
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.io import write_text
@@ -491,17 +491,17 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     if not getattr(args, "to", None):
         return out.emit_err(args.json, {
             "code": "sp-local-backend-removed", "exit": 2,
-            "backend": cfg.get("provider") or cfg.get("backend"),
+            "backend": cfg.get("backend"),
             "message": "no destination given: `--to git` moves the specs of "
                        "a tracker backend onto the `quenching` branch (the removed local "
                        "files backend has no migration)"})
     named = getattr(args, "from_", None)
-    if cfg.get("backend") == "git" and not named:
+    if store_declaration(repository_document(root)[0]) == "git" and not named:
         return out.emit_err(args.json, {
             "code": "sp-migrate-already-git", "exit": 2,
             "message": "the repository already uses the `git` store; when a tracker still holds "
                        "specs, name it: --from github or --from azure-boards"})
-    source, err = open_source(root, named or cfg.get("provider") or cfg.get("backend"))
+    source, err = open_source(root, named or cfg.get("provider"))
     if err:
         return out.emit_err(args.json, err)
     target, err = open_git_backend(root)

@@ -12,7 +12,7 @@ import time
 from urllib.parse import unquote
 
 from quenching.common.cache import cache_path
-from quenching.common.git import COMMAND_TIMEOUT_S, _git
+from quenching.common.git import _git, time_left, tool_timeout_s
 from quenching.common.config import config_name, config_name_for, find_repo_root
 from quenching.common.io import write_text
 from quenching.common.leak import guard_store_write, shown_error
@@ -210,7 +210,7 @@ def _az_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
     for attempt in range(1, max_attempts + 1):
         try:
             out = subprocess.run(spawn_argv(["az", *argv, "--only-show-errors"]), capture_output=True,
-                                 text=True, encoding="utf-8", errors="replace", timeout=COMMAND_TIMEOUT_S, cwd=cwd, input=stdin,
+                                 text=True, encoding="utf-8", errors="replace", timeout=tool_timeout_s(), cwd=cwd, input=stdin,
                                  env=env)
             code, stdout, stderr = out.returncode, out.stdout, out.stderr
         except FileNotFoundError as e:
@@ -225,7 +225,10 @@ def _az_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
         if code == 0 or attempt == max_attempts or not _az_transient(code, stdout, stderr):
             return code, stdout, stderr
         delay = parse_retry_after(stderr, stdout)
-        time.sleep(AZ_RETRY_BACKOFF[attempt - 1] if delay is None else delay)
+        delay = AZ_RETRY_BACKOFF[attempt - 1] if delay is None else delay
+        if (left := time_left()) is not None and left <= delay:
+            return code, stdout, stderr
+        time.sleep(delay)
     return code, stdout, stderr
 
 

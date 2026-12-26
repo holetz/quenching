@@ -1,14 +1,13 @@
 """Whether a repository still keeps its specs in a tracker, asked without opening that store."""
 from __future__ import annotations
 
+from quenching.common.config import TRACKER_STORES as TRACKERS
 from quenching.common.config import config_name, load_config
 from quenching.specs.backends import config_refusal, named_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import STORE_BRANCH, has_store_branch, open_git_backend
 from quenching.specs.legacy.azure import open_azure_reader
 from quenching.specs.legacy.github import open_github_reader
-
-TRACKERS = ("github", "azure-boards")
 
 
 def open_reader(root: str, provider: str):
@@ -63,6 +62,30 @@ def tracker_store(root: str) -> dict:
     provider = envelope["provider"] if envelope["provider"] in TRACKERS else None
     if provider is None or provider == "azure-boards" and not _asks_azure(root):
         return _answer(False, "none", provider, 0)      # no store was ever opened from here
+    held = _branch_ids(root) if _has_branch(root) else set()
+    if held is None:
+        return _answer(False, "migrated", provider)
+    left = _tracker_ids(root, provider) - held
+    return _answer(bool(left), "found" if left else "none", provider, len(left))
+
+
+def undeclared_count(root: str, provider: str) -> int:
+    """How many specs the tracker `provider` holds, for a repository that names no store; 0 when it
+    has the store branch, which is then the store. Raises `BackendRefusal` when nobody can say."""
+    if provider == "azure-boards" and not _asks_azure(root) or _has_branch(root):
+        return 0
+    return len(_tracker_ids(root, provider))
+
+
+def _tracker_ids(root: str, provider: str) -> set[int]:
+    reader, err = open_reader(root, provider)
+    if err:
+        raise BackendRefusal(err)
+    return {int(row["id"]) for row in reader.list_specs()}
+
+
+def _has_branch(root: str) -> bool:
+    """Whether the repository has the store branch. Raises when the remote gave no answer."""
     found = has_store_branch(root)
     if found is None:
         raise BackendRefusal({
@@ -70,11 +93,4 @@ def tracker_store(root: str) -> dict:
             "message": f"the remote did not say whether it has a `{STORE_BRANCH}` branch, so "
                        "nobody can say where the specs are",
             "remedy": "repair the access to `origin` and run it again, or declare `backend`"})
-    held = _branch_ids(root) if found else set()
-    if held is None:
-        return _answer(False, "migrated", provider)
-    reader, err = open_reader(root, provider)
-    if err:
-        raise BackendRefusal(err)
-    left = {int(row["id"]) for row in reader.list_specs()} - held
-    return _answer(bool(left), "found" if left else "none", provider, len(left))
+    return found

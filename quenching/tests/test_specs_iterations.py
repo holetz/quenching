@@ -367,7 +367,9 @@ class TheReadVerbs(ThreeSpecs):
 
     def test_doctor_names_the_open_specs_with_a_leftover_iteration(self):
         from quenching.specs.commands import doctor as doctor_mod
-        with mock.patch.object(doctor_mod, "open_backend", return_value=(self.backend, None)):
+        with mock.patch.object(doctor_mod, "open_backend", return_value=(self.backend, None)), \
+                mock.patch.object(self.backend, "read_elements", lambda kind: ([], []), create=True), \
+                mock.patch.object(self.backend, "list_findings", lambda: {"ids": []}, create=True):
             _, raw = run_verb(cmd_doctor, self.root, as_json=True)
         found = [f for f in json.loads(raw)["findings"] if f["code"] == "sp-iterations-removed"]
         self.assertEqual([[2, 3]], [f["specs"] for f in found])

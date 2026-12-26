@@ -1,17 +1,17 @@
 {
   "ok": true,
-  "backend": "github",
-  "backendDeclared": false,
-  "configProviderRefusal": null,
-  "configSource": "file",
+  "backend": "git",
   "root": null,
   "path": "<WS>/.agents/quenching.json",
   "present": false,
   "unparseable": null,
+  "configSource": "file",
+  "configProviderRefusal": null,
   "unknownKeys": [],
   "unknownNamespaces": [],
   "migrationRefusal": null,
   "provider": "github",
+  "backendDeclared": false,
   "unknownProvider": null,
   "unknownBackend": null,
   "worktreeSetup": null,
@@ -88,5 +88,6 @@
     }
   },
   "roleIssues": [],
-  "legacyPath": null
+  "legacyPath": null,
+  "card": {}
 }

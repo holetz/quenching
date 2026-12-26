@@ -142,16 +142,15 @@ class GitHubAlias(AliasCase):
         self.assertEqual((got["provider"], got["backend"], got["unknownProvider"]),
                          ("github", "github", None))
 
-    def test_the_store_opens_on_the_repository_gh_names(self):
+    def test_the_migration_reads_the_repository_gh_names(self):
         self.origin(GH_ALIAS, backend="github")
-        code, got = self.cq("specs", "list")
-        self.assertEqual(code, 0, got)
+        self.cq("specs", "migrate", "--to", "git")
         self.assertEqual(self.calls()[0],
                          ["gh", "repo", "view", "--json", "nameWithOwner,issues,url"])
 
-    def test_the_store_refuses_an_alias_of_another_host_before_any_api_call(self):
+    def test_the_migration_refuses_an_alias_of_another_host_before_any_api_call(self):
         self.origin(GH_ALIAS, backend="github")
-        code, got = self.cq("specs", "list", FAKE_URL="https://ghe.example.test/org/repo")
+        code, got = self.cq("specs", "migrate", "--to", "git", FAKE_URL="https://ghe.example.test/org/repo")
         self.assertEqual((code, got["code"], got["host"]),
                          (2, "sp-gh-host-unsupported", "ghe.example.test"))
         self.assertEqual([c[:2] for c in self.calls()], [["gh", "repo"]])
@@ -226,7 +225,7 @@ class AzureAlias(AliasCase):
         self.origin(GH_ALIAS, backend="azure-boards")
         self.create()
         self.assertEqual({c[0] for c in self.calls()}, {"gh"})
-        self.assertEqual(self.cq("specs", "list")[1]["code"], "sp-provider-unknown")
+        self.assertEqual(self.cq("specs", "list")[1]["code"], "sp-store-tracker-retired")
 
 
 class WriteDestination(AliasCase):
@@ -247,20 +246,15 @@ class WriteDestination(AliasCase):
     def writes(self):
         return [c for c in self.calls() if "POST" in c or "PATCH" in c or "create" in c]
 
-    def gh_configs(self):
-        yield {"backend": "github"}
-        yield {"backend": "git", "specs": {"card": {"provider": "github"}}}
-
     def test_an_unconfirmed_host_writes_no_issue(self):
         for url in ("git@work-github.com:org/repo.git", "git@notgithub.com:org/repo.git",
                     "git@work.github.com:org/repo.git", GH_ALIAS):
-            for config in self.gh_configs():
-                with self.subTest(url=url, config=config):
-                    self.origin(url, **config)
-                    code, got = self.new(FAKE_VIEW_FAILS="1")
-                    self.assertEqual((code, got["code"]), (2, "sp-gh-repo-unresolved"), got)
-                    self.assertIn("specs.store.github.repository", got["message"])
-                    self.assertFalse([c for c in self.calls() if c[1] == "api"])
+            with self.subTest(url=url):
+                self.origin(url, backend="git", specs={"card": {"provider": "github"}})
+                code, got = self.new(FAKE_VIEW_FAILS="1")
+                self.assertEqual((code, got["code"]), (2, "sp-gh-repo-unresolved"), got)
+                self.assertIn("specs.store.github.repository", got["message"])
+                self.assertFalse([c for c in self.calls() if c[1] == "api"])
 
     def test_an_enterprise_behind_an_alias_gets_no_card_on_github_com(self):
         for url in (GH_ALIAS, "git@work.github.com:org/repo.git",
@@ -290,33 +284,28 @@ class WriteDestination(AliasCase):
                 self.assertEqual(self.card_repo(FAKE_VIEW_FAILS="1"), "org/repo")
 
     def test_a_confirmed_alias_creates_the_issue_in_the_repository_gh_named(self):
-        self.origin(GH_ALIAS, backend="github")
-        self.new()
+        self.origin(GH_ALIAS, backend="git", specs={"card": {"provider": "github"}})
+        self.make_card()
         self.assertEqual([c[:5] for c in self.writes()][:1],
                          [["gh", "api", "-X", "POST", "repos/org/repo/issues"]])
 
-    def test_boards_and_card_use_the_organization_of_origin(self):
+    def test_the_card_uses_the_organization_of_origin(self):
         urls = (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo",
                 "https://org@dev.azure.com/org/Proj%20X/_git/repo",
                 "https://org.visualstudio.com/DefaultCollection/Proj%20X/_git/repo")
         for url in urls:
-            for config in ({"backend": "azure-boards", "specs": self.AZURE},
-                           {"backend": "git", "specs": {
-                               **self.AZURE, "card": {"provider": "azure-boards"}}}):
-                with self.subTest(url=url, config=config["backend"]):
-                    self.origin(url, **config)
-                    self.card_or_store(config)
-                    self.assertNotIn("OUTRA-ORG", self.log.read_text(encoding="utf-8"))
-                    made = [c for c in self.calls() if c[1:4] == ["boards", "work-item", "create"]]
-                    self.assertTrue(made, self.calls())
-                    for call in made:
-                        self.assertEqual(call[call.index("--org") + 1], "https://dev.azure.com/org")
-                        self.assertEqual(call[call.index("--project") + 1], "Proj X")
+            with self.subTest(url=url):
+                self.origin(url, backend="git",
+                            specs={**self.AZURE, "card": {"provider": "azure-boards"}})
+                self.make_card()
+                self.assertNotIn("OUTRA-ORG", self.log.read_text(encoding="utf-8"))
+                made = [c for c in self.calls() if c[1:4] == ["boards", "work-item", "create"]]
+                self.assertTrue(made, self.calls())
+                for call in made:
+                    self.assertEqual(call[call.index("--org") + 1], "https://dev.azure.com/org")
+                    self.assertEqual(call[call.index("--project") + 1], "Proj X")
 
-    def card_or_store(self, config):
-        if config["backend"] == "azure-boards":
-            self.new()
-            return
+    def make_card(self):
         from quenching.specs.cards import card_state, resolve_card_client
         info = {"id": None, "phase": "plans", "stage": "captured", "frontmatter": {"title": "t"}, "sections": {},
                 "tasks": []}
@@ -326,7 +315,8 @@ class WriteDestination(AliasCase):
     def test_push_and_pull_request_read_the_boards_of_origin(self):
         for url in (AZ_ALIAS, "git@ssh.dev.azure.com:v3/org/Proj%20X/repo"):
             with self.subTest(url=url):
-                self.origin(url, backend="azure-boards", specs=self.AZURE)
+                self.origin(url, backend="git",
+                            specs={**self.AZURE, "card": {"provider": "azure-boards"}})
                 self.git("config", "remote.origin.pushurl", str(self.bare))
                 self.create()
                 self.cq("git", "push", "--branch", "x")
@@ -380,27 +370,21 @@ class MachineDefault(AliasCase):
     def boards(self):
         return [c for c in self.calls() if c[0] == "az" and c[1:3] != ["devops", "configure"]]
 
-    def configs(self):
-        yield {"backend": "azure-boards", "specs": self.AZURE}
-        yield {"backend": "git", "specs": {**self.AZURE, "card": {"provider": "azure-boards"}}}
+    @property
+    def cards(self):
+        return {"backend": "git", "specs": {**self.AZURE, "card": {"provider": "azure-boards"}}}
 
-    def test_store_and_card_refuse_before_any_boards_call(self):
+    def test_migration_and_card_refuse_before_any_boards_call(self):
         for url in ORIGINS:
-            for config in self.configs():
+            for config, verb in ((self.cards, ("new", "Uma spec")),
+                                 ({"backend": "azure-boards", "specs": self.AZURE},
+                                  ("migrate", "--to", "git"))):
                 for default in self.CONFLICTS:
                     with self.subTest(url=url, backend=config["backend"], default=default):
                         self.origin(url, **config)
-                        code, got = self.cq("specs", "new", "Uma spec",
-                                            FAKE_DEFAULTS=machine(*default))
+                        code, got = self.cq("specs", *verb, FAKE_DEFAULTS=machine(*default))
                         self.assertEqual((code, got["code"]), (2, "sp-az-destination-conflict"))
                         self.assertEqual(self.boards(), [])
-
-    def test_a_listing_is_refused_instead_of_empty(self):
-        for verb in (("list",), ("title", "--spec", "9", "Outro")):
-            self.origin(AZ_ALIAS, backend="azure-boards", specs=self.AZURE)
-            code, got = self.cq("specs", *verb, FAKE_DEFAULTS=machine(OTHER, "outro"))
-            self.assertEqual((code, got["code"]), (2, "sp-az-destination-conflict"), verb)
-            self.assertEqual(self.boards(), [])
 
     def test_each_choice_the_message_prints_resolves_as_written(self):
         for default in self.CONFLICTS:
@@ -473,40 +457,37 @@ class MachineDefault(AliasCase):
 
     def test_the_push_lands_whole_and_shows_the_refusal(self):
         bare = self.local_remote()
-        for config in self.configs():
-            with self.subTest(backend=config["backend"]):
-                self.origin(AZ_ALIAS, **config)
-                if config["backend"] == "git":
-                    self.assertEqual(self.cq("specs", "new", "Uma spec")[0], 0)
-                    self.git("push", "-q", "origin", "main")
-                    code, got = self.cq("specs", "title", "--spec", "5", "Outro nome")
-                    self.assertEqual(code, 0, got)
-                self.git("branch", "-f", "x", "main")
-                self.git("push", "-q", "origin", ":refs/heads/x")
-                self.log.write_text("", encoding="utf-8")
-                code, got = self.cq("git", "push", "--branch", "x",
-                                    FAKE_DEFAULTS=machine(OTHER, "outro"))
-                self.assertEqual((code, got["ok"], got["specs"]["ok"]), (0, True, True), got)
-                self.assertEqual(self.published(bare, "refs/heads/x"), got["sha"])
-                self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
-                self.assertEqual(self.boards(), [])
-                if config["backend"] == "git":
-                    self.assertEqual(got["specs"]["sent"], [5])
-                    self.assertEqual(self.published(bare, "refs/heads/quenching"),
-                                     got["specs"]["commit"])
+        self.origin(AZ_ALIAS, **self.cards)
+        self.assertEqual(self.cq("specs", "new", "Uma spec")[0], 0)
+        self.git("push", "-q", "origin", "main")
+        code, got = self.cq("specs", "title", "--spec", "5", "Outro nome")
+        self.assertEqual(code, 0, got)
+        self.log.write_text("", encoding="utf-8")
+        code, got = self.cq("git", "push", "--branch", "x", FAKE_DEFAULTS=machine(OTHER, "outro"))
+        self.assertEqual((code, got["ok"], got["specs"]["ok"]), (0, True, True), got)
+        self.assertEqual(self.published(bare, "refs/heads/x"), got["sha"])
+        self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
+        self.assertEqual(self.boards(), [])
+        self.assertEqual(got["specs"]["sent"], [5])
+        self.assertEqual(self.published(bare, "refs/heads/quenching"), got["specs"]["commit"])
+
+    def test_a_push_beside_a_tracker_store_lands_and_asks_no_board(self):
+        bare = self.local_remote()
+        self.origin(AZ_ALIAS, backend="azure-boards", specs=self.AZURE)
+        code, got = self.cq("git", "push", "--branch", "x", FAKE_DEFAULTS=machine(OTHER, "outro"))
+        self.assertEqual((code, got["ok"], got["specs"]["code"]), (0, True, "sp-store-tracker-retired"))
+        self.assertEqual(self.published(bare, "refs/heads/x"), got["sha"])
+        self.assertEqual(self.boards(), [])
 
     def test_the_pull_request_opens_and_shows_the_refusal(self):
         self.local_remote()
-        for config in self.configs():
-            with self.subTest(backend=config["backend"]):
-                self.origin("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", **config)
-                self.git("push", "-q", "origin", "x")
-                code, got = self.cq("git", "pr", "create", "--base", "main", "--head", "x",
-                                    "--title", "t", "--body", "text",
-                                    FAKE_DEFAULTS=machine(OTHER, "outro"))
-                self.assertEqual((code, got["number"]), (0, 7), got)
-                self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
-                self.assertFalse([c for c in self.calls() if c[1] in ("boards", "rest")])
+        self.origin("git@ssh.dev.azure.com:v3/org/Proj%20X/repo", **self.cards)
+        self.git("push", "-q", "origin", "x")
+        code, got = self.cq("git", "pr", "create", "--base", "main", "--head", "x", "--title", "t",
+                            "--body", "text", FAKE_DEFAULTS=machine(OTHER, "outro"))
+        self.assertEqual((code, got["number"]), (0, 7), got)
+        self.assertEqual(got["boards"]["code"], "sp-az-destination-conflict")
+        self.assertFalse([c for c in self.calls() if c[1] in ("boards", "rest")])
 
 
 class Refusals(AliasCase):
@@ -515,10 +496,6 @@ class Refusals(AliasCase):
             with self.subTest(url=url):
                 self.origin(url)
                 key = f'"backend": "{shape}"'
-                code, got = self.cq("specs", "list")
-                self.assertEqual((code, got["code"]), (2, "sp-provider-unknown"))
-                self.assertIn(key, got["remedy"])
-                self.assertIn(key, got["message"])
                 code, got = self.cq("git", "pr", "probe")
                 self.assertEqual((code, got["reason"]), (1, "no-route"))
                 self.assertIn(key, got["message"])
@@ -541,24 +518,16 @@ class WithoutAnAlias(AliasCase):
     """What the base answers today, pinned: none of these may change."""
 
     def test_an_unrecognized_host_that_is_no_alias_refuses_as_before(self):
-        for url, host in (("https://ghe.example.test/org/repo.git", "ghe.example.test"),
-                          ("git@gitlab.com:org/repo.git", "gitlab.com"),
-                          ("ssh://server.example.test:22/Collection/p/_git/r",
-                           "server.example.test")):
+        for url in ("https://ghe.example.test/org/repo.git", "git@gitlab.com:org/repo.git",
+                    "ssh://server.example.test:22/Collection/p/_git/r"):
             with self.subTest(url=url):
                 self.origin(url, backend="github")
-                self.assertEqual(self.cq("specs", "list"), (2, {
-                    "ok": False, "code": "sp-provider-unknown", "provider": host,
-                    "message": f"repository provider '{host}' is not recognized; supported "
-                               "providers are GitHub and Azure DevOps — no spec was read or "
-                               "written"}))
                 self.assertEqual(self.cq("git", "pr", "probe")[1]["message"],
                                  "origin names neither github nor azure-boards")
 
     def test_recognized_hosts_send_the_same_arguments(self):
         self.origin("git@github.com:org/repo.git", backend="github")
-        code, got = self.cq("specs", "list")
-        self.assertEqual(code, 0, got)
+        self.cq("specs", "migrate", "--to", "git")
         self.assertEqual(self.calls()[0], ["gh", "repo", "view", "--json", "nameWithOwner,issues"])
         self.origin("git@ssh.dev.azure.com:v3/org/p/repo")
         self.cq("git", "pr", "probe")

@@ -110,8 +110,8 @@ class Tracker(GitStoreFixture):
 
     def new_process(self):
         """Forget what this process holds, as one that starts now."""
-        for held in (git_mod._STORES, backends_mod._BACKEND_CACHE, backends_mod._TRACKERS,
-                     config_mod._FILE_ROLES, config_mod._FILE_UNREAD, common_git._REMOTE_URLS,
+        for held in (git_mod._STORES, backends_mod._BACKEND_CACHE, backends_mod._TRACKERS, backends_mod._ANSWERS,
+                     config_mod._FILE_ROLES, config_mod._FILE_STORE, config_mod._FILE_UNREAD, common_git._REMOTE_URLS,
                      git_mod._BRANCH_ANSWERS, WRITE_JUDGES):
             held.clear()
 

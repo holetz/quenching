@@ -12,7 +12,7 @@ import re
 import time
 
 from quenching.common.cache import cache_path
-from quenching.common.git import COMMAND_TIMEOUT_S, _git
+from quenching.common.git import _git, time_left, tool_timeout_s
 from quenching.common.remote import github_slug, is_github, normalize_remote, remote_host, without_credentials
 from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
@@ -194,7 +194,7 @@ def _gh_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
     for attempt in range(1, max_attempts + 1):
         try:
             out = subprocess.run(["gh", *argv], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 timeout=COMMAND_TIMEOUT_S,
+                                 timeout=tool_timeout_s(),
                                  cwd=cwd, input=stdin, env=env)
             code, stdout, stderr = out.returncode, out.stdout, out.stderr
         except FileNotFoundError as e:
@@ -209,7 +209,10 @@ def _gh_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
         if code == 0 or attempt == max_attempts or not _gh_transient(code, stdout, stderr):
             return code, stdout, stderr, attempt
         delay = parse_retry_after(stderr, stdout)
-        time.sleep(GH_RETRY_BACKOFF[attempt - 1] if delay is None else delay)
+        delay = GH_RETRY_BACKOFF[attempt - 1] if delay is None else delay
+        if (left := time_left()) is not None and left <= delay:
+            return code, stdout, stderr, attempt
+        time.sleep(delay)
 
 
 def _gh_said(stdout: str, stderr: str) -> str:

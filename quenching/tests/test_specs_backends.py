@@ -1408,7 +1408,7 @@ class HybridSerialization(unittest.TestCase):
 
 
 
-class ProviderSelection(unittest.TestCase):
+class StoreSelection(unittest.TestCase):
     def setUp(self):
         backends_mod._BACKEND_CACHE.clear()
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
@@ -1431,16 +1431,17 @@ class ProviderSelection(unittest.TestCase):
                     with mock.patch.object(config_mod, "_git", side_effect=current_git):
                         self.assertEqual(config_mod.detect_provider(tmp), (provider, host))
 
-    def test_factory_opens_the_provider_selected_by_the_repository(self):
-        sentinel = object()
-        with mock.patch.object(backends_mod, "load_config",
-                               return_value={"backend": "github"}), \
-                mock.patch.object(gh_mod, "open_github_backend",
-                                  return_value=(sentinel, {})) as opener:
-            backend, error = backends_mod.open_backend("/repo")
-        self.assertIs(backend, sentinel)
-        self.assertEqual(error, {})
-        opener.assert_called_once_with("/repo")
+    def test_the_factory_opens_the_git_store_whatever_the_host(self):
+        store = mock.Mock(undecided=None)
+        for provider in ("github", "azure-boards", None):
+            backends_mod._BACKEND_CACHE.clear()
+            with self.subTest(provider), mock.patch.object(
+                    backends_mod, "load_config", return_value={
+                        "provider": provider, "unknownProvider": None if provider else "forge.example.test",
+                        "document": {"backend": "git"}}), \
+                    mock.patch.object(backends_mod, "open_git_backend", return_value=(store, {})) as opener:
+                self.assertEqual((store, {}), backends_mod.open_backend("/repo"))
+                opener.assert_called_once_with("/repo")
 
     def test_legacy_files_configuration_refuses_before_any_local_store_is_created(self):
         with mock.patch.object(backends_mod, "load_config", return_value={
@@ -1450,15 +1451,6 @@ class ProviderSelection(unittest.TestCase):
         self.assertEqual(error["code"], "sp-backend-removed")
         self.assertEqual(error["exit"], 2)
         self.assertIn("no local store", error["message"])
-
-    def test_unknown_provider_refuses_without_falling_back_to_a_local_backend(self):
-        with mock.patch.object(backends_mod, "load_config", return_value={
-                "backend": None, "unknownProvider": "forge.example.test"}):
-            backend, error = backends_mod.open_backend("/repo")
-        self.assertIsNone(backend)
-        self.assertEqual(error["code"], "sp-provider-unknown")
-        self.assertEqual(error["exit"], 2)
-        self.assertNotIn("files", error["message"])
 
 
 class GithubResolutionCache(unittest.TestCase):

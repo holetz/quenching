@@ -14,7 +14,6 @@ from unittest import mock
 from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from _azure_case import AzureCase
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.specs import backends
 from quenching.specs.backends import github as gh_mod
@@ -138,24 +137,6 @@ class GithubCompletesTheOutcome(unittest.TestCase):
         self.assertEqual("closed", transport.issues[number]["state"])
         self.assertEqual(("archive", "done"), (info["phase"], info["frontmatter"]["outcome"]))
         self.assertEqual(42, int(info["frontmatter"]["pr"]["number"]))
-
-
-class AzureCompletesTheOutcome(AzureCase):
-    def test_the_work_item_gains_the_outcome_and_stays_closed(self):
-        self.specs("new", "Alpha", stdin="## Problem\n\nx\n")
-        with mock.patch.dict(backends._BACKEND_CACHE, clear=True):
-            backend = backends.open_backend(str(self.repo))[0]
-            backend.move_spec(backend.read_spec(101)[0], "archive")
-        self.assertEqual("Closed", self.item(101)["fields"]["System.State"])
-        self.assertEqual(0, self.specs("record", "101", "merge", "--set", "strategy=squash",
-                                       "--set", "subject=Deliver (#42)")[0])
-        code, payload = self.specs("promote", "101", "--outcome", "done")
-        self.assertEqual(0, code, payload)
-        self.assertEqual("Closed", self.item(101)["fields"]["System.State"])
-        code, payload = self.specs("status", "101")
-        self.assertEqual(("archive", "done", "squash"),
-                         (payload["phase"], payload["records"]["outcome"],
-                          payload["records"]["merge"]["strategy"]))
 
 
 class TheNoOutcomeRemedyRunsOnTheGitStore(GitStoreFixture):

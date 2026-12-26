@@ -209,7 +209,7 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     if declared == "unknown":
         out["unknownBackend"] = backend.strip()
     if not keeps_git_store(obj):
-        out["backend"] = out["provider"] or backend.strip()
+        out["backend"] = out["provider"]
     else:
         branch_values = _store_values(out, root)
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
@@ -414,6 +414,16 @@ def remember_file_roles(root: str, document: dict | None) -> None:
     own = _repository_values(document or {})
     _FILE_STORE[root] = store_declaration(document)
     _FILE_ROLES[root] = {key: own[key] for key in ROLE_KEYS if own.get(key) is not None}
+
+
+def remember_opening_file(root: str, envelope: dict) -> None:
+    """`remember_file_roles` for the file the store is opened under. A store opened again after its
+    file was lost, or stopped naming the store, keeps what the file said when it was there."""
+    document = envelope.get("document")
+    if root in _FILE_ROLES and (not envelope.get("present") or (
+            _FILE_STORE.get(root) == "git" and store_declaration(document) != "git")):
+        return
+    remember_file_roles(root, document)
 
 
 def _file_unread(root: str, source: str, why: str) -> dict:

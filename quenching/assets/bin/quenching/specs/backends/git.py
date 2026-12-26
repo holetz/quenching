@@ -583,7 +583,7 @@ class GitBackend(SpecBackend):
 
     def write_blocker(self) -> str | None:
         """Also a pending ref this user cannot write: the local write is a ref update."""
-        why = super().write_blocker()
+        why = super().write_blocker() or (self.undecided or {}).get("message")
         if why:
             return why
         code, out, _ = self._git("rev-parse", "--git-path", self.pending_ref)
@@ -734,6 +734,8 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
+    #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
+    undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
@@ -2273,6 +2275,8 @@ class GitBackend(SpecBackend):
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
         require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
         if apply is not None:
             apply = self._recording(apply)
         heads = getattr(self, "_tip_memo", None)
