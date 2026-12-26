@@ -9,7 +9,7 @@ import datetime
 import json
 import time
 
-from quenching.common.output import say as print, stderr
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.legacy.hybrid import (SPEC_LABEL, filled, hybrid_join, hybrid_part_total,
@@ -423,8 +423,8 @@ class GitHubReader:
                 "message": f"`gh repo view` did not say how many issues {self.repo} has open, so "
                            "nobody can say that a listing of them is whole; nothing was read and "
                            "nothing was written",
-                "remedy": f"run `gh repo view {self.repo} --json issues` by hand, repair what it "
-                          "says and run this again"})
+                "remedy": "run `" + shell_line(["gh", "repo", "view", self.repo, "--json", "issues"])
+                          + "` by hand, repair what it says and run this again"})
         return count
 
     def _every_issue(self, with_text: bool) -> dict[int, tuple[str, str]]:
