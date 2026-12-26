@@ -35,6 +35,12 @@ and never leaves the file out of the commit in silence. The `/release` command r
 `QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
 before the bump, so the surface-load checks are measured, not skipped.
 
+**The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
+released version into every action of `quenching/assets/upgrades/` still at `next`
+([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
+that does not hold the format refuses the release (`sp-release-upgrade-failed`) and undoes what the
+run wrote.
+
 ## The version set
 
 `quenching/assets/modules.json` is the declarative source, and `release_artifacts` in
