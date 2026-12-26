@@ -638,6 +638,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/parse/epics.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/parse/execution.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/parse/fields.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/handoff.py": "source",

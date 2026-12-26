@@ -64,7 +64,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
    below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
    Compare the remaining paths with the union of the tasks' `files:` (plus spec records),
-   quoting `## Discoveries` `files-added:` lines; none clears check 9 or 10.
+   quoting the `files-added:` lines of `## Execution` and an old `## Discoveries`, read in one call; none clears check 9 or 10.
    The `tasks` list of `specs_read(verb="show", spec=<id>)` carries no `files:`: read it per task with
    `specs_read(verb="show", spec=<id>, tasks=[<t>])` (`tasks` repeats). An operational task
    contributes no path to the union, so a file it wrote is outside and FAIL.

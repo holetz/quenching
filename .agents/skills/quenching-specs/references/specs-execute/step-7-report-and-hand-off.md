@@ -12,7 +12,7 @@ Emit §The report mold. The single-spec header line carries overall progress; th
 
 1. **This session** — fixed. The isolation and its `branch` record, tasks completed, each task's
    commit and the subject recorded for it, any subject that drifted.
-2. **Written along the way** — optional. The standards written, and the discoveries recorded,
+2. **Written along the way** — optional. The standards written, and the findings registered,
    **quoted** as `/quenching-specs develop` quotes them: the same artifact is owed the same fidelity
    whichever command wrote it.
 3. **§The residual sheet** — optional, the body's last block, per
