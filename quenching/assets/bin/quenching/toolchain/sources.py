@@ -613,7 +613,8 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
             answer.vulnerabilities += _npm_audit(folder, locked)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
-        for rows in _each(sorted(direct.keys() & locked.keys()), lambda name: _npm_updates(folder, name, direct[name], cutoff),
+        for rows in _each(sorted(direct.keys() & locked.keys()),
+                          lambda name: _npm_updates(folder, name, direct[name], cutoff),
                           answer.reasons):
             answer.updates += rows
     for row in (*answer.updates, *answer.vulnerabilities):
