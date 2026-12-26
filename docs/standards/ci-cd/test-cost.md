@@ -274,9 +274,15 @@ Measured in spec 3075 on one machine, best of three runs, one test at a time, in
 | `test_suite.py`, every deployed combination (8 cases) | 65.2 | 44.9 | each deployed file parsed once per content |
 | `test_specs_okrs.py`, every JSON type stored (140 cases) | 38.1 | 18.2 | writes kept in the clone, with no push |
 
-**A cut test still has to fail for its reason.** With `TAIL_DEPTH` removed from the shell guard, the
-first test was red in 5 of 5 runs after the cut. Its bound is a ratio with no constant added, since a
-constant hides the defect on a small input.
+**A cut test still has to fail for its reason.** A bound on time lets load hide the defect, so the
+first test now counts work done, the characters its guard hands to the tokenizer, and the JSON test
+removes the stored element before each hand-edited entry, which otherwise hid the later values.
+Measured in spec 3102, best and median of 5 runs of each version, alternated, in CPU seconds:
+
+| Test | Before | After | Red with the protection removed |
+| --- | --- | --- | --- |
+| past the recursion limit | 25.9 / 31.3 | 8.0 / 14.0 | 20 of 20, without `TAIL_DEPTH` |
+| every JSON type stored | 18.1 / 19.4 | 13.1 / 13.3 | 20 of 20, without the list guard of `results_of` |
 
 ## Adopting it in a target
 
