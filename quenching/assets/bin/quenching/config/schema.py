@@ -284,13 +284,6 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
-_k("shared.git.leakCheck", "enum", "warn", "git", "project",
-   "the pre-commit and pre-push githooks",
-   ("Leaked secrets in a commit or a push", "What the shipped hooks do when what is being committed "
-    "or pushed looks like a leaked secret: warn (the default) says it and goes on, block refuses."),
-   ("Segredo vazado num commit ou push", "O que os hooks enviados fazem quando o que está sendo "
-    "commitado ou enviado parece um segredo vazado: warn (o padrão) avisa e segue, block recusa."),
-   choices=["warn", "block"])
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
@@ -300,6 +293,13 @@ _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg 
     "(`warn`, o padrão, ou `block`). Num ramo plan/, o hook commit-msg enviado julga o commit de "
     "task cujo staged toca um glob de `code` e nenhum de `tests`: `warn` imprime a remediação, "
     "`block` recusa. Ausente: nada é julgado."))
+_k("shared.git.leakCheck", "enum", "warn", "git", "project",
+   "the pre-commit and pre-push githooks",
+   ("Leaked secrets in a commit or a push", "What the shipped hooks do when what is being committed "
+    "or pushed looks like a leaked secret: warn (the default) says it and goes on, block refuses."),
+   ("Segredo vazado num commit ou push", "O que os hooks enviados fazem quando o que está sendo "
+    "commitado ou enviado parece um segredo vazado: warn (o padrão) avisa e segue, block recusa."),
+   choices=["warn", "block"])
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
