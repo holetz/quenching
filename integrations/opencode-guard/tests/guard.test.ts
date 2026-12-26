@@ -573,7 +573,11 @@ describe("a sessão", () => {
     const cases: Array<[string, string[], string[]]> = [
       ["npm test -- <path>", ["npm test -- a.test.ts", "cd app && npm  test -- 'a b.test.ts' -u"],
         ["npm test", "npm test -- ", "npm test -- && ls", "sh -c 'npm test -- '", "xnpm test -- a"]],
-      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py"], ["pytest tests/", "pytest"]],
+      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py -q", "sh -c 'pytest tests/a.py -q'"],
+        ["pytest tests/", "pytest", "pytest tests/a.py", "pytest tests/a.py -qx"]],
+      ["pytest {target}", ["pytest a.py", "pytest \"a b.py\""], ["pytest --version", "pytest '-x'", "pytest -q"]],
+      ["cd {pkg} && npm test", ["cd app && npm test"], ["cd x", "cd x && ls", "cd - && npm test"]],
+      ["run <a> then <b>", ["run x then y"], ["run x then", "run x then -y"]],
       // Nenhum destes é um lugar: o escopo inteiro continua sendo comparado.
       ["run ${VAR}", ["run ${VAR}"], ["run a"]],
       ["awk '{print $1}'", ["awk '{print $1}'"], ["awk 'x"]],
@@ -589,6 +593,46 @@ describe("a sessão", () => {
         await run(command)
         expect(entries.has(PENDING_KEY), `${task}: ${command}`).toBe(false)
       }
+    }
+  })
+
+  describe("options around the slot of a declared scope", () => {
+    const forms: Array<[string, string, boolean]> = [
+      ["pytest {target}", "pytest -q tests/x.py", true],
+      ["pytest {target}", "pytest -x -q tests", true],
+      ["pytest {target}", "pytest --version", false],
+      ["pytest {target}", "pytest -q", false],
+      ["pytest {target}", "pytest --version 2>&1", false],
+      ["pytest {target}", "pytest -k name", true], // accepted: the value of an option reads as the target
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v -q", true],
+      ["pytest tests/{module}.py -q", "pytest tests/a.py -v", false],
+      ["cd {pkg} && npm test", "cd x", false],
+      ["npm test -- <path>", "npm test -- --coverage a.test.ts", true],
+      ["python -m unittest <module>", "python -m unittest -v tests.test_a", true],
+      ["go test {package}", "go test -v ./pkg/...", true],
+    ]
+    for (const [index, [task, command, clears]] of forms.entries()) {
+      it(`${command} ${clears ? "clears" : "keeps"} the reminder of ${task}`, async () => {
+        const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
+        const { entries, run } = await edited(`option-${index}`, { ".agents/quenching.json": config })
+        await run(command)
+        expect(entries.has(PENDING_KEY)).toBe(!clears)
+      })
+    }
+  })
+
+  it("the scopes this repository declares still clear the pending test", async () => {
+    const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
+    const commands = [
+      "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
+      "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+      "bash scripts/verify_repo.sh",
+    ]
+    for (const [index, command] of commands.entries()) {
+      const { entries, run } = await edited(`declared-${index}`, { ".agents/quenching.json": declared })
+      expect(entries.has(PENDING_KEY)).toBe(true)
+      await run(command)
+      expect(entries.has(PENDING_KEY), command).toBe(false)
     }
   })
 

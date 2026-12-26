@@ -94,8 +94,10 @@ const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchai
 const BOUNDARY = "[\\s;&|()<>'\"]"
 /** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
 const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
-/** Um argumento no lugar do alvo, entre aspas ou não. */
-const ARGUMENT = "['\"]?[^\\s;&|()<>'\"]"
+/** One argument in the target's slot, quoted or not; one starting with `-` is an option and does not fill it. */
+const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-|\\d+[<>])[^\\s;&|()<>'\"]+)"
+/** The options a command may carry before the slot, and between its argument and the fixed text; no table per tool. */
+const OPTIONS = "(?:-(?:[^\\s;&|()<>'\"]|'[^']*'|\"[^\"]*\")* )*"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -289,9 +291,12 @@ export function guard(
     if (TESTED.test(command)) return true
     const line = command.replace(/\s+/g, " ")
     return testScopes(sessionRoot()).some((scope) => {
-      const slot = scope.search(SLOT)
-      const literal = (slot < 0 ? scope : scope.slice(0, slot)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      return new RegExp(`(?:^|${BOUNDARY})${literal}${slot < 0 ? `(?:$|${BOUNDARY})` : ARGUMENT}`).test(line)
+      // The fixed text holds on both sides of each slot; a slot at the end asks nothing after its argument.
+      const parts = scope.split(SLOT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      if (parts.length === 1) return new RegExp(`(?:^|${BOUNDARY})${parts[0]}(?:$|${BOUNDARY})`).test(line)
+      const end = parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
+      const pattern = parts.map((part) => part.replaceAll(" ", ` ${OPTIONS}`)).join(ARGUMENT)
+      return new RegExp(`(?:^|${BOUNDARY})${pattern}${end}`).test(line)
     })
   }
 
