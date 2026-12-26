@@ -163,7 +163,7 @@ the map again; the deploy writes neither.
 **The proof line.** `test_opencode_scouts_proof.py`, which CI runs, requires below the hash of the
 two generated maps. Write it only from a live test that passed; a change of a map needs a new one.
 
-scout-proof: e954d8952b2a8e5f 2.5.1+2.6.7 pass 2026-12-26
+scout-proof: 89d8a4dae7012585 2.5.1+2.6.7 pass 2026-12-26
 
 ## The verifier shape
 
