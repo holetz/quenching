@@ -150,6 +150,9 @@ def load_proof_config(root: str) -> tuple[dict | None, dict]:
          "relative": _relative(repo_root, _resolve(repo_root, value))}
         for value in exclusions if isinstance(value, str) and value.strip()
     ]
+    order_proof = proof.get("orderProof")
+    if order_proof is not None and (not isinstance(order_proof, str) or not order_proof.strip()):
+        return None, _refusal("`orderProof` must be a non-empty sentence when declared")[1]
     cost, cost_error = _cost(proof.get("cost"))
     if cost_error:
         return None, cost_error
@@ -164,6 +167,7 @@ def load_proof_config(root: str) -> tuple[dict | None, dict]:
         "ratchetPath": ratchet_path,
         "declaredRatchetPath": ratchet_relative,
         "cost": cost,
+        "orderProof": order_proof.strip() if order_proof else None,
     }, {}
 
 

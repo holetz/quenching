@@ -140,7 +140,6 @@ Always last.
 ```
 Next step
 → /quenching-specs execute 41   — 5/9 tasks, 3.2 is open
-  /quenching-specs develop 41   — 2 open discoveries
   /quenching-specs triage        — 4 specs carry no priority
 ```
 

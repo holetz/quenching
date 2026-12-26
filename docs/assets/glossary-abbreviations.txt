@@ -1,8 +1,9 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 81cc77db9204a07c3b56efc5ce66e66059ee1e1ee6c66f9fec4d9bf9dae48299 -->
+<!-- source_sha256: af7a1ddde77ac188a72b0cdd9f6f1105616b7688f3a170abf77de0b634543ff5 -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
+<!-- explicit glossary abbr fallback: [Repair](standards/workflows/repair.md) (reparo) -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[Agent-choice catalogue]: the shared shape subjects, tagCatalog and workItemTypes all follow in .agents/quenching.json: an abstract key mapping to a description an agent reads to PROPOSE a choice, which a human then CONFIRMS — never silently picked.
@@ -150,8 +151,8 @@
 <!-- explicit glossary abbr fallback: Origin key (sourceuri) -->
 *[Package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
 *[package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
-*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
-*[parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
+*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
+*[parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
 *[Parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[Payload]: everything the plugin carries for use inside a target repo, as opposed to a fact about this repo.

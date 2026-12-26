@@ -94,8 +94,9 @@ the backend checks the ID.
 | 9 | `## Risks` | `decision` |
 | 10 | `## Handoff` | `build` |
 | 11 | `## Tasks` | `build` |
-| 12 | `## Discoveries` | — (no moment; see below) |
-| 13 | `## Outcome` | `close` |
+| 12 | `## Execution` | — (no moment; see below) |
+| 13 | `## Discoveries` | — (no moment; see below) |
+| 14 | `## Outcome` | `close` |
 
 **Headings are a parsed contract** — canonical English, exactly as written. A heading outside the
 set is a stray and `validate` flags it. Which language a spec's body is written in belongs to
@@ -105,9 +106,28 @@ set is a stray and `validate` flags it. Which language a spec's body is written 
 build | close` in `assets/specs/schema.json` — the point on the spec's timeline it is read at, not
 who reads it. `/quenching-specs execute` step 4 (`cq specs section <id> --moment build`) sends an
 executor exactly the `build` set; `decision` stays with the human weighing whether to build at all,
-and `close` is `/quenching-specs conclude`'s. `## Discoveries` carries no `moment` — captured
-indiscriminately while building, it is resolved later by `/quenching-specs develop`'s triage sweep on its own
-schedule, tied to none of the three.
+and `close` is `/quenching-specs conclude`'s. `## Execution` and `## Discoveries` carry no `moment`: they
+are the record of the build, tied to none of the three.
+
+## Where the lines of a build go
+
+| Line | Written by | Place |
+| --- | --- | --- |
+| `blocked:` / `unblocked:` | `discover` | `## Discoveries`, until the next major version |
+| `decision:` | `discover` | `## Design`, under `### Decisions during the build`, dated |
+| `claim:` (a taken lease) | `discover` | `## Execution` |
+| `files-added:`, a reopened task or spec, a withdrawn effort, an abandoned release window | `cq` | `## Execution` |
+| a finding | `finding-new` | the registry ([findings.md](findings.md)), never the spec |
+
+An open block stays in `## Discoveries` because worktrees of one repository run different versions, and an
+older `cq` reads blocks only there: written elsewhere, it would let that `cq` build a blocked spec. The
+removal is marked in `specs/parse/execution.py` (`BLOCKS_IN_DISCOVERIES_BEFORE`), and a test fails when
+the major reaches it. After an unblock the heading keeps the `blocked:` line and its answer.
+
+A spec written before this split is read where it is and never rewritten: `files-added:` and the other
+record lines are read from both sections, `decision:` lines from `## Discoveries` and `## Design`, block
+lines from `## Discoveries` alone, and any other line there is an old note. A store that is not git has no
+registry, so there a free line is still taken into `## Discoveries`.
 
 Two are load-bearing for machinery, not only for thinking:
 

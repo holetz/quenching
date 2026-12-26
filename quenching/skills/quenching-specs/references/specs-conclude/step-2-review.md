@@ -6,6 +6,11 @@ grew since. `reviewed` is `writeOnce: false`: a diff read again is a new fact. A
 `reviewed` beside a `supersedes` was stamped on the new head. The emergent `/docs/`
 of step 3 rides with this review — same stage, same commit.
 
+**A repair is not read again here.** Its reviewer stamped `reviewed`, and a fix made now would leave
+the review short of the head: a defect seen at this point is a new round of
+[repair.md](.agents/quenching/references/specs-execute/repair.md) §The review. The commits of the next
+steps touch no file of a place and no test of a case.
+
 ```bash
 git diff origin/<base>...HEAD   # <base> is the branch record's `base`; NO-REMOTE: git diff <base>...HEAD
 ```
