@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
-from quenching.git import pull
+from quenching.git import azure_pull, pull
 
 URL = "https://github.com/o/r/pull/7"
 OLD = "d" * 40
@@ -126,6 +126,84 @@ class Github(unittest.TestCase):
         code, payload = self.run_verb("merge", tip=OLD)
         self.assertEqual(code, 0, payload)
         self.assertEqual(self.merges[0][-1], f"--match-head-commit={OLD}")
+
+
+AZURE_URL = "https://dev.azure.com/org/project/_git/repo/pullrequest/9"
+
+
+class Azure(unittest.TestCase):
+    def run_verb(self, action: str, *, head: str = NEW, built: str | None = NEW,
+                 build_id: int | None = 5, tip: str | None = None, enforce: str = "required",
+                 expect: str | None = None):
+        """`built` is the commit of the build behind the approved policy."""
+        pr = {"pullRequestId": 9, "status": "active", "isDraft": False, "mergeStatus": "succeeded",
+              "lastMergeSourceCommit": {"commitId": head},
+              "sourceRefName": "refs/heads/plan/x", "targetRefName": "refs/heads/develop"}
+        policy = {"configuration": {"id": 1, "isEnabled": True, "isBlocking": True,
+                                    "type": {"id": azure_pull.BUILD_POLICY,
+                                             "displayName": "gate"}},
+                  "status": "approved",
+                  "context": {} if build_id is None else {"buildId": build_id}}
+        calls: list = []
+
+        def az(*argv):
+            calls.append(argv)
+            if argv[:4] == ("repos", "pr", "policy", "list"):
+                return 0, json.dumps([policy]), ""
+            if argv[:3] == ("pipelines", "build", "show"):
+                if not built:
+                    return 1, "", "denied"
+                return 0, json.dumps({"triggerInfo": {"pr.sourceSha": built}}), ""
+            if argv[0] == "rest":
+                pr["status"] = "completed"
+                return 0, "{}", ""
+            return 0, json.dumps(pr), ""
+
+        args = SimpleNamespace(action=action, url=AZURE_URL, wait=0, json=True,
+                               expect_head=expect)
+        with mock.patch.object(azure_pull, "_az", side_effect=az), \
+                mock.patch.object(azure_pull, "origin_remote",
+                                  return_value="https://dev.azure.com/org/project/_git/repo"), \
+                mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}), \
+                mock.patch.object(pull, "_head_on_remote",
+                                  return_value={"sha": tip} if tip else {}), \
+                mock.patch("quenching.config.ci.read", return_value=(enforce, [])), \
+                mock.patch("quenching.config.ci.proven_exit", return_value=0), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = pull.cmd_pr(args)
+        self.patched = any(c[0] == "rest" for c in calls)
+        return code, json.loads(out.getvalue())
+
+    def test_an_approval_of_the_head_is_green(self):
+        _, payload = self.run_verb("checks", expect=NEW)
+        self.assertEqual((payload["state"], payload["headSha"]), ("green", NEW))
+
+    def test_an_approval_of_an_earlier_commit_is_pending(self):
+        _, payload = self.run_verb("checks", built=OLD)
+        self.assertEqual((payload["state"], payload["results"]),
+                         ("pending", [{"name": "gate", "result": "pending"}]))
+        code, payload = self.run_verb("merge", built=OLD)
+        self.assertEqual((code, payload["reason"], self.patched), (1, "pending", False), payload)
+
+    def test_an_approval_whose_commit_cannot_be_read_is_no_answer(self):
+        for extra in ({"built": None}, {"build_id": None}):
+            _, payload = self.run_verb("checks", **extra)
+            self.assertEqual(payload["state"], "error", extra)
+            code, payload = self.run_verb("merge", **extra)
+            self.assertEqual((code, self.patched), (1, False), (extra, payload))
+
+    def test_a_pr_the_host_has_not_moved_is_pending_and_not_merged(self):
+        _, payload = self.run_verb("checks", head=OLD, built=OLD, tip=NEW)
+        self.assertEqual((payload["state"], payload["reason"], payload["results"]),
+                         ("pending", "stale-head", []))
+        for enforce in ("required", "off"):
+            code, payload = self.run_verb("merge", head=OLD, built=OLD, tip=NEW, enforce=enforce)
+            self.assertEqual((code, payload["reason"], self.patched), (1, "pending", False),
+                             (enforce, payload))
+
+    def test_merge_completes_the_head_it_judged(self):
+        code, payload = self.run_verb("merge", tip=NEW)
+        self.assertEqual((code, self.patched), (0, True), payload)
 
 
 if __name__ == "__main__":
