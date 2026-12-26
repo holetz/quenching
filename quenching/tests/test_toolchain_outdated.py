@@ -262,11 +262,14 @@ class Outdated(unittest.TestCase):
         self.assertEqual(["OSV did not answer: refused"], part["reasons"])
 
     def osv(self, answer) -> None:
-        """A local OSV: `answer(path, body)` is the JSON it sends, or the bytes it sends one by one."""
+        """A local OSV: `answer(path, body)` is the JSON it sends, the bytes it sends one by one,
+        or the address it redirects to."""
         class Handler(http.server.BaseHTTPRequestHandler):
             def reply(self, body=None):
                 said = answer(self.path, body)
-                self.send_response(200)
+                self.send_response(302 if isinstance(said, str) else 200)
+                if isinstance(said, str):
+                    self.send_header("Location", said)
                 self.end_headers()
                 with contextlib.suppress(OSError):   # the caller may be gone
                     if isinstance(said, bytes):
@@ -335,6 +338,21 @@ class Outdated(unittest.TestCase):
             with self.subTest(record=record):
                 part = self.part()
                 self.assertEqual(("not-measured", []), (part["state"], part["vulnerabilities"]))
+
+    def test_osv_is_asked_at_its_own_host_only(self):
+        """Spec 3098: a redirect to another host was followed, and its clean answer trusted."""
+        self.write("uv.lock")
+        clean = {"results": [{}, {}, {}]}
+        asked = []
+        self.osv(lambda path, _body: asked.append(path) or clean)
+        elsewhere = sources.OSV
+        self.osv(lambda path, _body: f"{elsewhere}/taken" if path == "/querybatch" else clean)
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("redirects to another host", part["reasons"][0])
+        self.assertEqual([], asked)
+        self.osv(lambda path, _body: "/moved" if path == "/querybatch" else clean)
+        self.assertEqual("measured", self.part()["state"])
 
     def test_an_osv_that_drips_its_answer_is_given_up(self):
         """Defect 5 of spec 3093: every byte started the wait again."""
@@ -574,6 +592,23 @@ class Outdated(unittest.TestCase):
                 part = self.part()
                 self.assertEqual("not-measured", part["state"])
                 self.assertTrue(part["reasons"][0].endswith("with no dated release: v5"))
+
+    def test_a_date_or_a_build_number_is_no_newer_version(self):
+        """Spec 3098: `20240101` read as a version after `v1.0.0`, and the action as not measured."""
+        self.write(".github/workflows/ci.yml")
+        tags = dict(self.world.tags)
+        for pinned, odd in (("v1.0.0", ("20240101", "v20240101", "4711")), ("1.0.0", ("20240101",))):
+            for tag in odd:
+                with self.subTest(pinned=pinned, tag=tag):
+                    self.world.tags = {pinned: PIN, "v1.1.0": NEXT, "v2.0.0": TAG, tag: "d" * 40}
+                    self.assertEqual("measured", self.part()["state"])
+        self.world.tags = {"2024.1.0": PIN, "20250101": "d" * 40}
+        self.world.releases = [{"tag_name": "2024.1.0", "published_at": OLD}]
+        with self.subTest("an action whose versions are dates"):
+            self.assertIn("20250101", self.part()["reasons"][0])
+        self.world.tags = {**tags, "v3": "d" * 40}
+        with self.subTest("a version of the action"):
+            self.assertIn("v3", self.part()["reasons"][0])
 
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")

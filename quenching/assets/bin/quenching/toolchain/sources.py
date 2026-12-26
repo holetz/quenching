@@ -25,7 +25,7 @@ from functools import cmp_to_key
 from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable, Iterable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from quenching.common.ecosystems import action_uses, is_sha, read_json, read_toml
 from quenching.common.git import run_network
@@ -168,6 +168,16 @@ def _json(text: str, source: str) -> Any:
         raise Unanswered(f"{source} answered something that is not JSON") from None
 
 
+class _OwnHost(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect inside the host that was asked, and no other: its answer is trusted."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        asked, to = urlsplit(req.full_url), urlsplit(newurl)
+        if (asked.scheme, asked.netloc.lower()) != (to.scheme, to.netloc.lower()):
+            raise OSError(f"it redirects to another host, {_said(to.netloc)}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
     """One OSV call, answered whole before `deadline`. A socket timeout starts again at every byte,
     so the call runs in a thread that is left behind when the time is up."""
@@ -182,7 +192,7 @@ def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
 
     def ask() -> None:
         try:
-            with urllib.request.urlopen(asked, timeout=left) as answer:
+            with urllib.request.build_opener(_OwnHost).open(asked, timeout=left) as answer:
                 text = b""
                 while part := answer.read1(1 << 16):
                     if time.monotonic() > deadline:
@@ -705,6 +715,12 @@ def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
     return max(named, key=lambda name: (name.count("."), version_key(name)))
 
 
+def _shape(tag: str) -> tuple[bool, bool]:
+    """What tells a version from a date or a build number: the `v`, and a major of four digits or
+    more. The number of parts does not: `v5` moves over `v5.0.0`."""
+    return tag.startswith("v"), len(tag.removeprefix("v").partition(".")[0]) > 3
+
+
 def _action_releases(slug: str, cwd: str) -> list[dict]:
     code, out, err = run(["gh", "api", "--hostname", "github.com",
                           f"repos/{slug}/releases?per_page=100"], cwd)
@@ -755,10 +771,13 @@ def _action(slug: str, shas: set[str], cwd: str,
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
+    shapes = {_shape(tag) for tag in (*pinned.values(), *(
+        item["tag_name"] for item in releases if item.get("published_at") and item["tag_name"] in tags))}
     for sha, version in pinned.items():
         now = version_key(version)
         undated = sorted((tag for tag, commit in tags.items()
-                          if commit not in dated and version_key(tag) > now), key=version_key)
+                          if commit not in dated and version_key(tag) > now
+                          and _shape(tag) in shapes), key=version_key)
         if undated:
             answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
                                   f"release: {', '.join(undated[-5:])}")
