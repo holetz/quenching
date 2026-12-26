@@ -8,6 +8,7 @@ import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
+import { stripNoise } from "./shell.ts"
 import { isAbsolute, resolve } from "node:path"
 import { realPath } from "./probe.ts"
 
@@ -117,6 +118,58 @@ const asText = (value: unknown): string | null => (typeof value === "string" && 
 function commandsOf(event: PermissionEvaluation): string[] {
   const raw = asText(event.metadata?.command)
   return raw ? [raw] : event.resources.filter((resource) => !!resource)
+}
+
+/** Quais posições de `text` o bash lê fora de aspas; um `$( )` ou crase entre aspas duplas abre de novo. */
+function bare(text: string): boolean[] {
+  const open: boolean[] = []
+  const frames: Array<{ quote: string; closer: string; depth: number }> = []
+  let quote = ""
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    open[index] = !quote
+    if (char === "\\" && quote !== "'") {
+      open[index] = false
+      open[(index += 1)] = false
+    } else if (quote === '"' && (char === "`" || (char === "$" && text[index + 1] === "("))) {
+      frames.push({ quote, closer: char === "`" ? "`" : ")", depth: 0 })
+      if (char === "$") open[(index += 1)] = true
+      open[index] = true
+      quote = ""
+    } else if (quote) {
+      if (char === quote) quote = ""
+    } else if (char === "'" || char === '"') {
+      quote = char
+    } else {
+      const frame = frames.at(-1)
+      if (!frame) continue
+      if (char === frame.closer && frame.depth === 0) quote = frames.pop()!.quote
+      else if (char === "(") frame.depth += 1
+      else if (char === ")") frame.depth -= 1
+    }
+  }
+  return open
+}
+
+/** O que pode vir entre o separador e o comando: palavras-chave e atribuições. */
+const LEAD = /(?:^|[;&|()\n`{])[ \t]*(?:(?:then|do|else|elif|if|while|until|time|!|\{|[A-Za-z_]\w*=[^\s;&|()]*)[ \t]+)*$/
+const TAIL = /^[ \t]*(?:$|[;&|()\n`<>}]|\d+[<>])/
+
+/** Se `resource` é um comando de `command`, inteiro e fora de aspas, e não só um texto contido nele. */
+function commandOf(command: string, resource: string): boolean {
+  const text = stripNoise(command)
+  const piece = stripNoise(resource).trim()
+  if (!piece) return false
+  const open = bare(text)
+  for (let at = text.indexOf(piece); at >= 0; at = text.indexOf(piece, at + 1)) {
+    const lead = LEAD.exec(text.slice(0, at))
+    const tail = TAIL.exec(text.slice(at + piece.length))
+    if (!lead || !tail || !open[at]) continue
+    const before = lead[0] && ";&|()\n`{".includes(lead[0][0]) ? open[lead.index] : true
+    const after = tail[0].trim() ? open[at + piece.length + tail[0].search(/\S/)] : true
+    if (before && after) return true
+  }
+  return false
 }
 
 /** O diretório de uma chamada de shell, resolvido como o OpenCode resolve o `workdir` dela. */
@@ -353,7 +406,7 @@ export function guard(
 
   // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
 
-  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd), judgeCoauthor(env, command, cwd))
+  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
   // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
   const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
@@ -367,11 +420,11 @@ export function guard(
   /** Por sessão, a última mensagem com chamada de shell e os comandos crus que passaram nela. */
   const cleared = new Map<string, { messageID: string; commands: string[] }>()
 
-  /** Se `execute.before` já deixou passar, na mesma mensagem, um comando com todos os recursos do pedido. */
+  /** Se `execute.before` já deixou passar, na mesma mensagem, um comando de que cada recurso é um comando. */
   const judged = (event: PermissionEvaluation): boolean => {
     const held = cleared.get(event.sessionID)
     return event.source?.type === "tool" && held !== undefined && held.messageID === event.source.messageID &&
-      held.commands.some((command) => event.resources.every((resource) => command.includes(resource)))
+      held.commands.some((command) => event.resources.every((resource) => commandOf(command, resource)))
   }
 
   const shellCall = (event: ToolCall): Promise<void> | void => {

@@ -4,7 +4,14 @@ import type { Env } from "../src/judge.ts"
 
 /** Um recurso por comando, sem `cd`, pipe nem agrupamento: o que o OpenCode põe no pedido de permissão. */
 export const split = (command: string): string[] => {
-  const pieces = command.split(/&&|\|\|?|[;()]/).map((piece) => piece.trim()).filter((piece) => piece && !/^cd\s/.test(piece))
+  // o texto entre aspas não se parte: para o OpenCode, `bash -c 'a && b'` é um comando só
+  const parts = command.match(/'[^']*'|"(?:\\.|[^"\\])*"|\\[\s\S]|&&|\|\|?|[;()]|[^'"\\&|;()]+|[\s\S]/g) ?? []
+  const cut: string[] = [""]
+  for (const part of parts) {
+    if (/^(?:&&|\|\|?|[;()])$/.test(part)) cut.push("")
+    else cut[cut.length - 1] += part
+  }
+  const pieces = cut.map((piece) => piece.trim()).filter((piece) => piece && !/^cd\s/.test(piece))
   return pieces.length ? pieces : [command]
 }
 

@@ -1276,3 +1276,35 @@ describe("2473: o delimitador somado ao da leitura da base e o custo com teto", 
     for (const command of [PATHOLOGICAL[0].repeat(10), PATHOLOGICAL[1].repeat(10)]) expect(decision(command)).toBe("deny")
   })
 })
+
+describe("o pedido de permissão que se deixa de julgar é o de um comando já julgado", () => {
+  const primary = join(scratch, "judged-primary")
+  mkdirSync(join(primary, ".git", "refs", "heads"), { recursive: true })
+  writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+  writeFileSync(join(primary, ".git", "refs", "heads", "feature"), "0123456789012345678901234567890123456789\n")
+  mkdirSync(join(primary, RELATIVE, ".."), { recursive: true })
+  writeFileSync(join(primary, RELATIVE), JSON.stringify({ ...shipped, git: { worktreeGuard: true } }))
+
+  /** `line` passa por `execute.before`; depois chega, na mesma mensagem, um pedido com `resource`. */
+  const after = async (line: string, resource: string): Promise<string> => {
+    const real = await entry({ probe: disk, rules: new RulesReader(disk), env: {} } as any, primary)
+    expect((await real.shell(line, { resources: [line] })).decision).toBe("allow")
+    return (await real.permission([resource], { source: { type: "tool", messageID: "msg_1" } })).decision
+  }
+  const SWITCH = "git switch feature"
+
+  it("um texto entre aspas ou num heredoc não é um comando julgado", async () => {
+    for (const line of [`echo "${SWITCH}"`, `echo "a; ${SWITCH}"`, `echo '(${SWITCH})'`, `cat <<'E'\n${SWITCH}\nE`]) {
+      expect(await after(line, SWITCH), line).toBe("deny")
+    }
+  })
+
+  it("um comando da linha julgada não é julgado de novo", async () => {
+    const worktree = join(scratch, "judged-outside")
+    mkdirSync(worktree, { recursive: true })
+    for (const line of [`cd ${worktree} && ${SWITCH}`, `cd ${worktree} && X=1 ${SWITCH} 2>&1 | tail -1`,
+      `cd ${worktree} && echo $(${SWITCH})`, `cd ${worktree} && if true; then ${SWITCH}; fi`]) {
+      expect(await after(line, SWITCH), line).toBe("allow")
+    }
+  })
+})
