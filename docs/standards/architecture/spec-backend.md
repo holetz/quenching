@@ -346,14 +346,23 @@ and discuss under. The spec on the branch stays the source of truth.
   reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
   backends stay supported, and `cq specs doctor` flags them as deprecated.
   **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected,
-  or a row with a lost text, title, state, label or person, is exit 2 and named (`sp-gh-item-unreadable`,
-  `sp-az-item-unreadable`, `sp-gh-empty-listing`, `sp-az-empty-listing`). Two listings must agree
+  is exit 2 (`sp-gh-empty-listing`, `sp-az-empty-listing`). **One rule reads every field**: it is
+  absent in the way the host documents, or well formed; anything else is exit 2, naming the item and
+  the field (`sp-gh-item-unreadable`, `sp-az-item-unreadable`). An item the Azure tag query named
+  that comes back without the tag is unreadable too. Two listings must agree
   (`sp-gh-listing-mismatch`, `sp-az-listing-mismatch`). On GitHub they are the REST and the GraphQL
-  one, by number and state, closed issues included. On Azure they are the query of the discovery tag
-  and one of the whole area, whose items are all read; **an ID both Azure queries omit is not caught**,
-  so the report prints the count and the IDs that moved for a person to compare. An ordinary item with
+  one, by number and state, closed issues included. What both leave out is held against the open count
+  of the repository, read just before them: fewer open issues than it says is `sp-gh-short-listing`,
+  and no count is `sp-gh-count-unread`. That count has no pull request in it, an issue opened after it
+  is no fault, and one closed in the last 5 minutes explains one that is missing. On Azure they are the query of the discovery tag
+  and one of the whole area, whose items are all read. An ordinary item with
   no text stops nothing: it is a lost spec only when the other listing holds its text or a tag says a
-  spec was there. The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
+  spec was there.
+  **What the hosts cannot tell is not caught**, and the last lines of the report say it, beside the
+  count and the IDs that moved. On Azure: an assignee or a date that was lost, because a field with no
+  value is left out of the answer; an ID that both queries omit. On GitHub: a spec whose text a person
+  emptied and that has no `spec:` label, which reads as an ordinary empty issue; a closed spec that
+  both listings omit, because the count covers open issues only. The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
   A tracker where no spec is found refuses (`sp-migrate-empty-source`): a person who knows it is empty
   sets `backend` to `git` by hand.
   **The key is set last.** After the proof, the remote is asked for the tip of the branch again; when
