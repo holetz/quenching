@@ -136,6 +136,14 @@ on the default branch only.
 
 The align reports and changes nothing: no CI file, no schedule state and no grant.
 
+### When the batch turns red
+
+Where a full run reaches the branch, ask the owner once: **when it ends red, who finds out, and
+where?** A red run nobody reads finds nothing. A notification step in the CI file does not answer
+it, so never guess it from there; an answer `AGENTS.md` already records is not asked again. With no
+answer, report it as not known. One queue somebody reads is enough: an issue or work item that the
+failing run opens and the next green run closes. The CI change is the owner's.
+
 ## Finding codes
 
 The gate contract defines these codes:
