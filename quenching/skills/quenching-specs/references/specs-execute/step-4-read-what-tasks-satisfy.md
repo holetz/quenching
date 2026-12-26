@@ -33,7 +33,7 @@ read the file whole. Reading less is the spec author's assertion, never the exec
 
 **Nothing scans the folder for a contract nobody declared**
 ([execution-tooling.md](.agents/quenching/references/specs-execute/execution-tooling.md)
-§Tooling asides). The gap costs one line when it shows up — `specs_write(verb="discover")` records it while
+§Tooling asides). The gap costs one finding when it shows up — `specs_write(verb="finding_new")` registers it while
 building, and `/quenching-specs develop` repairs `## Impact`.
 
 **Done when:** the spec's sections and the declared binding standards are read.
