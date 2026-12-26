@@ -99,7 +99,7 @@ def _finding(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
     return {"finding": row["id"], "title": f"finding {row['id']}", "kind": "finding",
             "since": row["status"]["at"][:10], "minutes": None,
             "reason": f"a {row['severity']} finding{seen} {asked} — "
-                      f"`cq specs findings {row['id']}`",
+                      f"`{shell_line(['cq', 'specs', 'findings', row['id']])}`",
             **{k: row[k] for k in ("severity", "theme", "source", "status", "from", "ageDays",
                                    "overdue", "settle", "next")},
             "reported": {k: v for k, v in row["reported"].items()

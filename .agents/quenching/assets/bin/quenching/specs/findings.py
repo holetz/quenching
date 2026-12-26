@@ -16,6 +16,7 @@ import json
 import re
 from datetime import datetime, timezone
 
+from quenching.common.output import shell_line
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.elements import revise
 from quenching.specs.notes import only_placeholder
@@ -398,8 +399,9 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
     else:
         outcome = str(delivered.get("outcome") or "").strip()
         if not outcome:
-            state, why = "no-outcome", f"spec {spec} is archived with no outcome: `cq specs " \
-                                       f"promote {spec} --outcome done` records one"
+            fix = shell_line(["cq", "specs", "promote", str(spec), "--outcome", "done"])
+            state, why = "no-outcome", f"spec {spec} is archived with no outcome: `{fix}` " \
+                                       "records one"
         elif outcome != "done":
             state, why = "abandoned", f"spec {spec} was archived as abandoned: it fixed nothing"
     if state:
