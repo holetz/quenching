@@ -69,7 +69,9 @@ declaration is a `pf-config-invalid` refusal.
 `pf-cost-undeclared` is raised when a target that declares layers leaves the contract whole or in
 part undeclared; the message names the missing keys. `pf-temp-shared` is raised when the declared
 temp root is `system`, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` when
-the task scope is the close scope. All four are judgement: moving a temp root, choosing a scope,
+the task scope is the close scope or has no slot for the target: `<word>` or `{word}`, one name with no
+space or comma inside and no `$` before it, as in `npm test -- <path>`. A fixed command can only be the
+whole suite or a selection by diff. All four are judgement: moving a temp root, choosing a scope,
 narrowing a task and bounding workers are changes to the target's own runner.
 
 ## The closing check
@@ -149,7 +151,7 @@ The gate contract defines these codes:
 | `pf-cost-undeclared` | A target that declares layers leaves the cost contract whole or in part undeclared. | `error` | judgement |
 | `pf-temp-shared` | The declared temp root is the machine's directory, so each run writes the disk. | `error` | judgement |
 | `pf-scope-wide` | The close scope equals the CI scope, so every local run pays the whole suite. | `error` | judgement |
-| `pf-task-wide` | The task scope equals the close scope, so every task pays the close's selection. | `error` | judgement |
+| `pf-task-wide` | The task scope equals the close scope or has no slot for the target, so every task pays more than what it touched. | `error` | judgement |
 | `pf-coverage-missing` | `proof_write(verb="ratchet")` found no coverage artifact; the target's gate has not produced one. | refusal (exit 2) | refusal |
 | `pf-coverage-invalid` | The coverage artifact exists but cannot be read, or is a binary `.coverage` with branch data; `coverage json` is the way out there. | refusal (exit 2) | refusal |
 | `pf-coverage-no-measured-root` | The coverage artifact measures none of the declared measured roots. | refusal (exit 2) | refusal |

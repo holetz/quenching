@@ -482,17 +482,24 @@ class MalformedResults(VerbFixture):
         inner = [("period", {"start": v, "end": v}) for v in VALUES.values()] \
             + [("keyResults", [v, MEASURE]) for v in VALUES.values()] \
             + [("keyResults", [{**MEASURE, "kind": v}]) for v in VALUES.values()]
-        backend = GitBackend(self.path)
+        backend, _ = git_mod.open_git_backend(self.path)    # the verbs' own store: it sees each write
+
+        def local(store, apply, message, what):
+            store._store(apply, message, sync=False)
+
+        # Every write stays in this clone: the pushes were about half of the cost, and what a push
+        # does is the subject of other tests (spec 3075).
+        self.enterContext(mock.patch.object(GitBackend, "_send_at_once", local))
         for field, value in [(f, v) for f in fields for v in VALUES.values()] + inner:
             if value == "\ud800" or "ud800" in json.dumps(value):
                 continue                     # no configuration file holds it
             with self.subTest((field, value if value != HUGE else "huge")):
-                backend.write_config({"okrs": [{**stored, "id": "o1", field: value}]})
+                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
                 for argv in (["okrs"], ["okrs", "o1"], ["doctor"]):
                     self.assertIn(self.cli(*argv)[0], (0, 1, 2))
                 self.mcp("specs_read", "okrs")
                 self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
-                backend.write_config({"okrs": [{**stored, "id": "o1", field: value}]})
+                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
                 self.assertIn(self.cli("okr-set", "o1", "--start", "2027-02-01")[0], (0, 2))
 
 

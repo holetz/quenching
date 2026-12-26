@@ -30,7 +30,7 @@ DEFAULT_COST = {
     "tempRoot": "isolated",
     "workers": "auto",
     "scopes": {
-        "task": "python -m test --affected",
+        "task": "python -m test <path>",
         "close": "QUENCHING_TEST_SCOPE=affected bash gate.sh",
         "ci": "bash gate.sh",
     },
@@ -669,6 +669,37 @@ class ProofFixtureTrees(unittest.TestCase):
             findings = [item for item in run_checks(inventory) if item.code == "pf-task-wide"]
             self.assertEqual(1, len(findings))
             self.assertEqual(inventory.config_path, findings[0].path)
+
+    def test_a_task_scope_needs_a_slot_for_the_target(self):
+        close = "bash gate.sh"
+        cases = (
+            ("npm test -- <path>", False),
+            ("pytest tests/{m\u00f3dulo}.py -q", False),
+            ("pytest tests/{mo\u0301dulo}.py", False),
+            ("make test T=<test-file.name_1>", False),
+            ("bash gate.sh <path>", False),
+            ("python -m test --affected", True),
+            ("npm test", True),
+            ("run ${VAR}", True),
+            ("run $<path>", True),
+            ("awk '{print $1}'", True),
+            ("pytest tests/{unit,int}", True),
+            ("cmd < in > out", True),
+            ("find . -exec test {} +", True),
+        )
+        for task, fires in cases:
+            with self.subTest(task=task):
+                codes = self._codes(cost={**DEFAULT_COST, "scopes": {
+                    "task": task, "close": close, "ci": "bash gate.sh --full"}})
+                self.assertEqual(fires, "pf-task-wide" in codes)
+
+    def test_task_wide_fires_with_a_slot_when_it_is_the_close_scope(self):
+        self.assertIn("pf-task-wide", self._codes(cost={**DEFAULT_COST, "scopes": {
+            "task": "run <path>", "close": "run <path>", "ci": "run"}}))
+
+    def test_a_fixed_task_scope_fires_with_the_close_scope_undeclared(self):
+        self.assertIn("pf-task-wide", self._codes(cost={**DEFAULT_COST, "scopes": {
+            "task": "npm test", "ci": "npm run ci"}}))
 
     def test_task_wide_stays_silent_when_the_task_scope_is_absent(self):
         cost = {**DEFAULT_COST,

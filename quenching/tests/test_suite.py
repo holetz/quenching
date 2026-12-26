@@ -11,6 +11,7 @@ collects zero tests exits 0 and reads exactly like a run where everything passed
 
 import ast
 import concurrent.futures
+import functools
 import json
 import os
 import pathlib
@@ -237,37 +238,48 @@ def _dotted(base: pathlib.Path) -> set[str]:
     return names
 
 
+@functools.cache
+def _imports(relative: str, text: str, source: frozenset[str]) -> frozenset[tuple[str, bool]]:
+    """(module, guarded) for each `quenching` import of one file, a string naming a source module
+    included. Cached: the combinations deploy mostly the same files, and the parse is the cost."""
+    tree = ast.parse(text)
+    guarded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try) and any(
+                handler.type is None or re.search("ImportError|ModuleNotFoundError",
+                                                  ast.unparse(handler.type))
+                for handler in node.handlers):
+            guarded.update(id(child) for stmt in node.body for child in ast.walk(stmt))
+    found = set()
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            package = relative.split("/")[:-1]
+            base = node.module or ""
+            if node.level:
+                base = ".".join([*package[:len(package) - node.level + 1],
+                                 *([base] if base else [])])
+            names = [base, *(f"{base}.{alias.name}" for alias in node.names
+                             if f"{base}.{alias.name}" in source)]
+        elif isinstance(node, ast.Constant) and node.value in source:
+            names = [node.value]
+        found.update((name, id(node) in guarded) for name in names
+                     if name.split(".")[0] == "quenching")
+    return frozenset(found)
+
+
 def unshipped_imports(bin_dir: pathlib.Path, source: set[str]) -> set[tuple[str, str, bool]]:
     """(file, module, guarded) for each import, anywhere in a deployed file, of a module the tree
     lacks; a string naming a source module counts, since `import_module` takes one."""
-    shipped = _dotted(bin_dir)
+    shipped, known = _dotted(bin_dir), frozenset(source)
     found = set()
     for path in [bin_dir / "cq", *(bin_dir / "quenching").rglob("*.py")]:
         relative = path.relative_to(bin_dir).as_posix()
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        guarded = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Try) and any(
-                    handler.type is None or re.search("ImportError|ModuleNotFoundError",
-                                                      ast.unparse(handler.type))
-                    for handler in node.handlers):
-                guarded.update(id(child) for stmt in node.body for child in ast.walk(stmt))
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                package = relative.split("/")[:-1]
-                base = node.module or ""
-                if node.level:
-                    base = ".".join([*package[:len(package) - node.level + 1],
-                                     *([base] if base else [])])
-                names = [base, *(f"{base}.{alias.name}" for alias in node.names
-                                 if f"{base}.{alias.name}" in source)]
-            elif isinstance(node, ast.Constant) and node.value in source:
-                names = [node.value]
-            found.update((relative, name, id(node) in guarded) for name in names
-                         if name.split(".")[0] == "quenching" and name not in shipped)
+        found.update((relative, name, guarded)
+                     for name, guarded in _imports(relative, path.read_text(encoding="utf-8"), known)
+                     if name not in shipped)
     return found
 
 
@@ -322,7 +334,7 @@ def _exercise(root: pathlib.Path, modules: str) -> dict:
                 report["failures"].append(f"mcp tools/list: {replies.get(2)}")
             if replies.get(3, {}).get("result", {}).get("isError", True):
                 report["failures"].append(f"mcp specs_read validate: {replies.get(3)}")
-    report["unshipped"] = unshipped_imports(bin_dir, _dotted(BIN))
+    report["bin"] = bin_dir
     return report
 
 
@@ -344,6 +356,10 @@ class DeployedTreeImportsOnlyWhatItShips(unittest.TestCase):
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 futures = {m: pool.submit(_exercise, root, m) for m, root in roots.items()}
                 reports = {m: future.result() for m, future in futures.items()}
+            source = _dotted(BIN)
+            for report in reports.values():     # one at a time, so each file is parsed once
+                if "bin" in report:
+                    report["unshipped"] = unshipped_imports(report["bin"], source)
         seen = set()
         for modules, report in reports.items():
             found = report.get("unshipped", set())

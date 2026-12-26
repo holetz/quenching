@@ -14,8 +14,10 @@ from test_specs_git_backend import GitStoreFixture
 from quenching.common.dates import today
 from quenching.portal import panel as pm
 from quenching.portal.panels import tarefas
+from quenching.specs import backends as backends_mod
 from quenching.specs import roles, store_loan
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.parse.sections import approval_version, filled_bodies
 from quenching.specs.schema import canonical_headings
 
@@ -173,38 +175,47 @@ def document(title: str, heading: str, body: str | None) -> str:
 class StoredShapes(fixtures.StoreCase):
     """One version for one stored text, whatever its shape: every document of a generated store."""
 
+    def fresh_store(self):
+        """An empty store in the place of the last one, with no answer kept from it: the ids start again."""
+        self.backend = MemoryBackend()
+        store_loan._ANSWERS.clear()
+        backends_mod._BACKEND_CACHE[self.root] = self.backend
+
     def test_every_document_is_approved_as_read_and_one_changed_character_is_not(self):
-        made = []
+        approved = changed = 0
+        # One store per heading: the panel reads the whole store for each case (spec 3075).
         for heading in canonical_headings():
+            self.fresh_store()
+            made = []
             for shape, body in SHAPES.items():
                 title = f"Título — «{shape}» em {heading}"
                 self.backend.create_spec("plans", document(title, heading, body))
-                made.append((str(self.backend.list_specs("plans")[-1]["id"]), heading, shape))
-        queue = {i["spec"]: i["version"] for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "approval"}
-        approved = changed = 0
-        for spec_id, heading, shape in made:
-            with self.subTest(heading=heading, shape=shape):
-                info, _ = self.backend.read_spec(spec_id)
-                got = self.panel.spec(self.ctx, {"id": spec_id})
-                stored = approval_version(spec_id, info["frontmatter"].get("title"),
-                                          filled_bodies(info["sections"]), self.ctx.root)
-                self.assertEqual(stored, got["version"])
-                if not got["ready"]:    # an emptied required section: nothing to approve
-                    continue
-                if spec_id in queue:
-                    self.assertEqual(stored, queue[spec_id])
-                original = info["text"]
-                name = heading if heading in stored["sections"] and heading != "Tasks" else "Problem"
-                head, _, tail = original.partition(f"## {name}\n")
-                at = next(i for i, c in enumerate(tail) if c.isalnum())
-                self.backend.write_spec(info, f"{head}## {name}\n{tail[:at]}X{tail[at + 1:]}")
-                with self.assertRaises(pm.Refused) as caught:
+                made.append((str(self.backend.list_specs("plans")[-1]["id"]), shape))
+            queue = {i["spec"]: i["version"] for i in self.panel.decide(self.ctx, {})["items"]
+                     if i["kind"] == "approval"}
+            for spec_id, shape in made:
+                with self.subTest(heading=heading, shape=shape):
+                    info, _ = self.backend.read_spec(spec_id)
+                    got = self.panel.spec(self.ctx, {"id": spec_id})
+                    stored = approval_version(spec_id, info["frontmatter"].get("title"),
+                                              filled_bodies(info["sections"]), self.ctx.root)
+                    self.assertEqual(stored, got["version"])
+                    if not got["ready"]:    # an emptied required section: nothing to approve
+                        continue
+                    if spec_id in queue:
+                        self.assertEqual(stored, queue[spec_id])
+                    original = info["text"]
+                    name = heading if heading in stored["sections"] and heading != "Tasks" else "Problem"
+                    head, _, tail = original.partition(f"## {name}\n")
+                    at = next(i for i, c in enumerate(tail) if c.isalnum())
+                    self.backend.write_spec(info, f"{head}## {name}\n{tail[:at]}X{tail[at + 1:]}")
+                    with self.assertRaises(pm.Refused) as caught:
+                        self.panel.approve(self.ctx, {"spec": spec_id, "version": got["version"]})
+                    self.assertEqual((409, [name]), (caught.exception.status, caught.exception.extra["changed"]))
+                    changed += 1
+                    self.backend.write_spec(self.backend.read_spec(spec_id)[0], original)
                     self.panel.approve(self.ctx, {"spec": spec_id, "version": got["version"]})
-                self.assertEqual((409, [name]), (caught.exception.status, caught.exception.extra["changed"]))
-                changed += 1
-                self.backend.write_spec(self.backend.read_spec(spec_id)[0], original)
-                self.panel.approve(self.ctx, {"spec": spec_id, "version": got["version"]})
-                approved += 1
+                    approved += 1
         self.assertEqual(approved, changed)
         self.assertGreater(approved, len(canonical_headings()) * 5)
 

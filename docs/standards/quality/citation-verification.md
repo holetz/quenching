@@ -4,7 +4,7 @@ title: Citation verification
 description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS promises only what the published skeleton delivers, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a destination, a bare inline-code path names a doc the target may not have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
 resource: quenching/assets/checks/citation-check.sh
 tags: [quality, verification, citations, automation]
-timestamp: 2026-12-22
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: revisar-politica-de-assets-checks, references-citam-standards-fora-do-esqueleto, citation-check-dedup-esconde-citadores-repetidos, varredura-de-dependencias-antes-do-banco-shape, 2026-08-18, varrer-caminhos-citados-que-nao-resolvem; lineage in ADR 0004
@@ -140,9 +140,9 @@ those trees against the base that matters.
 **The gate runs it, and so does the task lane.** The step "citation checks" of
 `scripts/verify_repo.sh` has run the whole script since 3671a7239 (spec 1093, 2026-09-02),
 replacing the manual run decided on 2026-08-11. Since spec 2722,
-`python3 -m scripts.toolchain.test --affected` with no explicit targets first checks the cited
-paths and commands in the diff's files (`--paths-stdin`): a finding in a committed or indexed file
-stops it before pytest, one in an untracked file only warns.
+`python3 -m scripts.toolchain.test`, with `--affected` or with the test paths the task names, first
+checks the cited paths and commands in the diff's files (`--paths-stdin`): a finding in a committed
+or indexed file stops it before pytest, one in an untracked file only warns.
 Two limits are accepted: a cited file that disappears while its citer does not change is caught
 only by the gate, and a citing file whose name is not UTF-8 passes both.
 
