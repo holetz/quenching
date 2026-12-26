@@ -11,9 +11,12 @@ import json
 from quenching.common.config import config_name, repository_document
 from quenching.common.output import flag_value, shell_line
 from quenching.config.schema import unknown_leaves
+from quenching.common.doctor import configuration_warnings
+from quenching.common.io import duplicate_keys_message
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import store_duplicates
 from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
                                              listing_suspect_message, open_github_backend)
 from quenching.specs.commands.output import Emitter, front_fields
@@ -339,6 +342,12 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
+    twice = store_duplicates(root)[0] if cfg["backend"] == "git" else []
+    for said in [*configuration_warnings(root),
+                 *([duplicate_keys_message("quenching:quenching.json", twice)] if twice else [])]:
+        findings.append(_finding("sp-config-layer", "warn", said, path=CONFIG_FILE,
+                                 remedy="join the declarations of each key into one, or fix the "
+                                        "file it names"))
     # The one configuration error: until it is fixed, every write a role guards is refused.
     unread = cfg.get("configUnread") or cfg.get("policyUnread")
     if unread:

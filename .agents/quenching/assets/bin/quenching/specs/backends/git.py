@@ -40,7 +40,7 @@ from quenching.common import git as common_git
 from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
 from quenching.common.cache import cache_path
-from quenching.common.config import find_repo_root, repeated_key
+from quenching.common.config import find_repo_root
 from quenching.common.io import loads_noting_duplicates
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
@@ -3145,14 +3145,14 @@ def held_config(root: str) -> tuple[dict, dict | None]:
                            f"was written; {again}: {why}"}
 
 
-def repeated_in_store(root: str, *keys: str) -> str | None:
-    """The `repeated_key` of the `quenching.json` this process last read from the store branch."""
+def store_duplicates(root: str) -> tuple[list[str], str | None]:
+    """`(repeated keys, text)` of the `quenching.json` this process last read from the store branch."""
     backend = open_git_backend(root)[0]
     text = backend.config_read if backend else None        # type: ignore[union-attr]
     try:
-        return repeated_key(loads_noting_duplicates(text)[1], text, *keys) if text else None
+        return loads_noting_duplicates(text)[1] if text else [], text
     except ValueError:
-        return None
+        return [], text
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:

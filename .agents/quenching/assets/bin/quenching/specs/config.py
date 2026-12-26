@@ -14,7 +14,7 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_nam
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
                                      hidden_config, language_in,
-                                     posix_path, repeated_in)
+                                     posix_path, repeated_in, repeated_key)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
@@ -432,8 +432,8 @@ def _repeated_role(envelope: dict, own: dict, branch: dict, root: str,
         return [f"{space}.{key}" for key in ROLE_KEYS for space in ("specs", "shared")
                 if not any(key in layer for layer in without)]
     if git_store:
-        from quenching.specs.backends.git import repeated_in_store   # deferred, like branch_config
-        if twice := repeated_in_store(root, *named()):
+        from quenching.specs.backends.git import store_duplicates   # deferred, like branch_config
+        if twice := repeated_key(*store_duplicates(root), *named()):
             return "quenching:quenching.json", twice
     if twice := repeated_in(envelope, *named(branch)):
         return config_name(envelope["path"]), twice

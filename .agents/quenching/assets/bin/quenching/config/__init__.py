@@ -14,8 +14,9 @@ import sys
 
 from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
-                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV,
-                                      active_provider, denylist_declaration, find_repo_root, layer_warnings,
+                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV, UNREADABLE,
+                                      active_provider, denylist_declaration, find_repo_root,
+                                      hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
                                       language_in)
 from quenching.common.git import _git, real_git_path
@@ -165,6 +166,12 @@ def cmd_check(args) -> int:
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     named = {"warnings": warnings} if warnings else {}
+    if hidden := hidden_config(find_repo_root(root)):
+        return refuse({
+            "code": "cq-config-unparseable", "config": hidden,
+            "message": f"{config_name(hidden)}: {UNREADABLE}",
+            "remedy": "fix or remove what is there; `cq config init --write` seeds the file", **named,
+        }, args.json)
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,

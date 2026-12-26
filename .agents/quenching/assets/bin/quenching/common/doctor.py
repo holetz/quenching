@@ -31,7 +31,7 @@ from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
 from quenching.common.config import (active_provider, config_name, config_path,
                                      find_repo_root, layer_warnings, load_config,
                                      prepare_minimal_config, repository_document,
-                                     write_minimal_config)
+                                     write_minimal_config, something_at)
 from quenching.common.gitcache import untracked_cache_line, untracked_cache_report
 from quenching.common.io import duplicate_keys_message, read_text
 from quenching.common.output import OK, emit, refuse
@@ -143,6 +143,14 @@ def _missing_payload(report: dict) -> dict:
     }
 
 
+def configuration_warnings(root: str) -> list[str]:
+    """Every key the repository's file or a personal layer repeats, and each layer nothing reads."""
+    info = repository_document(root)[1]
+    twice = info.get("duplicateKeys")
+    return [*([duplicate_keys_message(config_name(info["path"]), twice)] if twice else []),
+            *layer_warnings(find_repo_root(root))]
+
+
 def config_report(root: str) -> dict | None:
     """`_repository_report`, plus `warnings` naming a user or local layer that cannot be
     read or repeats a key."""
@@ -194,7 +202,7 @@ def _repository_line(config: dict, path: str | None) -> str:
         return f"config: served by the `{config['provider']}` provider — no document returned"
     if not config["present"]:
         name = config_name(path)
-        if path and os.path.isfile(path):
+        if path and something_at(path):
             return f"config: {name} is not a JSON object — fix the file by hand"
         return f"config: no {name} — `cq config init --write` seeds it"
     if config.get("duplicateKeys"):
