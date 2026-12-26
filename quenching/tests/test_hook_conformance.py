@@ -189,7 +189,7 @@ class Corpus(unittest.TestCase):
                         (root / rel).write_text(content, encoding="utf-8")
                     for rel in case.get("executable", []):
                         (root / rel).chmod(0o755)
-                    with mock.patch.dict(os.environ, {**OPT_OUTS, **ANSWERED, **env}):
+                    with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "", **OPT_OUTS, **ANSWERED, **env}):
                         decision, text = run(case, root, primary)
                 expected = case["expect"]
                 self.assertEqual(expected["decision"], decision, text)
