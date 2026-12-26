@@ -118,7 +118,10 @@ export function MarcosView({ tick, item: id }) {
   const [error, setError] = useState("");
   const pick = (next) => { location.hash = milestoneHref(next); };
   const [asking, setAsking] = useState("");
-  const [was, setWas] = useState("");   // the date on screen when the dialog opened: what the write expects
+  // The milestone and the date on screen when the dialog opened: a refresh may select another one meanwhile, and what is
+  // typed stays with the one it was typed for.
+  const [on, setOn] = useState(null);
+  const ask = (what) => { setOn(m); setAsking(what); };
   const res = useResource(`${BASE}/marcos${id ? "?id=" + encodeURIComponent(id) : ""}`, tick);
   const [held, setHeld] = useState(null);
   const data = res.data || (res.loading ? held : null);
@@ -147,7 +150,7 @@ export function MarcosView({ tick, item: id }) {
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
       <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} onOrder=${d.writable && may(d, "portfolio/milestone-order") ? reorder : null} />
       ${m ? html`<${Selected} m=${m} dates=${d.writable && may(d, "portfolio/milestone-date")}
-        links=${d.writable && may(d, "portfolio/milestone-link")} onDate=${() => { setWas(m.due || ""); setAsking("date"); }} onLink=${() => setAsking("link")} onRun=${() => setAsking("run")} />
+        links=${d.writable && may(d, "portfolio/milestone-link")} onDate=${() => ask("date")} onLink=${() => ask("link")} onRun=${() => setAsking("run")} />
         <${EffortTotals} path=${`${BASE}/effort-milestone?id=${encodeURIComponent(m.id)}`} tick=${tick} key=${"effort-" + m.id} />
         <${Stories} m=${m} key=${m.id} />
         <${NotesCard} kind="milestone" id=${m.id} tick=${tick} key=${"notes-" + m.id} />` : null}`
@@ -156,12 +159,12 @@ export function MarcosView({ tick, item: id }) {
           ${d.writable && may(d, "portfolio/milestone-new") ? html`<p class="sub-head"><button type="button" class="btn primary" onClick=${() => setAsking("new")}>Criar o primeiro marco</button></p>` : null}<//>`}`}<//>
     ${asking === "new" ? html`<${FormDialog} title="Novo marco" action="Criar" onClose=${() => setAsking("")} onSubmit=${save("milestone-new")}
       fields=${[{ name: "name", label: "Nome" }, { name: "due", label: "Data", type: "date" }]} />` : null}
-    ${asking === "date" && m ? html`<${FormDialog} title=${`Mudar a data de ${m.name}`} action="Mudar data" onClose=${() => setAsking("")}
-      onSubmit=${(v) => save("milestone-date")({ milestone: m.id, was, ...v })} fields=${[{ name: "due", label: "Nova data", type: "date", value: m.due || "" },
+    ${asking === "date" ? html`<${FormDialog} title=${`Mudar a data de ${on.name}`} action="Mudar data" onClose=${() => setAsking("")}
+      onSubmit=${(v) => save("milestone-date")({ milestone: on.id, was: on.due || "", ...v })} fields=${[{ name: "due", label: "Nova data", type: "date", value: on.due || "" },
         { name: "why", label: "Motivo da mudança" }]}
       note="As stories compartilhadas passam a valer pelo marco mais próximo." />` : null}
-    ${asking === "link" && m ? html`<${FormDialog} title=${`Ligar uma spec a ${m.name}`} action="Ligar" onClose=${() => setAsking("")}
-      onSubmit=${(v) => save("milestone-link")({ milestone: m.id, ...v })} fields=${[{ name: "spec", label: "Spec",
+    ${asking === "link" ? html`<${FormDialog} title=${`Ligar uma spec a ${on.name}`} action="Ligar" onClose=${() => setAsking("")}
+      onSubmit=${(v) => save("milestone-link")({ milestone: on.id, ...v })} fields=${[{ name: "spec", label: "Spec",
         options: data.specs.map((s) => [s.id, `#${s.id} ${s.title}`]) }]} />` : null}
     ${asking === "run" && m ? html`<${Dialog} title="Executar o que está pronto" onClose=${() => setAsking("")} test="run">
       <p>Copie o comando e rode no agente; o portal não inicia processo.</p><code class="command">${m.command}</code>

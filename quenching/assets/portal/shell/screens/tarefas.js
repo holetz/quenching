@@ -7,7 +7,7 @@ import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText, may, RoleNote,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 
 const PLACE = { before: "antes da", after: "depois da" };
@@ -68,7 +68,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
     setBusy(true);
     try {
       const done = await write("capture", { title, problem, subject, form_key: formKey });
-      onDone({ kind: "ok", text: `Criada a #${done.spec}.`, href: viewHref("spec:" + done.spec) });
+      onDone(madeNotice(done));
       onClose();
     } catch (e) {
       setError(e.message);
@@ -91,9 +91,9 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
     </form><//>`;
 }
 
-// Uma contagem sobre um épico que não foi lido inteiro é um piso; um piso de zero não diz nada, então não se sabe.
-const floor = (n, partial) => (!partial ? n : n ? `ao menos ${n}` : "?");
-const told = (one, many) => (n, partial) => (partial && !n ? `${many}: não se sabe` : `${floor(n, partial)} ${n === 1 ? one : many}`);
+// O rótulo de uma coluna diz a mesma conta que a coluna mostra.
+const specsTold = told("spec", "specs");
+const columnName = (title, n, partial) => `${title}: ${partial && !n ? "não se sabe quantas specs" : specsTold(n, partial)}`;
 
 // Os épicos que não se leram: os cartões deles podem estar sem onda, sem bloqueio ou fora do quadro.
 function EpicsUnread({ epics, retry }) {
@@ -181,6 +181,8 @@ function Board({ tick, project, capture }) {
   const count = COUNTS.find(([id]) => id === only);
   const laneCards = (lane) => (lane.lane === "done" ? data.done : lane.cards.map((id) => cards[id])).filter((c) => matches(c) && (!count || count[2](c)));
   const lanes = data ? data.lanes.map((lane) => ({ ...lane, shown: laneCards(lane) })).filter((lane) => !count || lane.shown.length) : [];
+  // As concluídas do período são mais que as que aparecem; com um filtro da tela, só se contam as que aparecem.
+  const counted = (lane) => (lane.count !== undefined && !q && !count ? lane.count : lane.shown.length);
   const open = lanes.filter((l) => l.lane !== "done").reduce((n, l) => n + l.shown.length, 0);
 
   // A Fila: as abertas numa lista só, na ordem do ranking; a posição é a que o servidor conta, com qualquer filtro.
@@ -251,13 +253,13 @@ function Board({ tick, project, capture }) {
       : group !== "step" && !columns.length ? html`<p class="lane-empty">${shown.length ? "Aqui as features são só o cabeçalho das colunas, e nenhuma outra spec aparece."
           : d.partial ? "Nenhuma spec lida aqui." : "Nenhuma spec aberta."}</p>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
-          aria-label=${`${col.title}: ${floor(col.cards.length, d.partial)} specs`}>
+          aria-label=${columnName(col.title, col.cards.length, d.partial)}>
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
-          aria-label=${`${lane.title}: ${lane.shown.length} specs`}>
+          aria-label=${columnName(lane.title, counted(lane), d.partial)}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
-          <span class="note num">${floor(lane.count !== undefined && !q && !count ? lane.count : lane.shown.length, d.partial)}</span>
+          <span class="note num">${floor(counted(lane), d.partial)}</span>
           ${lane.days ? html`<span class="end" title=${`concluídas nos últimos ${lane.days} dias; aparecem as ${lane.shown.length} mais novas`}>${lane.days} dias</span>` : null}</div>
         ${lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
             writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? "Nenhuma spec lida nesta etapa." : "Nenhuma spec nesta etapa."}</p>`}

@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable
-from contextvars import ContextVar
+from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 
 class SpecBackend:

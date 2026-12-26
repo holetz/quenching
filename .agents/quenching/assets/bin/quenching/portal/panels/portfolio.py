@@ -310,9 +310,14 @@ class Portfolio(Panel):
                         (("critical", by_health["late"]), ("attention", by_health["risk"]),
                          ("ok", by_health["on-time"]), ("unknown", by_health["undated"] + by_health["unread"])))]
         if total:
-            found.append(Metric("Avanço dos épicos", f"{round(100 * done / total)}%", "",
-                                f"{done} de {total} stories concluídas", f"{CQ} status", "#/portfolio",
-                                (("running", done), ("unknown", total - done))))
+            missed = sum(r["segments"].get("unread", 0) for r in rows)
+            lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
+            text = f"{f'ao menos {done}' if done else '?'} de ao menos {total}" if lost else f"{done} de {total}"
+            text += " stories concluídas" + (f" · {missed} não {'lida' if missed == 1 else 'lidas'}" if missed else "")
+            text += f" · {lost} {'épico não lido' if lost == 1 else 'épicos não lidos'}" if lost else ""
+            found.append(Metric("Avanço dos épicos", f"{round(100 * done / total)}%", "nos épicos lidos" if lost else "",
+                                text, f"{CQ} status", "#/portfolio",
+                                () if lost else (("running", done), ("unknown", total - done))))
         return tuple(found)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────

@@ -853,7 +853,9 @@ class Tarefas(Panel):
         return {**comp, "status": status}
 
     def epic(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """One epic: waves, members with stage and progress, `after` edges and the critical path."""
+        """One epic: waves, members with stage and progress, `after` edges and the critical path. A section that cannot
+        be read is named in `unread`, `{heading: why}`, a feature that cannot has `unread`, why, and no stories, and the
+        rest is answered."""
         comp = self._composition(ctx, spec_ref(query.get("id")))
         status = comp["status"]
         members = [
@@ -878,27 +880,27 @@ class Tarefas(Panel):
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
         nodes, undated = self._dates(ctx)
-        self._detail(ctx, features, loose_stories, nodes, waits)
+        self._detail(features, loose_stories, nodes, waits)
         self._ties(members, features, [*loose_stories, *releases], nodes)
         ranked = sorted((r for r in rows.values() if r["is_epic"]), key=lambda r: (r["rank"] is None, r["rank"] or 0))
         order = [r["id"] for r in ranked]
-        texts = self._texts(ctx, status)
+        words, unread = self._words(ctx, status)
         counts = comp.get("progress") or {}
-        ready_rows = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
         config = self._verb(ctx, "config")
         who, team = person_of(status), status.get("team")
         due = (status.get("service") or {}).get("due") or None
         lines = _malformed(comp.get("malformedTasks"))
         judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
+        missed = [f"stories da feature #{f['spec']} não lidas" for f in features if f.get("unread")]
         return {
-            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else [])]),
+            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else []), *missed]),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
             "assignee": marcos.people_names(config).get(who, who) if who else None, "due": due,
-            "objective": texts.get("Proposal") or texts.get("Problem") or "", "done_when": texts.get("Validation", ""),
-            "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in ready_rows if m],
+            "objective": words["about"], "done_when": words["accepted"], "criteria": words["criteria"],
+            **({"unread": unread} if unread else {}),
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
             "teams": self._epic_teams(ctx, team, features, loose_stories, releases, rows, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
@@ -922,7 +924,8 @@ class Tarefas(Panel):
     def _features(self, ctx: PortalContext, members: list[dict],
                   rows: Mapping[str, dict]) -> tuple[list[dict], list[dict], list[dict]]:
         """The epic's members split into features, each with its stories, the stories with no feature and the
-        releases, which are neither. Each carries its type, the milestones it serves, its team and person."""
+        releases, which are neither. Each carries its type, the milestones it serves, its team and person; a feature
+        also its own words, with the sections not read in `unread_sections`."""
         config = self._verb(ctx, "config")
         milestones = marcos.Milestones(self._verb, ctx, config)
         labels, people, teams = (marcos.type_names(config), marcos.people_names(config),
@@ -957,7 +960,13 @@ class Tarefas(Panel):
             if level != "feature":
                 (releases if level == "release" else loose).append(story(member))
                 continue
-            comp = self._verb(ctx, "status", spec).get("composition") or {}
+            try:
+                status = self._verb(ctx, "status", spec)
+            except Refused as error:
+                features.append({**story(member), "stories": [], "progress": {"done": 0, "total": 0}, "about": "",
+                                 "criteria": [], "criteria_text": "", "unread": error.message})
+                continue
+            comp, (words, missed) = status.get("composition") or {}, self._words(ctx, status)
             by_label = {str(i["label"]): str(i["spec"]) for i in comp.get("items") or () if i.get("spec") is not None}
             inside = []
             for item in comp.get("items") or ():
@@ -977,7 +986,9 @@ class Tarefas(Panel):
                     "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
-            features.append({**story(member), "stories": inside,
+            features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
+                             "criteria_text": "" if words["criteria"] else words["accepted"],
+                             **({"unread_sections": missed} if missed else {}),
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
@@ -991,10 +1002,9 @@ class Tarefas(Panel):
     def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
         return self._dates(ctx)[0]
 
-    def _detail(self, ctx: PortalContext, features: list[dict], loose: list[dict], nodes: Mapping[str, dict],
-                waits: list[dict]) -> None:
-        """The dates of each story and feature and, per feature, what the side panel shows: its words, its acceptance
-        criteria and which of its stories waits for a person."""
+    @staticmethod
+    def _detail(features: list[dict], loose: list[dict], nodes: Mapping[str, dict], waits: list[dict]) -> None:
+        """The dates of each story and feature and, per feature, which of its stories waits for a person."""
         def span(ids: list[str]) -> tuple[str | None, str | None]:
             days = [str(d)[:10] for i in ids for k in ("start", "target", "end") if (d := (nodes.get(i) or {}).get(k))]
             return (min(days), max(days)) if days else (None, None)
@@ -1004,12 +1014,6 @@ class Tarefas(Panel):
         for feature in features:
             own = [feature["spec"], *(s["spec"] for s in feature["stories"])]
             feature["start"], feature["end"] = span(own)
-            texts = self._texts(ctx, self._verb(ctx, "status", feature["spec"]))
-            feature["about"] = texts.get("Proposal") or texts.get("Problem") or ""
-            checks = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
-            feature["criteria"] = [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)}
-                                   for m in checks if m]
-            feature["criteria_text"] = "" if feature["criteria"] else texts.get("Validation", "")
             feature["waiting"] = [w for w in waits if w["spec"] in own]
 
     @staticmethod
@@ -1081,14 +1085,17 @@ class Tarefas(Panel):
                           "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
         return found
 
-    def _texts(self, ctx: PortalContext, status: Mapping[str, Any]) -> dict[str, str]:
-        """The epic's own words the screen quotes: the sections it filled among the three it reads."""
+    def _words(self, ctx: PortalContext, status: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+        """The words of an epic or a feature its screen quotes, from the sections it filled among three, and why any of
+        them was not read: `about` (the proposal, else the problem), `accepted` and its `criteria`."""
         filled = [s["heading"] for s in status.get("sections") or ()
                   if s["state"] == "filled" and s["heading"] in ("Problem", "Proposal", "Validation")]
-        if not filled:
-            return {}
-        shown = self._verb(ctx, "section", str(status["id"]), ",".join(filled))
-        return {s["heading"]: str(s.get("body") or "").strip() for s in shown.get("sections") or ()}
+        found, unread = self._bodies(ctx, str(status["id"]), filled)
+        texts = {heading: body.strip() for heading, body in found.items()}
+        checks = [_CHECK.match(line) for line in texts.get("Validation", "").splitlines()]
+        return {"about": "" if "Proposal" in unread else texts.get("Proposal") or texts.get("Problem") or "",
+                "accepted": texts.get("Validation", ""),
+                "criteria": [{"done": (m.group(1) or "").lower() == "x", "text": m.group(2)} for m in checks if m]}, unread
 
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and

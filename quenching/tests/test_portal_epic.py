@@ -1,14 +1,17 @@
 """The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
 frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
+import re
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as store
+from quenching.common import brand
 from quenching.portal import panel as pm
 from quenching.portal.panels import portfolio, reading, tarefas
 from quenching.specs import store_loan
-from test_portal_honest_read import Screens
+from test_portal_honest_read import Refusing, Screens
+from test_portal_shell import SHELL
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
 GRAPH = """
@@ -88,6 +91,33 @@ const hot = edges(svg).filter((e) => e.attrs.class.includes("critical")).map((e)
 assert.deepEqual(hot.sort(), ["S1->S3", "S3->S4", "S4->S8"]);
 const skips = await draw(epicOf(four, [["S1", "S3"], ["S3", "S5"], ["S1", "S5"]], { critical_path: ["S1", "S3", "S5"] }), 1200);
 assert.ok(!edges(skips).find((e) => e.attrs["data-edge"] === "S1->S5").attrs.class.includes("critical"));
+""")
+
+    def test_the_critical_path_reads_in_both_themes_and_over_any_accent(self):
+        """3:1 over the card, the least a line that means something needs, never fainter than an ordinary edge and thicker."""
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        rule = {name: dict(re.findall(r"([a-z-]+): ([^;]+);", re.search(rf"^{re.escape(name)} \{{([^}}]*)\}}", sheet, re.M)[1]))
+                for name in (".epic-graph .edge", ".epic-graph .edge.critical", ".epic-graph .node.critical rect")}
+        edge, critical, node = rule.values()
+        cut = sheet.index(':root[data-theme="dark"]')
+        tokens = lambda text: dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-fA-F]{6});", text))     # noqa: E731
+        for accent in ("", "#2456d6", "#ffffff", "#000000", "#3d3d3d", "#f2c230", "#7a1f2b"):
+            own = brand.css(accent).partition(':root[data-theme="dark"]') if accent else ("", "", "")
+            light = {**tokens(sheet[:cut]), **tokens(own[0])}
+            dark = {**light, **tokens(sheet[cut:sheet.index("* {")]), **tokens(own[2])}
+            for theme, found in (("light", light), ("dark", dark)):
+                over = lambda name: brand.contrast(found[name["stroke"][4:-1]], found["--surface"])      # noqa: E731, B023
+                with self.subTest(theme=theme, accent=accent or "default"):
+                    self.assertGreaterEqual(over(critical), 3)
+                    self.assertGreaterEqual(over(node), 3)
+                    self.assertGreaterEqual(over(critical), over(edge))
+        self.assertGreaterEqual(float(critical["stroke-width"]), 2 * float(edge["stroke-width"]))
+
+    def test_the_critical_path_is_said_in_words_to_a_screen_reader(self):
+        self.graph("""
+const svg = await draw(epicOf(four, ties, { critical_path: ["S1", "S3"] }), 1200);
+const said = svg.all((n) => n.localName === "a").map((a) => a.attrs["aria-label"]);
+assert.deepEqual(said.map((s) => /, no caminho crítico$/.test(s)), [true, false, true, false, false, false, false, false]);
 """)
 
     def test_every_node_with_a_spec_is_a_named_link_a_screen_reader_reaches(self):
@@ -275,6 +305,134 @@ for (const [key, reason, wanted] of [["late", "1 spec com a data vencida (#1)", 
   assert.equal(by("epic-health")[0].text.replace(/\\s+/g, " ").trim(), wanted);
 }
 """)
+
+
+class UnreadPart(store.StoreCase, Screens):
+    """One section or one feature that cannot be read costs its own place, and the rest of the epic is answered."""
+
+    def setUp(self):
+        super().setUp()
+        self.whole = self.add(FEATURE.format(title="Feature A", a=self.add(store.CAPTURED.format(title="Um A")),
+                                             b=self.add(store.CAPTURED.format(title="Dois A"))))
+        self.broken = self.add(FEATURE.format(title="Feature B", a=self.alfa, b=self.beta)
+                               .replace("## Tasks", "## Problem\n\nO problema dela.\n\n## Validation\n\n- [x] um critério\n\n## Tasks"))
+        self.epic = self.add("---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Problem\n\nO problema.\n\n"
+                             "## Proposal\n\nA proposta.\n\n## Validation\n\n- [x] pronto\n\n## Tasks\n\n"
+                             f"- [ ] F1 Feature A — spec: #{self.whole}\n- [ ] F2 Feature B — spec: #{self.broken} — after: F1\n")
+
+    add = Ties.add
+
+    def read(self, refuse):
+        return tarefas.Tarefas(loan=Refusing(refuse)).epic(self.ctx, {"id": self.epic})
+
+    def test_nothing_is_named_when_everything_was_read(self):
+        data = self.read(lambda argv: False)
+        self.assertNotIn("unread", data)
+        self.assertEqual([(False, False)] * 2, [("unread" in f, "unread_sections" in f) for f in data["features"]])
+
+    def test_a_section_of_the_epic_is_named_and_the_others_are_answered(self):
+        whole = self.read(lambda argv: False)
+        for heading, lost in (("Proposal", {"objective": ""}), ("Problem", {}), ("Validation", {"done_when": "", "criteria": []})):
+            with self.subTest(heading=heading):
+                data = self.read(lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
+                self.assertEqual({heading: "o blob não abre"}, data["unread"])
+                self.assertEqual({**whole, **lost, "unread": data["unread"]}, data)
+
+    def test_a_section_of_a_feature_is_named_on_the_feature(self):
+        data = self.read(lambda argv: argv[0] == "section" and argv[1] == self.broken and "Problem" in argv[2].split(","))
+        self.assertNotIn("unread", data)
+        first, second = data["features"]
+        self.assertNotIn("unread_sections", first)
+        self.assertEqual({"Problem": "o blob não abre"}, second["unread_sections"])
+        self.assertEqual([{"done": True, "text": "um critério"}], second["criteria"])
+        self.assertEqual(2, len(second["stories"]))
+
+    def test_a_feature_that_does_not_open_has_no_stories_and_the_health_says_it(self):
+        whole = self.read(lambda argv: False)
+        data = self.read(lambda argv: argv[:2] == ["status", self.broken])
+        first, second = data["features"]
+        self.assertEqual(whole["features"][0], first)
+        self.assertEqual(("o blob não abre", [], "Feature B"), (second["unread"], second["stories"], second["title"]))
+        self.assertEqual([self.whole], [t["id"] for t in second["depends_on"]])
+        self.assertEqual({"key": "unread", "reason": f"stories da feature #{self.broken} não lidas"}, data["health"])
+        self.assertEqual((whole["edges"], whole["critical_path"]), (data["edges"], data["critical_path"]))
+
+    def draw(self, body: str, refuse) -> None:
+        self.node(GRAPH + "const said = () => words().trim();\nawait draw(EPIC, 900);\n" + body, EPIC=self.read(refuse))
+
+    def test_the_screen_names_the_section_that_was_not_read_in_its_place(self):
+        for heading, near in (("Proposal", "Objetivo Não foi lido"), ("Validation", "Pronto quando Não foi lido")):
+            with self.subTest(heading=heading):
+                self.draw(f"""
+assert.match(said(), /{near}. Motivo: o blob não abre/);
+assert.equal(by("not-read").length, 1);
+assert.match(said(), /2 features · 4 stories/);
+assert.doesNotMatch(said(), /ao menos/);
+assert.equal(by("epic-graph").length, 1);
+routes["/api/panels/tarefas/epic"] = [{{ ...EPIC, unread: undefined, objective: "A proposta." }}];
+await button("Ler de novo").click(); await rest();
+assert.equal(by("not-read").length, 0);
+""", lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
+        self.draw("""assert.equal(by("not-read").length, 0);      // the proposal is what it quotes, and it was read""",
+                  lambda argv: argv[0] == "section" and argv[1] == self.epic and "Problem" in argv[2].split(","))
+
+    def test_the_screen_counts_a_floor_around_a_feature_that_was_not_read(self):
+        self.draw("""
+assert.match(said(), /2 features · ao menos 2 stories/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas \\? de ao menos 2 .*fora as de 1 feature não lida/);
+const row = page.all((n) => n.attrs["data-feature"] === BROKEN)[0];
+assert.match(row.text, /stories não lidas/);
+assert.doesNotMatch(row.text, /0 de 0|0%/);
+assert.match(by("members")[0].text.replace(/\\s+/g, " "), /Não foi lido. Motivo: o blob não abre/);
+assert.equal(by("epic-graph").length, 1);
+await row.all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
+const side = by("feature-detail")[0].text.replace(/\\s+/g, " ");
+assert.match(side, /Feature B.*Não foi lido. Motivo: o blob não abre.*Depende de Feature A.*Libera Não se sabe o que espera pelas stories dela/);
+assert.doesNotMatch(side, /Nada espera por ela/);
+""".replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[:2] == ["status", self.broken])
+
+    def test_the_bar_under_the_count_is_announced_with_the_floor_the_screen_shows(self):
+        look = """
+const kpi = by("progress")[0].all((n) => n.attrs["data-test"] === "kpi")[0];
+const shown = kpi.all((n) => (n.attrs.class || "") === "kpi-value")[0].text.trim();
+const bar = kpi.all((n) => (n.attrs.class || "").startsWith("segbar"))[0].attrs;
+assert.equal(bar.title, bar["aria-label"]);
+"""
+        self.draw(look + """
+assert.equal(shown, "? de ao menos 2");
+assert.equal(bar["aria-label"], shown + " concluídas, ao menos 2 em desenho e triagem · fora as de 1 feature não lida");
+""", lambda argv: argv[:2] == ["status", self.broken])
+        self.draw(look + """
+assert.equal(shown, "0 de 4");
+assert.equal(bar["aria-label"], "4 em desenho e triagem");
+""", lambda argv: False)
+
+    def test_with_no_story_read_the_count_is_not_known(self):
+        self.draw("""
+assert.match(said(), /2 features · stories: não se sabe/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas \\? fora as de 2 features não lidas/);
+""", lambda argv: argv[0] == "status" and argv[1] in (self.whole, self.broken))
+
+    def test_the_teams_count_a_floor_too(self):
+        self.node(GRAPH + """
+const team = { name: "Dados", lead: true, total: 3, done: 0, releases: 1, people: [], busy: [] };
+const feature = { spec: "7", label: "F1", title: "F", lane: "build", stories: [], criteria: [], criteria_text: "", about: "", waiting: [], milestones: [], depends_on: [], frees: [] };
+await draw(epicOf(four, [], { teams: [team], features: [feature] }), 900);
+assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /3 stories · 0 concluídas · 1 release/);
+await draw(epicOf(four, [], { teams: [team], features: [{ ...feature, unread: "x" }] }), 900);
+assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories · concluídas: não se sabe · ao menos 1 release/);
+""")
+
+    def test_the_section_of_a_feature_that_was_not_read_is_named_beside_it(self):
+        self.draw("""
+await page.all((n) => n.attrs["data-feature"] === BROKEN)[0].all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
+assert.match(by("feature-detail")[0].text.replace(/\\s+/g, " "), /Critérios de aceite Não foi lido. Motivo: o blob não abre/);
+assert.doesNotMatch(said(), /ao menos/);
+""".replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[0] == "section" and argv[1] == self.broken and "Validation" in argv[2].split(","))
+
+    def test_an_epic_that_does_not_open_is_still_an_error(self):
+        with self.assertRaises(pm.Refused):
+            self.read(lambda argv: argv[:2] == ["status", self.epic])
 
 
 if __name__ == "__main__":

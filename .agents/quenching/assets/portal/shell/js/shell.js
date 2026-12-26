@@ -3,8 +3,8 @@
 // "/screens/<id>.js". Nada se atualiza sozinho: quem busca o que há de novo é a pessoa, em "Atualizar".
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
-  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural, api,
-  refusalText, may, useErrorBoundary,
+  useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, clock, daysSince, plural, api,
+  refusalText, retryFailed, may, useErrorBoundary,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
@@ -64,7 +64,8 @@ function useRefresh() {
     running.current = false;
     setState((old) => ({ tick: old.tick + 1, busy: false, error }));
   }, []);
-  return { ...state, refresh };
+  const reread = useCallback(() => setState((old) => ({ ...old, tick: old.tick + 1 })), []);
+  return { ...state, refresh, reread };
 }
 
 function useOnline() {
@@ -77,6 +78,14 @@ function useOnline() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   return online;
+}
+
+// Desde quando (ms) algo falha, contado da primeira falha vista; 0 quando não falha.
+function useSince(failing) {
+  const at = useRef(0);
+  if (!failing) at.current = 0;
+  else if (!at.current) at.current = Date.now();
+  return at.current;
 }
 
 // O item do menu que a rota acende: um épico é do Portfólio, qualquer outra vista sem item é do primeiro do painel.
@@ -164,7 +173,8 @@ function Brand({ data }) {
 
 const DOT = { critical: "dot-critical", attention: "dot-accent", ok: "dot-ok" };
 
-function Notices({ items, counted }) {
+function Notices({ items, counted, failed }) {
+  const none = failed ? "os avisos não foram lidos" : counted ? "nada espera por você" : "lendo o store";
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -178,13 +188,13 @@ function Notices({ items, counted }) {
   const shown = items.slice(0, 6);
   return html`<div class="notices" ref=${box}>
     <button type="button" class="top-btn" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="notices"
-      aria-label=${items.length ? `Avisos: ${plural(items.length, "item espera por você", "itens esperam por você")}` : counted ? "Avisos: nada espera por você" : "Avisos: lendo o store"}>
+      aria-label=${items.length ? `Avisos: ${plural(items.length, "item espera por você", "itens esperam por você")}` : `Avisos: ${none}`}>
       <${Icon} name="bell" size=${18} />${items.length ? html`<span class="top-count">${items.length > 99 ? "99+" : items.length}</span>` : null}</button>
     ${open ? html`<div class="top-menu" data-test="notices-menu"><strong class="menu-title">Avisos</strong>
       ${shown.length ? shown.map((i) => html`<a href=${i.href || link(i.panel)} onClick=${() => setOpen(false)}>
         <span class=${"dot " + (DOT[i.state] || "")} aria-hidden="true"></span>
         <span class="menu-text"><strong>${i.title}</strong><span>${i.text}</span></span>
-        <span class="menu-age">${ago(daysSince(i.since))}</span></a>`) : html`<p>${counted ? "Nada espera por você." : "Lendo o store…"}</p>`}
+        <span class="menu-age">${ago(daysSince(i.since))}</span></a>`) : html`<p>${failed ? "Os avisos não foram lidos." : counted ? "Nada espera por você." : "Lendo o store…"}</p>`}
       ${items.length ? html`<a class="menu-all" href="#/tarefas/decide" onClick=${() => setOpen(false)}>Ver tudo o que espera (${items.length})</a>` : null}
     </div>` : null}</div>`;
 }
@@ -282,7 +292,14 @@ function Guarded({ title, children }) {
   return html`<div class="alone"><${ErrorState} error=${`A tela ${title} falhou: ${(error && error.message) || error}`} retry=${again} /></div>`;
 }
 
-function Screen({ panel, view, item, tick, data }) {
+// Uma leitura do portal que falhou com a tela aberta: a tela fica, e o aviso diz o que falhou, desde quando e por quê.
+function Failed({ test, what, reason, retry }) {
+  return html`<div class="notice notice-unsent" role="status" data-test=${test}>
+    <p><strong>${what}.</strong> A tela continua com o que já foi lido. Motivo: ${reason}</p>
+    <button type="button" class="btn btn-small" onClick=${retry}>Tentar de novo</button></div>`;
+}
+
+function Screen({ panel, view, item, tick, data, retry }) {
   const [loaded, setLoaded] = useState({ id: "", component: null, error: null });
   useEffect(() => {
     if (!panel.screen) return undefined;
@@ -295,10 +312,19 @@ function Screen({ panel, view, item, tick, data }) {
     return () => { live = false; wear(panel.style, false); };
   }, [panel.id]);
   const summary = panel.summary;
+  const down = summary.state === "unknown" && Boolean(summary.reason);
+  const since = useSince(down);
+  // A tela já desenhada fica quando o resumo falha. Um painel que ninguém configurou não é falha: ele só fica se já teve
+  // um resumo bom aqui.
+  const drawn = useRef(false);
+  const good = useRef(false);
+  if (summary.state !== "unknown") good.current = true;
+  const kept = down && drawn.current && (!summary.unset || good.current);
   let body;
-  if (summary.state === "unknown" && summary.reason) {
+  if (down && !kept) {
     body = html`<div class="alone"><div class="state-view unavailable" role="status" data-test="unavailable">
-      <${StateBadge} state="unknown" /> ${panel.title} ${summary.unset ? "não está configurado neste projeto" : "está indisponível"}: ${summary.reason}</div></div>`;
+      <span class="state-text"><span><${StateBadge} state="unknown" /> ${panel.title} ${summary.unset ? "não está configurado neste projeto" : "está indisponível"}: ${summary.reason}</span></span>
+      ${summary.unset ? null : html`<button type="button" class="btn" onClick=${retry}>Tentar de novo</button>`}</div></div>`;
   } else if (!panel.screen) {
     body = html`<div class="alone"><${Empty} text="Este painel não tem tela." /></div>`;
   } else if (loaded.id !== panel.id) {
@@ -307,9 +333,12 @@ function Screen({ panel, view, item, tick, data }) {
     body = html`<div class="alone"><${ErrorState} error=${"A tela não carregou: " + (loaded.error ? loaded.error.message : "sem export default")} /></div>`;
   } else {
     const Component = loaded.component;
+    drawn.current = true;
     body = html`<${Guarded} title=${panel.title}><${Component} panel=${panel} view=${view} item=${item} tick=${tick} project=${data.project} /><//>`;
   }
   return html`<article class="screen" data-test="screen" data-panel=${panel.id}>
+    ${kept ? html`<${Failed} test="summary-failed" reason=${summary.reason} retry=${retry}
+      what=${`${summary.unset ? `${panel.title} não está mais configurado` : `O resumo de ${panel.title} não pôde ser lido`} desde as ${clock(since)}`} />` : null}
     ${body}
     <${ScreenFooter} panel=${panel} />
   </article>`;
@@ -416,12 +445,17 @@ function App() {
   const mainRef = useRef(null);
   const [theme, toggle] = useTheme();
   const online = useOnline();
-  const { tick, busy, error, refresh } = useRefresh();
+  const { tick, busy, error, refresh, reread } = useRefresh();
   const [palette, setPalette] = useState(false);
   const menu = useMenu(route, mainRef);
   const shell = useResource("/api/shell", tick);
-  const frame = useResource("/api/frame", 0);    // o menu, sem contagens, enquanto o store é lido pela primeira vez
-  const data = shell.data || (shell.loading ? frame.data : null);
+  const frame = useResource("/api/frame", 0);    // o menu, sem contagens, até a primeira leitura boa do store
+  const data = shell.data || frame.data;
+  // O "Tentar de novo" da moldura pede tudo o que falhou, dela e da tela; o `tick` avisa a tela que lê por conta própria.
+  const retry = () => {
+    retryFailed();
+    if (data) reread();
+  };
   // Uma tela que gravou pede a leitura do shell: o que ele conta mudou.
   useEffect(() => {
     window.addEventListener("portal:changed", shell.reload);
@@ -448,20 +482,21 @@ function App() {
   const shownTitle = list.flatMap((p) => p.links.map((l) => [`${p.id}/${l.view}`, l.title])).find(([key]) => key === active);
   const announced = useRouteFocus(route, shownTitle ? shownTitle[1] : "", mainRef);
   const offline = !online || Boolean(shell.error && shell.error.offline);
-  const old = shell.data && shell.error ? `As contagens do menu podem estar desatualizadas. ${shell.error.message}` : "";
+  const since = useSince(offline || Boolean(shell.error));
+  const old = !shell.error ? "" : `As contagens do menu ${shell.data ? "podem estar desatualizadas" : "não foram lidas"}. ${shell.error.message}`;
   const hidden = !offline && Boolean(error || old);   // o aviso que o menu fechado esconde marca o botão
 
   let main;
   if (!data) {
     main = html`<div class="alone">${shell.loading ? html`<${Loading} text="Carregando o portal…" />`
-      : offline ? html`<${Offline} retry=${shell.reload} />`
-      : html`<${ErrorState} error=${shell.error} retry=${shell.reload} />`}</div>`;
+      : offline ? html`<${Offline} retry=${retry} />`
+      : html`<${ErrorState} error=${shell.error} retry=${retry} />`}</div>`;
   } else if (!current) {
     main = html`<div class="alone"><${Empty} text="Nenhum painel está ligado neste projeto." /></div>`;
   } else if (route.panel && route.panel !== current.id) {
     main = html`<div class="alone"><${ErrorState} error=${`Não há painel chamado "${route.panel}".`} /></div>`;
   } else {
-    main = html`<${Screen} panel=${current} view=${route.view} item=${route.item} tick=${tick} data=${data} key=${current.id} />`;
+    main = html`<${Screen} panel=${current} view=${route.view} item=${route.item} tick=${tick} data=${data} retry=${retry} key=${current.id} />`;
   }
 
   return html`
@@ -476,7 +511,7 @@ function App() {
       <${Brand} data=${data} />
       <div class="top-search"><button type="button" class="top-field" onClick=${() => setPalette(true)} data-test="open-palette"
         aria-keyshortcuts="Control+K Slash"><${Icon} name="search" size=${15} width=${2} /><span>Buscar telas e specs…</span><kbd>CTRL + K</kbd></button></div>
-      <${Notices} items=${data ? data.inbox : []} counted=${Boolean(shell.data)} />
+      <${Notices} items=${data ? data.inbox : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
       <button type="button" class="top-btn" onClick=${toggle} data-test="theme" title=${theme === "dark" ? "Tema claro" : "Tema escuro"}
         aria-label=${theme === "dark" ? "Usar o tema claro" : "Usar o tema escuro"}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
     </header>
@@ -484,7 +519,10 @@ function App() {
       ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
-        ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} /></div>` : null}
+        ${data && offline ? html`<div class="alone"><${Offline} retry=${retry} />
+          <p class="note" data-test="offline-since">Sem resposta desde as ${clock(since)}.</p></div>` : null}
+        ${data && shell.error && !offline ? html`<${Failed} test="shell-failed" reason=${shell.error.message} retry=${retry}
+          what=${`As contagens do portal não puderam ser lidas desde as ${clock(since)}`} />` : null}
         ${data ? html`<${Unsent} given=${data.unsent} main=${mainRef} />` : null}
         ${main}
       </main>
