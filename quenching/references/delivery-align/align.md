@@ -49,7 +49,7 @@ Group every finding using `delivery-align/bands.md`:
 | Band | Finding codes | Disposition |
 | --- | --- | --- |
 | Structural | `delivery-trigger-unreachable`, `delivery-stage-unreachable`, `delivery-checkout-missing`, `delivery-setup-missing`, `delivery-runtime-drift`, `delivery-release-unreachable` | apply one bounded pipeline-shape repair and rerun the doctor |
-| Judgement | `delivery-provider-policy`, `delivery-environment-policy`, `delivery-publish-scope`, `delivery-permission-policy` | report evidence and the target-owner decision; never choose policy automatically |
+| Judgement | `delivery-provider-policy`, `delivery-environment-policy`, `delivery-publish-scope`, `delivery-permission-policy`, `delivery-run-not-cancelled`, `delivery-no-time-limit`, `delivery-sum-job-skippable` | report evidence and the target-owner decision; never choose policy automatically |
 
 Keep each finding's code, band, severity, affected workflow and closing command in the plan.
 Missing delivery is not drift; an applicable but unmeasured provider is not a green result.
