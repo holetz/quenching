@@ -32,11 +32,14 @@ writeFileSync(join(directory, "AGENTS.md"), "Language: pt-BR\n")
 const log = join(scratch, "cq.log")
 const config = join(scratch, "config.json")
 const cq = join(scratch, "cq")
+// The person deletes the chat while the settings are being read: with `deleting` there, the read itself does it.
+const deleting = join(scratch, "delete-on-read")
+const deleted = join(scratch, "deleted")
 writeFileSync(cq, `#!/bin/sh
 echo "start $*" >> '${log}'
 case "$*" in
   slow) sleep 0.05 ;;
-  "config show"*) cat '${config}' ;;
+  "config show"*) [ -e '${deleting}' ] && : > '${deleted}'; cat '${config}' ;;
   "specs handoff facts"*) echo '{"ok":true,"branch":"plan/1-x","spec":1,"filesModified":["a.ts"],"commits":[],"lastUserMessage":"go"}' ;;
   "specs handoff write"*) echo '{"ok":true,"locator":"quenching:specs/1/h.md","prompt":"Read the handoff"}' ;;
   "components session cache"*) echo '{"pricing":{"sourceDate":"2026-11-01"},"rows":[{"model":"claude-opus-5-5","role":"main","requests":3,"hitRate":0.9,"cacheWrite":1000,"usd":1.5}]}' ;;
@@ -62,6 +65,8 @@ const at = { sessionID, directory }
 const listed = (limits) => async () => ({ data: Object.entries(limits).map(([id, context]) => ({ id, providerID: "fake", cost: [{ input: 99, output: 99, cache: { read: 99, write: 99 } }], limit: { context } })) })
 
 async function host({ list = listed({}), kept = new Map() } = {}) {
+  const gone = new Set() // chats the person deleted
+  const hold = {} // what the next call to the host waits on
   const queue = []
   const heard = []
   const opened = []
@@ -71,7 +76,7 @@ async function host({ list = listed({}), kept = new Map() } = {}) {
   let wake
   const stop = await plugin.setup(only("ctx", {
     rpc: { register: async (_definition, given) => (Object.assign(rpc, given), { events: { emit: async (name) => { heard.push(name) } } }) },
-    storage: only("ctx.storage", { get: async (key) => kept.get(key), set: async (key, value) => { kept.set(key, structuredClone(value)) } }),
+    storage: only("ctx.storage", { get: async (key) => (await hold.storage, kept.get(key)), set: async (key, value) => { kept.set(key, structuredClone(value)) } }),
     model: only("ctx.model", { list }),
     event: only("ctx.event", { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
       while (!signal.aborted) {
@@ -82,6 +87,11 @@ async function host({ list = listed({}), kept = new Map() } = {}) {
     session: only("ctx.session", {
       hook: async (name, callback) => { hooks[name] = callback },
       compact: async () => { heard.push("compact") },
+      get: async ({ sessionID }) => {
+        await hold.get?.()
+        if (gone.has(sessionID) || existsSync(deleted)) throw new Error("Session not found")
+        return { id: sessionID }
+      },
       context: async () => [{ type: "user", text: "go" }, { type: "assistant", content: [{ type: "text", text: "ok" }] }],
       create: async () => ({ id: "ses_new" }),
       prompt: async (input) => { opened.push(input) },
@@ -89,7 +99,7 @@ async function host({ list = listed({}), kept = new Map() } = {}) {
     experimental: only("ctx.experimental", { generate: { text: async (input) => (prompts.push(input), { text: "## Last Request\ngo\n\n## Next Actions\n1. Go.\n" }) } }),
   }))
   const h = {
-    rpc, heard, opened, prompts, hooks, kept, stop,
+    rpc, heard, opened, prompts, hooks, kept, stop, gone, hold,
     send: (type, data = {}) => { queue.push({ type, data: { sessionID, ...data } }); wake?.() },
     band: () => rpc.state(at),
     pick: (model) => h.send("session.model.selected", { model }),
@@ -187,43 +197,67 @@ const C = { id: "claude-fable-5-2", providerID: "fake" }
 
 // ── the expiry and the compaction, under a fake clock ────────────────────────
 
-/** Plays `events`, then 61 minutes: the plugin's long timers are kept and fired in order. */
-async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, during } = {}) {
-  configure(values)
-  const h = await host({ kept })
-  const [now, set, clear] = [Date.now, globalThis.setTimeout, globalThis.clearTimeout]
+/** The settings' read is a real file and a real process: nothing is decided while either is under way. */
+const busy = () => process.getActiveResourcesInfo().some((kind) => /Req|ProcessWrap/.test(kind))
+const quiet = async () => {
+  do await settle()
+  while (busy())
+}
+
+/**
+ * The timers' clock and the wall clock, apart: a long timer is kept and fired in order when the
+ * timers' clock reaches it, and `sleep` moves the wall alone, as a suspended machine does.
+ */
+function clocks() {
+  const real = [Date.now, globalThis.setTimeout, globalThis.clearTimeout]
+  const [now, set, clear] = real
   const long = new Map()
-  let offset = 0
-  Date.now = () => now() + offset
+  let ticked = 0
+  let slept = 0
+  Date.now = () => now() + ticked + slept
   globalThis.setTimeout = (run, ms = 0, ...rest) => {
     if (ms < 60_000) return set(run, ms, ...rest)
     const token = { unref: () => token }
-    long.set(token, { at: Date.now() + ms, run })
+    long.set(token, { at: ticked + ms, run })
     return token
   }
   globalThis.clearTimeout = (token) => { if (!long.delete(token)) clear(token) }
+  return {
+    armed: () => long.size,
+    sleep: (minutes) => { slept += minutes * 60_000 },
+    async run(minutes, after) {
+      const until = ticked + minutes * 60_000
+      for (;;) {
+        const due = [...long].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0]
+        if (!due) break
+        long.delete(due[0])
+        ticked = Math.max(ticked, due[1].at)
+        due[1].run()
+        await quiet()
+        await after?.()
+      }
+    },
+    restore: () => { [Date.now, globalThis.setTimeout, globalThis.clearTimeout] = real },
+  }
+}
+
+/** Plays `events`, then 61 minutes of timers; `before` and `during` change the world in between. */
+async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, before, during } = {}) {
+  configure(values)
+  const h = await host({ kept })
+  const clock = clocks()
   try {
     events(h)
     await settle()
     const { text } = await h.band()
     h.heard.length = 0
-    const until = Date.now() + 61 * 60_000
-    for (;;) {
-      const due = [...long].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0]
-      if (!due) break
-      long.delete(due[0])
-      offset += Math.max(0, due[1].at - Date.now())
-      due[1].run()
-      await settle()
-      await during?.(h)
-    }
+    await before?.(h, clock)
+    await clock.run(61, () => during?.(h, clock))
     return { text, heard: h.heard.filter((name) => name !== "changed").join(" "), kept: h.kept }
   } finally {
     h.stop()
     configure({})
-    Date.now = now
-    globalThis.setTimeout = set
-    globalThis.clearTimeout = clear
+    clock.restore()
   }
 }
 const says = (seen) => JSON.stringify([seen.text, seen.heard])
@@ -236,6 +270,61 @@ ok((await play(one, { values: { "shared.cache.autoCompactMinutes": 5, "shared.ca
 ok((await play((h) => { one(h); h.send("session.execution.started") })).heard === "expired", "a busy chat is not compacted")
 const cancelled = await play(one, { during: async (h) => { if ((await h.band()).compactPending) ok((await h.rpc.cancelCompact(at)).ok, "the notice can be cancelled") } })
 ok(cancelled.heard === "compacting expired", `a cancelled compaction does not run: ${says(cancelled)}`)
+
+// A scheduled action asks again when its timer fires: each "no" is silent.
+const pending = async (h) => (await h.band()).compactPending
+for (const [name, expected, options] of [
+  ["the machine slept past the cache", "expired", { before: (_h, clock) => clock.sleep(10) }],
+  ["it slept to under a minute of the end: no notice of a compaction", "expired", { before: (_h, clock) => clock.sleep(4.5) }],
+  ["it slept past the cache after the notice", "compacting expired", { during: async (h, clock) => { if (await pending(h)) clock.sleep(10) } }],
+  ["the option was turned off", "expired", { before: () => configure({}) }],
+  ["the minimum was raised over the chat", "expired", { before: () => configure({ "shared.cache.autoCompactMinutes": 5, "shared.cache.autoCompactMinTokens": 200_000 }) }],
+  ["the chat was deleted", "", { before: (h) => h.gone.add(sessionID) }],
+  ["the chat was deleted after the notice", "compacting", { during: async (h) => { if (await pending(h)) h.gone.add(sessionID) } }],
+  ["cancelled while the last check was under way", "compacting expired", { during: async (h) => { if (await pending(h)) h.hold.get = async () => { h.hold.get = undefined; await h.rpc.cancelCompact(at) } } }],
+]) {
+  const seen = await play(one, options)
+  ok(seen.heard === expected, `${name}: ${says(seen)}`)
+}
+
+// Deleted during the settings re-read, so after anything asked before it.
+const deleteOnRead = () => writeFileSync(deleting, "")
+for (const [name, expected, options] of [
+  ["at the notice", "", { before: deleteOnRead }],
+  // a lead of 15 leaves time for the settings to go stale between the notice and the compaction
+  ["at the compaction", "compacting", { values: { "shared.cache.autoCompactMinutes": 15 }, during: async (h, clock) => { if (await pending(h)) { clock.sleep(6); deleteOnRead() } } }],
+]) {
+  const seen = await play(one, options)
+  ok(existsSync(deleted), `deleted during the re-read ${name}: the settings were not read again`)
+  ok(seen.heard === expected, `deleted during the re-read ${name}: ${says(seen)}`)
+  rmSync(deleting, { force: true })
+  rmSync(deleted, { force: true })
+}
+
+// Work in flight when the plugin closes arms nothing.
+{
+  configure({ "shared.cache.autoCompactMinutes": 5 })
+  const h = await host()
+  const clock = clocks()
+  try {
+    let release
+    h.hold.storage = new Promise((done) => { release = done })
+    const late = { sessionID: "ses_late" }
+    const asked = h.rpc.state({ ...late, directory })
+    h.send("session.step.started", { ...late, assistantMessageID: "m1", model: A })
+    h.send("session.step.ended", { ...late, assistantMessageID: "m1", tokens: REPLY, native: ONE_HOUR })
+    await settle()
+    h.stop()
+    release()
+    await asked
+    await quiet()
+    ok(h.kept.get("quenching-cache.ses_late")?.rec, "the reply in flight was still recorded")
+    ok(clock.armed() === 0, `timers armed after the plugin closed: ${clock.armed()}`)
+  } finally {
+    clock.restore()
+    configure({})
+  }
+}
 
 // OpenCode publishes a pick at once and uses it on the next call: the reply under way is the old model's.
 for (const [name, events] of [
