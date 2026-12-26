@@ -1,5 +1,5 @@
 """`task --add-files` — the one way the `files:` of an approved, still open task grows: it only
-adds, records why in `## Discoveries`, and the `sp-tasks-frozen` refusal hands the ready call."""
+adds, records why in `## Execution`, and the `sp-tasks-frozen` refusal hands the ready call."""
 import io
 import json
 import os
@@ -45,7 +45,7 @@ class AddFiles(_Workspace):
         code, obj = self.add(files=("src/d.py", "new/dir/e.py"))
         self.assertEqual(code, 0, obj)
         self.assertEqual(self.files_of("2.1"), ["src/a.py", "src/d.py", "new/dir/e.py"])
-        self.assertRegex(self.run_section(heading="Discoveries")[1]["body"],
+        self.assertRegex(self.run_section(heading="Execution")[1]["body"],
                          r"files-added: task 2\.1 \+ src/d\.py, new/dir/e\.py — o teste mora ali "
                          r"\(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, pessoa\)")
 
@@ -54,7 +54,7 @@ class AddFiles(_Workspace):
             self.backend.author = lambda name=name: name
             _, got = self.add(files=(f"src/{len(name)}.py",))
             self.assertTrue(got["ok"], got)
-            said = self.run_section(heading="Discoveries")[1]["body"]
+            said = self.run_section(heading="Execution")[1]["body"]
             for odd in ("\r", "\u2028", "(2020-01-01"):
                 self.assertNotIn(odd, said)
 
@@ -98,7 +98,7 @@ class AddFiles(_Workspace):
                 code, obj = self.add(ident, (path,))
                 self.assertNotEqual(code, 0, obj)
                 self.assertNotIn("files-added",
-                                 self.run_section(heading="Discoveries")[1].get("body", ""))
+                                 self.run_section(heading="Execution")[1].get("body", ""))
 
     def test_reason_is_required(self):
         code, obj = self.add(reason=None)

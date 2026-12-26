@@ -117,8 +117,8 @@ every id shown. `cq` finds candidates; whoever registers judges.
 
 | Flow | What it does |
 | --- | --- |
-| `/quenching-specs autopilot` | step 2 settles each finding whose spec was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced |
-| `/quenching-specs conclude` | registers what its review leaves unfixed and stamps `reviewed` with the counts |
+| `/quenching-specs autopilot` | step 2 settles each finding whose spec was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced and opens one [repair](repair.md) for it |
+| `/quenching-specs conclude` | registers what its review leaves unfixed and stamps `reviewed` with the counts; after the archive, closes the findings of every archived [repair](repair.md) |
 | `/quenching-specs triage` | lists the open ones under its table and changes none |
 | `cq specs waiting`, the portal | those that ask a person something, and the overdue ones |
 | `cq specs doctor` | the ones nobody can read, and an id in both folders, which reads as closed |

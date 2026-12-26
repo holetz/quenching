@@ -662,6 +662,19 @@ def _add_findings(sub) -> None:
                     help="an agent writes the person's literal word from this conversation")
 
 
+def _add_repair_set(sub) -> None:
+    sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
+                                                    "its cases or one review of the head"))
+    sp.add_argument("spec")
+    sp.add_argument("--open", nargs="*", metavar="FINDING",
+                    help="take every finding of the review of these, by id or by the name of a "
+                         "repair; with none, write the list again from the ones that point here")
+    sp.add_argument("--cases", metavar="PATH", help="a JSON file `{base, cases, red}`, which "
+                                                    "replaces the list of cases")
+    sp.add_argument("--review", metavar="PATH",
+                    help="a JSON file with what the reviewer named and what each input gave")
+
+
 # `notes.SUBJECTS`, restated so parsing a command does not import the notes module (a test holds
 # the two equal).
 NOTE_SUBJECTS = ("milestone", "dependency", "effort", "risk", "question", "decision")
@@ -905,7 +918,7 @@ def _add_inspection(sub) -> None:
     add_delegate_parser(sub, add_json)
     add_handoff_parser(sub, add_json)
 
-    sp = add_json(sub.add_parser("discover", help="append a line to ## Discoveries"))
+    sp = add_json(sub.add_parser("discover", help="append a block line, a `decision:` or a `claim:` to the spec"))
     sp.add_argument("spec")
     sp.add_argument("text", help="one line with no e-mail")
 
@@ -951,6 +964,7 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
                                                  "task, open question or decision) and its "
@@ -1228,6 +1242,7 @@ DISPATCH: dict = _LazyDispatch({
     "findings": "quenching.specs.commands.findings:cmd_findings",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
+    "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",

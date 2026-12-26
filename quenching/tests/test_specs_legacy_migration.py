@@ -172,7 +172,7 @@ class Move:
         self.git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "seed", cwd=seed)
         self.git("push", "-q", str(self.bare), "quenching", cwd=seed)
         self.configure({"backend": "git"})
-        code, said = self.cq("specs", "discover", str(number), "unsent")
+        code, said = self.cq("specs", "discover", str(number), "decision: unsent")
         self.assertEqual(0, code, said)
         self.assertTrue(self.pending())
         if stop:

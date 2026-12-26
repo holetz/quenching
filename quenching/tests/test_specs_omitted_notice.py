@@ -44,7 +44,7 @@ class EveryDoor(okrs.VerbFixture):
     def test_a_quoted_notice_is_text(self):
         code, made = self.run_cli("new", "um", stdin=f"## Problem\n\nsays `{NOTICE}`\n\n    {NOTICE}\n")
         self.assertEqual(0, code, made)
-        code, said = self.run_cli("discover", str(made["id"]), f"the read leaves `{NOTICE}`")
+        code, said = self.run_cli("discover", str(made["id"]), f"decision: the read leaves `{NOTICE}`")
         self.assertEqual(0, code, said)
 
 

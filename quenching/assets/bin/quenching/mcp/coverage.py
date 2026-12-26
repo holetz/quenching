@@ -93,6 +93,9 @@ def covered() -> set[tuple[str, ...]]:
 
 # A verb no generated grant may reach, through a tool or through the shell residue below.
 DENIED = {("specs", "claim", "take")}
+# A verb only the git hooks run: no generated grant names it, and a grant of its whole group stays
+# as it is.
+HOOK_ONLY = {("git", "leak")}
 
 
 def _children(parser, path: tuple[str, ...]) -> list[tuple[tuple[str, ...], object]]:
@@ -109,6 +112,8 @@ def _residue(path: tuple[str, ...], parser, tools: set) -> tuple[list[tuple[str,
     `path` itself is one of them — nothing below it covered nor denied, so one grant holds it."""
     if path in DENIED or path in tools:
         return [], False
+    if path in HOOK_ONLY:
+        return [], True
     children = _children(parser, path) if parser is not None else []
     if not children:
         return [path], True
@@ -124,6 +129,7 @@ def cli_residue(prefix: tuple[str, ...],
                 mount: frozenset[str] | None = None) -> list[tuple[str, ...]] | None:
     """The fewest verb paths under a `cq <prefix…>` grant that no MCP tool covers: the shell
     grants a narrowed deploy keeps. `EXCEPTIONS` count as uncovered, `DENIED` is never reached,
+    `HOOK_ONLY` is left out,
     and an empty prefix is the whole router. `None` when the prefix names no verb path, so the
     caller keeps the grant it cannot reason about. `mount` counts only the pillars the server
     publishes, so a verb whose tools the mount hides stays uncovered and keeps its shell door."""

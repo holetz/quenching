@@ -238,6 +238,7 @@ The root-level envelope is deliberately small:
     "measuredRoots": ["src"],
     "proofExclusions": [],
     "ratchetPath": null,
+    "orderProof": null,
     "cost": {
       "tempRoot": "isolated",
       "workers": "auto",
@@ -285,7 +286,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
-| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
+| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
 
 The shared loader discovers the home, parses JSON, derives provider metadata, and classifies the
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
@@ -447,6 +448,15 @@ task's commit that stages a `code` file and no `tests` file. The deploy carries 
 so a change takes effect at the next `cq deploy --write`; `cq git conventions` shows it. A value that
 cannot judge is warned about and judges nothing. What the hook judges is owned by
 [hooks.md](../automation/hooks.md) §The test-beside-code check.
+
+## The `shared.git.leakCheck` key
+
+`shared.git.leakCheck` is `warn` (the default) or `block`: what the shipped `pre-commit` and `pre-push`
+do when what is being committed or pushed looks like a leaked secret. It is a project key, read from
+the repository file only, so no user or local layer relaxes a declared `block`, and it takes effect
+with no new deploy. Another value, or a file that cannot be read, warns and says so. `cq doctor`
+reports a declared `block` whose hooks do not run in the clone. What the hooks judge is owned by
+[hooks.md](../automation/hooks.md) §The leak check of the shipped githooks.
 
 ## The `shared.git.branchNaming` key
 

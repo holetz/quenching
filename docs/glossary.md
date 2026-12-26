@@ -193,7 +193,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   `## Tasks`, whatever the number of waves; a release spec is not one.
 - [**Finding**](standards/workflows/findings.md) (*achado*) — a defect or a risk somebody saw and did
   not correct on the spot, kept as one file on the store branch until it is resolved or dismissed. It
-  is not a note, which is a message about a spec, nor a `## Discoveries` line, which is a fact of one
+  is not a note, which is a message about a spec, nor a line of `## Execution`, which is a fact of one
   build.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
@@ -300,7 +300,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   with no file too large to be read whole in one tool call; `cq` is the only entry point that
   exposes it.
 - [**Parked follow-up**](standards/workflows/plan-lifecycle.md) — an out-of-scope finding a
-  definition pass records as ONE line of `## Discoveries` on the spec it is developing, instead of
+  definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of
   minting a spec for it.
 - [**Parse honesty**](standards/quality/parse-honesty.md) — the obligation that a verifier names its
   own parse failure rather than reporting it as a content gap.
@@ -387,6 +387,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI
   refuses, spends the trust of the whole output — not just that of the item carrying it.
+- [**Repair**](standards/workflows/repair.md) (*reparo*) — a spec that closes the reproduced findings of
+  one review on one branch, with tests written before the fix and the same reviewer before the merge.
+  The second defect in one place stops it. A bounded gate repair of an align is another thing.
 - [**Report mold**](standards/architecture/report-mold.md) — the single section that owns the shape
   **every** command of a front prints its report in, cited by each body, which declares only its own
   delta.
