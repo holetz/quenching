@@ -11,7 +11,7 @@ export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback
 export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
 // `LANGUAGE` e `words` são do contrato: o idioma da página e as palavras da própria extensão. `tr` e `trn` são as frases
 // do portal, com entrada no catálogo dele.
-export { LANGUAGE, words, tr, trn } from "/static/js/words.js";
+export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
@@ -241,7 +241,7 @@ export function ago(days) {
   if (days < 1) return tr("hoje");
   if (days < 14) return tr("há {days} d", { days });
   if (days < 61) return tr("há {n} sem", { n: Math.floor(days / 7) });
-  return tr("há {n} meses", { n: Math.floor(days / 30) });
+  return trn("há {n} meses@@one", "há {n} meses", Math.floor(days / 30));
 }
 export const daysSince = (iso) => {
   const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
@@ -534,9 +534,10 @@ export function Effort({ agent, human }) {
     </div>`)}</div>`;
 }
 
+// `done` e `ahead` são a frase inteira de cada linha, com o tempo no lugar.
 const scopeLines = (side, total, done, ahead) => [
-  side.minutes === null ? "" : tr("concluídas: {time}", { time: side.done === null ? NO_BASIS : `${minutesText(side.done)} ${done}` }),
-  side.minutes === null ? "" : tr("a fazer: {time}", { time: side.ahead === null ? NO_BASIS : `${minutesText(side.ahead)} ${ahead}` }),
+  side.minutes === null ? "" : side.done === null ? tr("concluídas: {time}", { time: NO_BASIS }) : done(minutesText(side.done)),
+  side.minutes === null ? "" : side.ahead === null ? tr("a fazer: {time}", { time: NO_BASIS }) : ahead(minutesText(side.ahead)),
   trn("sem base em {without} de {n} story", "sem base em {without} de {n} stories", total, { without: side.noBasis }),
 ];
 
@@ -548,10 +549,12 @@ export function EffortTotals({ path, tick }) {
       const { specs, agent, human } = d.effort;
       const wide = agent.largestRange;
       return html`<${Effort}
-          agent=${{ minutes: agent.minutes, lines: [...scopeLines(agent, specs, tr("medidos"), tr("previstos (fixados ou p50 do histórico)")),
+          agent=${{ minutes: agent.minutes, lines: [...scopeLines(agent, specs, (time) => tr("concluídas: {time} medidos", { time }),
+              (time) => tr("a fazer: {time} previstos (fixados ou p50 do histórico)", { time })),
             wide ? tr("maior faixa: p50 {p50} · p85 {p85} min (#{id}), método {method}; os p85 não se somam", { p50: wide.p50, p85: wide.p85, id: wide.id, method: agent.method }) : ""],
             warnings: agent.warnings }}
-          human=${{ minutes: human.minutes, lines: scopeLines(human, specs, tr("registrados"), tr("registrados")) }} />
+          human=${{ minutes: human.minutes, lines: scopeLines(human, specs, (time) => tr("concluídas: {time} registrados", { time }),
+            (time) => tr("a fazer: {time} registrados", { time })) }} />
         <p class="note sub-head">${tr("Agente e atenção humana são recursos diferentes e não se somam.")}</p>`;
     }}<//><//>`;
 }
@@ -654,7 +657,7 @@ export function NoteItem({ note, writable, readable, onDone, onReply, tick, show
   return html`<li class=${"note-item" + (note.unread ? " note-unread" : "") + (open ? " note-split" : "")} data-note=${note.id}>
     <div class="note-main">
       <div class="note-tags">
-        ${note.unread ? html`<${Tag} tone="accent">${tr("Não lida")}<//>` : null}
+        ${note.unread ? html`<${Tag} tone="accent">${tr("Não lida@@note")}<//>` : null}
         <${Tag} tone="outline">${note.subject_word}<//>
         ${note.open ? html`<${Pill} tone="attention">${tr("Aberta")}<//>` : null}
         <span class="note">${who} · <time datetime=${note.at}>${dayTime(note.at)}</time>${note.spoken ? tr(" · resposta dada no chat") : ""}</span>

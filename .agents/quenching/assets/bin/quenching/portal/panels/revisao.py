@@ -16,7 +16,7 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import Action, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, tarefas
 from quenching.portal.panels.reading import LANES, lane, marked, spec_ref
-from quenching.portal.words import noted, tr, trn
+from quenching.portal.words import noted, shown_day, tr, trn
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -245,22 +245,23 @@ class Revisao(Panel):
                        href=f"#/tarefas/spec:{ident}",
                        facts=[tr("etapa: {step}",
                                  step=tr(dict(LANES)[lane(status.get("stage"), marked(status.get("records")))])),
-                              tr("{done} de {total} tasks", done=tasks.get("checked", 0), total=tasks.get("total", 0))])
+                              trn("{done} de {total} tasks@@one", "{done} de {total} tasks", tasks.get("total", 0),
+                                  done=tasks.get("checked", 0), total=tasks.get("total", 0))])
         elif kind == "milestone":
             found = self._verb(ctx, "milestones", ident)
             item, totals = found.get("milestone") or {}, found.get("totals") or {}
             out.update(title=item.get("name") or ident, text=item.get("motive") or item.get("text") or "",
                        href=f"#/portfolio/marcos/{ident}",
-                       facts=[tr("data: {date}", date=item["due"]) if item.get("due") else tr("sem data"),
-                              tr("faltam {left} de {n} stories", left=totals.get("remaining", 0),
-                                 n=totals.get("total", 0))])
+                       facts=[tr("data: {date}", date=shown_day(str(item["due"]))) if item.get("due") else tr("sem data"),
+                              trn("faltam {left} de {n} stories@@one", "faltam {left} de {n} stories",
+                                  totals.get("total", 0), left=totals.get("remaining", 0))])
         else:
             found = self._verb(ctx, "projects", ident)
             item, totals = found.get("project") or {}, found.get("totals") or {}
             out.update(title=item.get("name") or ident, text=item.get("goal") or "",
                        href=f"#/portfolio/projeto/{ident}",
-                       facts=[tr("faltam {left} de {n} stories", left=totals.get("remaining", 0),
-                                 n=totals.get("total", 0))])
+                       facts=[trn("faltam {left} de {n} stories@@one", "faltam {left} de {n} stories",
+                                  totals.get("total", 0), left=totals.get("remaining", 0))])
         return out
 
     # ── writes ───────────────────────────────────────────────────────────────────────────

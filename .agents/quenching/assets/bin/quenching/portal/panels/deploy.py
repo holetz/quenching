@@ -13,7 +13,7 @@ from quenching.portal.deploy_data import deploy_payload, modules_payload, plan_p
 from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Summary
 from quenching.portal.panels import refused
 from quenching.portal.settings_data import STDIO_LOCK
-from quenching.portal.words import noted, tr
+from quenching.portal.words import noted, tr, trn
 
 
 class Deploy(Panel):
@@ -40,7 +40,7 @@ class Deploy(Panel):
             return Summary("attention", waiting=1, text=tr("há atualização ({old} → {new})",
                                                            old=body["installedVersion"], new=body["version"]),
                            source=self.source)
-        return Summary("ok", text=tr("{n} módulos, versão {version}", n=len(body["installed"]),
+        return Summary("ok", text=trn("{n} módulos, versão {version}@@one", "{n} módulos, versão {version}", len(body["installed"]),
                                      version=body["version"]), source=self.source)
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:

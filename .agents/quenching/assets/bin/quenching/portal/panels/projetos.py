@@ -14,7 +14,7 @@ from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import lane, marked, person_of, progress
-from quenching.portal.words import tr
+from quenching.portal.words import order, tr
 
 
 def listing(verb: marcos.Verb, ctx: PortalContext) -> list[dict[str, Any]]:
@@ -124,7 +124,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         counts = (verb(ctx, "status", spec_id).get("composition") or {}).get("progress") or {}
         composites.append({**spec(row), "level": full["level"],
                            "progress": {k: int(counts.get(k, 0)) for k in ("done", "total")}})
-    composites.sort(key=lambda c: (c["level"] != "epic", c["title"]))
+    composites.sort(key=lambda c: (c["level"] != "epic", order(c["title"])))
     owner = item.get("owner")
     totals = detail.get("totals") or {}
     return {

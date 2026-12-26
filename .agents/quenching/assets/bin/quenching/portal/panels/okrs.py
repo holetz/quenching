@@ -16,7 +16,7 @@ from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, 
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import abandoned, lane, marked, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
-from quenching.portal.words import language, noted, tr, trn
+from quenching.portal.words import language, noted, order, tr, trn
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -194,7 +194,7 @@ class Okrs(Panel):
         def result(found: Mapping[str, Any]) -> dict[str, Any]:
             rows = [row(r) for r in found.get("contributions") or ()]
             # Specs of one epic sit together, the loose ones last: a gain counted twice then shows.
-            rows.sort(key=lambda r: (r["epic"] is None, r["epic"]["title"] if r["epic"] else "",
+            rows.sort(key=lambda r: (r["epic"] is None, order(r["epic"]["title"] if r["epic"] else ""),
                                      r["epic"]["id"] if r["epic"] else ""))
             return {**found, "contributions": rows}
 

@@ -138,11 +138,12 @@ def tell(what: str, exc: BaseException) -> None:
 class Guest(Panel):
     """A panel of an extension as the server mounts it: its declaration read once, its answers checked every time.
 
-    With no `panel` it is the placeholder of one that could not be mounted, always `unknown` with the `reason`."""
+    With no `panel` it is the placeholder of one that could not be mounted, always `unknown`; `rule` says why. It is kept
+    as it is and put in a sentence at each answer: the mount runs before any request says its language."""
 
     def __init__(self, extension: str, panel_id: str, panel: Panel | None = None, *, title: str = "",
-                 section: str = "settings", reason: str = "", sections: tuple[str, ...] = SECTIONS) -> None:
-        self.extension, self.panel, self.reason = extension, panel, reason
+                 section: str = "settings", rule: str = "", sections: tuple[str, ...] = SECTIONS) -> None:
+        self.extension, self.panel, self.rule = extension, panel, rule
         self.id, self.title, self.section, self.order = panel_id, title or panel_id, section, 1000
         #: One write of this panel at a time; the portal's own lock is never held for an extension.
         self.writing = threading.RLock()
@@ -213,7 +214,7 @@ class Guest(Panel):
 
     def _summary(self, ctx: PortalContext) -> dict[str, Any]:
         if self.panel is None:
-            return self.unknown(self.reason)
+            return self.unknown(tr("não foi montado: {rule}", rule=self.rule))
         try:
             if why := self.panel.available(ctx):
                 return self.unknown(str(why), unset=isinstance(why, NotSetUp))
@@ -290,7 +291,7 @@ def _peek(item: Any, name: str) -> str:
 
 def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str]) -> Guest:
     """One entry of `panels` mounted, or its placeholder."""
-    panel, reason = None, ""
+    panel, why = None, ""
     try:
         panel = entry if isinstance(entry, Panel) else entry()
         if not isinstance(panel, Panel):
@@ -303,7 +304,7 @@ def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, .
     except FAILURES as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
         rule = str(exc) if isinstance(exc, _Breach) else ""
         _log(f"extension {extension.name}: panel {number} was not mounted: {rule or _named(exc)}")
-        reason = tr("não foi montado: {rule}", rule=rule or type(exc).__name__)
+        why = rule or type(exc).__name__
     named = panel if panel is not None else entry
     own, title, section = (_peek(named, name) for name in ("id", "title", "section"))
     if not _NAME.fullmatch(own) or own in taken:
@@ -311,7 +312,7 @@ def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, .
         while own in taken:
             own += "-x"
     title = title or _peek(entry, "__name__")
-    return Guest(extension.name, own, reason=reason, title=title,
+    return Guest(extension.name, own, rule=why, title=title,
                  section=section if section in sections else "settings")
 
 

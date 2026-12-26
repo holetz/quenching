@@ -3,8 +3,9 @@
 The pt-BR sentence stays in the code and is the key of its English entry, in `assets/portal/shell/lang/en.json`: the one
 catalogue of the Python side and of the shell (`js/words.js`). `tr` answers a sentence in the language `speaking` set, the
 sentence itself in pt-BR and when it has no entry; a value goes in a named place (`{n}`), so the order of the words is
-the language's own. A table of the module, read before any request, marks its words with `noted` and is translated where
-it is used. `quenching/tests/test_portal_language.py` refuses a sentence with no entry and an entry with no sentence.
+the language's own. What follows `@@` in a key is never shown: it tells apart two meanings, or two numbers, that pt-BR
+writes alike and English does not (`Início@@start`). A table of the module, read before any request, marks its words with
+`noted` and is translated where it is used; what is kept past a request is kept untranslated, or with its language. `quenching/tests/test_portal_language.py` refuses a sentence with no entry and an entry with no sentence.
 
 What a person wrote, what a verb of `cq` answers and the message of a failure are values, never sentences: they pass as
 they came. An extension's own words are its own (`Words`)."""
@@ -14,6 +15,7 @@ import contextlib
 import json
 import re
 import sys
+import unicodedata
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar
 from functools import lru_cache
@@ -62,7 +64,7 @@ def fill(sentence: str, values: Mapping[str, Any]) -> str:
 
 def tr(sentence: str, **values: Any) -> str:
     """`sentence`, one of the portal's own, in the language of the request."""
-    return fill(entries(_SPOKEN.get()).get(sentence, sentence), values)
+    return fill(entries(_SPOKEN.get()).get(sentence) or sentence.partition("@@")[0], values)
 
 
 def trn(one: str, many: str, n: int, **values: Any) -> str:
@@ -86,6 +88,19 @@ def day(iso: str) -> str:
     return f"{_MONTHS[int(iso[5:7]) - 1]} {int(iso[8:10])}, {iso[:4]}"
 
 
+def shown_day(iso: str) -> str:
+    """The ISO date inside a sentence that pt-BR writes with the date as it is: `day` in English."""
+    return day(iso) if _SPOKEN.get() == "en" and re.match(r"\d{4}-(0[1-9]|1[0-2])-\d\d", iso) else iso
+
+
+def order(text: str) -> tuple[str, str]:
+    """The key that sorts what a person reads: by its letters in English, whatever their case and accents. In pt-BR the
+    lists keep the order they always had, by code point, which leaves the accented letters after `z`."""
+    if _SPOKEN.get() != "en":
+        return text, ""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold(), text
+
+
 class Words:
     """The words of an extension: `Words("en", {"pt-BR": {"{n} tables": "{n} tabelas"}})` answers a sentence written in
     the first language in the one of the request. One with no words there is answered as it was written, and said once on
@@ -107,4 +122,4 @@ class Words:
         return fill(sentence if found is None else found, values)
 
 
-__all__ = ["Words", "day", "entries", "fill", "language", "noted", "speaking", "tr", "trn"]
+__all__ = ["Words", "day", "entries", "fill", "language", "noted", "order", "shown_day", "speaking", "tr", "trn"]

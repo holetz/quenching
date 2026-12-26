@@ -212,7 +212,7 @@ class Broken(Case):
 
     def test_a_repeated_id_keeps_the_first(self):
         found = self.mount(acme(Jobs(), Jobs()))
-        self.assertEqual((["jobs", "acme-panel-2"], ""), ([p.id for p in found.panels], found.panels[0].reason))
+        self.assertEqual((["jobs", "acme-panel-2"], ""), ([p.id for p in found.panels], found.panels[0].rule))
 
     def test_what_a_panel_answers_wrong_is_its_own_state(self):
         def answering(**methods):
@@ -269,7 +269,7 @@ class Broken(Case):
         for stderr in (self.said, mock.Mock(write=mock.Mock(side_effect=BrokenPipeError)), None):
             with self.subTest(stderr=stderr), mock.patch.object(sys, "stderr", stderr):
                 mounted = self.mount(acme(cancelled, panel)).panels
-                self.assertEqual("não foi montado: CancelledError", mounted[0].reason)
+                self.assertEqual("CancelledError", mounted[0].rule)
                 self.assertEqual("o resumo falhou: CancelledError", mounted[1].answers(CTX)[0]["reason"])
                 mounted[1].renew(CTX)
         with self.assertRaises(KeyboardInterrupt):

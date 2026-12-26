@@ -1,7 +1,7 @@
 // A tela "Deploy": escolha dos módulos, plano do `cq deploy` e confirmação. Lê `modules` e `plan?modules=…` e só
 // escreve por `apply` com o `planId` do plano mostrado: o servidor recusa um plano que mudou
 // (sp-deploy-plan-changed) e um segundo deploy em curso (sp-deploy-busy).
-import { html, api, useState, useResource, ResourceView, Page, tr } from "/static/js/kit.js";
+import { html, api, useState, useResource, ResourceView, Page, tr, trn } from "/static/js/kit.js";
 
 const CHANGES = { create: tr("criar"), update: tr("atualizar"), delete: tr("remover"), edited: tr("editado no alvo"),
   adopt: tr("adotar"), mode: tr("modo"), settings: "settings", mcp: "mcp", manifest: tr("manifesto"), seed: tr("semente") };
@@ -24,7 +24,7 @@ function Plan({ plan }) {
   const jump = plan.versionJump;
   return html`<div class="card dep-plan" data-test="plan">
     ${jump && jump.from !== jump.to ? html`<p class=${jump.major ? "dep-bad" : ""}>${tr("Versão: {from} → {to}", { from: jump.from || tr("sem deploy"), to: jump.to })}${jump.major ? tr(" (salto de versão maior)") : ""}</p>` : null}
-    <p class="meta" role="status">${changes.length ? tr("{n} mudança(s): {summary}", { n: changes.length, summary }) : tr("Nada a mudar: o projeto está em dia com o app.")}</p>
+    <p class="meta" role="status">${changes.length ? trn("{n} mudança(s): {summary}@@one", "{n} mudança(s): {summary}", changes.length, { summary }) : tr("Nada a mudar: o projeto está em dia com o app.")}</p>
     ${changes.length ? html`<ul class="dep-changes">${changes.map((c) => html`<li key=${c.path}><span class="chip">${CHANGES[c.change] || c.change}</span> <code>${c.path}</code></li>`)}</ul>` : null}
     ${(plan.conflicts || []).length ? html`<div class="state-view error" role="alert">
       <p>${tr("Conflitos — o deploy não roda até resolvê-los no terminal:")}</p>

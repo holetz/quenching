@@ -8,8 +8,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_brand as branded
@@ -19,7 +21,7 @@ from quenching.config.schema import REGISTRY
 from quenching.portal import host, words
 from quenching.portal import server as srv
 from quenching.portal.extension import HostRefused
-from quenching.portal.panel import Panel, PortalContext, Summary
+from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Refused, Summary
 
 PORTAL = Path(srv.__file__).resolve().parent
 EN = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
@@ -130,6 +132,7 @@ class Catalogue(unittest.TestCase):
         for sentence, english in EN.items():
             with self.subTest(sentence=sentence):
                 self.assertTrue(english.strip())
+                self.assertNotIn("@@", english)
                 self.assertEqual(sorted(set(PLACES.findall(sentence))), sorted(set(PLACES.findall(english))))
                 self.assertEqual(sentence.count("`"), english.count("`"))
                 self.assertEqual(sentence[:1].isspace(), english[:1].isspace())
@@ -255,13 +258,136 @@ class Chosen(branded.Case):
         self.assertEqual("guest in en", row["summary"]["text"])
 
 
+class Broken(Panel):
+    id, title, section, order, source, icon = "broken", "Broken", "nowhere", 9, "here", "panel"
+
+
+class Gone(BaseException):
+    """What no `except` of the panel's own thread but the last one takes."""
+
+
+class Ended(Guest):
+    id = "ended"
+
+    def summary(self, ctx):
+        raise Gone
+
+
+class Failed(Guest):
+    id = "failed"
+
+    def summary(self, ctx):
+        raise ValueError
+
+
+class Long(Guest):
+    id = "long"
+
+    def inbox(self, ctx):
+        return [InboxItem(self.id, str(n), "item") for n in range(500)]
+
+
+class Slow(Guest):
+    id, held = "slow", threading.Event()
+
+    def summary(self, ctx):
+        self.held.wait(20)
+        return super().summary(ctx)
+
+
+class Form(Guest):
+    """It writes, and then says in words that a part was left out: the refusal a form keeps."""
+    id = "form"
+
+    def writes(self):
+        return {"new": Action(self.new, "acme:new")}
+
+    def new(self, ctx, body):
+        raise Refused(409, "acme-half", words.tr("A escrita falhou."), {"created": ["7"]})
+
+
+class SaidLater(Chosen):
+    """What the portal says outside the request that asks for it: while it starts, in a thread of its own or kept from an
+    earlier answer. Read in the answers, each in the language of its page."""
+
+    def open(self, *panels, **how):
+        extension = host.Extension("acme", panels=panels, contract="1.1")
+        with contextlib.redirect_stderr(io.StringIO()):
+            return srv.Portal(self.root, branded.TOKEN, port=branded.PORT, panels=[], extensions=[extension], **how)
+
+    def reasons(self, portal, **headers):
+        with contextlib.redirect_stderr(io.StringIO()):
+            shell = json.loads(portal.handle("GET", "/api/shell", branded.AUTH | headers)[2])
+        return {p["id"]: p["summary"]["reason"] or p["summary"]["text"] for p in shell["panels"]}
+
+    def test_a_panel_that_does_not_mount_one_that_fails_and_a_list_that_is_cut_say_it_in_the_language_of_the_page(self):
+        english = {"broken": "it was not mounted: its section is not one of the portal or of an extension",
+                   "ended": "the summary failed: Gone", "failed": "the summary failed: ValueError",
+                   "long": "a list was cut at 200 items"}
+        self.declare("en")
+        portal = self.open(Broken(), Ended(), Failed(), Long())
+        self.assertEqual(english, self.reasons(portal))
+        portuguese = self.reasons(portal, **{srv.LANGUAGE_HEADER: "pt-BR"})
+        self.assertEqual("o resumo falhou: Gone", portuguese["ended"])
+        self.assertTrue(portuguese["broken"].startswith("não foi montado: "))
+        self.declare("pt-BR")       # the project changes its language, and the portal is not started again
+        self.assertEqual(portuguese, self.reasons(portal))
+        self.assertEqual(english, self.reasons(self.open(Broken(), Ended(), Failed(), Long(), language="en")))
+
+    def test_a_panel_that_does_not_answer_in_time_is_said_in_the_language_of_the_page(self):
+        portal = self.open(Slow(), language="en")
+        self.addCleanup(Slow.held.set)
+        with patch.object(srv, "GUEST_WAIT", 0.01), patch.object(srv, "MAX_THREADS_EACH", 1):
+            self.assertEqual({"slow": "no answer in 0.01 s"}, self.reasons(portal))
+            # the thread of the English page is still held, so the other page is told that none is left
+            self.assertEqual({"slow": "ainda não respondeu a pedidos anteriores"},
+                             self.reasons(portal, **{srv.LANGUAGE_HEADER: "pt-BR"}))
+
+    def test_a_form_that_was_kept_answers_in_the_language_of_the_page_that_sends_it_again(self):
+        portal = self.open(Form(), language="en")
+        send = branded.AUTH | {"Origin": f"http://127.0.0.1:{branded.PORT}", "Content-Type": "application/json"}
+
+        def sent(text="a", **headers):
+            status, _, body = portal.handle("POST", "/api/panels/form/new", send | headers,
+                                            json.dumps({"form_key": "k", "text": text}).encode())
+            return status, json.loads(body)["message"], json.loads(body).get("created")
+
+        self.assertEqual([(409, "The write failed.", ["7"])] * 2, [sent(), sent()])
+        self.assertEqual((409, "este formulário já criou a #7, e nada mais foi gravado agora: a resposta do primeiro envio "
+                               "não está mais guardada", ["7"]), sent(**{srv.LANGUAGE_HEADER: "pt-BR"}))
+        self.assertIn("this form already created #7 with another text", sent("b")[1])
+
+    def test_two_portals_in_one_process_never_mix_their_languages(self):
+        portals = {code: self.open(Broken(), Ended(), Guest(), language=code) for code in language.LANGUAGES}
+        first = {code: self.reasons(portal) for code, portal in portals.items()}
+        self.assertEqual({"en": "guest in en", "pt-BR": "guest in pt-BR"}, {c: r["jobs"] for c, r in first.items()})
+        self.assertFalse(any(PT.search(said) for said in first["en"].values()), first["en"])
+        mixed = []
+
+        def ask(code):
+            mixed.extend(found for _ in range(15) if (found := self.reasons(portals[code])) != first[code])
+        threads = [threading.Thread(target=ask, args=(code,)) for code in language.LANGUAGES * 3]
+        with contextlib.redirect_stderr(io.StringIO()):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual([], mixed)
+
+
 class Said(unittest.TestCase):
     def test_a_value_is_never_translated_and_a_sentence_with_no_entry_passes(self):
         with words.speaking("en"):
             self.assertEqual("Epic · Marcos", words.tr("Épico · {title}", title="Marcos"))
             self.assertEqual("nunca dita", words.tr("nunca dita"))
             self.assertEqual("1 story", words.trn("{n} story", "{n} stories", 1))
-            self.assertEqual("Dec 8, 2026", words.day("2026-12-08"))
+            self.assertEqual(["Dec 8, 2026"] * 2, [words.day("2026-12-08"), words.shown_day("2026-12-08")])
+            self.assertEqual(["1 day late", "2 days late"], [words.trn("atrasado {n} dias@@one", "atrasado {n} dias", n) for n in (1, 2)])
+            self.assertEqual(["Home", "Start"], [words.tr("Início"), words.tr("Início@@start")])
+            self.assertEqual(["ação", "Bola", "Zelo"], sorted(["Zelo", "Bola", "ação"], key=words.order))
+        self.assertEqual(["Bola", "Zelo", "ação"], sorted(["Zelo", "Bola", "ação"], key=words.order))
+        self.assertEqual(["2026-12-08", "Início", "atrasado 1 dias"], [
+            words.shown_day("2026-12-08"), words.tr("Início@@start"), words.trn("atrasado {n} dias@@one", "atrasado {n} dias", 1)])
         self.assertEqual("08.12.2026", words.day("2026-12-08"))
         self.assertEqual("Épico · Marcos", words.tr("Épico · {title}", title="Marcos"))
 

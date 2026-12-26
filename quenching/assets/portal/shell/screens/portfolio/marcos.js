@@ -107,7 +107,7 @@ function Stories({ m }) {
         <td><span class="marco-id"><code>${r.id}</code><${TypeTag} id=${r.type_id} name=${r.type} /></span>
           <a href=${specHref(r.id)}>${r.title}</a><span class="sub">${r.place}</span></td>
         <td><${Pill} tone=${r.waits ? "strong" : STEP_TONE[r.step] || "neutral"}>${r.waits ? tr("Espera você") : STEP_WORD[r.step] || tr("Sem etapa")}<//>
-          ${r.tasks.total ? html`<span class="sub">${tr("{done} de {total} tasks", { done: r.tasks.done, total: r.tasks.total })}</span>` : null}</td>
+          ${r.tasks.total ? html`<span class="sub">${trn("{done} de {total} tasks@@one", "{done} de {total} tasks", r.tasks.total, { done: r.tasks.done, total: r.tasks.total })}</span>` : null}</td>
         <td>${r.who || ""}</td><td>${r.why}</td>
         <td><span class="marco-also">${r.also.map((a) => html`<${MilestoneChip} milestone=${a} />`)}</span></td></tr>`)}
         ${rows.length ? null : html`<tr><td colspan="5" class="muted">${m.rows.length ? tr("Nada em aberto neste marco.") : tr("Nenhuma spec cita este marco.")}</td></tr>`}</tbody></table></div>

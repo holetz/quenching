@@ -175,7 +175,7 @@ function Findings({ spec, limit, retry }) {
 }
 
 // As etapas humanas da spec: o que ela espera de uma pessoa e, das concluídas, quem concluiu e o que saiu dali.
-const STEP = { proposed: [tr("Proposta"), "neutral"], open: [tr("Em aberto"), "accent"], done: [tr("Concluída"), "ok"], dropped: [tr("Dispensada"), "neutral"] };
+const STEP = { proposed: [tr("Proposta@@step"), "neutral"], open: [tr("Em aberto"), "accent"], done: [tr("Concluída"), "ok"], dropped: [tr("Dispensada"), "neutral"] };
 function Steps({ items }) {
   if (!items.length) return null;
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
@@ -236,7 +236,7 @@ function fixedLine(side, names) {
   const who = side.by === "human-in-context" ? tr("uma pessoa, na conversa") : names[side.by] || side.by || tr("autor não registrado");
   const by = side.origin !== "agent" ? tr("fixado por {who}", { who: side.by === "human" ? tr("uma pessoa") : who })
     : side.by && side.by !== "agent" ? tr("fixado por um agente ({who})", { who }) : tr("fixado por um agente");
-  return `${by}${side.date ? tr(" em {date}", { date: shortDate(side.date) }) : ""}${side.why ? `: ${side.why}` : ""}`;
+  return `${side.date ? tr("{by} em {date}", { by, date: shortDate(side.date) }) : by}${side.why ? `: ${side.why}` : ""}`;
 }
 
 const rangeLine = (label, r) => trn("{label}: p50 {p50} · p85 {p85} min, {n} spec medida ({method})", "{label}: p50 {p50} · p85 {p85} min, {n} specs medidas ({method})", r.samples,

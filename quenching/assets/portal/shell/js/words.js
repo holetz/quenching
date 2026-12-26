@@ -26,8 +26,11 @@ function fill(sentence, values) {
   return parts.some((p) => typeof p === "object") ? parts.filter((p) => p !== "") : parts.join("");
 }
 
-// Uma frase do portal, com `values` nos lugares `{nome}`.
-export const tr = (sentence, values) => fill(Object.hasOwn(entries, sentence) ? entries[sentence] : sentence, values);
+// Uma frase do portal, com `values` nos lugares `{nome}`. O que vem depois de `@@` na chave nunca aparece: separa dois
+// sentidos, ou dois números, que o pt-BR escreve igual e o inglês não ("Início@@start").
+export const tr = (sentence, values) => fill(Object.hasOwn(entries, sentence) ? entries[sentence] : sentence.split("@@")[0], values);
+// A ordem de uma lista que a pessoa lê: pelas letras em inglês; em pt-BR, a de sempre, pelo código de cada letra.
+export const byText = (a, b) => (LANGUAGE === "en" ? a.localeCompare(b, "en") : a < b ? -1 : a > b ? 1 : 0);
 // `one` quando `n` é 1, senão `many`, com `n` no seu lugar: os dois idiomas contam igual.
 export const trn = (one, many, n, values) => tr(n === 1 ? one : many, { n, ...values });
 

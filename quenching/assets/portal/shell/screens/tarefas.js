@@ -236,7 +236,7 @@ function Board({ tick, project, capture }) {
         ${d.people.length ? html`<${Select} label=${tr("Pessoa")} value=${filters.person} all=${tr("Todas")} options=${d.people.map((p) => [p, d.person_names[p] || p])} onPick=${pick("person")} test="filter-person" />` : null}
         <${SearchField} label=${tr("Filtrar por título ou #id")} value=${text} onInput=${setText} test="filter-text" />
         ${d.writable && may(d, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>${tr("Nova story")}</button>` : null}
-        <span class="note end" data-test="shown">${tr("{open} de {total} specs abertas", { open: floor(open, d.partial), total: d.total })}</span>
+        <span class="note end" data-test="shown">${trn("{open} de {total} specs abertas@@one", "{open} de {total} specs abertas", d.total, { open: floor(open, d.partial), total: d.total })}</span>
       </div>
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["tarefas/rank", tr("mudar a ordem")]]} />

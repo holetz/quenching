@@ -4,7 +4,7 @@
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
   html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
-  Select, StepPill, shortDate, dayMonth, waveName, may, RoleNote, HEALTH, tr, trn,
+  Select, StepPill, shortDate, dayMonth, waveName, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -75,7 +75,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   const q = text.trim().toLowerCase();
   const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind)));
   const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
-  const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort();
+  const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort(byText);
   const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
   const people = rows.some((r) => r.person);
   const chips = [["", tr("Todos"), base.length], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, base.filter((r) => r.health === id).length])];
@@ -128,7 +128,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
         <th>${tr("Progresso")}</th><th>${tr("Próximo marco")}</th><th>${tr("Saúde")}</th><th>${tr("Próximo passo")}</th></tr></thead>
       <tbody>${sections.filter((s) => s.list.length).map((s) => {
         const shut = shutGroups.includes(s.key);
-        return html`${s.title ? html`<tr class="pf-group" key=${"g" + s.key}><td colspan=${columns}><button type="button" class="fold" aria-expanded=${!shut} aria-label=${`${shut ? tr("Abrir") : tr("Recolher")} ${s.title}`}
+        return html`${s.title ? html`<tr class="pf-group" key=${"g" + s.key}><td colspan=${columns}><button type="button" class="fold" aria-expanded=${!shut} aria-label=${shut ? tr("Abrir {title}", { title: s.title }) : tr("Recolher {title}", { title: s.title })}
             onClick=${() => setShut(shut ? shutGroups.filter((k) => k !== s.key) : [...shutGroups, s.key])}>${shut ? "▸" : "▾"}</button>
           <span class="mark mark-review" aria-hidden="true"></span><strong>${s.title}</strong> <span class="muted">${s.note || ""}</span></td></tr>` : null}${shut ? null : s.list.map((r, i) => line(s.title ? { ...r, shown: i + 1 } : r))}`;
       })}
@@ -151,7 +151,7 @@ function Loose({ specs, epics, writable, onDone }) {
     <header class="card-head start"><h2>${tr("Fora de épico")}</h2><span class="note">${tr("{counts} · trabalho pequeno não precisa de épico nem de feature", { counts })}</span></header>
     <div class="scroll-x"><table class="table"><thead><tr><th>${tr("Nível")}</th><th>${tr("Tipo")}</th><th>${tr("Título")}</th><th>${tr("Etapa")}</th>${team ? html`<th>${tr("Time")}</th>` : null}<th>${tr("Marco")}</th><th><span class="sr-only">${tr("Ações")}</span></th></tr></thead>
       <tbody>${shown.map((s) => html`<tr data-loose=${s.id} key=${s.id}><td><${LevelTag} level=${s.level} /></td><td><${TypeTag} id=${s.type_id} name=${s.type} /></td>
-        <td><a href=${taskHref("spec:" + s.id)}>${s.title}</a><span class="sub">${s.stories !== null ? [trn("{n} story", "{n} stories", s.stories), s.releases ? trn("{n} release", "{n} releases", s.releases) : ""].filter(Boolean).join(" · ") : `${s.id} · ${s.tasks.total ? tr("{done} de {total} tasks", { done: s.tasks.done, total: s.tasks.total }) : tr("sem tasks ainda")}`}</span></td>
+        <td><a href=${taskHref("spec:" + s.id)}>${s.title}</a><span class="sub">${s.stories !== null ? [trn("{n} story", "{n} stories", s.stories), s.releases ? trn("{n} release", "{n} releases", s.releases) : ""].filter(Boolean).join(" · ") : `${s.id} · ${s.tasks.total ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", s.tasks.total, { done: s.tasks.done, total: s.tasks.total }) : tr("sem tasks ainda")}`}</span></td>
         <td><${StepPill} step=${s.lane} /></td>${team ? html`<td><strong>${s.team || "—"}</strong><span class="sub">${s.person || ""}</span></td>` : null}
         <td>${s.milestone ? html`${s.milestone.name}<span class="sub num">${dayMonth(s.milestone.due)}</span>` : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
         <td>${writable && epics.length ? html`<button type="button" class="btn btn-small" onClick=${() => setLinking(s)}>${tr("Ligar a um épico")}</button>` : null}</td></tr>`)}</tbody></table></div>

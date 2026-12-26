@@ -151,7 +151,7 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
             reasons.append(tr("bloqueado por {list}", list=", ".join(m["waiting_on"])) if m["waiting_on"]
                            else tr("bloqueado"))
         if m["spec"] and m["spec"] in slips:
-            reasons.append(tr("atrasado {n} dias", n=slips[m["spec"]]))
+            reasons.append(trn("atrasado {n} dias@@one", "atrasado {n} dias", slips[m["spec"]]))
         if reasons:
             found.append({"label": m["label"], "title": m["title"], "spec": m["spec"], "reason": "; ".join(reasons)})
     return found
@@ -293,9 +293,10 @@ class Portfolio(Panel):
         _, rows, _ = self._rows(ctx)
         checking = self._checking()
         risk = sum(len(r["at_risk"]) for r in rows)
-        text = tr("{n} épicos · {risk} membros em risco", n=len(rows), risk=risk)
+        text = trn("{n} épicos@@one", "{n} épicos", len(rows)) + " · " + \
+            trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
-            text += " · " + tr("consultando {n} PRs", n=checking)
+            text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
         return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows))
 
     @staticmethod
@@ -317,8 +318,10 @@ class Portfolio(Panel):
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
             lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
-            text = tr("{done} de ao menos {total} stories concluídas", done=tr("ao menos {n}", n=done) if done else "?",
-                      total=total) if lost else tr("{done} de {total} stories concluídas", done=done, total=total)
+            text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
+                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if lost else \
+                trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=done,
+                    total=total)
             text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
             text += " · " + trn("{n} épico não lido", "{n} épicos não lidos", lost) if lost else ""
             found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",

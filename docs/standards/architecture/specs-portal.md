@@ -785,18 +785,29 @@ the shell (`js/words.js`). A page in pt-BR asks for no catalogue.
 
 - A sentence with a value is one entry with a named place (`{n}`), never pieces joined, so each language keeps its order.
   A sentence whose words change with the count is two entries.
+- Two meanings, or two numbers, that pt-BR writes alike and English does not are two keys, told apart by what follows
+  `@@`, which is never shown: `Início` is "Home" and `Início@@start` is "Start".
+- **A sentence is said when it is answered, never before.** The language belongs to the request: a project changes it with
+  the portal running, a page keeps its own, and two portals may share a process, so no default set at the start would be
+  right. What the start finds (a panel that does not mount) is kept as data and put in words at each answer; a thread
+  works in the context of the request that started it; and a refusal kept with a form is told again only to a page of
+  its language.
+- A list a person reads is sorted with `order` or `byText`: by its letters in English, whatever the case and the accents. In
+  pt-BR it keeps the code-point order it had, where an accented initial comes after `z`.
 - In Python a table of the module is read before any request: it marks its words with `noted`, and who uses it calls `tr`.
 - `test_portal_language.py` refuses a sentence with no entry, an entry with no sentence, a different set of places, and a
-  text drawn or accented that is in no entry.
+  text drawn or accented that is in no entry. It also reads the answers of an English portal with a panel that does not
+  mount, one that fails in its thread, one that does not answer in time and a form sent again.
 
 **What is not translated.** What a person wrote; the names of commands, keys and files; and the text a verb of `cq`
 answers, which the portal shows as it came. So are the refusals of the server that were always in English, which a
-program reads (a bad route, token, header or body), and stderr.
+program reads (a bad route, token, header or body; a field that is required, too long or no valid id; a bad call of
+Configuração or Deploy), and stderr.
 
 **An extension's words are its own.** `ctx.language` in Python and `LANGUAGE` in the kit say the language, and `Words` and
 `words` say its sentences in it from tables the extension brings; one with no words is shown as it was written, and said
 once on stderr or on the console. The title, source and links of its panels are read once, at the start, before there is
-a page, so they stay in one language. An extension of contract 1.0 mounts and answers as before.
+a page, so they stay in one language; `Words` said there answers in the portal's language of that moment. An extension of contract 1.0 mounts and answers as before.
 
 ## Security guarantees
 

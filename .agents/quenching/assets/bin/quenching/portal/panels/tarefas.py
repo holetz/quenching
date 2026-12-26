@@ -29,7 +29,7 @@ from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
-from quenching.portal.words import day as written_day, noted, tr, trn
+from quenching.portal.words import day as written_day, noted, order, shown_day, tr, trn
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -92,8 +92,8 @@ def _wait(item: Mapping[str, Any]) -> dict:
         proposed, due = item["state"] == "proposed", item.get("due")
         if due:
             reason = tr("proposta por um agente, falta uma pessoa confirmar, prevista para {due}",
-                        due=due) if proposed \
-                else tr("etapa humana em aberto, prevista para {due}", due=due)
+                        due=shown_day(due)) if proposed \
+                else tr("etapa humana em aberto, prevista para {due}", due=shown_day(due))
         else:
             reason = tr("proposta por um agente, falta uma pessoa confirmar, sem data") if proposed \
                 else tr("etapa humana em aberto, sem data")
@@ -638,8 +638,8 @@ class Tarefas(Panel):
             "total": len([s for s in everything if not s["is_epic"]]),
             "shown": len(specs),
             "epics": [{"id": s["id"], "title": s["title"]} for s in everything if s["is_epic"]],
-            "tags": sorted({t for s in everything for t in _tags(s)}),
-            "types": sorted(({"id": k, "name": marcos.type_label(labels, k)} for k in offered), key=lambda t: t["name"].lower()),
+            "tags": sorted({t for s in everything for t in _tags(s)}, key=order),
+            "types": sorted(({"id": k, "name": marcos.type_label(labels, k)} for k in offered), key=lambda t: order(t["name"].lower())),
             "projects": projetos.listing(self._verb, ctx),
             "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
@@ -825,7 +825,8 @@ class Tarefas(Panel):
             return next((str(d) for n in names if (d := _record(records, n).get("date"))), "")
 
         notes = {"triage": day("priority"), "design": day("approved", "refined"),
-                 "build": tr("{done} de {total} tasks", done=tasks['done'], total=tasks['total']) if tasks["total"]
+                 "build": trn("{done} de {total} tasks@@one", "{done} de {total} tasks", tasks["total"], done=tasks["done"],
+                              total=tasks["total"]) if tasks["total"]
                  else "",
                  "review": day("reviewed", "pr"), "done": day("run", "swept") if at == "done" else ""}
         found = [{"step": "capture", "title": tr("Captura"), "state": "done", "note": str(status.get("date") or "")}]
@@ -1101,10 +1102,10 @@ class Tarefas(Panel):
         shipped = [s for s in every if s["level"] == "release"]
         lead_name = names.get(str(lead), str(lead)) if lead else None
         found = []
-        for team in sorted({s["team"] for s in every if s.get("team")}, key=lambda n: (n != lead_name, n)):
+        for team in sorted({s["team"] for s in every if s.get("team")}, key=lambda n: (n != lead_name, order(n))):
             own = [s for s in stories if s.get("team") == team]
             out = {s["spec"]: s for s in shipped if s.get("team") == team}
-            who = sorted({s["assignee"] for s in (*own, *out.values()) if s.get("assignee")})
+            who = sorted({s["assignee"] for s in (*own, *out.values()) if s.get("assignee")}, key=order)
             found.append({"name": team, "lead": team == lead_name, "total": len(own), "releases": len(out),
                           "done": sum(1 for s in own if s["done"]), "people": who,
                           "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
@@ -1200,7 +1201,7 @@ class Tarefas(Panel):
             raise Refused(422, "sp-effort-pinned",
                           tr("fixado por uma pessoa ({by}, {date}): {why}. "
                           "Este portal roda dentro de um agente, que não substitui esse valor.", by=payload.get('by'),
-                             date=payload.get('date'), why=payload.get('why')))
+                             date=shown_day(str(payload.get('date'))), why=payload.get('why')))
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}
@@ -1409,10 +1410,13 @@ class Tarefas(Panel):
             held = payload.get("current") if isinstance(payload.get("current"), dict) else {}
             who = {"human": tr("uma pessoa"), "orchestrator-forced": tr("o orquestrador")}.get(held.get("by"),
                                                                                                held.get("by"))
-            said = (tr(" por {who}", who=who) if who else "") + (tr(" em {date}", date=held["date"]) if held.get("date")
-                                                                 else "")
+            day = shown_day(str(held.get("date") or ""))
             raise Refused(409, "sp-record-write-once",
-                          tr("a #{id} já está aprovada{said}; nada foi gravado", id=spec_id, said=said))
+                          tr("a #{id} já está aprovada por {who} em {date}; nada foi gravado", id=spec_id, who=who, date=day)
+                          if who and day else
+                          tr("a #{id} já está aprovada por {who}; nada foi gravado", id=spec_id, who=who) if who else
+                          tr("a #{id} já está aprovada em {date}; nada foi gravado", id=spec_id, date=day) if day else
+                          tr("a #{id} já está aprovada; nada foi gravado", id=spec_id))
         if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
                           tr("a spec não está pronta; faltam: {list}",

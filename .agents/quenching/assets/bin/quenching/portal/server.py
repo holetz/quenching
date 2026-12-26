@@ -242,13 +242,14 @@ class Portal:
         self.host, self.port = host, port
         self.nonce: str | None = nonce if nonce is not None else secrets.token_urlsafe(18)
         extensions = tuple(extensions)
-        self.mounted = mount(extensions, {p.id for p in all_panels()} if extensions else set())
+        with speaking(self._language({})):       # what a panel says of itself is read once, here
+            self.mounted = mount(extensions, {p.id for p in all_panels()} if extensions else set())
         self.panels = [*self._core(panels, core), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
         #: (`_who`, route, key) of each written form, the oldest first -> (digest of the body, status, what it created)
         self._written: dict = {}
-        self._answered: dict = {}       # the same key -> (digest, answer, bytes), while its text is kept
+        self._answered: dict = {}       # the same key -> (digest, answer, bytes, language), while its text is kept
         self._asking: dict = {}         # (extension's panel, question, `_who`) -> its answer, while it is asked
         self._threads: Counter = Counter()      # panel, and (panel, person's id) -> the threads it holds
         self._salt = secrets.token_bytes(32)
@@ -625,7 +626,7 @@ class Portal:
                 with unattended():
                     said = held.run(getattr(guest, question), ctx)
             except BaseException as exc:  # noqa: BLE001 — a panel that ends its thread is one that failed
-                said = guest.unknown(tr("o resumo falhou: {kind}", kind=type(exc).__name__)), [], []
+                said = guest.unknown(held.run(tr, "o resumo falhou: {kind}", kind=type(exc).__name__)), [], []
             ended()
             asked.set_result(said)
         thread = threading.Thread(target=work, daemon=True, name=f"quenching-panel-{guest.id}")
@@ -814,7 +815,8 @@ class Portal:
                              "editar, ou feche o formulário e abra de novo para criar outra", ids=ids) if made else
                           tr("este formulário já foi gravado com outro texto, e nada mais foi gravado: abra-a para "
                              "editar, ou feche o formulário e abra de novo para criar outra"), {"created": made})
-        if (held := self._answered.get(key)) is None:
+        held = self._answered.get(key)
+        if held is None or isinstance(held[1], Refused) and held[3] != spoken():     # kept in the words of another page
             code, message = "sp-portal-answer-dropped", tr(
                 "este formulário já criou a {ids}, e nada mais foi gravado agora: a resposta do primeiro envio não está "
                 "mais guardada", ids=ids) if made else tr(
@@ -838,7 +840,7 @@ class Portal:
         with self._keeping:
             self._written[key] = sent, status, made
             if all(size <= most for _, _, most in ceilings):
-                self._answered[key] = sent, answer, size
+                self._answered[key] = sent, answer, size, spoken()
             for ceiling in ceilings:
                 self._cut(*ceiling)
 

@@ -132,7 +132,7 @@ function groupsOf(data, mode, filters) {
 function alsoText(data, id, here) {
   const others = data.milestones.filter((m) => m.id !== here && !m.done && m.stories.includes(id));
   if (!others.length) return "";
-  return others.length === 1 ? tr("também em {name}", { name: others[0].name }) : tr("+{n} marcos", { n: others.length });
+  return others.length === 1 ? tr("também em {name}", { name: others[0].name }) : trn("+{n} marcos@@one", "+{n} marcos", others.length);
 }
 
 // ---- carga ------------------------------------------------------------------------------------------------------
@@ -196,7 +196,7 @@ function BarTable({ bars, steps }) {
   if (!bars.length && !steps.length) return null;
   const named = Object.fromEntries(steps.map((s) => ["step:" + s.id, s.name]));
   return html`<details class="card" data-test="gantt-table"><summary>${tr("As mesmas barras em tabela")}</summary><div class="scroll-x"><table class="table">
-    <thead><tr><th>${tr("Spec")}</th><th>${tr("Início")}</th><th>${tr("Fim")}</th><th>${tr("Situação")}</th><th>${tr("Depois de")}</th><th>${tr("Caminho")}</th><th>${tr("Atraso")}</th></tr></thead>
+    <thead><tr><th>${tr("Spec")}</th><th>${tr("Início@@start")}</th><th>${tr("Fim")}</th><th>${tr("Situação")}</th><th>${tr("Depois de")}</th><th>${tr("Caminho")}</th><th>${tr("Atraso")}</th></tr></thead>
     <tbody>${bars.map((b) => html`<tr data-bar-row=${b.id}><td>#${b.id} ${b.title}</td><td class="num">${b.milestone ? tr("só a meta") : shortDate(b.start)}</td><td class="num">${shortDate(b.end)}</td>
       <td>${STATE[b.state]}</td><td>${[...b.depends_on.map((d) => "#" + d), ...b.waits_for.map((d) => named[d] || d)].join(", ")}</td><td>${b.critical ? tr("crítico") : tr("fora do crítico")}</td><td>${b.slip_days ? trn("{n} dia", "{n} dias", b.slip_days) : tr("nenhum")}</td></tr>`)}
       ${steps.map((s) => html`<tr data-step-row=${s.id}><td>${tr("Etapa humana: {name}", { name: s.name })}</td><td class="num">—</td><td class="num">${s.day ? shortDate(s.day) : tr("sem data")}</td>
