@@ -11,6 +11,8 @@ field the item does not hold, and a `test /rev` that does not match refuses.
 - `"timeout-before"`: nothing applied, and the answer is lost;
 - `"ok"`: no fault.
 
+The operations `WRITES` names are the ones that change the project; `log` holds every call's.
+
 Not named `test*.py`, therefore never collected as a test.
 """
 import json
@@ -19,6 +21,7 @@ import re
 ORG = "https://dev.azure.com/example"
 PROJECT = "Proj"
 TIMED_OUT = 124
+WRITES = {"create", "patch"}
 DATES = ("Microsoft.VSTS.Scheduling.StartDate", "Microsoft.VSTS.Scheduling.TargetDate")
 LOST = {"empty": "", "garbage": "{cut", "no-id": "{}"}
 ERRORS = {
@@ -40,6 +43,13 @@ def dump(path, state):
 
 def new_state(**faults):
     return {"items": {}, "next": 101, "faults": faults, "creates": 0, "log": []}
+
+
+def add_item(state, number, title, description, **fields):
+    """Put one work item in the state, as a create and its patches would have left it."""
+    state["items"][str(number)] = {"id": number, "rev": 3, "relations": [], "fields": {
+        "System.Id": number, "System.Title": title, "System.Description": description,
+        "System.State": "New", "System.AreaPath": PROJECT, "System.IterationPath": PROJECT, **fields}}
 
 
 def _opt(argv, name):
@@ -98,8 +108,10 @@ def _patch(state, argv):
 
 def _query(state, wiql):
     tag = re.search(r"\[System.Tags\] CONTAINS '([^']*)'", wiql)
+    area = re.search(r"\[System.AreaPath\] = '([^']*)'", wiql)
     rows = [i for i in state["items"].values()
-            if not tag or tag.group(1) in i["fields"].get("System.Tags", "").split("; ")]
+            if (not area or i["fields"]["System.AreaPath"] == area.group(1))
+            and (not tag or tag.group(1) in i["fields"].get("System.Tags", "").split("; "))]
     # `az` prints nothing at all for a query that matches nothing.
     return json.dumps([{"id": i["id"]} for i in rows]) if rows else ""
 
