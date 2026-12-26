@@ -8,7 +8,7 @@ import test_portal_tarefas as store
 from quenching.portal import panel as pm
 from quenching.portal.panels import portfolio, reading, tarefas
 from quenching.specs import store_loan
-from test_portal_honest_read import Screens
+from test_portal_honest_read import Refusing, Screens
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
 GRAPH = """
@@ -275,6 +275,61 @@ for (const [key, reason, wanted] of [["late", "1 spec com a data vencida (#1)", 
   assert.equal(by("epic-health")[0].text.replace(/\\s+/g, " ").trim(), wanted);
 }
 """)
+
+
+class UnreadPart(store.StoreCase, Screens):
+    """One section or one feature that cannot be read costs its own place, and the rest of the epic is answered."""
+
+    def setUp(self):
+        super().setUp()
+        self.whole = self.add(FEATURE.format(title="Feature A", a=self.add(store.CAPTURED.format(title="Um A")),
+                                             b=self.add(store.CAPTURED.format(title="Dois A"))))
+        self.broken = self.add(FEATURE.format(title="Feature B", a=self.alfa, b=self.beta)
+                               .replace("## Tasks", "## Problem\n\nO problema dela.\n\n## Validation\n\n- [x] um critério\n\n## Tasks"))
+        self.epic = self.add("---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Problem\n\nO problema.\n\n"
+                             "## Proposal\n\nA proposta.\n\n## Validation\n\n- [x] pronto\n\n## Tasks\n\n"
+                             f"- [ ] F1 Feature A — spec: #{self.whole}\n- [ ] F2 Feature B — spec: #{self.broken} — after: F1\n")
+
+    add = Ties.add
+
+    def read(self, refuse):
+        return tarefas.Tarefas(loan=Refusing(refuse)).epic(self.ctx, {"id": self.epic})
+
+    def test_nothing_is_named_when_everything_was_read(self):
+        data = self.read(lambda argv: False)
+        self.assertNotIn("unread", data)
+        self.assertEqual([(False, False)] * 2, [("unread" in f, "unread_sections" in f) for f in data["features"]])
+
+    def test_a_section_of_the_epic_is_named_and_the_others_are_answered(self):
+        whole = self.read(lambda argv: False)
+        for heading, lost in (("Proposal", {"objective": ""}), ("Problem", {}), ("Validation", {"done_when": "", "criteria": []})):
+            with self.subTest(heading=heading):
+                data = self.read(lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
+                self.assertEqual({heading: "o blob não abre"}, data["unread"])
+                self.assertEqual({**whole, **lost, "unread": data["unread"]}, data)
+
+    def test_a_section_of_a_feature_is_named_on_the_feature(self):
+        data = self.read(lambda argv: argv[0] == "section" and argv[1] == self.broken and "Problem" in argv[2].split(","))
+        self.assertNotIn("unread", data)
+        first, second = data["features"]
+        self.assertNotIn("unread_sections", first)
+        self.assertEqual({"Problem": "o blob não abre"}, second["unread_sections"])
+        self.assertEqual([{"done": True, "text": "um critério"}], second["criteria"])
+        self.assertEqual(2, len(second["stories"]))
+
+    def test_a_feature_that_does_not_open_has_no_stories_and_the_health_says_it(self):
+        whole = self.read(lambda argv: False)
+        data = self.read(lambda argv: argv[:2] == ["status", self.broken])
+        first, second = data["features"]
+        self.assertEqual(whole["features"][0], first)
+        self.assertEqual(("o blob não abre", [], "Feature B"), (second["unread"], second["stories"], second["title"]))
+        self.assertEqual([self.whole], [t["id"] for t in second["depends_on"]])
+        self.assertEqual({"key": "unread", "reason": f"stories da feature #{self.broken} não lidas"}, data["health"])
+        self.assertEqual((whole["edges"], whole["critical_path"]), (data["edges"], data["critical_path"]))
+
+    def test_an_epic_that_does_not_open_is_still_an_error(self):
+        with self.assertRaises(pm.Refused):
+            self.read(lambda argv: argv[:2] == ["status", self.epic])
 
 
 if __name__ == "__main__":
