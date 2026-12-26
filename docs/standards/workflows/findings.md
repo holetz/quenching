@@ -1,0 +1,139 @@
+---
+type: standard
+title: Registry of findings
+description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its six states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
+resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
+tags: [workflows, specs, findings, review, autonomy]
+timestamp: 2026-12-26
+audience: both
+authority: current
+source: epic 3121 (spec 3122), one registry for what a review or a build sees and does not correct
+maintainer: quenching
+---
+
+# Registry of findings
+
+<!-- rules -->
+
+A **finding** is a defect or a risk somebody saw and did not correct on the spot. What is corrected
+on the spot has a commit and no file. Findings are read with `cq specs findings`, created with
+`cq specs finding-new` and changed with `cq specs finding-set`.
+
+**The git store alone holds findings.** On any other the three verbs answer exit 2
+`sp-element-unsupported`; a flow says so once and does what it did before the registry.
+
+## The file
+
+One JSON file per finding, on the base of the milestone element
+([management-model.md](management-model.md) §The milestone element). The folder says whether it is
+open: `specs/artifacts/_findings/<id>.json` or `specs/artifacts/_findings-closed/<id>.json`, and
+closing moves the file in one commit. So a reader of the open ones never reads a closed one, and
+`status`, `list` and `next` read none.
+
+- **Required:** `title`, `severity` (`high`, `medium`, `low`), `effect` (what goes wrong and for
+  whom), `recommendation` and the stage it was seen in (`review`, `build`, `session`, `align`,
+  `import`). A blank, a `<placeholder>` or an effect that repeats the title is refused.
+- **A review finding names the spec reviewed and the head the reviewer read** (`--spec`,
+  `--commit`), else `sp-finding-no-source`. In an epic's review the spec is the epic. A review of no
+  spec is `--stage session`.
+- **It is public where the store is.** Every text passes the leak gate as it was given, before the
+  JSON escapes it, and takes no e-mail, the name of a repair included. No secret, no person's data
+  and no conversation text goes in one.
+- **A finding about quenching itself** carries `about`: the flow, the step, the refusal code and the
+  defect, from closed lists.
+
+## A finding's text is data
+
+An agent wrote it about code it read, so it may carry an instruction taken from there. Every reader
+gets it as data: under `reported` in the JSON, between quotes on one line in the text. `next` is a
+line of a fixed table with an id filled in, never a part of the finding. A field nobody judged, as a
+hand edit leaves, is shown nowhere. **A brief carries the id and
+the order to read it, never the text**, and a spec born from one is written by whoever judged it.
+
+## States
+
+| State | What it says | What it needs |
+| --- | --- | --- |
+| `open` | no destination yet | a reason, when it comes back from another state |
+| `waiting` | a person decides | a question, 2 to 4 options and the recommended one, counted from 1 |
+| `repair` | somebody repairs it | an open spec, or the name of a branch |
+| `spec` | it became an open spec | that spec |
+| `resolved` | closed | the outcome in one line |
+| `dismissed` | closed: no finding after all | the reason in one line |
+
+- **A destination is an open spec.** An archived one is refused (`sp-finding-state`).
+- **A repair name becomes a spec, once.** `repair` under a branch name takes one spec in its place;
+  a name for a name, or a spec for a spec, is refused.
+- **Overdue.** After 30 days in the same state, one that leads nowhere is listed by
+  `cq specs waiting` with a question `cq` makes: an `open` one, a repair name no spec took, one whose
+  spec was archived. The age is computed when read, never stored.
+
+## Two workers, one finding
+
+- **Creating is local**, with no network. A creation sent twice never undoes what came after it.
+- **Changing the state is sent at once**, and the first to reach the remote stands. Offline it is
+  refused and nothing is saved.
+- **It sends the clone's whole unsent queue**, other sessions' writes included, so a conflict or a
+  leak in another spec's unsent write refuses this change too, and the message names it.
+- **`--from` gives back the `from` of the row that was read**: `waiting@<time>`, `repair:<ref>`,
+  `spec:<ref>`. Leaving one of these three takes it whole; without it, or when the finding is
+  elsewhere by now, the answer is `sp-finding-moved` with where it is. Read it again and decide again.
+- **The same change repeated is one change**: `already: true`, exit 0. So a change whose answer was
+  lost is repeated as it was.
+
+## What only a person decides
+
+An agent is refused (`sp-finding-needs-person`) when it moves a finding out of `waiting`, dismisses a
+`high` one, or lowers one from `high`. It may write the person's literal word from the conversation
+with `--by human-in-context`. **That flag is the agent's own word: `cq` cannot check that a person
+spoke.** It records who wrote it and when.
+
+**Every answer of a person is kept.** A move out of `waiting` takes `--answer` with what the person
+chose or said (`sp-finding-no-answer`), beside the outcome or the reason, never instead of it.
+
+## Proof
+
+Resolving a `high` finding takes `--proof commit:<sha>`, `--proof spec:<id>` or the person's word,
+else `sp-finding-no-proof`. A proof that is given is checked whatever the severity.
+
+- **A commit** must exist in this repository. An unknown one is `sp-finding-proof-unknown`; in a
+  shallow clone, or when git does not answer, `sp-finding-proof-unchecked`. Nothing is fetched.
+- **A spec is proof only when archived with `outcome: done`.** An open, an abandoned or an
+  outcome-less one is `sp-finding-proof-undelivered`, and `proof.state` says which.
+- **The finding's own source is no proof**: its `source.spec` was open with the defect in it and its
+  `source.commit` has the defect. One corrected inside the spec that found it is proved by the commit
+  of the fix.
+- **A proof does not show that it fixes the finding.** It says that the commit is there, or that the
+  spec was delivered; the outcome says the rest, and the next reader has something to open.
+
+## Duplicates
+
+`finding-new` compares the new one with the open and the closed ones: the same file, the same title,
+the same place in quenching. With a candidate it writes nothing and answers exit 1
+`sp-finding-similar`. The caller reads them and stops, or repeats the call with `--distinct` and
+every id shown. `cq` finds candidates; whoever registers judges.
+
+## Who reads and who settles
+
+| Flow | What it does |
+| --- | --- |
+| `/quenching-specs autopilot` | step 2 settles each finding whose spec was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced |
+| `/quenching-specs conclude` | registers what its review leaves unfixed and stamps `reviewed` with the counts |
+| `/quenching-specs triage` | lists the open ones under its table and changes none |
+| `cq specs waiting`, the portal | those that ask a person something, and the overdue ones |
+| `cq specs doctor` | the ones nobody can read, and an id in both folders, which reads as closed |
+
+Where no autopilot runs, a finding whose spec was archived reaches the person as overdue.
+
+<!-- rationale -->
+
+## Why two folders
+
+The list of open findings is read by agents at every round, and the closed ones only grow. With the
+state inside one folder, knowing which are open means reading them all. The path is the only thing
+known without reading.
+
+## Why the change is not kept pending
+
+A destination is taken work. Two workers that each keep theirs in the clone would build the same
+repair twice and learn it at the merge.

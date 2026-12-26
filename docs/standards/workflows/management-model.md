@@ -574,6 +574,12 @@ and no PR to close it, and a note has no date and holds nothing.
 - **Nothing is dropped in silence.** The links are joined as sets between two writers; `doctor`
   names an unreadable step and one linked to something gone. Only the git store holds them.
 
+## Findings
+
+A **finding** is a store element too, with two folders in place of one: what a review or a build saw
+and nobody corrected on the spot. It enters no kind of `management/v1` and no count of specs. Its
+states, who decides each and what counts as proof are in [findings.md](findings.md).
+
 ## Notes
 
 A **note** carries what `## Discoveries` and the activity feed cannot: a short message between

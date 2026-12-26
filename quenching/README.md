@@ -305,6 +305,8 @@ with its sha on the task line; step 5g never writes `origin/HEAD` and aims a dec
 write-only, nothing reads it back, so it is never a second store.
 `cq specs serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` is an alias of `cq portal serve` (below), over the root `cq specs` resolved. The old portal it served, with `--sessions`, `--chat` and the `specs.chat` keys, was removed (spec 2695, [ADR 0028](../docs/decisions/0028-aposentar-o-portal-antigo.md)). `/quenching-specs board` launches the portal.
 
+`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the git store (the other stores keep none). `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
+
 `cq config show --effective [--json]` prints every configuration key with its effective value and the layer it came from (`default`, `user`, `repository`, `branch`), plus the path and state of each layer; it only reads.
 
 `cq config init [--write]` seeds `.agents/quenching.json` with every adjustable default spelled out (preview without `--write`; an existing file is refused, never merged), and `cq config check [--json]` lists the seeded keys the file lacks and the leaves inside a known namespace that nothing reads, such as a typo like `shared.autonomy.maxWorker` (exit 1; `cq specs doctor` warns on the same leaves as `sp-config-unknown-leaf`). `cq doctor` prints the same list in a `config` block and only reports it; `/quenching-align` runs the check and seeds an absent file under its one authorization.
@@ -689,7 +691,8 @@ the command line or the steps of each, and `cq deploy --settle-actions` drops wh
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and
-`cq git release push <version>` sends the primary branch and the tag together, and
+`cq git release push <version>` sends the primary branch and the tag together (an agent's call takes a
+person's confirmation, unless the remote's default branch declares `shared.git.agentRelease: true`), and
 `cq git release publish <version>` turns the pushed tag into the GitHub Release. See
 [`ci-cd/versioning-release.md`](../docs/standards/ci-cd/versioning-release.md) for the release
 contract.
