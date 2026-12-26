@@ -20,6 +20,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.common import git as common_git
 from quenching.common import remote as remotes
 
 CQ = str(pathlib.Path(remotes.__file__).resolve().parents[2] / "cq")
@@ -492,26 +493,31 @@ class MachineDefault(AliasCase):
 
 class Refusals(AliasCase):
     def test_an_undeclared_alias_names_the_key(self):
-        for url, shape in ((GH_ALIAS, "github"), (AZ_ALIAS, "azure-boards")):
-            with self.subTest(url=url):
-                self.origin(url)
-                key = f'"backend": "{shape}"'
-                code, got = self.cq("git", "pr", "probe")
-                self.assertEqual((code, got["reason"]), (1, "no-route"))
-                self.assertIn(key, got["message"])
+        for url, key in ((GH_ALIAS, '"card": {"provider": "github"}'), (AZ_ALIAS, "ssh.dev.azure.com")):
+            for config in ({}, {"backend": "git"}):
+                with self.subTest(url=url, config=config):
+                    self.origin(url, **config)
+                    code, got = self.cq("git", "pr", "probe")
+                    self.assertEqual((code, got["reason"]), (1, "no-route"))
+                    self.assertIn(key, got["message"])
         self.assertEqual(self.calls(), [])
 
-    def test_the_git_store_names_the_card_or_the_azure_host(self):
-        for url, key in ((GH_ALIAS, '"card": {"provider": "github"}'),
-                         (AZ_ALIAS, "ssh.dev.azure.com")):
-            self.origin(url, backend="git")
-            self.assertIn(key, self.cq("git", "pr", "probe")[1]["message"])
+    def test_the_card_declares_the_host_to_every_reader(self):
+        from quenching.common.config import declared_alias_provider, load_config
+        for card, wanted in (({"provider": "github"}, "github"), ("github", "github"),
+                             ({"provider": "azure-boards"}, None), ({"provider": "none"}, None), (None, None)):
+            for url, here in ((GH_ALIAS, wanted), (AZ_ALIAS, None)):
+                with self.subTest(card=card, url=url):
+                    self.origin(url, specs={"card": card})
+                    common_git._REMOTE_URLS.clear()
+                    self.assertEqual((here, here), (declared_alias_provider(str(self.repo)),
+                                                    load_config(str(self.repo))["provider"]))
 
-    def test_the_setup_names_the_key(self):
+    def test_the_setup_takes_an_alias(self):
         from quenching.common.config import prepare_minimal_config
         self.origin(GH_ALIAS)
         (self.repo / ".agents" / "quenching.json").unlink()
-        self.assertIn('"backend": "github"', prepare_minimal_config(str(self.repo))[1]["remedy"])
+        self.assertEqual("git", prepare_minimal_config(str(self.repo))[0]["backend"])
 
 
 class WithoutAnAlias(AliasCase):

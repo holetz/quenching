@@ -288,22 +288,20 @@ class FirstUseConfig(unittest.TestCase):
         Path(root, "pyproject.toml").write_text("[project]\nname = 'target'\n", encoding="utf-8")
         return root
 
-    def test_setup_preview_detects_backend_and_only_signalled_fronts(self):
+    def test_setup_preview_names_the_git_store_and_only_signalled_fronts(self):
         root = self._root()
         with mock.patch.object(common_config, "find_repo_root", return_value=root), \
-                mock.patch.object(common_config, "detect_provider",
-                                  return_value=("github", "github.com")):
+                mock.patch.object(common_config, "origin_remote", return_value="git@forge.example.test:o/r.git"):
             plan, error = common_config.prepare_minimal_config(root)
         self.assertEqual({}, error)
-        self.assertEqual("github", plan["backend"])
+        self.assertEqual("git", plan["backend"])
         self.assertEqual(["knowledge", "specs", "components", "toolchain"], plan["profile"])
         self.assertFalse(os.path.exists(os.path.join(root, ".claude", "quenching.json")))
 
     def test_confirmed_setup_writes_namespaced_json_and_second_setup_refuses(self):
         root = self._root()
         with mock.patch.object(common_config, "find_repo_root", return_value=root), \
-                mock.patch.object(common_config, "detect_provider",
-                                  return_value=("github", "github.com")):
+                mock.patch.object(common_config, "origin_remote", return_value="git@github.com:o/r.git"):
             written, error = common_config.write_minimal_config(root)
             again, refusal = common_config.write_minimal_config(root)
         self.assertEqual({}, error)
@@ -311,47 +309,16 @@ class FirstUseConfig(unittest.TestCase):
         self.assertIsNone(again)
         self.assertEqual("cq-config-present", refusal["code"])
         document = json.loads(Path(written["path"]).read_text(encoding="utf-8"))
-        self.assertEqual("github", document["backend"])
+        self.assertEqual("git", document["backend"])
         self.assertEqual(written["profile"], document["shared"]["profiles"]["installed"])
 
-    def test_setup_refuses_without_a_detectable_provider(self):
+    def test_setup_refuses_without_an_origin(self):
         root = self._root()
         with mock.patch.object(common_config, "find_repo_root", return_value=root), \
-                mock.patch.object(common_config, "detect_provider", return_value=(None, None)):
+                mock.patch.object(common_config, "origin_remote", return_value=""):
             plan, error = common_config.prepare_minimal_config(root)
         self.assertIsNone(plan)
-        self.assertEqual("cq-setup-provider-missing", error["code"])
-
-
-class InferredBackendWarning(unittest.TestCase):
-    """The real `load_config`, not a mock: the warning must say `inferred` whenever the file
-    does not declare `backend`, not only when the file is missing."""
-
-    def _deprecated(self, document: dict) -> dict:
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, ".claude"))
-            Path(tmp, ".claude", "quenching.json").write_text(json.dumps(document),
-                                                              encoding="utf-8")
-            buf = io.StringIO()
-            with mock.patch.object(common_config, "detect_provider",
-                                   return_value=("github", "github.com")), \
-                    mock.patch.object(doctor_mod, "open_github_backend",
-                                      lambda _root: (_StubBackend(rows=[], open_issues=0), {})), \
-                    contextlib.redirect_stdout(buf):
-                cmd_doctor(argparse.Namespace(json=True), os.path.join(tmp, ".specs"), Emitter())
-        found = [f for f in json.loads(buf.getvalue())["findings"]
-                 if f["code"] == "sp-backend-deprecated"]
-        self.assertEqual(1, len(found))
-        return found[0]
-
-    def test_a_config_without_the_backend_key_is_flagged_as_inferred(self):
-        finding = self._deprecated({"specs": {}})
-        self.assertIn("inferred", finding["message"])
-        self.assertIn("backend: git", finding["remedy"])
-
-    def test_a_config_declaring_the_backend_is_not_flagged_as_inferred(self):
-        finding = self._deprecated({"backend": "github"})
-        self.assertNotIn("inferred", finding["message"])
+        self.assertEqual("cq-setup-remote-missing", error["code"])
 
 
 class UnknownLeafWarning(unittest.TestCase):
