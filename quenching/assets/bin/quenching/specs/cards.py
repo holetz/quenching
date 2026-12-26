@@ -23,9 +23,9 @@ import sys
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.parse import board_state_of, declared_tags, derive_labels, reconcile_label_set
+from quenching.specs.parse import board_state_of, derive_labels, reconcile_label_set
 from quenching.specs.parse.epics import presentation_level
-from quenching.specs.parse.records import spec_item  # noqa: F401  (the card tests and callers read it here)
+from quenching.specs.parse.records import spec_item, spec_tags  # noqa: F401  (the card tests and callers read it here)
 from quenching.specs.parse.tasks import spec_progress
 from quenching.specs.parse.text import strip_comments
 
@@ -48,14 +48,6 @@ def card_refusal(spec_id, verb: str, cause: dict) -> BackendRefusal:
 
 
 # -- what a card says ----------------------------------------------------------------- #
-def spec_tags(info: dict) -> list[str]:
-    """The tags the spec declares. A scalar `tags: a, b` is split on commas, never into letters."""
-    tags = (info.get("frontmatter") or {}).get("tags") or []
-    if isinstance(tags, str):
-        tags = [t.strip() for t in tags.split(",") if t.strip()]
-    return declared_tags(list(tags))
-
-
 def summary_of(info: dict) -> str:
     """The `summary:` field, else the first paragraph of `## Problem`, cut to a card's size."""
     fm = info.get("frontmatter") or {}

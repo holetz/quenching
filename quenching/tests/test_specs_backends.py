@@ -1434,7 +1434,8 @@ class ProviderSelection(unittest.TestCase):
     def test_factory_opens_the_provider_selected_by_the_repository(self):
         sentinel = object()
         with mock.patch.object(backends_mod, "load_config",
-                               return_value={"backend": "github"}),                 mock.patch.object(backends_mod, "open_github_backend",
+                               return_value={"backend": "github"}), \
+                mock.patch.object(gh_mod, "open_github_backend",
                                   return_value=(sentinel, {})) as opener:
             backend, error = backends_mod.open_backend("/repo")
         self.assertIs(backend, sentinel)

@@ -29,7 +29,7 @@ from quenching.specs.parse import PHASES, derive_info, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          open_block, parse_items, presentation_level,
                                          unblock_command)
-from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
+from quenching.specs.parse.records import (spec_item, spec_records, spec_tags, sweep_owed,
                                            unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
@@ -264,7 +264,6 @@ def cmd_list(args, root: str, out: Emitter) -> int:
                                               cfg, flt, pflt, reach)]
     total = len(specs)
     specs, page = _window(specs, args)
-    from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     rows, seen = [], {}
     snap = (claims.snapshot(root, max_age=claims.LIST_TTL)
             if specs and not no_fetch else None)
@@ -588,7 +587,6 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                        and not gates["unswept"] and not gates["unreadable"])
         if (why := open_block(info)) is not None:     # `promote` refuses `sp-open-block`
             gates.update(openBlock=why, ok=False)
-    from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]

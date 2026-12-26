@@ -14,11 +14,9 @@ import contextlib
 from quenching.common.config import (CONFIG_FILE, alias_remedy, config_name, enclosing_repository,
                                      find_repo_root, load_config, posix_path, repository_document)
 from quenching.common.output import shell_line
-from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import WRITE_JUDGES, BackendRefusal, SpecBackend
 from quenching.specs.backends.git import (STORE_BRANCH, GitBackend, has_store_branch,
                                           open_git_backend)
-from quenching.specs.backends.github import open_github_backend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
@@ -203,11 +201,13 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         _TRACKERS.pop(root, None)
         remember_file_roles(root, cfg.get("document"))
     elif name == "github":
+        from quenching.specs.backends.github import open_github_backend   # a git store loads no tracker
         gh, err = open_github_backend(root)
         if err:
             return None, err
         backend = gh                                        # type: ignore[assignment]
     elif name == "azure-boards":
+        from quenching.specs.backends.azure import open_azure_backend
         az, err = open_azure_backend(root)
         if err:
             return None, err

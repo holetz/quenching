@@ -18,7 +18,7 @@ from quenching.common.config import config_name_for, find_repo_root
 from quenching.common.io import read_text, write_text
 from quenching.common.leak import guard_store_write, shown_error
 from quenching.common.output import say as print, shell_line, stderr
-from quenching.specs.backends.azure import azure_predecessor_ids
+from quenching.specs.backends import azure as az_mod     # by module: the two adapters load each other
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            refuse_write)
 from quenching.specs.backends.hybrid import (GH_BODY_MAX, GH_PART_MAX, hybrid_project,
@@ -548,8 +548,8 @@ class GitHubBackend(GitHubReader, SpecBackend):
         text = guard_store_write(text, self.cwd, info.get("text"), BackendRefusal)
         number = int(info["id"])
         # The dependency cap refuses BEFORE any request, the revision check's GET included.
-        wanted = azure_predecessor_ids(derive_info(info, text)["frontmatter"], number)
-        deps_changed = wanted != azure_predecessor_ids(info["frontmatter"], number)
+        wanted = az_mod.azure_predecessor_ids(derive_info(info, text)["frontmatter"], number)
+        deps_changed = wanted != az_mod.azure_predecessor_ids(info["frontmatter"], number)
         if deps_changed:
             refusal = github_dependency_limit_refusal(number, wanted)
             if refusal:
@@ -662,7 +662,7 @@ class GitHubBackend(GitHubReader, SpecBackend):
         text = guard_store_write(text, self.cwd, None, BackendRefusal)
         fresh = derive_info({"phase": phase}, text)
         refusal = github_dependency_limit_refusal(
-            None, azure_predecessor_ids(fresh["frontmatter"]))
+            None, az_mod.azure_predecessor_ids(fresh["frontmatter"]))
         if refusal:
             raise BackendRefusal(refusal)
         stripped = strip_frontmatter_keys(text, self.GH_STORED_KEYS)
@@ -731,7 +731,7 @@ class GitHubBackend(GitHubReader, SpecBackend):
                   f"{config_name_for(self.cwd)} — no type applied to this issue", file=stderr())
         self._sync_parts(number, chunks)
         # A new issue is blocked by nothing yet: every wanted dependency is an add.
-        wanted = azure_predecessor_ids(fresh["frontmatter"], number)
+        wanted = az_mod.azure_predecessor_ids(fresh["frontmatter"], number)
         if wanted:
             self._sync_dependencies(number, wanted, current={})
         if phase == "archive":
