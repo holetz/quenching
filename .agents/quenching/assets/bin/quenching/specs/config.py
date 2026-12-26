@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_name,
+from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -552,6 +552,9 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                 out["policyUnread"] = _unread_policy(config_name(hidden), "it is there and cannot "
                                                      "be read as a file")
         if hidden or not _holds_git_store(root):
+            language = artifact_language(root)   # the user's file still declares one
+            if language:
+                out["artifactLanguage"] = language
             return out
         # The file went away under a store this process still writes to: the store's own
         # configuration, the role policy with it, stays in effect.

@@ -21,6 +21,7 @@ from quenching.common.paths import native_path
 from quenching.common.remote import without_credentials
 from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
+from quenching.git.base import never_deleted
 from quenching.git.ignored import declared_regenerable, ignored_entries, undeclared
 from quenching.common.links import (_ignore_warning, _is_link, _link_path, _linked_part, _make_link,  # noqa: F401
                                  _materialise, _remove_link, _store_names)
@@ -491,6 +492,12 @@ def _retire(args) -> int:
         target, base_sha = f"{args.remote}/{args.base}", _commit(cwd, "FETCH_HEAD")
     else:
         target, base_sha = args.base, _commit(cwd, f"refs/heads/{args.base}")
+    # Asked only after the fetch answered: a silent remote is waited on once.
+    why = never_deleted(cwd, registered[0][0], args.remote).get(args.branch)
+    if why:
+        return refuse({"code": "git-worktree-retire-protected",
+                       "message": f"{args.branch} is {why} and is never retired; nothing was removed"},
+                      args.json)
     tip = _commit(cwd, f"refs/heads/{args.branch}")
     if base_sha is None or tip is None:
         return refuse({"code": "git-worktree-ref-invalid",

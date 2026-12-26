@@ -823,10 +823,12 @@ class FindingFixtures(unittest.TestCase):
         head = ("import sys, subprocess\nfrom tool import cli, EXIT_OK\n"
                 "def run() -> int:\n    return 0\n\nif __name__ == '__main__':\n    ")
         kept = ("1 if bad else 0", "None", "EXIT_OK", "cli()", "-1", "int(x)", "code or 0",
-                "subprocess.call(['a'])", "run() if bad else None")
+                "subprocess.call(['a'])", "run() if bad else None", "cli() or 0", "x and 2", "'' or 0",
+                "0 and 'never'", "7 // 2")
         wrong = ("'error'", "b'error'", "f'bad {x}'", "'bad: ' + x", "'bad %s' % x",
                  "'bad {}'.format(x)", "str(x)", "True", "not ok", "a == b", "1.5", "-1.5",
-                 "[1]", "0 if ok else 'error'", "'error' if bad else 0")
+                 "[1]", "0 if ok else 'error'", "'error' if bad else 0",
+                 "failed and 'checks failed'", "ok or False", "a == b or 1", "3 / 2")
         for value in (*kept, *wrong):
             sources = (head + f"rc = run()\n    {call}({value})" for call in
                        ("sys.exit", "exit", "raise SystemExit", "SystemExit"))
