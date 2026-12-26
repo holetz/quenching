@@ -25,6 +25,7 @@ from quenching.security.probe import (
     advisory_dependency_configuration,
     agent_grants,
     build_report,
+    leak_check,
     secret_ignore_coverage,
     workflow_permissions,
 )
@@ -43,10 +44,45 @@ class SecurityQuestions(unittest.TestCase):
             self.assertEqual(
                 {"workflow-permissions", "secret-ignore-coverage",
                  "advisory-dependency-configuration", "access-ownership", "agent-grants",
-                  "ci-enforcement"},
+                  "ci-enforcement", "leak-check"},
                 {item["key"] for item in report["questions"]},
             )
             self.assertEqual(before, sorted(root.iterdir()))
+
+    def test_the_leak_check_names_hooks_that_are_off_only_warn_or_block(self):
+        shipped = ".agents/quenching/assets/githooks"
+        source = pathlib.Path(__file__).resolve().parent.parent / "assets" / "githooks"
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(os.environ, {
+                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}):
+            root = pathlib.Path(raw)
+
+            def hooks_path(value):
+                subprocess.run(["git", "-C", raw, "config", "core.hooksPath", value], check=True)
+
+            subprocess.run(["git", "init", "-q", raw], check=True)
+            self.assertEqual("not-measured", leak_check(root).state)
+            shutil.copytree(source, root / shipped)
+            off = leak_check(root)
+            self.assertEqual("missing", off.state)
+            self.assertIn("cq git hooks --write", off.details["remedy"])
+            hooks_path(shipped)
+            self.assertEqual(("relaxed", "warn"),
+                             (leak_check(root).state, leak_check(root).details["leakCheck"]))
+            (root / ".agents" / "quenching.json").write_text(
+                '{"shared": {"git": {"leakCheck": "block"}}}', encoding="utf-8")
+            self.assertEqual("present", leak_check(root).state)
+            own = root / "own"
+            own.mkdir()
+            for name in ("pre-commit", "pre-push"):
+                (own / name).write_text("#!/bin/sh\n# cq git leak\nexit 0\n", encoding="utf-8")
+                (own / name).chmod(0o755)
+            hooks_path("own")
+            foreign = leak_check(root)
+            self.assertEqual("missing", foreign.state)
+            self.assertNotIn("--write", foreign.details["remedy"])
+            for name in ("pre-commit", "pre-push"):
+                (own / name).write_text(f'#!/bin/sh\nexec {shipped}/{name} "$@"\n', encoding="utf-8")
+            self.assertEqual("present", leak_check(root).state)
 
     def test_workflow_permissions_counts_workflow_and_job_declarations(self):
         with tempfile.TemporaryDirectory() as raw:

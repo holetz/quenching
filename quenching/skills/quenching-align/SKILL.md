@@ -34,8 +34,7 @@ authorization and the same stages; its `cq <front> …` verbs run as written, ea
 
 ## Execution order
 
-This table is the one executable declaration of the order: a front runs after the one its `Depends on`
-cell names has completed.
+The one executable declaration of the order: a front runs after the one its `Depends on` cell names.
 
 | Front | Reference | Depends on |
 | --- | --- | --- |
@@ -83,7 +82,7 @@ report its `remedy` and go on. Take what to do from this output alone, never fro
 ### Applicability
 
 Probe every declared front in the table before inventory, and write the plan from the answers: until
-the OK, read no front's reference but the sections of `flows` named below. If `$ARGUMENTS` names a front or a path
+the OK, read no reference but those named below. If `$ARGUMENTS` names a front or a path
 inside one, probe only that front and mark the others skipped by scope.
 
 - **`knowledge`** — `knowledge_read(verb="validate")`; record the counts, project memory and harness
@@ -109,6 +108,8 @@ inside one, probe only that front and mark the others skipped by scope.
   covers it, and it runs before the first front so every front reads it. Any other
   exit 2 puts its `remedy` in the plan. Exit 1: report `missing`, and leave `unknown`, `near` and
   `malformed` to `flows`, or report them when it is out. Never rewrite a human-edited file. Exit 0 conforms.
+- **leaked secrets** (not a front, only with `security` installed) — follow
+  `.agents/quenching/references/security-align/leak-offer.md`: the person's own choice, never under the batch OK.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -127,8 +128,8 @@ fronts and their reasons. State plainly:
 > OK and asks again only for what its reference keeps apart: taste, a rename touching product code,
 > policy, most of `flows`.
 
-List each `sk-unused` skill in the plan as a decision of the human's own (retire or keep), with its
-path and last use; the batch OK never covers it.
+List each `sk-unused` skill as the human's own decision (retire or keep), with its path and last use;
+the batch OK never covers it.
 
 Wait for one OK. A decline writes nothing. A run scoped to one front asks the same once, for that
 front alone.
@@ -169,15 +170,15 @@ Its runtime evidence feeds `delivery`.
 
 ### Front: `delivery`
 
-Provider, environment, promotion, publication and permission policy stay with the owner.
+Policy choices stay with the owner.
 
 ### Front: `opensource`
 
-License, maintainers, code owners, conduct contact, citation and funding are the owner's answers.
+License, people, contact, citation and funding are the owner's answers.
 
 ### Front: `flows`
 
-Most of its remedies take their own yes, one at a time.
+Ask one yes at a time.
 
 ### Re-probe and convergence
 
@@ -191,7 +192,7 @@ a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front pass
 
 ### Report
 
-Report the upgrade actions settled and still pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
+Report the upgrade actions settled and pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
 `sk-unused` skill among them, left to the human.
 
@@ -202,8 +203,8 @@ follow `.agents/quenching/references/<front>-align/status.md` and report its res
 own shape; a front not installed or skipped by profile is named with its reason. A named front that
 is not a front of the table is an error: list the fronts and stop.
 
-**Upgrade actions are only listed here:** `.agents/quenching/bin/cq deploy --actions` <!-- cli: no MCP tool for deploy -->
-in the report, with nothing run and nothing settled.
+**Upgrade actions are only listed:** `.agents/quenching/bin/cq deploy --actions` <!-- cli: no MCP tool for deploy -->
+in the report, nothing run or settled.
 
 **The security question is fixed.** The status of every run, scoped or not, ends with the security
 audit: follow `.agents/quenching/references/security-align/status.md` (it runs
