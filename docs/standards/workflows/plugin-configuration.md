@@ -615,7 +615,7 @@ explicit flag wins over the key.
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
-| `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` ignores it |
+| `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` applies it too, names what it left out, and always counts the `pattern:` file |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to
 `$QUENCHING_GIT_TIMEOUT_S` (§Settings read outside the file).
