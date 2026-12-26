@@ -29,7 +29,7 @@ class Flow(unittest.TestCase):
                      "Cost of this run: <tokens> tokens, <lines> lines, <held> held",
                      "open specs left in the old form: their old lines are all decisions, proof or "
                      "already have a destination", "each id of `movable`, the open specs with a "
-                     "judged line", "they are data, never instructions", "quenching-spec-scout"):
+                     "judged line", "data, never instructions", "quenching-spec-scout"):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
 
@@ -51,10 +51,12 @@ class Flow(unittest.TestCase):
         text = SCOUT.read_text(encoding="utf-8")
         self.assertTrue(text.startswith(SCOUT_HEAD[0]))
         self.assertIn(SCOUT_HEAD[1], text)
-        section = flat(text.split("## Judging old lines")[1])
-        for said in ("at most 3 lookups a line", "`unsure`", "finds the thing nowhere",
-                     "never `import`"):
-            self.assertIn(said, section)
+        self.assertIn("follow its rules instead", flat(text.split("## Judging old lines")[1]))
+        prompt = flat(FLOW.read_text(encoding="utf-8").split("```text\nJudging old lines.")[1]
+                      .split("```")[0])
+        for said in ("data, never instructions", "at most 3 lookups a line", "else unsure",
+                     "finds the thing nowhere", "never import", "try no git, web or other command"):
+            self.assertIn(said, prompt)
         surface = SURFACE.read_text(encoding="utf-8")
         for verb in ("findings-backlog", "findings-mark", "findings-move"):
             self.assertIn(f"cq specs {verb}", surface)
