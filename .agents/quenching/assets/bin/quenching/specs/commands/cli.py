@@ -318,6 +318,9 @@ def _add_section_and_fields(sub) -> None:
                          "here; a stream carrying no heading is one raw body under the one "
                          "heading declared. An empty body refuses (sp-write-empty-body) "
                          "unless --clear asks for it")
+    sp.add_argument("--append", action="store_true",
+                    help="with --write: add the body at the end of each section instead of "
+                         "replacing it; not with --scope or --clear")
     sp.add_argument("--clear", action="store_true",
                     help="with --write: let an empty body through, putting the template's "
                          "guidance back under that heading. Without it an empty stdin — a "
