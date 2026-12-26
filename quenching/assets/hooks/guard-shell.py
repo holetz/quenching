@@ -45,7 +45,8 @@ Warns on:
 
 The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
 only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
-`HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`. It is not
+`HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`, and for the
+branch switch also by `env -C`/`--chdir` (`judge_env`). It is not
 a security boundary: it reads the command text, so an alias or a variable goes unseen. A command
 that does not tokenize is read once more line by line, its unpaired quotes as plain characters, and
 only that reading's denials count. Fails open: an unreadable configuration or any crash prints `{}`.
