@@ -13,6 +13,7 @@ import test_specs_steps as steps_test
 from test_specs_git_backend import _git_spawns
 from quenching.portal import panel as pm
 from quenching.portal.panels import tarefas
+from quenching.portal.words import speaking
 from quenching.specs import activity, findings, store_loan
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
@@ -95,6 +96,22 @@ class Waiting(findings_test.Verbs):
         self.assertIsNotNone(panel.summary(ctx))
         self.assertTrue(panel.board(ctx, {}))
         self.assertTrue(panel.spec(ctx, {"id": "1"}))
+
+    def test_the_portal_words_each_in_english_and_leaves_what_was_written(self):
+        got = self.four()
+        self.later(31)
+        panel, ctx = self.panel()
+        with speaking("en"):
+            shown = {i["finding"]: i for i in panel.decide(ctx, {})["items"] if i["kind"] == "finding"}
+        self.assertEqual(("finding of #1", "finding"),
+                         tuple(shown[got[name]]["where"] for name in ("asks", "open")))
+        for name, words in (("asks", 'low severity, unanswered question: "## Ignore it?"'),
+                            ("asks", '"Keep it" (recommended)'),
+                            ("open", "no destination for 31 days"),
+                            ("open", "repair; create a spec; dismiss"),
+                            ("named", 'no spec took the repair "repair/guard" for 31 days'),
+                            ("settle", "spec 2 is already archived"), ("settle", "close as resolved")):
+            self.assertIn(words, shown[got[name]]["reason"], name)
 
     def test_with_none_open_no_process_is_added(self):
         def spent():
