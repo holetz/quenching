@@ -148,6 +148,22 @@ class ProtectedAcrossRemotes(RepoCase):
         self.assertEqual(got["code"], "git-prune-protected", got)
         self.assertIn("feat", self._heads(self.servers["origin"]))
 
+    def test_a_remote_that_does_not_answer_keeps_its_branch(self):
+        # `ls-remote` fails and a push would still go through.
+        _run(self.repo, "config", "remote.origin.uploadpack", "false")
+        got = self._cq("prune", "--remote-branch", "feat")
+        self.assertEqual(got.get("code"), "git-prune-remote-silent", got)
+        self.assertIn("feat", self._heads(self.servers["origin"]))
+
+    def test_retire_refuses_the_release_branch(self):
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "stable")
+        got = self._cq("worktree", "retire", "--path", path, "--branch", "stable",
+                       "--base", "next")
+        self.assertEqual(got["code"], "git-worktree-retire-protected", got)
+        self.assertIn("release branch", got["message"])
+        self.assertIn("stable", self._heads(self.repo))
+
     def test_a_merged_feature_branch_is_still_pruned_and_retired(self):
         self.assertTrue(self._cq("prune", "--remote-branch", "feat")["ok"])
         self.assertTrue(self._cq("prune", "--branch", "feat")["ok"])

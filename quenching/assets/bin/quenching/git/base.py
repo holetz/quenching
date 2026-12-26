@@ -56,15 +56,23 @@ def _remote_carries(cwd: str, remote: str, branch: str) -> bool | None:
                      f"refs/remotes/{remote}/{branch}").strip())
 
 
-def never_deleted(cwd: str, primary: str, remote: str, *, ask: bool = True) -> dict[str, str]:
+class RemoteSilent(Exception):
+    """The remote did not answer what its default branch is."""
+
+
+def never_deleted(cwd: str, primary: str, remote: str, *, ask: bool = True,
+                  must_answer: bool = False) -> dict[str, str]:
     """`{branch: why}` of the branches that release, `retire`, `stale` and `prune` never delete:
     `remote`'s default, as this clone recorded it and, with `ask`, as the remote answers now, the
     recorded default of every other configured remote, and the declared integration and release
     branches. Without a known default of `remote`, `init.defaultBranch` stands in. `ask=False`
-    starts no network call."""
+    starts no network call. A question that fails leaves what is recorded, except with
+    `must_answer`, where it raises `RemoteSilent`."""
     live = None
     code, out, _err = (_git_run(cwd, *SAFE, "ls-remote", "--symref", "--", remote, "HEAD")
                        if ask else (1, "", ""))
+    if ask and must_answer and code != 0:
+        raise RemoteSilent(remote)
     if code == 0:
         live = next((line[len("ref: refs/heads/"):].split("\t")[0] for line in out.splitlines()
                      if line.startswith("ref: refs/heads/")), None)
