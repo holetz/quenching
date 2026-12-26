@@ -161,6 +161,9 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   `fixedIn` ignores the wait.
 - **A request carries package names and versions only.** `npm` runs over a throwaway lock rebuilt
   from them; the names of the project and of its workspaces are never sent.
+- **The target's `.npmrc` is read in place**, through a symbolic link in the throwaway folder, so no
+  copy of its token exists. Where a link cannot be made, the copy is created readable by its owner
+  alone and takes the mode of the source. SIGTERM removes the folder.
 - **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
   name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
   - `uv`: a package the lock takes from a registry other than PyPI;
@@ -173,7 +176,15 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **A range that cannot be ordered against the version holds.** Two pre-releases of one version follow
   SemVer precedence; a wildcard or an unknown suffix counts as affected.
 - **A newer version tag without a dated release** makes the action `not-measured`, with the tag named,
-  a major one (`v5`) included. A tag on the commit of a dated release has its date.
+  a major one (`v5`) included. A tag on the commit of a dated release has its date. A tag counts only
+  in a shape the action publishes, taken from its dated releases and the pinned version: with or
+  without the `v`, and a major of up to three digits or a longer one, as a date or a build number has.
+  A pinned commit that carries both is read by its version.
+- **A contradictory range holds what the contradiction is about.** An end (`fixed` or
+  `last_affected`) closes the interval open where it is met. One that meets none open contradicts the
+  events before it, and the versions between it and the end before it count as affected.
+- **OSV is asked at its own host only.** A redirect to another scheme, host or port is a reason and
+  is not followed.
 - **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
   finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
