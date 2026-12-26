@@ -58,13 +58,18 @@ class NobodyMatches(unittest.TestCase):
                 ("blank id", {**BIA, "id": " "}, "`id`"), ("null id", {**BIA, "id": None}, "`id`"),
                 ("null name", {**BIA, "name": None}, "`name`"), ("nothing", {}, "`id`"),
                 ("e-mail id", {**BIA, "id": mail}, "`id`"), ("e-mail name", {**BIA, "name": mail}, "`name`"),
-                ("only an e-mail handle", {**BIA, "handles": {"github": mail, "azure": ""}}, "handles"),
                 ("an id already used", {**BIA, "id": " ana "}, "earlier")):
             with self.subTest(label):
                 found = directory.unmatched_person([ANA, entry])
                 self.assertIn("people[1]", found or "")
                 self.assertIn(said, found)
                 self.assertNotIn(mail, found)
+
+    def test_a_person_with_only_e_mails_as_handles_is_told_apart(self):
+        entry = {**BIA, "handles": {"github": "b@x.test", "azure": ""}}
+        self.assertIsNone(directory.unmatched_person([ANA, entry]))
+        self.assertEqual("`people[1]` has only e-mails as handles", directory.handles_all_mail([ANA, entry]))
+        self.assertIsNone(directory.handles_all_mail([ANA, {**BIA, "handles": {"github": "b", "azure": "b@x.test"}}]))
 
     def test_an_entry_somebody_can_be_matched_to_is_none(self):
         for label, raw in (("clean", [ANA, BIA]), ("nothing declared", None), ("empty", []),

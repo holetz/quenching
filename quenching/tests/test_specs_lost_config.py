@@ -37,7 +37,8 @@ from quenching.specs.commands import cli
 GITHUB = "git@github.com:org/repo.git"
 AZURE = "git@ssh.dev.azure.com:v3/org/proj/repo"
 FAKE_SSH = """import subprocess, sys
-sys.exit(subprocess.call(["git", "upload-pack", {bare!r}]))
+service = "receive-pack" if "receive-pack" in sys.argv[-1] else "upload-pack"
+sys.exit(subprocess.call(["git", service, {bare!r}]))
 """
 #: A policy that refuses the three surfaces' writes to `bruno`, a dev, an agent's included.
 STRICT = {"people": PEOPLE, "rolePolicy": {"agents": "enforce", "actions": {"capture": ["po"]}}}
@@ -417,6 +418,41 @@ class WhatOutlivesTheFile(Tracker):
                                  ({"actions": {"approve": ["dev"]}}, True)):
             with self.subTest(policy):
                 self.assertEqual(expected, roles.restricts(policy))
+
+
+class WhoeverHasOnlyAMailAddress(Tracker):
+    """A person whose handles are all e-mails stops only the actor who matches nobody."""
+
+    MAIL = "carla@x.test"
+
+    def setUp(self):
+        super().setUp()
+        carla = {"id": "carla", "name": "Carla", "handles": {"azure": self.MAIL}, "roles": ["dev"]}
+        self.document = {"backend": "github", "specs": {"people": [*PEOPLE, carla]}}
+        self.file(self.document)
+
+    def acting(self, who):
+        return mock.patch.dict(os.environ, {"QUENCHING_ACTOR": who})
+
+    def test_whoever_matches_somebody_writes(self):
+        for who in ("bruno", "carla"):
+            with self.subTest(who), self.acting(who):
+                self.assertEqual(0, self.cli("new", "x")[0])
+                self.assertNotIn("policyUnread", self.cli("roles")[1])
+                self.assertNotIn("sp-role-policy-unread", [f["code"] for f in self.cli("doctor")[1]["findings"]])
+
+    def test_whoever_matches_nobody_is_refused_on_every_surface(self):
+        with self.acting("stranger"):
+            answers = self.refused(self.open_portal(), "sp-role-policy-unread", "you match nobody", "people[")
+            self.assertNotIn(self.MAIL, json.dumps([a for _, a in answers.values()]))
+            self.assertEqual(0, self.cli("list")[0])
+
+    def test_nobody_is_refused_where_no_role_is(self):
+        for name, change in (("off", {"rolePolicy": {"mode": "off"}}), ("warn", {"rolePolicy": {"mode": "warn"}}),
+                             ("no such person", {"people": PEOPLE})):
+            with self.subTest(name), self.acting("stranger"):
+                self.file({**self.document, "specs": {**self.document["specs"], **change}})
+                self.assertEqual(0, self.cli("new", "x")[0])
 
 
 if __name__ == "__main__":

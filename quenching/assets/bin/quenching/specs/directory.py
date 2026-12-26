@@ -120,7 +120,7 @@ def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:
 
 def unmatched_person(raw) -> str | None:
     """What is wrong with the first `people` entry nobody can be matched to, or None: the read drops
-    it, or keeps it without the handles it declared, so its person would act as an unknown one."""
+    it, so its person would act as an unknown one."""
     seen: dict[str, dict] = {}
     for index, entry in enumerate(raw or ()):
         where = f"`people[{index}]`"
@@ -132,9 +132,16 @@ def unmatched_person(raw) -> str | None:
                 return f"{where} holds an e-mail in `{key}`"
         if seen.setdefault(entry["id"].strip(), entry) != entry:
             return f"{where} has the `id` of an earlier entry and differs from it"
+    return None
+
+
+def handles_all_mail(raw) -> str | None:
+    """The first `people` entry whose handles are all e-mails, or None: the read drops them, so its
+    person is matched by `id` or `name` alone. `raw` is a list `unmatched_person` found whole."""
+    for index, entry in enumerate(raw or ()):
         handles = list(filter(None, map(_text, (entry.get("handles") or {}).values())))
         if handles and all(map(_EMAIL.search, handles)):
-            return f"{where} has only e-mails as handles"
+            return f"`people[{index}]` has only e-mails as handles"
     return None
 
 

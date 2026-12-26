@@ -22,7 +22,7 @@ from quenching.specs.iterations import iterations_leftover, read_milestones, wit
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy, restricts
 from quenching.specs.service import read_policy
-from quenching.specs.directory import read_directory, unmatched_person
+from quenching.specs.directory import handles_all_mail, read_directory, unmatched_person
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
 
 
@@ -631,6 +631,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     elif nobody := unmatched_person(declared.get("people")):
         unread = (STORE_CONFIG if "people" in branch else name,
                   f"{nobody}, so nobody can be matched to it")
+    elif mail := handles_all_mail(declared.get("people")):
+        out["handlesUnread"] = STORE_CONFIG if "people" in branch else name, mail
     if lost:
         refusal = (None if "people" in kept else _still_unread(root)) \
             or (_unread_policy(*unread) if unread else None)

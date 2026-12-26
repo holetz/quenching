@@ -262,7 +262,26 @@ def refusal_of(verdict: dict) -> dict:
 def unread_policy(root: str, cfg: dict) -> dict | None:
     """The refusal of every guarded write at `root` while its policy is not read, or None."""
     from quenching.specs.backends import undeclared_tracker
-    return cfg.get("configUnread") or cfg.get("policyUnread") or undeclared_tracker(root, cfg)
+    return (cfg.get("configUnread") or cfg.get("policyUnread") or undeclared_tracker(root, cfg)
+            or _unrecognised_actor(root, cfg))
+
+
+def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
+    """The refusal of an actor who matches nobody while a person has only e-mails as handles, whom
+    they may be: as an unknown actor they would write past that person's role. Only `enforce`
+    refuses a role, so no other mode asks."""
+    if not cfg.get("handlesUnread") or cfg["rolePolicy"]["mode"] != "enforce":
+        return None
+    from quenching.specs.directory import ACTOR_ENV, resolve_actor
+    found = resolve_actor(root, cfg)
+    if found["actor"] or found["ambiguous"]:
+        return None
+    source, mail = cfg["handlesUnread"]
+    return {"code": "sp-role-policy-unread", "exit": 2, "config": source,
+            "message": f"you match nobody in the `people` of {source}, and {mail}, which the "
+                       "directory never reads, so you may be that person; nothing was written — "
+                       f"give that person a handle that is no e-mail, or set {ACTOR_ENV} to your "
+                       "own `id`"}
 
 
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,
