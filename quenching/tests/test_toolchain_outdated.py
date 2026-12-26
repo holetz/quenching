@@ -177,6 +177,20 @@ class Outdated(unittest.TestCase):
                           for r in part["vulnerabilities"]])
         self.assertEqual(["package-lock.json: forked (no registry version)"], part["notCompared"])
 
+    def test_a_vulnerable_pre_release_blocks(self):
+        """Defect 2 of spec 3093: npm returned the advisory and the range dropped it."""
+        lock = {"packages": {"": {"dependencies": {"next-auth": "beta"}}, "node_modules/next-auth": {
+            "version": "5.0.0-beta.1", "resolved": "https://r.example/next-auth/-/n.tgz"}}}
+        self.write("package-lock.json", policy="critical")
+        (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        self.world.views["next-auth"] = {"versions": ["5.0.0-beta.1"], "time": {}}
+        self.world.audit = {"vulnerabilities": {"next-auth": {"via": [
+            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+             "range": "<5.0.0-beta.30"}]}}}
+        payload = self.check()
+        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9"]),
+                         (payload["ok"], payload["blocking"]))
+
     def test_an_action_is_placed_by_its_commit_and_asked_by_its_own_name(self):
         self.write(".github/workflows/ci.yml")
         self.world.records["own/act"] = [
@@ -316,6 +330,38 @@ class Versions(unittest.TestCase):
                 ("1.0.0", "2.0.0", (False, None))):
             with self.subTest(version=version, spec=spec):
                 self.assertEqual(expected, sources.npm_range(version, spec))
+
+    def test_a_pre_release_is_ordered_as_semver_or_the_advisory_counts(self):
+        for version, spec, expected in (
+                ("5.0.0-beta.1", "<5.0.0-beta.30", (True, "5.0.0-beta.30")),
+                ("5.0.0-beta.30", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-beta.31", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-rc.1", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-beta", "<=5.0.0-beta.0", (True, None)),
+                ("5.0.0-1", "<5.0.0-alpha", (True, "5.0.0-alpha")),
+                ("5.0.0", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0b1", "<5.0.0-beta.30", (True, "5.0.0-beta.30")),
+                ("1.5.0", "1.x", (True, None)), ("1.2.5", "<=1.2", (True, None)),
+                ("1.3.0", "<=1.2", (False, None)), ("1.2.5", "<v1.2", (False, None))):
+            with self.subTest(version=version, spec=spec):
+                self.assertEqual(expected, sources.npm_range(version, spec))
+
+    def test_a_record_clears_a_version_only_where_its_ranges_are_read(self):
+        def reach(version, *events, **entry):
+            record = advisory("own/act", "GitHub Actions", *events)
+            record["affected"][0].update(entry)
+            return sources._reach(record, "GitHub Actions", "own/act", version)
+        two = ({"introduced": "0"}, {"introduced": "5"}, {"fixed": "2"}, {"fixed": "6"})
+        for version, expected in (("1", (True, "2")), ("2", (False, None)), ("5.1", (True, "6")),
+                                  ("6", (False, None))):
+            with self.subTest(version=version):
+                self.assertEqual(expected, reach(version, *two))
+        self.assertEqual((True, "1.0.0-rc.2"),
+                         reach("1.0.0-rc.1", {"introduced": "1.0.0-alpha"}, {"fixed": "1.0.0-rc.2"}))
+        self.assertEqual((True, None), reach("3", {"introduced": "0"}, {"last_affected": "3"}))
+        self.assertEqual((True, None), reach("3", {"introduced": "0"}, {"fixed": "main"}))
+        self.assertEqual((True, None), reach("3", ranges=[{"type": "GIT", "events": []}]))
+        self.assertEqual((True, None), reach("3", package={"name": "other/act"}))
 
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,

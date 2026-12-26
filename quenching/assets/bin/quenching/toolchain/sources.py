@@ -16,6 +16,7 @@ import tempfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cmp_to_key
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
@@ -54,8 +55,11 @@ class Answer:
 
 # --- versions -----------------------------------------------------------------------------------
 
-_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)([^!]*)", re.ASCII)
+_VERSION = re.compile(r"v?(\d{1,99}(?:\.\d{1,99})*)([^!]*)", re.ASCII)   # int() refuses thousands
 _PRERELEASE = re.compile(r"-|[._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[.\d]*(?![a-z])", re.IGNORECASE)
+_SEMVER = re.compile(r"-[0-9a-z-]+(?:\.[0-9a-z-]+)*", re.ASCII | re.IGNORECASE)
+_SUFFIX = re.compile(rf"|{_SEMVER.pattern}|[._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[.\d]*"
+                     r"|\.?post\d+", re.ASCII | re.IGNORECASE)
 _VERSION_TAG = re.compile(r"v?\d+(?:\.\d+)*", re.ASCII)
 Key = tuple[tuple[int, ...], bool, int]
 
@@ -70,6 +74,29 @@ def version_key(text: str) -> Key | None:
         numbers.pop()
     post = re.match(r"\.?post(\d+)", match.group(2))
     return tuple(numbers), not _PRERELEASE.match(match.group(2)), int(post.group(1)) if post else 0
+
+
+def _precedence(suffix: str) -> list[tuple]:
+    """A SemVer pre-release, by identifier: numbers by value, and below any word."""
+    return [(0, len(part.lstrip("0")), part.lstrip("0")) if part.isdigit() else (1, 0, part)
+            for part in suffix[1:].split(".")]
+
+
+def order(one: str, other: str) -> int | None:
+    """-1, 0 or 1 as `one` comes before, with or after `other`; None when this cannot tell."""
+    keys, suffixes = [], []
+    for text in (one, other):
+        match, key = _VERSION.fullmatch(text.strip()), version_key(text)
+        suffix = match.group(2).partition("+")[0] if match else ""   # build metadata has no order
+        if key is None or not _SUFFIX.fullmatch(suffix):
+            return None
+        keys.append(key)
+        suffixes.append(suffix)
+    if keys[0] == keys[1] and suffixes[0] != suffixes[1]:
+        if not all(map(_SEMVER.fullmatch, suffixes)):
+            return None
+        keys = [_precedence(suffix) for suffix in suffixes]
+    return (keys[0] > keys[1]) - (keys[0] < keys[1])
 
 
 def level(current: Key, target: Key) -> str:
@@ -158,32 +185,39 @@ def _package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
+    """Whether one range holds `version`, and the version that ends it. The events come in any
+    order, and one that cannot be placed against `version` never clears it."""
+    marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
+    past = [text for kind, text, place in marks
+            if (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
+    if all(kind != "introduced" or (place == -1 and text != "0")
+           or any(text == "0" or order(end, text) in (0, 1) for end in past)
+           for kind, text, place in marks):
+        return False, None
+    ahead = [(text, kind) for kind, text, place in marks
+             if (kind == "fixed" and place == -1) or (kind == "last_affected" and place in (-1, 0))]
+    text, kind = min(ahead, key=cmp_to_key(lambda one, other: order(one[0], other[0]) or 0),
+                     default=(None, ""))
+    return True, text if kind == "fixed" else None
+
+
 def _reach(record: dict, ecosystem: str, name: str, version: str) -> tuple[bool, str | None]:
-    """Whether the record's own ranges hold `version`, and the version that fixes it."""
-    now, hit = version_key(version), False
+    """Whether the record's own ranges hold `version`, and the version that fixes it. A record that
+    names the package in no way this reads holds every version."""
+    hit, fixed, named = False, None, False
     for item in record.get("affected") or []:
         package = item.get("package") or {}
         if (package.get("ecosystem") != ecosystem
                 or _package_name(str(package.get("name"))) != _package_name(name)):
             continue
-        hit = hit or bool({version, version.removeprefix("v")} & set(item.get("versions") or []))
-        for span in item.get("ranges") or []:
-            if span.get("type") == "GIT":
-                continue
-            since = None
-            for event in span.get("events") or []:
-                (kind, text), = list(event.items())[:1]
-                bound = version_key(str(text))
-                if kind == "introduced":
-                    since = bound
-                elif since is not None and now is not None and bound is not None and since <= now:
-                    if kind == "fixed" and now < bound:
-                        return True, str(text)
-                    if kind == "last_affected" and now <= bound:
-                        hit = True
-                    since = None
-            hit = hit or (since is not None and now is not None and since <= now)
-    return hit, None
+        named, listed = True, set(item.get("versions") or [])
+        spans = [span for span in item.get("ranges") or [] if span.get("type") != "GIT"]
+        hit = hit or not (listed or spans) or bool({version, version.removeprefix("v")} & listed)
+        for span in spans:
+            holds, ends = _span(version, span.get("events") or [])
+            hit, fixed = hit or holds, fixed or ends
+    return hit or not named, fixed
 
 
 def _severity(said: object) -> str:
@@ -347,24 +381,25 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
 # --- npm ----------------------------------------------------------------------------------------
 
 _COMPARATOR = re.compile(r"(>=|<=|>|<|=)?\s*(v?\d[\w.+-]*)", re.ASCII)
+_PARTIAL = re.compile(r"\d+(?:\.\d+)?", re.ASCII)   # npm reads `1.2` as every 1.2.x
 _NPM_ENV = {"npm_config_update_notifier": "false", "npm_config_fund": "false"}
 
 
 def npm_range(version: str, spec: str) -> tuple[bool, str | None]:
     """Whether an advisory's range holds `version`, and the version that ends it. A range this
-    does not read holds every version: a warning too many, never one too few."""
-    now = version_key(version)
+    does not read, or a bound it cannot order, holds: a warning too many, never one too few."""
     for part in spec.split("||"):
         rules = _COMPARATOR.findall(part)
-        if now is None or not rules or _COMPARATOR.sub("", part).strip(" ,"):
+        if not rules or _COMPARATOR.sub("", part).strip(" ,"):
             return True, None
         fixed, holds = None, True
         for operator, text in rules:
-            bound = version_key(text)
-            if bound is None:
-                return True, None
-            holds = holds and {">=": now >= bound, "<=": now <= bound, ">": now > bound,
-                               "<": now < bound}.get(operator, now == bound)
+            place, start = order(version, text), text.removeprefix("v")
+            if (operator not in ("<", ">") and _PARTIAL.fullmatch(start)
+                    and version.startswith(f"{start}.")):
+                place = 0
+            holds = holds and (place is None or {">=": place >= 0, "<=": place <= 0, ">": place > 0,
+                                                 "<": place < 0}.get(operator, place == 0))
             if operator == "<":
                 fixed = text
         if holds:
