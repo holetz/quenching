@@ -2084,7 +2084,15 @@ class GitBackend(SpecBackend):
         return recorded
 
     def _events_for(self, snapshot: "_Tree", changes: dict, at: str, prefix: str) -> list[dict]:
-        ids = sorted({sid for p in changes if (sid := _spec_id(p)) is not None})
+        sample = next(iter(snapshot.blobs.values()), None)
+        wrote: dict[int, dict] = {}     # spec -> what this write leaves in each path it changes
+        for path, value in changes.items():
+            if (owner := _path_owner(path)) is None:
+                continue
+            blob = None if value is None else self._blob_id(value, sample)
+            if blob != snapshot.blobs.get(path):
+                wrote.setdefault(owner, {})[activity.path_key(path)] = blob
+        ids = sorted({sid for p in changes if (sid := _spec_id(p)) is not None} | set(wrote))
         if not ids:
             return []
         index = self._index(snapshot)
@@ -2105,12 +2113,18 @@ class GitBackend(SpecBackend):
                     after_phase = phase
                     after = self._texts([value])[value] if isinstance(value, _Blob) else value
                     break
+            first = len(events)
             for kind, fields, scope in activity.diff_events(before, after, before_phase,
                                                              after_phase):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
                     override=override))
+            if spec_id in wrote:
+                if len(events) == first:
+                    events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
+                                                 spec_id))
+                events[first]["wrote"] = wrote[spec_id]
         return events
 
     def _writer(self) -> str:
@@ -2278,26 +2292,27 @@ class GitBackend(SpecBackend):
 
     def _prune_events(self, changes: dict, base: dict[str, str], drop: tuple = ()) -> dict:
         """`changes` against `base` (path -> blob) with the event lines this commit adds kept
-        only for the specs whose document it really changes: a write put back to its base text,
-        or a spec `drop` discards, leaves no event behind, so the store's "nothing to send"
-        still holds."""
+        only for the specs whose document it really changes (any path, for a trace line): a write
+        put back to its base text, or a spec `drop` discards, leaves no event behind, so the
+        store's "nothing to send" still holds."""
         paths = [p for p in changes if activity.is_event_path(p) and changes[p] is not None]
         if not paths:
             return changes
         sample = next(iter(base.values()), None)
-        net = {sid for p, v in changes.items() if (sid := _spec_id(p)) is not None
-               and (None if v is None else self._blob_id(v, sample)) != base.get(p)}
-        net -= {int(d) for d in drop}
+        moved = [p for p, v in changes.items() if _path_owner(p) is not None
+                 and (None if v is None else self._blob_id(v, sample)) != base.get(p)]
+        gone = {int(d) for d in drop} | {None}
+        net, traced = {_spec_id(p) for p in moved} - gone, {_path_owner(p) for p in moved} - gone
         out = dict(changes)
         for path in paths:
             value = out[path]
             text = self._texts([value])[value] if isinstance(value, _Blob) else value
             rows = activity.parse_lines(text)[0]
-            if all(row.get("spec") in net for row in rows):
+            if all(activity.keeps(row, net, traced) for row in rows):
                 continue
             held = base.get(path)
             base_text = self._texts([held])[held] if held else ""
-            kept = activity.keep_lines(base_text, text, net)
+            kept = activity.keep_lines(base_text, text, net, traced)
             if kept == base_text:
                 out.pop(path)
             elif kept != text:
@@ -2324,7 +2339,8 @@ class GitBackend(SpecBackend):
         skipped = 0
         for path in paths:
             rows, bad = activity.parse_lines(texts[snapshot.blobs[path]])
-            events.extend(rows)
+            events.extend({k: v for k, v in row.items() if k != "wrote"} for row in rows
+                          if row["kind"] != activity.TRACE_KIND)
             skipped += bad
         events.sort(key=lambda e: (e["at"], e["id"]))
         return events, skipped
