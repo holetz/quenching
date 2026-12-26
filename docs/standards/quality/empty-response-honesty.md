@@ -67,8 +67,8 @@ call silently — and the executor is exactly the obvious place someone would pu
 **Only the caller knows which shape it asked for.** It asserts that shape at the choke point every
 read passes through, which makes every verb inherit the guard for free — including a verb written
 tomorrow, whose author need not know the rule exists. It is the same shape
-[`code/root-override-validation.md`](../code/root-override-validation.md) §One refusal idiom, one
-message, two call sites already fixes: **message and remedy written once beside the predicate, and
+[`code/root-override-validation.md`](../code/root-override-validation.md) §One refusal boundary, one
+diagnostic shape already fixes: **message and remedy written once beside the predicate, and
 cited** by each call site, never drafted again.
 
 ### 3. The suspicion is said out loud, in both placements, and the diagnostic completes

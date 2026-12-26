@@ -47,7 +47,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - **moment** — the point on a spec's timeline a section is read at: decision, build or close.
 - **handoff** — a spec's `## Handoff` section, refreshed on four events so the next run resumes.
 - **sediment** — text that outlived the mechanism it described.
-- **spec backend** — where a repository's specs live (GitHub issues, Azure work items or git); the provider ID is the identity.
+- **spec backend** — where a repository's specs live: the `quenching` branch, the only one. The spec ID is the identity.
 - **cq** — the plugin's single CLI, which every command body calls for its deterministic reads and writes.
 
 ## Terms
@@ -319,7 +319,7 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   competed before the merge into one package.
 - [**Plugin config**](standards/workflows/plugin-configuration.md) — `.agents/quenching.json`, the
   single file a target repository uses to declare anything to this plugin (`.claude/quenching.json`
-  is read as legacy while it exists): `backend`,
+  is read as legacy while it exists):
   `worktreeSetup`, `azureStates`, `azurePlacement`, `azureColumns`, `subjects`, `tagCatalog`,
   `workItemTypes` and `shared.gitConventions` — the last of which carries the `git` pillar's
   per-artifact writing directives and outranks the target's own `docs/standards/git/**` for every
@@ -357,7 +357,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   fact a tool computes ages the moment it changes — a schema key, a surface's command count — and
   which every checker in this repo is blind to by construction: the selftest proves the key *works*.
 - [**Provider ID**](standards/architecture/spec-backend.md) — the tracker's own identifier for a
-  spec — a GitHub issue number, an Azure Boards work-item ID — and **the spec's whole identity**.
+  spec's card, a GitHub issue number or an Azure Boards work-item ID. With a card created first it is
+  also the spec ID; without one the branch's counter assigns the ID.
 - [**Publication branch**](standards/git/branching.md) — the primary, `shared.git.releaseBranch`
   (else `origin/HEAD → init.defaultBranch → main`; `main` here): under the integration flow it takes
   only the promote PR from the **Integration branch**, under the full CI, and it is where `/release`
@@ -452,8 +453,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Shortcut**](standards/architecture/source-layout.md) — an alias entry that stood for another
   entry to save typing; retired, so the router's table is the one place a flow is named.
 - [**Spec backend**](standards/architecture/spec-backend.md) — where a repository's specs actually
-  live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by
-  `backend` in [the plugin config](standards/workflows/plugin-configuration.md).
+  live: markdown files on the `quenching` branch. GitHub and Azure Boards hold at most a card
+  beside each, declared in [the plugin config](standards/workflows/plugin-configuration.md).
 - [**Story**](standards/workflows/spec-composition.md) — a spec with its tasks and no spec item; the only
   mandatory level.
 - [**Test index**](standards/workflows/release-flow.md) — one file per spec in the target's

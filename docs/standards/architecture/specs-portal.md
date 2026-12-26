@@ -167,7 +167,7 @@ other clones without `cq specs push`.
   instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
   store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
 - **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
-  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+  under the role policy. A read-only portal and a clone with no `origin` send nothing and say nothing.
 - **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
   message}`) and the shell says they are only in this clone, why in one line, and offers to try again
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
@@ -553,8 +553,8 @@ Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned
 does not name. echarts is not vendored.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
-`host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
-`cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+`host`, `port`, the reason and the way out, under `cq portal serve` and its alias
+(`quenching/common/loopback.py`'s `bind_refusal`).
 
 ## The extension contract
 
