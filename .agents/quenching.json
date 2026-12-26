@@ -10,8 +10,7 @@
       "prBody": "The spec's `Problem`, `Proposal`, `Impact` and `Validation` sections under headings of those names, the `Tasks` summary with counts, and at the end `Spec <id>` with no closing keyword and no bare `#<id>`. Nothing beyond what the spec carries."
     },
     "guidance": {
-      "autopilot": "Não inflar o projeto com camadas que aumentam o custo de tokens e trazem pouco retorno; tratar a economia de tokens como uma frente de trabalho.",
-      "develop": "Plan the spec's changelog fragment with its `Targets:` line: docs/standards/ci-cd/versioning-release.md §This repository writes one fragment per spec."
+      "autopilot": "Não inflar o projeto com camadas que aumentam o custo de tokens e trazem pouco retorno; tratar a economia de tokens como uma frente de trabalho."
     },
     "gitIdentity": {
       "allowedEmails": [

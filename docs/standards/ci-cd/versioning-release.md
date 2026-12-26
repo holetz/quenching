@@ -212,9 +212,9 @@ the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt t
 by declaring it in a standard of its own; without one, nothing changes for it.
 
 **Each fragment says how its gain reaches a target repository**, in exactly one line, which
-`cq git release draft` keeps: `Targets: deploy`, `Targets: align <front>: <check>`,
+`cq git release draft` keeps: `Targets: deploy`, `Targets: align <front>: <finding code>`,
 `Targets: upgrade action <id>` or `Targets: none — <why>`. `quenching/tests/test_changelog_targets.py`
-refuses in the PR's CI a missing or malformed line and a check or action the tree lacks; the fragments
+refuses in the PR's CI a missing or malformed line, and a finding code or action the front or tree lacks; the fragments
 older than the rule are its closed list `changelog_targets_exempt.txt`, which gets no new one. A key
 added to the configuration schema also names there the evidence that recommends it to a repository.
 
