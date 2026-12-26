@@ -458,6 +458,14 @@ def readable(finding: dict, closed: bool) -> bool:
                                                                      or "reason" in status)
 
 
+def sift(view: dict) -> dict:
+    """What `list_findings` answered, with a finding that is not `readable` among the unreadable."""
+    kept = {key: [f for f in view[key] if readable(f, key == "closed")]
+            for key in ("open", "closed")}
+    lost = {f["id"] for key, good in kept.items() for f in view[key] if f not in good}
+    return {**view, **kept, "unreadable": sorted(lost.union(view["unreadable"]))}
+
+
 def quoted(text) -> str:
     """A text between quotes, on one line, with no character a terminal or a reader obeys."""
     said = json.dumps(str(text), ensure_ascii=False)
