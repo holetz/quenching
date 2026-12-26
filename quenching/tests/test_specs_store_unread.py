@@ -149,6 +149,7 @@ class Unread(GitStoreFixture):
         git_mod._STORES.clear()
         backends_mod._BACKEND_CACHE.clear()
         config_mod._FILE_ROLES.clear()
+        config_mod._FILE_UNREAD.clear()
 
     def open_portal(self):
         """`post(write, body)` of a portal that opened the store while the file was there, in a
@@ -214,10 +215,14 @@ class Unread(GitStoreFixture):
         for role, expected in (("po", 200), ("dev", 403)):
             with self.subTest(role):
                 self.rewrite_file(json.dumps({"specs": {"people": [
-                    {}, {"id": "bruno", "name": "Bruno", "roles": [role]}]}}))
+                    {"id": "bruno", "name": "Bruno", "roles": [role]}]}}))
                 status, answer = post("portfolio/milestone-new",
                                       {"id": f"m-{role}", "name": role, "due": "2027-01-01"})
                 self.assertEqual(expected, status, answer)
+        with self.subTest("beside an entry nobody can be matched to"):
+            self.rewrite_file(json.dumps({"specs": {"people": [
+                {}, {"id": "bruno", "name": "Bruno", "roles": ["po"]}]}}))
+            self.refused_on(post, "sp-role-policy-unread")
 
     #: The file stays, stops naming the store and still lists a person who may write.
     STAYED = json.dumps({"specs": {"people": [{"id": "ana", "name": "Ana", "roles": ["po"]}]}})
@@ -307,6 +312,7 @@ class Unread(GitStoreFixture):
                "people[0].handles"),
               ("branch", '{"specs": {"people": [{"id": "b", "name": "B", "handles": {"github": 7}}]}}',
                "people[0].handles.github"),
+              ("branch", '{"specs": {"people": [{"id": "bruno", "roles": ["dev"]}]}}', "people[0]"),
               ("file", "{ruim", ".agents/quenching.json"),
               ("file", '{"backend": "git", "specs": "x"}', "`specs`"))
 
@@ -484,7 +490,7 @@ class Unread(GitStoreFixture):
                 payload, failed = surface.call(tool, args, self.path) if surface \
                     else specs_mcp.call_tool(tool, args, self.path)
                 self.assertFalse(failed, payload)
-                self.assertTrue(backends_mod.holds_git_store(self.path))
+                self.assertEqual((True, "git"), backends_mod.held_store(self.path))
                 self.rewrite_file(None)
                 payload, failed = catalog.call(
                     "specs_milestone_set", {"milestone": "m1", "name": "M"}, self.path)
