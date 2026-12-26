@@ -150,5 +150,94 @@ assert.match(one("summary-failed").text, /Jobs não está mais configurado desde
 """)
 
 
+class OneRetry(Open):
+    """Every part that failed is read again by one press, whichever part holds the button."""
+
+    def test_from_the_frame_or_from_the_screen_it_brings_both_back(self):
+        for pick in (0, 1):
+            for at in (0, 1):
+                with self.subTest(button=("frame", "screen")[pick], panel=at):
+                    self.shell(f"""
+const p = BOTH[{at}];
+location.hash = BOTH[{1 - at}].hash;      // the screen of `p` was never read
+await open(portal());
+routes["/api/shell"] = ["cut"];
+routes[p.path] = ["cut"];
+await refresh();
+await go(p.hash);
+await rest(500);
+assert.equal(by("offline", root).length, 2);
+assert.equal(retries().length, 2);
+routes["/api/shell"] = [portal()];
+routes[p.path] = [p.body];
+calls.length = 0;
+await click(retries()[{pick}]);
+await rest(200);
+assert.equal(by("offline", root).length, 0);
+assert.match(said(), p.word);
+assert.equal(retries().length, 0);
+assert.ok(calls.every((c) => c.startsWith("GET ")), String(calls));
+""")
+
+    def test_a_failed_summary_and_a_failed_screen_come_back_together(self):
+        for pick in (0, 1):
+            for at in (0, 1):
+                with self.subTest(button=("frame", "screen")[pick], panel=at):
+                    self.shell(f"""
+const p = BOTH[{at}];
+await open(portal());
+await go(p.hash);
+routes["/api/shell"] = [portal(p.id)];
+routes[p.path] = [[500, {{ message: "o store quebrou" }}]];
+await refresh();
+assert.ok(one("summary-failed") && one("stale"));
+routes["/api/shell"] = [portal()];
+routes[p.path] = [p.body];
+await click(retries()[{pick}]);
+await rest(200);
+assert.ok(!one("summary-failed"), "summary-failed" + " is on the page");
+assert.ok(!one("stale"), "stale" + " is on the page");
+""")
+
+    def test_two_parts_of_one_screen_that_failed_come_back_together(self):
+        self.node("""
+const Part = ({ path }) => html`<${ResourceView} resource=${useResource(path, 0)}>${(d) => html`<p>valor ${d.n}</p>`}<//>`;
+const down = [500, { message: "o store quebrou" }];
+routes["/a"] = [down, { n: 1 }];
+routes["/b"] = [down, { n: 2 }];
+routes["/c"] = [{ n: 3 }];
+await show(html`<div><${Part} path="/a" /><${Part} path="/b" /><${Part} path="/c" /></div>`);
+assert.equal(by("error").length, 2);
+calls.length = 0;
+await button("Tentar de novo", by("error")[1]).click();
+await rest();
+assert.match(words(), /valor 1.*valor 2.*valor 3/);
+assert.deepEqual(calls.sort(), ["GET /a", "GET /b"]);
+assert.ok(events.includes("portal:changed"));      // the frame reads its own again
+""")
+
+    def test_a_screen_that_reads_by_itself_is_told_by_the_tick(self):
+        self.shell("""
+const own = code(`const { html, useState, useEffect, api } = kit;
+export default ({ tick }) => { const [said, say] = useState("");
+  useEffect(() => { api("/api/panels/jobs/own").then((d) => say("own " + d.n), () => say("own failed")); }, [tick]);
+  return html\\`<p>\\${said}</p>\\`; };`);
+const mine = (bad) => { const all = portal(bad); return { ...all, panels: all.panels.map((p) => (p.id === "jobs" ? { ...p, screen: own } : p)) }; };
+routes["/api/panels/jobs/own"] = [{ n: 1 }];
+await open(mine());
+await go("#/jobs");
+routes["/api/panels/jobs/own"] = [[500, { message: "x" }]];
+routes["/api/shell"] = ["cut"];
+await refresh();
+assert.match(said(), /own failed/);
+routes["/api/panels/jobs/own"] = [{ n: 2 }];
+routes["/api/shell"] = [mine()];
+await click(retries()[0]);
+await rest(200);
+assert.match(said(), /own 2/);
+assert.ok(!one("offline"), "offline" + " is on the page");
+""")
+
+
 if __name__ == "__main__":
     unittest.main()

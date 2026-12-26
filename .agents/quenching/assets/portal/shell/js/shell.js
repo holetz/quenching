@@ -4,7 +4,7 @@
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
   useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, clock, daysSince, plural, api,
-  refusalText, may, useErrorBoundary,
+  refusalText, retryFailed, may, useErrorBoundary,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
@@ -64,7 +64,8 @@ function useRefresh() {
     running.current = false;
     setState((old) => ({ tick: old.tick + 1, busy: false, error }));
   }, []);
-  return { ...state, refresh };
+  const reread = useCallback(() => setState((old) => ({ ...old, tick: old.tick + 1 })), []);
+  return { ...state, refresh, reread };
 }
 
 function useOnline() {
@@ -444,12 +445,17 @@ function App() {
   const mainRef = useRef(null);
   const [theme, toggle] = useTheme();
   const online = useOnline();
-  const { tick, busy, error, refresh } = useRefresh();
+  const { tick, busy, error, refresh, reread } = useRefresh();
   const [palette, setPalette] = useState(false);
   const menu = useMenu(route, mainRef);
   const shell = useResource("/api/shell", tick);
   const frame = useResource("/api/frame", 0);    // o menu, sem contagens, até a primeira leitura boa do store
   const data = shell.data || frame.data;
+  // O "Tentar de novo" da moldura pede tudo o que falhou, dela e da tela; o `tick` avisa a tela que lê por conta própria.
+  const retry = () => {
+    retryFailed();
+    if (data) reread();
+  };
   // Uma tela que gravou pede a leitura do shell: o que ele conta mudou.
   useEffect(() => {
     window.addEventListener("portal:changed", shell.reload);
@@ -483,14 +489,14 @@ function App() {
   let main;
   if (!data) {
     main = html`<div class="alone">${shell.loading ? html`<${Loading} text="Carregando o portal…" />`
-      : offline ? html`<${Offline} retry=${shell.reload} />`
-      : html`<${ErrorState} error=${shell.error} retry=${shell.reload} />`}</div>`;
+      : offline ? html`<${Offline} retry=${retry} />`
+      : html`<${ErrorState} error=${shell.error} retry=${retry} />`}</div>`;
   } else if (!current) {
     main = html`<div class="alone"><${Empty} text="Nenhum painel está ligado neste projeto." /></div>`;
   } else if (route.panel && route.panel !== current.id) {
     main = html`<div class="alone"><${ErrorState} error=${`Não há painel chamado "${route.panel}".`} /></div>`;
   } else {
-    main = html`<${Screen} panel=${current} view=${route.view} item=${route.item} tick=${tick} data=${data} retry=${shell.reload} key=${current.id} />`;
+    main = html`<${Screen} panel=${current} view=${route.view} item=${route.item} tick=${tick} data=${data} retry=${retry} key=${current.id} />`;
   }
 
   return html`
@@ -513,9 +519,9 @@ function App() {
       ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
-        ${data && offline ? html`<div class="alone"><${Offline} retry=${shell.reload} />
+        ${data && offline ? html`<div class="alone"><${Offline} retry=${retry} />
           <p class="note" data-test="offline-since">Sem resposta desde as ${clock(since)}.</p></div>` : null}
-        ${data && shell.error && !offline ? html`<${Failed} test="shell-failed" reason=${shell.error.message} retry=${shell.reload}
+        ${data && shell.error && !offline ? html`<${Failed} test="shell-failed" reason=${shell.error.message} retry=${retry}
           what=${`As contagens do portal não puderam ser lidas desde as ${clock(since)}`} />` : null}
         ${data ? html`<${Unsent} given=${data.unsent} main=${mainRef} />` : null}
         ${main}

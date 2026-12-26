@@ -167,6 +167,15 @@ const opened = (path) => {
   const held = validated.get(path);
   return { data: held ? held.data : null, error: null, loading: Boolean(path) && !held };
 };
+// As leituras desta página que estão em falha: um "Tentar de novo" pede todas de uma vez, não só a da parte em que está.
+const failed = new Set();
+export const retryFailed = () => {
+  changed();      // a moldura é relida junto: o resumo de um painel falha dentro de uma resposta boa
+  return Promise.all([...failed].map((again) => again()));
+};
+// `resource` pode não ser de `useResource`, então também é pedido pelo próprio `reload`; o pedido em curso é um só.
+const retryAll = (resource) => Promise.all([resource.reload(), retryFailed()]);
+
 export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
@@ -189,6 +198,12 @@ export function useResource(path, tick) {
   }, [path]);
   const seen = useRef(tick);      // o `tick` de quando a tela abriu já foi atendido pela abertura
   useEffect(() => { if (tick !== seen.current) { seen.current = tick; load(true); } }, [tick]);
+  useEffect(() => {
+    if (!state.error) return undefined;
+    const again = () => load(true);
+    failed.add(again);
+    return () => failed.delete(again);
+  }, [state.error, load]);
   return { ...state, readAt: good.current, reload: () => load(true) };
 }
 
@@ -470,7 +485,7 @@ export function Offline({ retry }) {
 export function Stale({ resource }) {
   const [busy, setBusy] = useState(false);
   if (!resource.data || !resource.error) return null;
-  const retry = async () => { if (!busy) { setBusy(true); await resource.reload(); setBusy(false); } };
+  const retry = async () => { if (!busy) { setBusy(true); await retryAll(resource); setBusy(false); } };
   return html`<div class="notice notice-stale" role="status" data-test="stale"><p><strong>Pode estar desatualizado.</strong>
     ${resource.readAt ? ` A última leitura boa foi às ${clock(resource.readAt)}.` : ""} Motivo: ${resource.error.message}</p>
     <button type="button" class="btn btn-small" aria-disabled=${busy} onClick=${retry}>${busy ? "Lendo…" : "Tentar de novo"}</button></div>`;
@@ -527,8 +542,8 @@ export function EffortTotals({ path, tick }) {
 export function ResourceView({ resource, isEmpty, empty, children }) {
   if (resource.loading && !resource.data) return html`<${Loading} />`;
   if (resource.error && !resource.data) {
-    return resource.error.offline ? html`<${Offline} retry=${resource.reload} />`
-      : html`<${ErrorState} error=${resource.error} retry=${resource.reload} />`;
+    const retry = () => retryAll(resource);
+    return resource.error.offline ? html`<${Offline} retry=${retry} />` : html`<${ErrorState} error=${resource.error} retry=${retry} />`;
   }
   const body = resource.data === null || (isEmpty && isEmpty(resource.data)) ? html`<${Empty} text=${empty} />`
     : typeof children === "function" ? children(resource.data) : children;
