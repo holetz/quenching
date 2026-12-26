@@ -1,14 +1,17 @@
 """The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
 frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
+import re
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as store
+from quenching.common import brand
 from quenching.portal import panel as pm
 from quenching.portal.panels import portfolio, reading, tarefas
 from quenching.specs import store_loan
 from test_portal_honest_read import Refusing, Screens
+from test_portal_shell import SHELL
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
 GRAPH = """
@@ -88,6 +91,33 @@ const hot = edges(svg).filter((e) => e.attrs.class.includes("critical")).map((e)
 assert.deepEqual(hot.sort(), ["S1->S3", "S3->S4", "S4->S8"]);
 const skips = await draw(epicOf(four, [["S1", "S3"], ["S3", "S5"], ["S1", "S5"]], { critical_path: ["S1", "S3", "S5"] }), 1200);
 assert.ok(!edges(skips).find((e) => e.attrs["data-edge"] === "S1->S5").attrs.class.includes("critical"));
+""")
+
+    def test_the_critical_path_reads_in_both_themes_and_over_any_accent(self):
+        """3:1 over the card, the least a line that means something needs, never fainter than an ordinary edge and thicker."""
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        rule = {name: dict(re.findall(r"([a-z-]+): ([^;]+);", re.search(rf"^{re.escape(name)} \{{([^}}]*)\}}", sheet, re.M)[1]))
+                for name in (".epic-graph .edge", ".epic-graph .edge.critical", ".epic-graph .node.critical rect")}
+        edge, critical, node = rule.values()
+        cut = sheet.index(':root[data-theme="dark"]')
+        tokens = lambda text: dict(re.findall(r"(--[a-z0-9-]+): (#[0-9a-fA-F]{6});", text))     # noqa: E731
+        for accent in ("", "#2456d6", "#ffffff", "#000000", "#3d3d3d", "#f2c230", "#7a1f2b"):
+            own = brand.css(accent).partition(':root[data-theme="dark"]') if accent else ("", "", "")
+            light = {**tokens(sheet[:cut]), **tokens(own[0])}
+            dark = {**light, **tokens(sheet[cut:sheet.index("* {")]), **tokens(own[2])}
+            for theme, found in (("light", light), ("dark", dark)):
+                over = lambda name: brand.contrast(found[name["stroke"][4:-1]], found["--surface"])      # noqa: E731, B023
+                with self.subTest(theme=theme, accent=accent or "default"):
+                    self.assertGreaterEqual(over(critical), 3)
+                    self.assertGreaterEqual(over(node), 3)
+                    self.assertGreaterEqual(over(critical), over(edge))
+        self.assertGreaterEqual(float(critical["stroke-width"]), 2 * float(edge["stroke-width"]))
+
+    def test_the_critical_path_is_said_in_words_to_a_screen_reader(self):
+        self.graph("""
+const svg = await draw(epicOf(four, ties, { critical_path: ["S1", "S3"] }), 1200);
+const said = svg.all((n) => n.localName === "a").map((a) => a.attrs["aria-label"]);
+assert.deepEqual(said.map((s) => /, no caminho crítico$/.test(s)), [true, false, true, false, false, false, false, false]);
 """)
 
     def test_every_node_with_a_spec_is_a_named_link_a_screen_reader_reaches(self):

@@ -152,7 +152,7 @@ function EpicGraph({ epic }) {
         ${twoLines(m.title, chars).map((line, i) => html`<text x=${p.x + 10} y=${p.y + 35 + i * 15} class="node-title">${line}</text>`)}
         <text x=${p.x + 10} y=${p.y + 66} class="node-stage">${clip(nodeState(m), chars)}</text>
       </g>`;
-      const name = `${m.label}${m.spec ? ` · #${m.spec}` : ""} ${m.title}, ${nodeState(m).replace("■ ", "").replace("✓ ", "")}`;
+      const name = `${m.label}${m.spec ? ` · #${m.spec}` : ""} ${m.title}, ${nodeState(m).replace("■ ", "").replace("✓ ", "")}${path.includes(m.label) ? ", no caminho crítico" : ""}`;
       return m.spec ? html`<a href=${viewHref("spec:" + m.spec)} aria-label=${name} onFocus=${reveal}>${node}</a>` : html`<g role="img" aria-label=${name}>${node}</g>`;
     })}
   </svg></div>`;
