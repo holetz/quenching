@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
+from _timing import limit_counts_from
 from _tools import bash
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,7 +30,11 @@ print("FLAGS=" + " ".join(sys.argv[1:-1]))
 print(f"ON-PATH={shutil.which('cq')} NEIGHBOUR={shutil.which('neighbour')}")
 print("CQ=" + os.environ.get("CQ", "<absent>"))
 """
-SLEEPER = "import time; print('started', flush=True); time.sleep(5)\n"
+SLEEPER = """import pathlib, sys, time
+print('started', flush=True)
+pathlib.Path(sys.argv[1]).touch()
+time.sleep(60)
+"""
 GRADER = """import json, sys
 print(json.dumps([g for g in [
     {"assertion": "the agent reports it finished", "result": "pass", "evidence": "AGENT DONE"},
@@ -101,7 +106,7 @@ class Runner(unittest.TestCase):
             "fake": {"argv": [python, str(self.tmp / "agent.py"), "{arm}", "{prompt}"],
                      "arms": {"with": [], "without": []}, "output": "text",
                      "version": [python, "-c", "print('fake 9.9'); print('noise')"]},
-            "slow": {"argv": [python, str(self.tmp / "sleeper.py")], "arms": {"with": []}, "output": "text"},
+            "slow": {"argv": [python, str(self.tmp / "sleeper.py"), str(self.tmp / "started")], "arms": {"with": []}, "output": "text"},
             "dead": {"argv": [str(self.tmp / "no-such-harness")], "arms": {"with": []}, "output": "text"},
             "permed": {"argv": [python, str(self.tmp / "agent.py"), "{permission}", "{prompt}"],
                        "arms": {"with": []}, "output": "text",
@@ -240,9 +245,18 @@ class Runner(unittest.TestCase):
         self.assertIn("could not be provisioned", grading[0]["arms"]["with"]["error"])
         self.assertNotIn("error", grading[1]["arms"]["with"])
 
+    def started(self, process) -> bool:
+        """The sleeper's signal, taken once: the next arm waits for its own."""
+        signal = self.tmp / "started"
+        if not signal.exists():
+            return False
+        signal.unlink()
+        return True
+
     def test_a_dead_or_slow_arm_is_recorded_never_dropped(self):
         for harness, reason in (("dead", "no-such-harness"), ("slow", "timeout")):
-            out = self.full_run(harness, "--timeout", "1")
+            with limit_counts_from(self.started, lambda argv: str(self.tmp / "sleeper.py") in argv):
+                out = self.full_run(harness, "--timeout", "1")
             grading = json.loads((out / "suite/grading.json").read_text())
             self.assertEqual(len(grading), 2)
             arm = grading[0]["arms"]["with"]
@@ -366,7 +380,9 @@ class Runner(unittest.TestCase):
         args.runtime = str(runtime)
         case = {"id": "c1", "prompt": "p", "assertions": ["a"]}
         profiles = {"opencode": {"arms": {"with": []}, "container": {"argv": ["agent"]}}}
-        record = runner.run_arm(args, profiles, self.suite, case, "with")
+        with limit_counts_from(lambda _process: log.exists() and log.stat().st_size,
+                               lambda argv: argv[0] == str(runtime) and "kill" not in argv):
+            record = runner.run_arm(args, profiles, self.suite, case, "with")
         self.assertIn("timeout", record["error"])
         started, killed = log.read_text().splitlines()
         self.assertEqual(killed, f"kill {started.split()[started.split().index('--name') + 1]}")

@@ -17,6 +17,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from _timing import limit_counts_from
 from quenching.common import git as common_git
 
 ENV = "QUENCHING_GIT_TIMEOUT_S"
@@ -88,7 +89,7 @@ class NetworkProcessTree(unittest.TestCase):
         self.pids = os.path.join(tmp.name, "pids")
 
     def script(self, detached: str = "") -> list[str]:
-        return ["sh", "-c", f'{detached}sleep 20 & echo "child $!" >> "{self.pids}"; wait']
+        return ["sh", "-c", f'{detached}sleep 90 & echo "child $!" >> "{self.pids}"; wait']
 
     def started(self) -> dict[str, int]:
         with open(self.pids, encoding="utf-8") as handle:
@@ -96,26 +97,33 @@ class NetworkProcessTree(unittest.TestCase):
         self.addCleanup(lambda: [os.kill(p, 9) for p in found.values() if _alive(p)])
         return found
 
+    def reported(self, count: int) -> bool:
+        if not os.path.exists(self.pids):
+            return False
+        with open(self.pids, encoding="utf-8") as handle:
+            return handle.read().count("\n") >= count
+
     def gone(self, pid: int) -> bool:
-        for _ in range(200):
+        for _ in range(6000):
             if not _alive(pid):
                 return True
             time.sleep(0.01)
         return False
 
     def test_a_timeout_ends_the_children_and_spares_a_detached_process(self):
-        detached = f'( sleep 20 & echo "master $!" >> "{self.pids}" ); '
-        start = time.monotonic()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            common_git.run_network(self.script(detached), timeout=0.5)
-        self.assertLess(time.monotonic() - start, 5, "it waited on the detached process's pipe")
+        detached = f'( sleep 90 & echo "master $!" >> "{self.pids}" ); '
+        script = self.script(detached)
+        with limit_counts_from(lambda _process: self.reported(2), lambda argv: argv == script), \
+                self.assertRaises(subprocess.TimeoutExpired):
+            common_git.run_network(script, timeout=0.5)
+        # A call that waited on the detached process's pipe returns only once that process is gone.
         found = self.started()
         self.assertTrue(self.gone(found["child"]))
         self.assertTrue(_alive(found["master"]))
 
     def test_an_interrupt_ends_the_children_and_rises(self):
         def interrupted(process, *_args, **_kwargs):
-            for _ in range(500):
+            for _ in range(6000):
                 if os.path.exists(self.pids) and os.path.getsize(self.pids):
                     break
                 time.sleep(0.01)
