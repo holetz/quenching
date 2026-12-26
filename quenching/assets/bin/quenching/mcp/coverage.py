@@ -144,7 +144,9 @@ def cli_residue(prefix: tuple[str, ...],
         for pillar in catalog.router().PILLARS:
             out.extend(path for path in cli_residue((pillar,), mount) or [] if path not in out)
         return out
-    if prefix[0] in ROUTER_VERBS or prefix == ("mcp",):
+    # Read before the pillar's parser: the reviewer is granted `proof run` in a target that did not
+    # install the proof module too.
+    if prefix[0] in ROUTER_VERBS or prefix == ("mcp",) or prefix in NAMED_ONLY:
         return [prefix]
     if prefix[0] not in catalog.router().PILLARS:
         return None
