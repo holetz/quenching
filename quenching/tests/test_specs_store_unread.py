@@ -21,6 +21,7 @@ except ModuleNotFoundError:
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.common import lent
+from quenching.mcp import catalog
 from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, roles, store_loan
@@ -226,6 +227,33 @@ class Unread(GitStoreFixture):
                 status, answer = post("portfolio/milestone-new",
                                       {"id": f"m-{label}", "name": label, "due": "2027-01-01"})
                 self.assertEqual((200, True), (status, answer.get("ok")), answer)
+
+    #: Each way the policy goes unread: where the text goes, the text, what the answer names.
+    BROKEN = (("branch", "{ruim", "quenching.json on branch"),
+              ("branch", '{"specs": {"people": [{"id": 7, "name": "Bruno", "roles": ["dev"]}]}}',
+               "people[0].id"),
+              ("file", "{ruim", ".agents/quenching.json"),
+              ("file", '{"backend": "git", "specs": "x"}', "`specs`"))
+
+    def break_policy(self, where, text):
+        self.rewrite_file(text if where == "file" else '{"backend": "git"}')
+        if where == "branch":
+            self.publish_config(text)
+
+    def test_doctor_reports_an_unread_policy_as_an_error(self):
+        code, out, _ = self.run_cli("doctor", "--json")
+        self.assertEqual((0, True), (code, json.loads(out)["ok"]), out)
+        for where, text, named in self.BROKEN:
+            with self.subTest(where=where, text=text):
+                self.break_policy(where, text)
+                code, out, _ = self.run_cli("doctor", "--json")
+                errors = [f for f in json.loads(out)["findings"] if f["severity"] == "error"]
+                self.assertEqual((1, ["sp-role-policy-unread"]), (code, [f["code"] for f in errors]), out)
+                self.assertIn(named, errors[0]["message"])
+                code, out, _ = self.run_cli("doctor")
+                self.assertEqual((1, False), (code, "OK — workspace conforms" in out), out)
+                payload, _ = catalog.call("specs_doctor", {}, self.path)
+                self.assertFalse(payload["ok"], payload)
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)

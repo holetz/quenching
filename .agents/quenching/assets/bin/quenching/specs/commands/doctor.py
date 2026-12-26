@@ -316,7 +316,8 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     # `worktreeSetup` was expected, followed by silence — the file is valid JSON, the key
     # is simply never looked at, and the setup that was declared never runs. Both findings
     # exist so that silence cannot happen; neither is an error, because a workspace with a
-    # malformed config is still a workspace and every other command still works.
+    # malformed config is still a workspace and every other command still works. What stops the
+    # writes is said apart, by the role policy's own finding below.
     cfg = load_config(root)
     name = config_name(cfg.get("path"))
     if cfg["unparseable"]:
@@ -338,6 +339,14 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
+    # The one configuration error: until it is fixed, every write a role guards is refused.
+    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    if unread:
+        findings.append(_finding(unread["code"], "error",
+                                 f"every write the role policy guards is refused: {unread['message']}",
+                                 path=unread.get("config", "quenching:quenching.json"),
+                                 remedy="fix what the message names, then `cq specs roles` shows "
+                                        "the policy that was read"))
     # The directory of people and teams (`quenching.specs.directory`) and the areas
     # (`quenching.specs.areas`), the milestones (`quenching.specs.iterations`):
     # the read kept what it could and named the rest; every issue is a `warn`, the remedy is an
