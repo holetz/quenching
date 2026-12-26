@@ -214,6 +214,48 @@ class Backlog(Store):
         self.assertFalse(failed, said)
         self.assertEqual((2, 1), (said["remaining"], len(said["lines"])))
 
+class Marking(Store):
+    def test_a_marked_line_is_judged_and_the_run_is_recorded(self):
+        spec = self.add(*OLD)
+        first, second = self.backlog("--batch", "2")["lines"]
+        ident = self.register(first)
+        said = self.ok("findings-mark", "--mark", f"{spec}:{second['hash']}=duplicate:{ident}",
+                       "--held", "1", "--tokens", "900")
+        self.assertEqual((1, 2, 1), (said["marked"], said["run"]["lines"], said["run"]["duplicate"]))
+        after = self.backlog(exit_code=0)
+        self.assertEqual((0, 1, 1), (after["remaining"], after["judged"], after["registered"]))
+        self.assertEqual({"count": 1, "lines": 2, "held": 1, "tokens": 900}, after["runs"])
+        self.ok("findings-mark", "--held", "3")
+        self.assertEqual({"count": 2, "lines": 5, "held": 4, "tokens": 900},
+                         self.backlog(exit_code=0)["runs"])
+
+    def test_what_is_wrong_is_refused_and_nothing_is_written(self):
+        spec = self.add(*OLD)
+        line = self.backlog("--batch", "1")["lines"][0]
+        before = GitBackend(self.path)._view().blobs
+        for code, argv in (
+                ("sp-import-invalid", ("--mark", "x")),
+                ("sp-import-invalid", ("--mark", f"{spec}:{line['hash']}=holds")),
+                ("sp-import-invalid", ("--held", "-1")),
+                ("sp-import-unknown-line", ("--mark", f"{spec}:{'0' * 12}=noise")),
+                ("sp-import-unknown-line", ("--mark", f"99:{line['hash']}=noise")),
+                ("sp-unknown-finding", ("--mark", f"{spec}:{line['hash']}=duplicate:nope"))):
+            with self.subTest(argv=argv):
+                self.refused(code, "findings-mark", *argv)
+        self.assertEqual(before, GitBackend(self.path)._view().blobs)
+
+    def test_two_clones_keep_both_marks_and_both_runs(self):
+        spec = self.add(*OLD)
+        first, second = self.backlog("--batch", "2")["lines"]
+        self.ok("push")
+        other = self._repo("other", {})
+        self.ok("findings-mark", "--mark", f"{spec}:{first['hash']}=noise")
+        self.ok("findings-mark", "--mark", f"{spec}:{second['hash']}=stale", root=other)
+        self.ok("push")
+        self.ok("push", root=other)
+        said = self.ok("findings-backlog", root=other)
+        self.assertEqual((2, 0, 2), (said["judged"], said["remaining"], said["runs"]["count"]))
+
 
 if __name__ == "__main__":
     unittest.main()

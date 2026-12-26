@@ -673,6 +673,16 @@ def _add_findings_import(sub) -> None:
                     help="the open imported findings at which the run stops (50)")
 
 
+def _add_findings_mark(sub) -> None:
+    sp = add_json(sub.add_parser("findings-mark", help="remember the old lines judged to be no "
+                                                       "finding, and record the run"))
+    sp.add_argument("--mark", action="append", metavar="SPEC:HASH=VERDICT",
+                    help="stale, noise, unsure or duplicate:<finding id>; repeat it")
+    sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
+    sp.add_argument("--tokens", type=int, metavar="N",
+                    help="the total the client reported for the dispatch")
+
+
 def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
@@ -976,6 +986,7 @@ def _add_inspection(sub) -> None:
     _add_steps(sub)
     _add_findings(sub)
     _add_findings_import(sub)
+    _add_findings_mark(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1268,6 +1279,7 @@ DISPATCH: dict = _LazyDispatch({
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
+    "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",

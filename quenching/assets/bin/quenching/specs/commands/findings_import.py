@@ -1,17 +1,21 @@
-"""`findings-backlog` — the old lines of `## Discoveries` the registry does not hold yet
-(`quenching.specs.findings_import`). The texts of those lines were written by agents, so they are
+"""`findings-backlog` and `findings-mark` — the old lines of `## Discoveries` the registry does not
+hold yet (`quenching.specs.findings_import`). The first reads; the second remembers the lines judged
+to be no finding and what a run cost, as local pending writes. The texts of those lines were written by agents, so they are
 data wherever they are shown."""
 from __future__ import annotations
 
 import datetime
 import os
+import re
+import secrets
 
-from quenching.specs import claims, findings, findings_import as model
+from quenching.specs import activity, claims, findings, findings_import as model
 from quenching.specs.backends.base import BackendRefusal, elements_unsupported
 from quenching.specs.commands.findings import _store
 from quenching.specs.commands.output import Emitter
 
 RUNS = "runs"
+_MARK = re.compile(r"(\d{1,11}):([0-9a-f]{12})=(stale|noise|unsure|duplicate:(\S{1,40}))", re.ASCII)
 
 
 def _git_store(root: str):
@@ -156,3 +160,53 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
                          **({"notice": findings.NOTICE, "lines": batch} if args.batch else {})},
              "\n".join(text))
     return 1 if counts["remaining"] and not counts["capped"] else 0
+
+
+# -- findings-mark ------------------------------------------------------------- #
+def _given(backend, marks: list[str]) -> dict[int, dict[str, str]]:
+    """`{spec: {hash: verdict}}`, every mark checked before anything is written."""
+    out: dict[int, dict[str, str]] = {}
+    for mark in marks:
+        found = _MARK.fullmatch(mark.strip())
+        if not found:
+            raise findings.refuse("sp-import-invalid", "`--mark` is `<spec>:<hash>=<verdict>`, "
+                                  "the verdict stale, noise, unsure or duplicate:<finding id>")
+        out.setdefault(int(found[1]), {})[found[2]] = found[3]
+    ids = backend.list_findings()["ids"] if out else []
+    for verdict in (v for held in out.values() for v in held.values()):
+        if verdict.startswith("duplicate:") and verdict.partition(":")[2] not in ids:
+            raise findings.unknown(verdict.partition(":")[2])
+    infos = backend.read_specs(list(out)) if out else {}
+    for spec, held in out.items():
+        info = infos.get(str(spec))
+        lines = {model.line_hash(text) for text in model.old_items(info["text"])} if info else set()
+        for one in held:
+            if one not in lines:
+                raise findings.refuse("sp-import-unknown-line",
+                                      f"spec {spec} has no old line {one}")
+    return out
+
+
+def _put(backend, ident: str, fields: dict) -> None:
+    backend.update_element("import-mark", ident,
+                           lambda held, _: ({**(held or {}), "id": ident, **fields}, None),
+                           sync=False)
+
+
+def cmd_findings_mark(args, root: str, out: Emitter) -> int:
+    if any(n is not None and n < 0 for n in (args.held, args.tokens)):
+        raise findings.refuse("sp-import-invalid", "`--held` and `--tokens` are 0 or more")
+    backend = _git_store(root)
+    marks = _given(backend, args.mark or [])
+    for spec, held in marks.items():
+        _put(backend, str(spec), held)
+    at = activity.stamp(activity.now_utc())
+    verdicts = [v.partition(":")[0] for held in marks.values() for v in held.values()]
+    run = {"at": at, "lines": len(verdicts) + (args.held or 0), "held": args.held or 0,
+           **{name: verdicts.count(name) for name in ("stale", "noise", "unsure", "duplicate")},
+           "tokens": args.tokens}
+    _put(backend, RUNS, {f"{at}-{secrets.token_hex(4)}": run})
+    obj = {"ok": True, "marked": len(verdicts), "run": run}
+    out.emit(args.json, obj, f"{len(verdicts)} line(s) marked; run of {run['lines']} line(s), "
+                             f"{run['held']} held")
+    return 0
