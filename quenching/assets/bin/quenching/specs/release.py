@@ -63,6 +63,7 @@ def breaking_refusal(repo_root: str, old_version: str, new_version: str) -> str 
     A changelog fragment added since the previous tag with a `Breaking:` line needs an action of
     its spec number in this release, or a `No upgrade action: <reason>` line. A major bump with
     neither a `Breaking:` fragment nor an action is refused too: it catches an unmarked change."""
+    from quenching.common import upgrade   # outside `cq specs status`'s import budget
     from quenching.git.release import fragments, previous_tag   # `git` imports `specs`
 
     shipped = set()
