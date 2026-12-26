@@ -1958,6 +1958,38 @@ class GitBackend(SpecBackend):
         if refused:
             raise refused
 
+    def add_findings(self, items: dict[str, dict], ours) -> dict[str, dict | None]:
+        """Create the open findings `{id: finding}` in ONE commit sent at once, and answer what the
+        branch already holds under some of these ids, open or closed: `{id: finding}`, None for one
+        nobody can read. That one stands as it is.
+
+        Looking for the ids is part of the write, on the view it lands on, so of two writers of one
+        id the first stands. When `ours(finding)` is false for one that is there, nothing is
+        written. No other finding is read, and a branch that is not there, or is empty, is never
+        created (`sp-finding-return-no-store`)."""
+        held: dict[str, dict | None] = {}
+
+        def apply(snapshot):
+            if not snapshot.blobs:
+                raise _refusal("sp-finding-return-no-store", f"branch '{self.branch}' is not there "
+                               "or holds no store; nothing was written")
+            places = {ident: next((p for p in reversed(elements.finding_paths(ident))
+                                   if p in snapshot), None) for ident in items}
+            texts = self._readable([snapshot.blobs[p] for p in places.values() if p])
+            held.clear()
+            held.update({ident: elements.parse(texts[snapshot.blobs[p]], ident)
+                         for ident, p in places.items() if p})
+            changes: dict[str, str | None] = {}
+            if all(ours(f) for f in held.values() if f is not None):
+                for ident in items.keys() - held.keys():
+                    self._element_change(changes, elements.element_path("finding", ident), ident,
+                                         None, None, items[ident])
+            return changes, None
+
+        self._send_at_once(apply, lambda: "return " + " ".join(sorted(items.keys() - held.keys())),
+                           "a returned finding")
+        return held
+
     def open_repair(self, spec_id: int, change) -> None:
         """One spec's document and the findings its repair takes, in ONE commit sent at once.
 

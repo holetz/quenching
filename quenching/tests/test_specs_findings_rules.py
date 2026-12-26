@@ -449,6 +449,27 @@ class HandEdited(unittest.TestCase):
     def test_a_line_break_at_the_end_of_a_file_name_makes_no_id(self):
         self.assertIsNone(elements.ident_of("finding", "specs/artifacts/_findings/abc\n.json"))
 
+    def test_a_returned_one_is_read_closed_and_only_reopened(self):
+        held = self.held(status={"state": "returned"}, returned="2026-12-27",
+                         source={"stage": "return"})
+        self.assertTrue(model.readable(held, True))
+        self.assertFalse(model.readable(held, False))
+        self.assertFalse(model.readable({**held, "returned": self.OBEY}, True))
+        row = model.row(held, True, {}, datetime(2026, 12, 27, tzinfo=timezone.utc))
+        self.assertEqual(("returned", "return"), (row["from"], row["source"]["stage"]))
+        for move, value in (("resolved", "fixed"), ("dismissed", "no"), ("repair", "a-fix"),
+                            ("open", "it came back")):
+            ask = model.asked(move, value, at="2026-12-28T00:00:00Z", by=None, agent=False)
+            with self.subTest(move):
+                if move == "open":
+                    out, closed = model.apply(held, True, {}, None, ask, held["id"])
+                    self.assertEqual((False, "2026-12-27"), (closed, out["returned"]))
+                    self.assertTrue(model.readable(out, False))
+                    continue
+                with self.assertRaises(BackendRefusal) as caught:
+                    model.apply(held, True, {}, None, ask, held["id"])
+                self.assertEqual("sp-finding-state", caught.exception.err["code"])
+
     def test_an_e_mail_names_no_repair(self):
         with self.assertRaises(BackendRefusal) as caught:
             model.asked("repair", "ana.souza@example.com", at="2026-12-26T18:00:00Z", by=None,

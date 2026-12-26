@@ -581,7 +581,8 @@ def _add_steps(sub) -> None:
 # `findings.*` of `quenching.specs.findings`, restated for the same reason as `NOTE_SUBJECTS`.
 FINDING_SEVERITIES = ("high", "medium", "low")
 FINDING_STAGES = ("review", "build", "session", "align", "import")
-FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed")
+FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed",
+                  "returned")
 FINDING_DEFECTS = ("wrong-refusal", "missing-refusal", "crash", "wrong-result",
                    "contradictory-text", "missing-instruction", "needless-cost", "other")
 
@@ -599,7 +600,8 @@ def _add_findings(sub) -> None:
                                                   "them, or how many there are"))
     sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved and the dismissed")
+    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
+                                                          "returned")
     sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
