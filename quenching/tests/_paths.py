@@ -59,11 +59,15 @@ from scripts.toolchain import tmproot  # noqa: E402
 # in `GIT_CONFIG_COUNT` pairs: command-scope configuration outranks a repository's own, and two
 # tests set `core.autocrlf`/`init.defaultBranch` locally and read the value back. A global file is
 # overridden by the repository, which is the precedence a test expects.
+# `maintenance.auto` as well as `gc.auto`: not every git reads `gc.auto = 0` as "start no
+# maintenance" behind a commit or a fetch, and no test may leave a process writing in its folder.
 _GIT_CONFIG = """[core]
 \tfsync = none
 \tfsyncMethod = batch
 [gc]
 \tauto = 0
+[maintenance]
+\tauto = false
 [init]
 \tdefaultBranch = main
 [commit]
