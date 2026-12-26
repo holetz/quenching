@@ -54,6 +54,11 @@ const { cqRun } = await import("../src/cq.ts")
 
 /** Counted turns of the event loop: everything the stand-in host answers resolves inside them. */
 const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise((done) => setImmediate(done)) }
+/**
+ * `settle`, and the settings too: once they are 5 minutes old, one band starts reading them again and the
+ * next one waits for that `cq`, a real process the counted turns do not cover.
+ */
+const quiet = async (h) => { await settle(); await h.band(); await h.band(); await settle() }
 /** Reaching any member not listed is the failure: a tool, an instruction or a synthetic message. */
 const only = (name, target) => new Proxy(target, { get: (t, key) => (ok(key in t, `the server plugin reached ${name}.${String(key)}`), t[key]) })
 
@@ -61,7 +66,7 @@ const sessionID = "ses_w"
 const at = { sessionID, directory }
 const listed = (limits) => async () => ({ data: Object.entries(limits).map(([id, context]) => ({ id, providerID: "fake", cost: [{ input: 99, output: 99, cache: { read: 99, write: 99 } }], limit: { context } })) })
 
-async function host({ list = listed({}), kept = new Map() } = {}) {
+async function host({ list = listed({}), kept = new Map(), parents = {} } = {}) {
   const queue = []
   const heard = []
   const opened = []
@@ -84,6 +89,7 @@ async function host({ list = listed({}), kept = new Map() } = {}) {
       compact: async () => { heard.push("compact") },
       context: async () => [{ type: "user", text: "go" }, { type: "assistant", content: [{ type: "text", text: "ok" }] }],
       create: async () => ({ id: "ses_new" }),
+      get: async ({ sessionID: id }) => { if (!(id in parents)) throw new Error("no such session"); return { id, parentID: parents[id] ?? undefined } },
       prompt: async (input) => { opened.push(input) },
     }),
     experimental: only("ctx.experimental", { generate: { text: async (input) => (prompts.push(input), { text: "## Last Request\ngo\n\n## Next Actions\n1. Go.\n" }) } }),
@@ -187,10 +193,10 @@ const C = { id: "claude-fable-5-2", providerID: "fake" }
 
 // ── the expiry and the compaction, under a fake clock ────────────────────────
 
-/** Plays `events`, then 61 minutes: the plugin's long timers are kept and fired in order. */
-async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, during } = {}) {
+/** Plays `events`, then `minutes`: the plugin's long timers are kept and fired in order. */
+async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, during, parents, minutes = 61 } = {}) {
   configure(values)
-  const h = await host({ kept })
+  const h = await host({ kept, parents })
   const [now, set, clear] = [Date.now, globalThis.setTimeout, globalThis.clearTimeout]
   const long = new Map()
   let offset = 0
@@ -207,14 +213,14 @@ async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 },
     await settle()
     const { text } = await h.band()
     h.heard.length = 0
-    const until = Date.now() + 61 * 60_000
+    const until = Date.now() + minutes * 60_000
     for (;;) {
       const due = [...long].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0]
       if (!due) break
       long.delete(due[0])
       offset += Math.max(0, due[1].at - Date.now())
       due[1].run()
-      await settle()
+      await quiet(h)
       await during?.(h)
     }
     return { text, heard: h.heard.filter((name) => name !== "changed").join(" "), kept: h.kept }
@@ -236,6 +242,47 @@ ok((await play(one, { values: { "shared.cache.autoCompactMinutes": 5, "shared.ca
 ok((await play((h) => { one(h); h.send("session.execution.started") })).heard === "expired", "a busy chat is not compacted")
 const cancelled = await play(one, { during: async (h) => { if ((await h.band()).compactPending) ok((await h.rpc.cancelCompact(at)).ok, "the notice can be cancelled") } })
 ok(cancelled.heard === "compacting expired", `a cancelled compaction does not run: ${says(cancelled)}`)
+
+// ── while subagents run ──────────────────────────────────────────────────────
+
+const WATCH = { "shared.cache.whileSubagentsRun": "compact" }
+const child = (h, id = "ses_c", parentID = sessionID) => { h.send("session.created", { sessionID: id, parentID }); h.send("session.execution.started", { sessionID: id }) }
+const asked = (h, id = "ses_c") => h.send("permission.asked", { sessionID: id, id: "per_1" })
+const ACTS = "compacting compact expired"
+for (const [name, expected, events, options] of [
+  ["an idle chat with a subagent at work", ACTS, (h) => { one(h); child(h) }],
+  ["the option off", "expired", (h) => { one(h); child(h) }, { values: {} }],
+  ["no subagent", "expired", one],
+  ["a subagent that finished", "expired", (h) => { one(h); child(h); h.send("session.execution.succeeded", { sessionID: "ses_c" }) }],
+  ["a deleted subagent", "expired", (h) => { one(h); child(h); h.send("session.deleted", { sessionID: "ses_c" }) }],
+  ["another chat's subagent", "expired", (h) => { one(h); child(h, "ses_c", "ses_other") }],
+  ["a busy chat", "expired", (h) => { one(h); child(h); h.send("session.execution.started") }],
+  ["a chat under the minimum", "expired", (h) => { one(h); child(h) }, { values: { ...WATCH, "shared.cache.autoCompactMinTokens": 200_000 } }],
+  ["a 5-minute cache", "expired", (h) => { h.pick(A); h.start("m1", A); h.send("session.step.ended", { assistantMessageID: "m1", tokens: REPLY, native: { cache_creation: { ephemeral_5m_input_tokens: 9 } } }); child(h) }],
+  ["a subagent waiting for a permission", "expired", (h) => { one(h); child(h); asked(h) }],
+  ["a permission answered", ACTS, (h) => { one(h); child(h); asked(h); h.send("permission.replied", { sessionID: "ses_c", requestID: "per_1" }) }],
+  ["a subagent waiting for an answer", "expired", (h) => { one(h); child(h); h.send("form.created", { sessionID: undefined, form: { id: "frm_1", sessionID: "ses_c" } }) }],
+  ["an answer given", ACTS, (h) => { one(h); child(h); h.send("form.created", { sessionID: undefined, form: { id: "frm_1", sessionID: "ses_c" } }); h.send("form.replied", { sessionID: "ses_c", id: "frm_1" }) }],
+  ["one subagent waiting and another at work", ACTS, (h) => { one(h); child(h); asked(h); child(h, "ses_d") }],
+  ["a subagent's own subagent at work", ACTS, (h) => { one(h); h.send("session.created", { sessionID: "ses_c", parentID: sessionID }); child(h, "ses_d", "ses_c") }],
+  ["a subagent blocked on its own, which waits", "expired", (h) => { one(h); child(h); child(h, "ses_d", "ses_c"); asked(h, "ses_d") }],
+  ["a subagent seen only by its steps", ACTS, (h) => { one(h); h.send("session.step.started", { sessionID: "ses_c", assistantMessageID: "x", model: A }) }, { parents: { ses_c: sessionID, [sessionID]: null } }],
+  ["a session the host does not know", "expired", (h) => { one(h); h.send("session.step.started", { sessionID: "ses_c", assistantMessageID: "x", model: A }) }],
+  ["autoCompactMinutes on as well, with no subagent", ACTS, one, { values: { ...WATCH, "shared.cache.autoCompactMinutes": 5 } }],
+  ["a hidden band", "expired", (h) => { one(h); child(h); void h.rpc.toggle(at) }],
+]) {
+  const seen = await play(events, { values: WATCH, ...options })
+  // a hidden band says nothing of the expiry either
+  ok(seen.heard === (name === "a hidden band" ? "" : expected), `${name}: ${says(seen)}`)
+}
+/** Runs `act` once, at the first notice. */
+const atNotice = (act) => { let done = false; return async (h) => { if (done || !(await h.band()).compactPending) return; done = true; await act(h); await quiet(h) } }
+const finished = await play((h) => { one(h); child(h) }, { values: WATCH, during: atNotice((h) => h.send("session.execution.succeeded", { sessionID: "ses_c" })) })
+ok(finished.heard === "compacting expired", `a subagent that finishes after the notice stops the compaction: ${says(finished)}`)
+const nocompact = await play((h) => { one(h); child(h) }, { values: WATCH, during: atNotice((h) => h.rpc.cancelCompact(at)) })
+ok(nocompact.heard === "compacting expired", `the notice can be cancelled here too: ${says(nocompact)}`)
+const rearmed = await play((h) => { one(h); child(h) }, { values: WATCH, minutes: 120, during: atNotice((h) => { h.start("m2", A); h.end("m2") }) })
+ok(rearmed.heard === `compacting ${ACTS}`, `a reply in between re-arms, and it acts once: ${says(rearmed)}`)
 
 // OpenCode publishes a pick at once and uses it on the next call: the reply under way is the old model's.
 for (const [name, events] of [

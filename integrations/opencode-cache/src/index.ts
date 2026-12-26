@@ -12,8 +12,9 @@ import type { Rec } from "./core/types.ts"
 import { runHandoff } from "./handoff.ts"
 import { applyStep, clearReset, expiresIn, explicitCache, normModel, reset, view } from "./track.ts"
 import type { ModelRef, Usage } from "./track.ts"
-import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, planAutoCompact } from "./autocompact.ts"
+import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, compactsAnyChat, leadOf, planAutoCompact } from "./autocompact.ts"
 import type { AutoCompact } from "./autocompact.ts"
+import { SUBAGENT_EVENTS, trackSubagents } from "./subagents.ts"
 
 // `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
 // `used` is the model the chat last moved to, by a pick or a step; most chats never emit
@@ -62,7 +63,8 @@ export default Plugin.define({
     const checkouts = new Map<string, Checkout>()
     const loading = new Map<string, Promise<Checkout>>()
     const timers = new Map<string, ReturnType<typeof setTimeout>>()
-    const autoTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
+    const autoTimers = new Map<string, ReturnType<typeof setTimeout>>()
+    const subagents = trackSubagents(async (sessionID) => (await ctx.session.get({ sessionID } as never)).parentID ?? null)
     let windows = new Map<string, number>()
     let modelsFresh = false
     let modelsReading: Promise<boolean> | undefined
@@ -231,45 +233,53 @@ export default Plugin.define({
     }
 
     function disarmAuto(sessionID: string): void {
-      for (const timer of autoTimers.get(sessionID) ?? []) clearTimeout(timer)
+      const timer = autoTimers.get(sessionID)
+      if (timer) clearTimeout(timer)
       autoTimers.delete(sessionID)
     }
 
+    /** The chat's next automatic action; `disarmAuto` takes it back. */
+    function autoLater(sessionID: string, ms: number, act: () => Promise<void>): void {
+      const timer = setTimeout(() => {
+        autoTimers.delete(sessionID)
+        detach(act)
+      }, ms)
+      timer.unref?.()
+      autoTimers.set(sessionID, timer)
+    }
+
     /**
-     * The opt-in auto-compaction: a notice `autoCompactMinutes` before the 1-hour cache runs out, and
-     * the compaction a minute later unless the person cancelled, a reply moved the record, or the
-     * chat is busy. `arm` disarms it first, so it is re-armed with every reply, like the expiry timer.
+     * The opt-in auto-compaction: a notice before the 1-hour cache runs out, and the compaction a minute
+     * later unless the person cancelled, a reply moved the record, or the chat is busy. With only
+     * `whileSubagentsRun` on, both moments also need a subagent at work: one that finished in between is
+     * about to wake the chat. `arm` disarms it first, so it is re-armed with every reply, like the expiry timer.
      */
     function armAuto(sessionID: string, session: Session): void {
       const directory = directories.get(sessionID)
       const checkout = directory ? checkouts.get(directory) : undefined
       const rec = session.rec
       if (!checkout || !rec || !session.known || session.hidden || session.cancelledAt === rec.at) return
-      const plan = planAutoCompact(rec, modelOf(session), checkout.auto, Date.now())
+      const { auto, lang } = checkout
+      const plan = planAutoCompact(rec, modelOf(session), auto, Date.now())
       if (!plan) return
-      const notice = setTimeout(() => {
-        if (session.busy || session.rec?.at !== rec.at) return
+      const untouched = () => !session.busy && !session.hidden && session.rec === rec
+      const due = async () => untouched() && (compactsAnyChat(auto) || await subagents.activeUnder(sessionID)) && untouched()
+      autoLater(sessionID, plan.noticeIn, async () => {
+        if (!await due()) return
         session.auto = "pending"
         announce(sessionID)
-        void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(checkout.lang).notice(checkout.auto.minutes) })).catch(() => undefined)
-      }, plan.noticeIn)
-      const compact = setTimeout(() => {
-        autoTimers.delete(sessionID)
-        if (session.auto !== "pending") return
-        if (session.busy || session.rec?.at !== rec.at) {
-          session.auto = undefined
-          announce(sessionID)
-          return
-        }
-        session.auto = "compacting"
-        void Promise.resolve(ctx.session.compact({ sessionID } as never)).catch(() => {
-          session.auto = undefined
-          announce(sessionID)
+        void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(lang).notice(leadOf(auto)!) })).catch(() => undefined)
+        autoLater(sessionID, plan.compactIn - plan.noticeIn, async () => {
+          const go = await due()
+          if (session.auto !== "pending") return
+          session.auto = go ? "compacting" : undefined
+          if (!go) return announce(sessionID)
+          await Promise.resolve(ctx.session.compact({ sessionID } as never)).catch(() => {
+            session.auto = undefined
+            announce(sessionID)
+          })
         })
-      }, Math.min(plan.compactIn, 2 ** 31 - 1))
-      notice.unref?.()
-      compact.unref?.()
-      autoTimers.set(sessionID, [notice, compact])
+      })
     }
 
     /** Off the service's path: the event returns at once and the work goes on in the background. */
@@ -356,13 +366,15 @@ export default Plugin.define({
 
     // The loop never blocks the service: a failed subscription ends quietly and the band stays at its last state.
     detach(async () => {
-      const types = [
+      const band = [
         "session.step.ended", "session.compaction.ended", "session.compaction.failed", "session.model.selected", "session.step.started", "model.updated",
         "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
       ] as const
-      for await (const event of ctx.event.subscribe({ types: [...types], signal: stop.signal })) {
+      const ours = new Set<string>(band)
+      for await (const event of ctx.event.subscribe({ types: [...new Set([...band, ...SUBAGENT_EVENTS])], signal: stop.signal })) {
         const next = event as unknown as { type: string; data: Record<string, unknown> }
-        detach(() => onEvent(next))
+        subagents.follow(next.type, next.data)
+        if (ours.has(next.type)) detach(() => onEvent(next))
       }
     })
 

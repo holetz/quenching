@@ -5,15 +5,19 @@ import type { Lang } from './core/i18n.ts'
 import { explicitCache } from './track.ts'
 import type { ModelRef } from './track.ts'
 
-export type AutoCompact = { minutes: number; minTokens: number }
+export type WhileSubagents = 'off' | 'compact'
+export type AutoCompact = { minutes: number; minTokens: number; whileSubagents: WhileSubagents }
 
 /** `shared.cache.autoCompactMinutes` 0 is off; the same numbers as `quenching/session/cachebar.py`. */
-export const AUTO_DEFAULTS: AutoCompact = { minutes: 0, minTokens: 100_000 }
+export const AUTO_DEFAULTS: AutoCompact = { minutes: 0, minTokens: 100_000, whileSubagents: 'off' }
 
 /** The window between the notice and the compaction, in which the person may cancel. */
 export const CANCEL_WINDOW_MS = 60_000
 
-/** The two keys from `cq config show --effective --json`: a bad or absent leaf keeps its default. */
+/** The lead when only `whileSubagentsRun` is on: `autoCompactMinutes` 0 would leave it none. */
+export const SUBAGENT_LEAD_MIN = 5
+
+/** The three keys from `cq config show --effective --json`: a bad or absent leaf keeps its default. */
 export function autoSettingsFrom(json: string): AutoCompact {
   let values: { key?: unknown; value?: unknown }[] = []
   try {
@@ -27,19 +31,30 @@ export function autoSettingsFrom(json: string): AutoCompact {
   return {
     minutes: int(at('shared.cache.autoCompactMinutes'), AUTO_DEFAULTS.minutes),
     minTokens: int(at('shared.cache.autoCompactMinTokens'), AUTO_DEFAULTS.minTokens),
+    whileSubagents: at('shared.cache.whileSubagentsRun') === 'compact' ? 'compact' : 'off',
   }
+}
+
+/** Every idle chat is compacted, with or without a subagent. A lead under the notice window is off. */
+export const compactsAnyChat = (auto: AutoCompact): boolean => auto.minutes >= 2
+
+/** How many minutes before the end to act; null when both keys are off. */
+export function leadOf(auto: AutoCompact): number | null {
+  if (compactsAnyChat(auto)) return auto.minutes
+  return auto.whileSubagents === 'compact' ? SUBAGENT_LEAD_MIN : null
 }
 
 /**
  * When to warn and when to compact, in ms from `now`; null when this chat does not qualify: the
- * feature off or under the notice window, a cache that is not the 1-hour one (or shorter than the
+ * both keys off or a lead under the notice window, a cache that is not the 1-hour one (or shorter than the
  * lead), a prefix under the minimum, a provider with no explicit cache, or a cache already reset.
  */
 export function planAutoCompact(rec: Rec | null, model: ModelRef | undefined, auto: AutoCompact, now: number): { noticeIn: number; compactIn: number } | null {
-  if (!rec || rec.resetBy || auto.minutes < 2) return null
-  if (rec.ttlMin < 60 || auto.minutes >= rec.ttlMin) return null
+  const lead = leadOf(auto)
+  if (!rec || rec.resetBy || lead === null) return null
+  if (rec.ttlMin < 60 || lead >= rec.ttlMin) return null
   if (rec.prefix < auto.minTokens || !explicitCache(model)) return null
-  const noticeIn = rec.at + (rec.ttlMin - auto.minutes) * 60_000 - now
+  const noticeIn = rec.at + (rec.ttlMin - lead) * 60_000 - now
   if (noticeIn < 0) return null
   return { noticeIn, compactIn: noticeIn + CANCEL_WINDOW_MS }
 }

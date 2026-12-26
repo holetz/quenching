@@ -53,6 +53,7 @@ defaults below without `cq`):
 | `shared.cache.costStyle` | `dollars` | `times` shows how many times more instead |
 | `shared.cache.autoCompactMinutes` | `0` | the lead of the automatic compaction; `0` is off |
 | `shared.cache.autoCompactMinTokens` | `100000` | a smaller chat is never compacted |
+| `shared.cache.whileSubagentsRun` | `off` | `compact`: act only while a subagent of the chat is at work |
 
 For every key but `ttlMinutes` the project's value wins and the machine's fills what it leaves out. A
 long chat is `shared.contextBudgets.main`.
@@ -68,6 +69,16 @@ nothing replied since. A toast announces it a minute ahead; **Cancel compaction*
 
 The compaction is lossy and spends one summary request even if you never come back. The timers live in
 the OpenCode service: with it closed, nothing compacts.
+
+### Only while subagents run
+
+A chat whose subagents are still working will almost certainly go on. `shared.cache.whileSubagentsRun`
+at `compact` compacts that chat alone, under the same conditions, notice and cancel, even with
+`autoCompactMinutes` at 0; the lead is then 5 minutes. A subagent at any depth counts while it runs, but
+not one that waits for a permission or an answer, nor the subagents blocked on it. The plugin looks at
+the notice and again a minute later: a subagent that finished in between stops the compaction, because
+its result is about to wake the chat. A chat that waits for a subagent in the foreground is busy, and a
+busy chat is left alone.
 
 ## What it reaches
 
