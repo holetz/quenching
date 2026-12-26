@@ -652,14 +652,14 @@ its cwd inside it. Any missing or contrary fact keeps it `preserved` with a name
 (`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
 `process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
-<id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
+<id> --expect-tip <tip> --confirm-inactive`, which judges that slot on facts read then and gives it back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
 available`, its merged branch deleted with `-d` — and never removes the directory. A slot whose
 `HEAD` no branch, remote-tracking branch or tag reaches is freed without that switch, and neither
 `release` nor `acquire` moves it until a ref names the commit. A free slot keeps
 that pool lock: `git worktree remove` without `-f -f` refuses a locked tree, so a client's own
 cleanup never deletes the warm `.venv`. The removal `cq git prune --worktree` performs unlocks a
-free slot first, on the fresh report, and puts the pool lock back if the removal fails; a free slot
+free slot first, on the facts read then, and puts the pool lock back if the removal fails; a free slot
 that already carries no lock is removed as it stands, and a failed removal leaves it unlocked. The release moves every file under the slot's
 `.quenching/handoff/` to the same place in the main checkout; a name already taken there gets a
 `-<slot>-<n>` suffix, so a handoff is never overwritten and never discarded.
@@ -667,13 +667,13 @@ that already carries no lock is removed as it stands, and a failed removal leave
 `/quenching-git cleanup` presents concise grouped choices over that manifest, local and remote
 decisions kept separate, archived slots as their own decision, and a live worktree or slot needs
 the owner's own confirmation that it is inactive.
-`cq git prune` re-reads a fresh report and refuses (exit 2) when the approved `--expect-tip` or
+`cq git prune` judges its own target on facts read at delete time and refuses (exit 2) when the approved `--expect-tip` or
 `--id` no longer matches, when a live worktree lacks `--expect-tip` or `--confirm-inactive`, or when
 the target is no longer eligible; deletes stay `-d`, no force, and the remote delete keeps its
 exact-tip lease. The command presents remote branches together with local branches and orphan worktrees
 in one human selection. A selected remote item is deleted only with the exact `git push origin
 --delete <branch>` action shown before confirmation. `origin/HEAD`, the resolved base, the current
-branch and every remote branch absent from the fresh report remain protected; a refusal leaves the
+branch and every remote branch a report read then would not list remain protected; a refusal leaves the
 server branch standing. This is a destructive cleanup action, not a consequence that any merge or
 PR record derives automatically.
 
