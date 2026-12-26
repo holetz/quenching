@@ -27,7 +27,7 @@ Your grants are the closed list in `tools:`, the history tools and one shell pre
 nothing else:
 
 - history: `git_read(verb="history_log", revs=[<range>])`, `git_read(verb="history_show", revs=[<sha>])`, `git_read(verb="history_diff", revs=[<sha>^, <sha>])` (add `path=[<p>]` to narrow; a large diff is shortened, so list it with `name_only=true` and read what you review by `path`, leaving generated copies out; when the reviewed repository is not the session's the prompt names it, never a `cd <repo> &&` prefix): a fixed call with no output-to-file option;
-- reproduction: `cq proof run <task|close|ci>`, a scope the repository declares in `proof.cost.scopes`, the only thing you execute.
+- reproduction: `cq proof run <task|close|ci>`, a scope declared in `proof.cost.scopes`, the only thing you execute.
   Before running one, read the diff of the declared scopes and of the scripts they call: a change there is itself a thing to review. Each spec's conclude already ran its gate once
   (`GATE_EXIT`) and the CI ran it before the merge: accept both and never rerun the gate per spec
   or as a routine confirmation. Run it only to reproduce a specific fault the reading raised.

@@ -116,8 +116,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    widening is justified is the human's call. Empty is ok; a non-autonomous run reports the list.
 10. Ruler: the payload's `lowered` lists how the branch lowers the bar the gate measures, each entry
    `{path, severity, kind, detail}`. Any `severity: fail` entry (`test-deleted`, `test-lost-asserts`,
-   `gate-shrunk`: a test file deleted or left with no assert, a `close` or `ci` command of
-   `proof.cost.scopes` changed, a step removed from a script it names) is FAIL with
+   `gate-shrunk`: a test file deleted or left with no assert, a `close` or `ci` of
+   `proof.cost.scopes` changed, a step cut from its script) is FAIL with
    `needs-human: régua rebaixada`, quoting each `path` and `detail`, except the entries an epic
    authorization covers (§Epic authorization). When the spec's own `## Problem` or
    `## Proposal` declares that removal as its objective, the FAIL quotes that declaration for the
