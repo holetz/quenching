@@ -216,6 +216,14 @@ over the 32 latest merges into `develop` each new selection contains the old one
 those merges touched, it is 52,840 against 52,799, and 10 files select more. Deleting one module at
 a time, 218 of 316 select more than before.
 
+**Same selection, less time, spec 3109, 2026-12-26.** A name is now resolved once per file, the
+shipped modules are read by statements only and the garbage collector is paused during a selection.
+Old and new selections are equal over the 32 latest merges into `develop`, over each of the 314 files
+they touched and over 317 one-module deletions. On a 12-thread machine at a load of 21, selecting for
+`quenching-git/SKILL.md` went from 2.4-2.7 s to 1.5-1.8 s, and a made-up chain of 19 reassigned
+names from 5.7 s to under 0.01 s. The thousand-notes portal test now seeds 200 notes and times one
+pair of reads: at a load of 46 its median went from 4.6 s to 2.9 s (minimum 1.8 s to 1.2 s).
+
 ## The light gate runs in parts
 
 `ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the
