@@ -345,7 +345,20 @@ and discuss under. The spec on the branch stays the source of truth.
   file, and a person takes them out. It then proves that every spec that moved equals its source modulo locator and
   reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
   backends stay supported, and `cq specs doctor` flags them as deprecated.
-  **The key is set last.** After the proof, `--write` sets `backend` to `git` in the repository file,
+  **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected,
+  or a row with a lost text, title, state, label or person, is exit 2 and named (`sp-gh-item-unreadable`,
+  `sp-az-item-unreadable`, `sp-gh-empty-listing`, `sp-az-empty-listing`). Two listings must agree
+  (`sp-gh-listing-mismatch`, `sp-az-listing-mismatch`). On GitHub they are the REST and the GraphQL
+  one, by number and state, closed issues included. On Azure they are the query of the discovery tag
+  and one of the whole area, whose items are all read; **an ID both Azure queries omit is not caught**,
+  so the report prints the count and the IDs that moved for a person to compare. An ordinary item with
+  no text stops nothing: it is a lost spec only when the other listing holds its text or a tag says a
+  spec was there. The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
+  A tracker where no spec is found refuses (`sp-migrate-empty-source`): a person who knows it is empty
+  sets `backend` to `git` by hand.
+  **The key is set last.** After the proof, the remote is asked for the tip of the branch again; when
+  it is not the commit that was compared, the run is exit 1, `sp-migrate-branch-moved`, and the key
+  stays. Then `--write` sets `backend` to `git` in the repository file,
   when that key names the tracker just read, and changes nothing else in it. A file it cannot write
   is exit 1, `sp-migrate-config-not-set`. A key nobody declared stays undeclared.
   **The same commit carries `.migration.json`**: the provider, the repository or project, the date and
@@ -362,7 +375,7 @@ and discuss under. The spec on the branch stays the source of truth.
   **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
   nobody can say, and `{inUse, provider, reason, count}` under `--json`. It opens no spec store. A
   declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
-  (`migrated`); else one listing of the tracker the remote implies counts the specs the branch lacks
+  (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
   (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
   none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
   **One function judges the specs for the dry run and the write, in both directions**: what the
