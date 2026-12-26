@@ -180,6 +180,17 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
     return host_provider(host), host
 
 
+def _store_values(out: dict, root: str) -> dict:
+    """What the store branch declares; `out["configUnread"]` says it could not be read."""
+    from quenching.specs.backends.git import branch_config, held_config   # deferred: git imports parse
+    values = branch_config(root)
+    if not values:                      # empty, or unreadable: only the second stops a write
+        values, unread = held_config(root)
+        if unread:
+            out["configUnread"] = unread
+    return values
+
+
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     """Read the declared backend and lay the store branch's keys over `values`; returns what the
     branch declares, {} for another backend."""
@@ -191,14 +202,8 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
     if isinstance(backend, str) and backend.strip() and backend.strip() not in BACKENDS:
         out["unknownBackend"] = backend.strip()
     if isinstance(backend, str) and backend.strip() == "git":
-        from quenching.specs.backends.git import branch_config   # deferred: git imports parse
         out["backend"] = "git"
-        branch_values = branch_config(root)
-        if not branch_values:           # empty, or unreadable: only the second stops a write
-            from quenching.specs.backends.git import held_config
-            branch_values, unread = held_config(root)
-            if unread:
-                out["configUnread"] = unread
+        branch_values = _store_values(out, root)
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]
@@ -396,6 +401,11 @@ def _repository_values(document: dict) -> dict:
     return values
 
 
+def _holds_git_store(root: str) -> bool:
+    from quenching.specs.backends import holds_git_store   # deferred: backends imports config
+    return holds_git_store(root)
+
+
 def _something_at(path: str) -> bool:
     """Whether `path` holds something that did not count as a configuration file: a directory, a
     dangling link, or a file a permission hides."""
@@ -502,6 +512,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
                                              f"({envelope['unparseable']})")
         return out
     if not out["present"]:
+        hidden = None
         if envelope["source"] == "file":
             repo = find_repo_root(root)
             hidden = next((file for file in CONFIG_FILES
@@ -509,7 +520,11 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
             if hidden:
                 out["policyUnread"] = _unread_policy(config_name(hidden), "it is there and cannot "
                                                      "be read as a file")
-        return out
+        if hidden or not _holds_git_store(root):
+            return out
+        # The file went away under a store this process still writes to: the store's own
+        # configuration, the role policy with it, stays in effect.
+        raw = {"backend": "git"}
     from quenching.specs.store import declared_store   # store imports backends, which import this
     store, refusal = declared_store(root)
     if store:
@@ -524,6 +539,13 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # A personal layer fills what the repository leaves out and never replaces a role declaration.
     values.update({key: own[key] for key in ROLE_KEYS if key in own})
     branch = _read_backend(out, obj, values, root)
+    out["backendDeclared"] = out["backendDeclared"] and out["present"]
+    if out["backend"] != "git" and own.get("people") is None and _holds_git_store(root):
+        # The file stopped naming the store and says nobody's role, and the writes still go to the
+        # store this process holds open: its policy fills what the file leaves out.
+        held = _store_values(out, root)
+        branch = {key: held[key] for key in ROLE_KEYS if key in held and own.get(key) is None}
+        values.update(branch)
     language = language_in(namespace(envelope, "shared")) or language_in(values)
     if language:
         out["artifactLanguage"] = language
