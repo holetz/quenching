@@ -5,7 +5,7 @@ import type { Lang } from './core/i18n.ts'
 import { explicitCache } from './track.ts'
 import type { ModelRef } from './track.ts'
 
-export type WhileSubagents = 'off' | 'compact' | 'keep-warm'
+export type WhileSubagents = 'off' | 'compact'
 export type AutoCompact = { minutes: number; minTokens: number; whileSubagents: WhileSubagents }
 
 /** `shared.cache.autoCompactMinutes` 0 is off; the same numbers as `quenching/session/cachebar.py`. */
@@ -28,11 +28,10 @@ export function autoSettingsFrom(json: string): AutoCompact {
   }
   const at = (key: string) => values.find((v) => v.key === key)?.value
   const int = (v: unknown, d: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : d)
-  const watch = at('shared.cache.whileSubagentsRun')
   return {
     minutes: int(at('shared.cache.autoCompactMinutes'), AUTO_DEFAULTS.minutes),
     minTokens: int(at('shared.cache.autoCompactMinTokens'), AUTO_DEFAULTS.minTokens),
-    whileSubagents: watch === 'compact' || watch === 'keep-warm' ? watch : 'off',
+    whileSubagents: at('shared.cache.whileSubagentsRun') === 'compact' ? 'compact' : 'off',
   }
 }
 
@@ -42,7 +41,7 @@ export const compactsAnyChat = (auto: AutoCompact): boolean => auto.minutes >= 2
 /** How many minutes before the end to act; null when both keys are off. */
 export function leadOf(auto: AutoCompact): number | null {
   if (compactsAnyChat(auto)) return auto.minutes
-  return auto.whileSubagents === 'compact' || auto.whileSubagents === 'keep-warm' ? SUBAGENT_LEAD_MIN : null
+  return auto.whileSubagents === 'compact' ? SUBAGENT_LEAD_MIN : null
 }
 
 /**

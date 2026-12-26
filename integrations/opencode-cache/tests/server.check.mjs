@@ -66,7 +66,7 @@ const sessionID = "ses_w"
 const at = { sessionID, directory }
 const listed = (limits) => async () => ({ data: Object.entries(limits).map(([id, context]) => ({ id, providerID: "fake", cost: [{ input: 99, output: 99, cache: { read: 99, write: 99 } }], limit: { context } })) })
 
-async function host({ list = listed({}), kept = new Map(), parents = {}, generate } = {}) {
+async function host({ list = listed({}), kept = new Map(), parents = {} } = {}) {
   const queue = []
   const heard = []
   const opened = []
@@ -89,7 +89,6 @@ async function host({ list = listed({}), kept = new Map(), parents = {}, generat
       compact: async () => { heard.push("compact") },
       context: async () => [{ type: "user", text: "go" }, { type: "assistant", content: [{ type: "text", text: "ok" }] }],
       create: async () => ({ id: "ses_new" }),
-      generate: async (input) => { heard.push("generate"); return await generate(input) },
       get: async ({ sessionID: id }) => { if (!(id in parents)) throw new Error("no such session"); return { id, parentID: parents[id] ?? undefined } },
       prompt: async (input) => { opened.push(input) },
     }),
@@ -195,9 +194,9 @@ const C = { id: "claude-fable-5-2", providerID: "fake" }
 // ── the expiry and the compaction, under a fake clock ────────────────────────
 
 /** Plays `events`, then `minutes`: the plugin's long timers are kept and fired in order. */
-async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, during, parents, generate, minutes = 61 } = {}) {
+async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, during, parents, minutes = 61 } = {}) {
   configure(values)
-  const h = await host({ kept, parents, generate })
+  const h = await host({ kept, parents })
   const [now, set, clear] = [Date.now, globalThis.setTimeout, globalThis.clearTimeout]
   const long = new Map()
   let offset = 0
@@ -284,35 +283,6 @@ const nocompact = await play((h) => { one(h); child(h) }, { values: WATCH, durin
 ok(nocompact.heard === "compacting expired", `the notice can be cancelled here too: ${says(nocompact)}`)
 const rearmed = await play((h) => { one(h); child(h) }, { values: WATCH, minutes: 120, during: atNotice((h) => { h.start("m2", A); h.end("m2") }) })
 ok(rearmed.heard === `compacting ${ACTS}`, `a reply in between re-arms, and it acts once: ${says(rearmed)}`)
-
-// ── keep-warm ────────────────────────────────────────────────────────────────
-
-const WARM = { "shared.cache.whileSubagentsRun": "keep-warm" }
-const asks = []
-const reads = (read) => async (input) => { asks.push(input); return { text: "OK", tokens: { input: 5, output: 1, reasoning: 0, cache: { read, write: 0 } }, cost: 0 } }
-const working = (h) => { one(h); child(h) }
-/** A reply wrote 140K: a call that reads them back is a hit. */
-const warm = (options, events = working) => play(events, { values: WARM, minutes: 300, generate: reads(140_000), ...options })
-
-const twice = await warm({})
-ok(twice.heard === `generate generate ${ACTS}`, `two silent re-reads, then the compaction: ${says(twice)}`)
-ok(asks.length === 2 && asks.every((ask) => ask.sessionID === sessionID && Object.keys(ask).sort().join() === "prompt,sessionID"), `the re-read is this chat's, a prompt and nothing else: ${JSON.stringify(asks)}`)
-ok((await warm({ minutes: 61 })).heard === "generate", "a renewed cache does not expire at the first hour")
-const missed = await warm({ generate: reads(0) })
-ok(missed.heard === `generate ${ACTS}`, `a call that missed the cache is not repeated: ${says(missed)}`)
-const broken = await warm({ generate: async () => { throw new Error("provider") } })
-ok(broken.heard === `generate ${ACTS}`, `nor is one that failed: ${says(broken)}`)
-ok((await warm({}, one)).heard === "expired", "with no subagent, keep-warm does nothing")
-ok((await warm({}, (h) => { working(h); asked(h) })).heard === "expired", "nor with one waiting for a person")
-ok((await warm({}, (h) => { working(h); h.send("session.execution.started") })).heard === "expired", "nor on a busy chat")
-const both = await warm({ values: { ...WARM, "shared.cache.autoCompactMinutes": 5 } }, one)
-ok(both.heard === ACTS, `with autoCompactMinutes on, a chat with no subagent is compacted as before: ${says(both)}`)
-let replied = false
-const between = await warm({ generate: reads(140_000), during: async (h) => { if (replied || !h.heard.includes("generate")) return; replied = true; h.start("m2", A); h.end("m2"); await quiet(h) } })
-ok(between.heard === `generate generate generate ${ACTS}`, `a reply in between gives both re-reads back: ${says(between)}`)
-let crossing
-const crossed = await warm({ minutes: 61, generate: async (input) => { crossing.start("m2", A); crossing.end("m2"); await settle(); return reads(0)(input) } }, (h) => { crossing = h; working(h) })
-ok(crossed.heard === "generate", `a reply during the re-read wins over its result: ${says(crossed)}`)
 
 // OpenCode publishes a pick at once and uses it on the next call: the reply under way is the old model's.
 for (const [name, events] of [

@@ -14,15 +14,13 @@ import { applyStep, clearReset, expiresIn, explicitCache, normModel, reset, view
 import type { ModelRef, Usage } from "./track.ts"
 import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, compactsAnyChat, leadOf, planAutoCompact } from "./autocompact.ts"
 import type { AutoCompact } from "./autocompact.ts"
-import { KEEP_WARM_PROMPT, KEEP_WARM_TIMES, renewed } from "./keepwarm.ts"
 import { SUBAGENT_EVENTS, trackSubagents } from "./subagents.ts"
 
-// `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction. So do
-// `rereads`, the keep-warm calls since the last reply, and `unwarmable`, set once one missed the cache.
+// `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
 // `used` is the model the chat last moved to, by a pick or a step; most chats never emit
 // `session.model.selected`, which sets `model`. `step` is the one in flight, in memory too. `known` says the
 // record's own model was seen: without it the record has no price and is never compacted.
-type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; used?: ModelRef; step?: { id: unknown; model: ModelRef }; known?: boolean; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number; rereads?: number; unwarmable?: boolean }
+type Session = { rec: Rec | null; hidden: boolean; model?: ModelRef; used?: ModelRef; step?: { id: unknown; model: ModelRef }; known?: boolean; busy?: boolean; auto?: "pending" | "compacting"; cancelledAt?: number }
 type Checkout = { settings: Settings; words: Words; lang: Lang; auto: AutoCompact; at: number }
 
 const KEEP = "quenching-cache"
@@ -268,8 +266,6 @@ export default Plugin.define({
       const due = async () => untouched() && (compactsAnyChat(auto) || await subagents.activeUnder(sessionID)) && untouched()
       autoLater(sessionID, plan.noticeIn, async () => {
         if (!await due()) return
-        if (auto.whileSubagents === "keep-warm" && await keepWarm(sessionID, session, rec, untouched)) return
-        if (!untouched()) return
         session.auto = "pending"
         announce(sessionID)
         void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(lang).notice(leadOf(auto)!) })).catch(() => undefined)
@@ -284,26 +280,6 @@ export default Plugin.define({
           })
         })
       })
-    }
-
-    /**
-     * Reads the chat once more so its cache lives another hour, in a call that leaves nothing in the chat.
-     * True when that settled it: renewed, or a reply came meanwhile. False goes on to the compaction.
-     */
-    async function keepWarm(sessionID: string, session: Session, rec: Rec, untouched: () => boolean): Promise<boolean> {
-      if (session.unwarmable || (session.rereads ?? 0) >= KEEP_WARM_TIMES || !await subagents.activeUnder(sessionID) || !untouched()) return false
-      session.rereads = (session.rereads ?? 0) + 1
-      const sentAt = Date.now()
-      const reply = await ctx.session.generate({ sessionID, prompt: KEEP_WARM_PROMPT } as never).catch(() => undefined)
-      const next = reply ? renewed(rec, reply.tokens, sentAt) : null
-      if (!next) session.unwarmable = true
-      if (!untouched()) return true
-      if (!next) return false
-      session.rec = next
-      remember(sessionID, session)
-      arm(sessionID)
-      announce(sessionID)
-      return true
     }
 
     /** Off the service's path: the event returns at once and the work goes on in the background. */
@@ -379,7 +355,6 @@ export default Plugin.define({
         // no price to trust when the start was not seen, or the step ran on another model than the picked one
         const model = ran && pickedRan(session) ? session.model!.id : ""
         session.known = ran !== undefined
-        session.rereads = 0
         session.rec = applyStep(session.rec ? clearReset(session.rec) : null, { tokens, native: event.data.native, at: Date.now(), model }, settings)
         // the chat moved on while this reply ran: its cache is the old model's
         if (ran && !sameModel(ran, session.used)) session.rec = { ...reset(session.rec, "model"), model: "" }

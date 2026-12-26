@@ -4,7 +4,6 @@
  *   node --experimental-strip-types integrations/opencode-cache/tests/autocompact.check.mjs
  */
 import { AUTO_DEFAULTS, CANCEL_WINDOW_MS, autoSettingsFrom, autoWords, compactsAnyChat, planAutoCompact } from "../src/autocompact.ts"
-import { renewed } from "../src/keepwarm.ts"
 import { reset } from "../src/track.ts"
 
 let failed = 0
@@ -30,8 +29,6 @@ ok(autoSettingsFrom(shown({ "shared.cache.autoCompactMinutes": -1 })).minutes ==
 ok(AUTO_DEFAULTS.whileSubagents === "off" && autoSettingsFrom(shown({ "shared.cache.whileSubagentsRun": "always" })).whileSubagents === "off", "subagents change nothing by default, nor with an unknown value")
 ok(autoSettingsFrom(shown({ "shared.cache.whileSubagentsRun": "compact" })).whileSubagents === "compact", "the subagents' key is read")
 
-ok(autoSettingsFrom(shown({ "shared.cache.whileSubagentsRun": "keep-warm" })).whileSubagents === "keep-warm", "keep-warm is read")
-
 // the plan
 ok(planAutoCompact(rec(), claude, AUTO_DEFAULTS, 0) === null, "off by default: nothing planned")
 const plan = planAutoCompact(rec(), claude, on, 0)
@@ -53,14 +50,6 @@ ok(planAutoCompact(rec(), claude, watching, 0)?.noticeIn === 55 * MIN, "with no 
 ok(planAutoCompact(rec(), claude, { ...watching, minutes: 10 }, 0)?.noticeIn === 50 * MIN, "autoCompactMinutes is the lead when it is set")
 ok(!compactsAnyChat(watching) && compactsAnyChat({ ...watching, minutes: 10 }), "only autoCompactMinutes compacts a chat with no subagent")
 ok(planAutoCompact(rec({ ttlMin: 5 }), claude, watching, 0) === null, "nor is the 5-minute cache compacted for a subagent")
-
-ok(planAutoCompact(rec(), claude, { ...watching, whileSubagents: "keep-warm" }, 0)?.noticeIn === 55 * MIN, "keep-warm leads by 5 minutes too")
-
-// the re-read: 200K were cached
-const tokens = (read) => ({ input: 10, output: 1, cache: { read, write: 0 } })
-ok(renewed(rec(), tokens(180_000), 7)?.at === 7 && renewed(rec(), tokens(180_000), 7)?.prefix === 200_000, "90% read back renews the countdown and nothing else")
-ok(renewed(rec(), tokens(179_999), 7) === null, "less than that is another cache")
-ok(renewed(rec({ read: 0, write: 0 }), tokens(0), 7) === null, "a chat with nothing cached has nothing to renew")
 
 // the words
 ok(autoWords("pt").notice(5).includes("5 min") && autoWords("en").cancel === "Cancel compaction", "both languages speak")
