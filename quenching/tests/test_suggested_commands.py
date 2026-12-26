@@ -322,6 +322,11 @@ _WHY = {
          'cq specs status {spec}',
         ],
     },
+    "the portal's own placeholder, in the language of the page": {
+        'portal/panels/portfolio.py': [
+         "cq specs status {tr('<épico>')} --json",
+        ],
+    },
     "already built by the helper, a line above": {
         'hooks/warn-surface-version.py': [      # `word` is `shlex.quote(ref)`
          'git merge {word}',
