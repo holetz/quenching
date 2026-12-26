@@ -1357,9 +1357,57 @@ def _upgrade_human(report: dict) -> str:
     if not any(report.values()):
         return ""
     from quenching.deploy import upgrade as deploy_upgrade
-    return "\n".join(["", "  upgrade actions:",
-                      *deploy_upgrade.lines(report["actions"], report["unknownIds"],
-                                            report["ignored"])])
+    lines = ["", "  upgrade actions:",
+             *deploy_upgrade.lines(report["actions"], report["unknownIds"], report["ignored"])]
+    if any(item["status"] == "pending" for item in report["actions"]):
+        lines.append(f"  once done: {shell_line([deploy_upgrade.LAUNCHER, 'deploy', '--settle-actions'])}")
+    return "\n".join(lines)
+
+
+def _actions_main(target: Path, args) -> int:
+    """`--actions` and `--settle-actions`: the recorded list, asked again. Checks only; a
+    command action is printed, never run."""
+    if args.remove:
+        return refuse({"code": "ct-upgrade-usage",
+                       "message": "`--remove` does not go with `--actions` or `--settle-actions`",
+                       "remedy": "run one of them at a time"}, args.json, [])
+    report = {"actions": [], "unknownIds": [], "ignored": 0}
+    settled: list[str] = []
+    # The source repository records nothing, so it has nothing to ask about.
+    if not deploy_tree.self_hosted(target):
+        refusal, actions = _upgrade_actions()
+        refusal = refusal or _link_refusal(target, {upgrade.PENDING_LIST})
+        if refusal:
+            return refuse(refusal, args.json, [])
+        if _escaping(target, {upgrade.PENDING_LIST}):
+            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
+                           "message": f"a symlink takes {upgrade.PENDING_LIST} outside the target",
+                           "remedy": "replace the symlink by a regular file or folder"},
+                          args.json, [])
+        try:
+            pending = upgrade.read_pending(target)
+        except upgrade.StateError as exc:
+            return refuse({"code": "ct-upgrade-state", "path": upgrade.PENDING_LIST,
+                           "message": f"{exc}; nothing was written",
+                           "remedy": f"restore {upgrade.PENDING_LIST} from git, or delete it to "
+                                     "forget what was pending"}, args.json, [])
+        from quenching.deploy import upgrade as deploy_upgrade
+        known = [action_id for action_id in pending.ids if action_id in actions]
+        unknown = [action_id for action_id in pending.ids if action_id not in actions]
+        kept, found = deploy_upgrade.evaluate(actions, known, target)
+        report = {"actions": found, "unknownIds": unknown, "ignored": pending.ignored}
+        if args.settle_actions and (pending.ids or pending.ignored):
+            settled = sorted(set(known) - set(kept))
+            _write_upgrade(target, [*kept, *unknown])
+    left = bool(report["actions"] or report["unknownIds"])
+    payload = {"ok": True, "target": str(target), "upgrade": report}
+    if args.settle_actions:
+        payload["settled"] = settled
+    head = f"cq deploy {'--settle-actions' if args.settle_actions else '--actions'} — {target}"
+    lines = [head, *([f"  settled: {', '.join(settled)}"] if settled else []),
+             *([] if left else ["  nothing pending"])]
+    emit(args.json, payload, "\n".join(lines) + _upgrade_human(report))
+    return FINDINGS if left else OK
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1380,6 +1428,12 @@ def _parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true", help="write the plan")
     mode.add_argument("--check", action="store_true", help="exit 1 on drift")
+    mode.add_argument("--actions", action="store_true",
+                      help="list the pending upgrade actions and write nothing: exit 0 none, "
+                           "1 pending")
+    mode.add_argument("--settle-actions", action="store_true",
+                      help="drop the pending upgrade actions that are done or no longer apply; "
+                           "runs none")
     p.add_argument("--force", action="store_true",
                    help="with --write or --remove: replace or delete files edited in the target")
     p.add_argument("--allow-regress", action="store_true",
@@ -1654,6 +1708,8 @@ def main(argv: list[str], before_write=None) -> int:
     if refusal:
         return refuse(refusal, args.json, [])
     previous = read_manifest(str(target))
+    if args.actions or args.settle_actions:
+        return _actions_main(target, args)
     if args.remove:
         return _remove_main(target, previous, args)
     refusal, state = _evaluate(args, target, previous)
