@@ -19,8 +19,8 @@ default flow; a front is an argument, never a skill of its own.
 | *(empty)* or `<front>` | **align** — converge every applicable front, or only the named one |
 | `status` or `status <front>` | **status** — the read-only report of every front, or only the named one, plus the security audit |
 
-The fronts are `knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery` and
-`opensource`; `security` is a status-only front. A first word that is neither `status` nor a front
+The fronts are `knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`,
+`opensource` and `flows`; `security` is a status-only front. A first word that is neither `status` nor a front
 is a scope (a path inside a front), and the flow is `align`.
 
 ## Where a front's text lives
@@ -38,9 +38,8 @@ authorization and the same stages; its `cq <front> …` verbs run as written, ea
 
 ## Execution order
 
-This table is the one executable declaration of the local-front order. The `Depends on`
-column is a dependency edge: a front runs after the front named in that cell has completed its
-inherited authorization.
+This table is the one executable declaration of the order: a front runs after the one its `Depends on`
+cell names has completed.
 
 | Front | Reference | Depends on |
 | --- | --- | --- |
@@ -52,24 +51,23 @@ inherited authorization.
 | `toolchain` — toolchain surface | `.agents/quenching/references/toolchain-align/align.md` | `proof` |
 | `delivery` — delivery surface | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
 | `opensource` — community, license and governance artifacts | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
+| `flows` — the git, release and specs flows | `.agents/quenching/references/flows-align/align.md` | `opensource` |
 
-Only deployed modules are conducted. Before the first front, read `cq modules --json` once
+Before the first front, read `cq modules --json` once
 ([tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) §Routing into
 another module). A front whose module reports `enabled: false` is `not-installed: <module>`: it is
 skipped, named in the report, and its dependants depend on the nearest earlier front that ran.
 
-The `specs` provider flow has no row because it owns no local tree, and the `git` pillar has none
-because it answers live questions without a converging front tree. `security` has no align: it is
-read in the status flow only.
+`specs` and `git` have no row of their own: they own no local tree. `flows` is the one row over their
+live answers. `security` has no align: it is read in the status flow only.
 
-Every applicable front exposes the common front mold at
-`.agents/quenching/references/front-align/mold.md`. The conductor sequences and reports; each
-front's reference owns its verifier and repairs.
+The conductor sequences and reports; each front's reference owns its verifier and repairs
+(common mold: `.agents/quenching/references/front-align/mold.md`).
 
-Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means all eight
-local fronts are eligible; a declared list limits the conductor to its named local fronts, in the
-dependency order above. Report other local fronts as skipped by profile. This scope affects only
-this conductor run: it does not remove commands or change a command's own invocation contract.
+Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means every
+front is eligible; a declared list limits the run to the fronts it names, in the order above, and
+`flows` is in when it names `flows`, `specs` or `git`. Report the others as skipped by profile. The
+scope is this run's: it removes no command and changes no command's own contract.
 
 ## Workflow
 
@@ -95,37 +93,29 @@ report its `remedy` and go on. Take what to do from this output alone, never fro
 Probe every declared front in the table before inventory. If `$ARGUMENTS` names a front or a path
 inside one, probe only that front and mark the others skipped by scope.
 
-- **`knowledge`** — run `.agents/quenching/bin/cq knowledge validate`; record the bundle, validator counts,
-  project memory and harness files.
-- **`design`** — run `.agents/quenching/bin/cq design status` when installed; when absent, run
-  `design align --check --json` only when scope or root `PRODUCT.md`/`DESIGN.md` artifacts signal
-  adoption.
-- **`components`** — run `components_read(verb="doctor")`, `components_write(verb="migrate")`
-  and `components_write(verb="bridge", check=true)`; inspect command skills for legacy pairs.
-  `migrate` exit 1 puts its whole plan (operations, renames, conflicts) in the Authorization plan
-  as one block; `bridge --check` exit 1 puts its changes there. Conformant is `migrate`
-  `conformant: true` and `bridge --check` exit 0. Also run `components_read(verb="status")` and
-  keep each `sk-unused` of `usage.unused` (a skill no session invoked in the window and no body
-  cites): it is info, a decision for the human, and never breaks conformant.
-- **`ops`** — read `.agents/quenching.json` (legacy: `.claude/quenching.json`)
-  for `ops.opsRoot`; when absent, inspect only
-  `scripts/`, `tools/`, `bin/` and `script/` for an executable entry point.
-- **`proof`** — read `.agents/quenching.json` (legacy: `.claude/quenching.json`)
-  for `proof.proofRoot`; when absent, inspect only
-  `tests/` and `test/` for a test module.
-- **`toolchain`** — run `.agents/quenching/bin/cq toolchain doctor`; use its applicability signal and recognized
-  manifests, locks, language pins and tool configuration as the complete probe result.
-- **`delivery`** — run `.agents/quenching/bin/cq delivery doctor`; use its applicability signal and workflow
-  inventory as the complete probe result.
-- **`opensource`** — run `.agents/quenching/bin/cq opensource doctor`; its `applicability` (a root `LICENSE*` or
-  `COPYING*`, or `opensource` in `shared.profiles.installed`) and findings are the complete probe
-  result.
+- **`knowledge`** — `.agents/quenching/bin/cq knowledge validate`; record the counts, project memory and harness
+  files.
+- **`design`** — `.agents/quenching/bin/cq design status` when installed; else `design align --check --json`, only
+  when the scope or a root `PRODUCT.md`/`DESIGN.md` signals adoption.
+- **`components`** — `components_read(verb="doctor")`, `components_write(verb="migrate")`,
+  `components_write(verb="bridge", check=true)` and `components_read(verb="status")`. The whole plan
+  of `migrate` exit 1 and the changes of `bridge` exit 1 enter the Authorization plan. Keep each
+  `sk-unused` of `usage.unused`: info, and never breaks conformant. An empty automation surface with
+  no `CLAUDE.md` conflict in `migrate` is not applicable.
+- **`ops`** — `ops.opsRoot` in `.agents/quenching.json` (legacy: `.claude/quenching.json`); absent,
+  only `scripts/`, `tools/`, `bin/` and `script/`, for an executable entry point.
+- **`proof`** — `proof.proofRoot` in the same file; absent, only `tests/` and `test/`, for a test module.
+- **`toolchain`** — `.agents/quenching/bin/cq toolchain doctor`.
+- **`delivery`** — `.agents/quenching/bin/cq delivery doctor`.
+- **`opensource`** — `.agents/quenching/bin/cq opensource doctor`.
+- **`flows`** — with a git remote, `flows-align/align.md` §The probe §The checks: its findings enter the
+  plan, those that take their own yes in a block apart.
 
 - **configuration** (not a front) — run `.agents/quenching/bin/cq config check`. Exit 2 `cq-config-absent` puts
   "seed `.agents/quenching.json` with `.agents/quenching/bin/cq config init --write`" in the plan; the Authorization OK
   covers it, and it runs before the first front so every front reads it. Any other
-  exit 2 puts its `remedy` in the plan. Exit 1: report `missing` and `unknown`, never rewrite a
-  human-edited file. Exit 0 conforms.
+  exit 2 puts its `remedy` in the plan. Exit 1: report `missing`; `flows` reads `unknown`, `near` and
+  `malformed` from this same payload. Never rewrite a human-edited file. Exit 0 conforms.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -134,7 +124,7 @@ findings is **conformant**.
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
 align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An applicable but undeclared front is adoption work,
-not drift, until its own align is run.
+not drift.
 
 ### Authorization
 
@@ -142,8 +132,8 @@ Present one short plan: front, state, work in its content stages, counts and sco
 fronts and their reasons. State plainly:
 
 > This authorizes up to 3 cross-front passes of every stage below; each front align inherits this
-> OK and will not ask again. Taste arbitration, a rename touching product code and each spec's
-> close-out still require their own human choice.
+> OK and asks again only for what its reference keeps apart: taste, a rename touching product code,
+> policy, most of `flows`.
 
 List each `sk-unused` skill in the plan as a decision of the human's own (retire or keep), with its
 path and last use; the batch OK never covers it.
@@ -151,79 +141,59 @@ path and last use; the batch OK never covers it.
 Wait for one OK. A decline writes nothing. A run scoped to one front asks the same once, for that
 front alone.
 
-### Front: `knowledge`
+### The fronts, in order
 
-Follow `.agents/quenching/references/knowledge-align/align.md` with the inherited authorization:
+Follow each applicable front's `align.md` with the inherited authorization:
 
 > Running under `/quenching-align` authorization granted at run start — skip your plan-confirmation
 > pause; present your plan as narration and execute; code-coupled and irreversible items still gate
 > individually.
 
-The knowledge align loops the `/docs/` bundle to its own fixpoint. Record its changes and residual
-validator findings. A hard failure establishing the bundle stops the conductor because later fronts
-write into or depend on it.
+Each reference says, in "Under the conductor", what takes its own OK: the batch OK never covers it.
+
+### Front: `knowledge`
+
+A hard failure establishing the bundle stops the conductor: later fronts write into it.
 
 ### Front: `design`
 
-When `/.design/` is absent and neither scope nor portable artifacts signal adoption, report this
-front not applicable. Otherwise follow `.agents/quenching/references/design-align/align.md` with the
-inherited authorization. Product truth and design standards land in the knowledge bundle; source
-arbitration and visual taste remain human choices. A hard failure establishing valid DTCG stops
-later fronts.
+A hard failure establishing valid DTCG stops later fronts.
 
 ### Front: `components`
 
-When the automation surface is empty and `migrate` names no `CLAUDE.md` conflict, skip it rather than
-scaffolding a taxonomy. Otherwise follow
-`.agents/quenching/references/components-align/align.md` with the inherited authorization after
-`design` has completed. The run-start OK covers the migration plan shown in Authorization: the
-front applies `migrate --write` and then `bridge --write` without asking again; a migrate conflict
-is never covered and stays the human's, except the `CLAUDE.md` one, which the `harness-align` step settles on its own confirmation. Moving `CLAUDE.md` to `AGENTS.md` confirms on its own too. Its rule and registry changes belong to the knowledge
-bundle; its directive tightening (§7) and description review (§8) each take their own OK, apart from the run-start OK.
+Applies `migrate --write`, then `bridge --write`, from the plan already shown.
 
 ### Front: `ops`
 
-With no operations signal, `ops` is not applicable. Otherwise
-follow `.agents/quenching/references/ops-align/align.md` after `components`, with the inherited
-authorization. Its inventory and registry feed the proof front's conditional entry-point check.
+Its inventory feeds `proof`.
 
 ### Front: `proof`
 
-With no proof signal, `proof` is not applicable. Otherwise follow
-`.agents/quenching/references/proof-align/align.md` after `ops`, with the inherited authorization.
-It consumes the operations inventory when configured and reports its own layer and gate residue,
-leaving the target suite unrun.
+Never runs the target suite.
 
 ### Front: `toolchain`
 
-With no toolchain signal, `toolchain` is not applicable. Otherwise follow `.agents/quenching/references/toolchain-align/align.md` after `proof`, with the
-inherited authorization. It consumes the declared manifests, locks, language pins and tool
-configuration without choosing target-owned build policy; its runtime evidence feeds the delivery
-front.
+Its runtime evidence feeds `delivery`.
 
 ### Front: `delivery`
 
-With no delivery signal, `delivery` is not applicable. Otherwise
-follow `.agents/quenching/references/delivery-align/align.md` after `toolchain`, with the inherited
-authorization. It consumes the workflow inventory and reports pipeline reachability while leaving
-provider, environment, promotion, publication and permission policy with the target owner.
+Provider, environment, promotion, publication and permission policy stay with the owner.
 
 ### Front: `opensource`
 
-When the probe reports `not-applicable`, `opensource` is not applicable. Otherwise
-follow `.agents/quenching/references/opensource-align/align.md` after `delivery`, with the inherited
-authorization. It writes only the community, license and governance artifacts the catalog gives it,
-through `.agents/quenching/bin/cq opensource apply`; the license, maintainers, code owners, conduct contact, citation and
-funding remain the owner's individual answers, never covered by the batch OK. Another owner's
-control stays with that owner's front.
+License, maintainers, code owners, conduct contact, citation and funding are the owner's answers.
+
+### Front: `flows`
+
+Most of its remedies take their own yes, one at a time.
 
 ### Re-probe and convergence
 
 Re-run the applicability probes and cross-front edges after a pass. Check whether design added
 product/design standards, components changed the automation registry, ops changed the operations
 inventory or registry for `/docs/`, proof gained resources for generated listings, toolchain
-changed runtime/dependency evidence, delivery changed workflow reachability, or opensource wrote a
-community artifact another front's catalog answer reads. A changed edge
+changed runtime/dependency evidence, delivery changed workflow reachability, opensource wrote a
+community artifact another front's catalog answer reads, or flows changed `.agents/quenching.json`. A changed edge
 justifies another pass under the same authorization; an unchanged pass with residue is residue, not
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
 

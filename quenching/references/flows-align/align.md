@@ -20,6 +20,12 @@ to every call as `root`. Branch on JSON and exit code, never on prose.
 `git-preflight-remote-unknown` says so. A declared `shared.profiles.installed` keeps this front in
 when it names `flows`, `specs` or `git`: a list made before the front existed never hides it.
 
+## Under the conductor
+
+It runs last. The conductor runs §The probe before the plan, so the plan shows the "Run" block,
+which goes ahead on the run's OK, and the "Own" block, each item asked by itself when this front's
+turn comes. Re-read `config_read(verb="check")` then: an earlier front may have changed the file.
+
 ## The probe
 
 Independent reads; run them together. Take `config_read(verb="check")` from the conductor when it
@@ -102,8 +108,8 @@ conformant, nothing to align" with every **not answered** row, and stop.
 ### 2. Plan and apply
 
 List the findings in two blocks: those under the run's OK, and those that take their own, each with
-its evidence and remedy. Conducted by `/quenching-align`, the first block runs on the inherited OK;
-run directly, it takes one OK. Then ask the second block item by item, each as its own question.
+its evidence and remedy. Under the conductor the first block runs on the inherited OK; run
+directly, it takes one OK. Then ask the second block item by item, each as its own question.
 A decline leaves the item in the report.
 
 Write only `.agents/quenching.json`, the `AGENTS.md` line and this clone's `core.hooksPath`. A

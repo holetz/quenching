@@ -67,6 +67,17 @@ confirmed legacy tool copy.
 (descriptions, `/` paths, kebab-case segments, caps, trigger position, `Not for:`, body length and
 size, step criteria, unscoped `Bash`). Neither decides the **axis**: classification stays a read.
 
+## Under the conductor
+
+- The probe already ran `migrate` and `bridge --check`; their whole plan (operations, renames,
+  conflicts, bridge changes) was shown in the Authorization plan as one block.
+- The run's OK covers that plan: apply `migrate --write`, then `bridge --write`, without asking again.
+- It never covers a migrate conflict. The `CLAUDE.md` one is settled by the `harness-align` step on its
+  own confirmation, and so is moving `CLAUDE.md` to `AGENTS.md`; any other stays the human's.
+- §7 (directive tightening) and §8 (description review) each take their own OK.
+- An `sk-unused` skill is retired or kept by the human alone. Rule and registry changes belong to the
+  knowledge bundle.
+
 ## Workflow (probe → ONE OK → migrate → audit → re-probe)
 
 ### 1. Probe — the checks that decide whether anything else runs

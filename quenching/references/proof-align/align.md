@@ -22,6 +22,11 @@ same root to every `proof_*` call as `root`. Resolve `cq` per
 [tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) and branch
 on exit code and JSON: `0` is clean, `1` carries findings, and `2` is a refusal.
 
+## Under the conductor
+
+It runs after `ops`, on the run's OK, and consumes the operations inventory when one is configured.
+It reports its own layer and gate residue and never runs the target suite.
+
 ## Workflow
 
 ### 1. Probe before the inventory

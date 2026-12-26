@@ -159,6 +159,15 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
+        """12,288 bytes is what a session loads for every align, one front or all of them."""
+        path = ROOT / "skills" / "quenching-align" / "SKILL.md"
+        self.assertLessEqual(len(path.read_bytes()), 12288)
+        self.assertIn("Under the conductor", path.read_text(encoding="utf-8"))
+        for reference in sorted((ROOT / "references").glob("*-align/align.md")):
+            with self.subTest(front=reference.parent.name):
+                self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
+
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
         align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
