@@ -284,6 +284,13 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
+   ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
+    "Read only from `.agents/quenching.json` of the commit the remote already holds at the primary "
+    "branch, so it takes effect after it lands there. Off: a person confirms."),
+   ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
+    "pessoa. Lida só do `.agents/quenching.json` do commit que o remoto já tem na branch primária: "
+    "vale depois de chegar lá. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "

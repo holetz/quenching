@@ -12,7 +12,9 @@ reaches the provider's own release surface (spec 2630).
   and the remote a fast-forward. It reads the one resolved push URL and pushes by the remote's name, so the
   `pre-push` gates judge it as any push; the URL is resolved again right before. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
   nothing to push. An agent's call publishes only on a person's accept in that moment, asked by the
-  MCP server; declined, or with nobody to ask (the CLI), nothing is pushed.
+  MCP server; declined, or with nobody to ask (the CLI), nothing is pushed. A repository authorizes
+  its agents with `shared.git.agentRelease: true`, read only from the commit the remote already holds
+  at the primary branch (spec 3012).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
@@ -31,9 +33,9 @@ import sys
 from urllib.parse import quote
 
 from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_message, unreleased_body
-from quenching.common.config import artifact_language, infer_release_branch, load_config
+from quenching.common.config import artifact_language, infer_release_branch, load_config, repeated_key
 from quenching.common.git import _git, _git_run, origin_head_branch, status_records
-from quenching.common.io import read_text, write_text
+from quenching.common.io import loads_noting_duplicates, read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
 from quenching.common.remote import azure_target, without_credentials
 from quenching.common.workref import branch_spec, merged_spec
@@ -42,6 +44,7 @@ from quenching.specs.roles import is_agent_run
 
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
+AGENT_RELEASE = "shared.git.agentRelease"
 FRAGMENTS = "changelog.d"
 # `<id>.md` or `<id>-<slug>.md` only: a target's towncrier (`12.feature.md`) or scriv fragments are not ours.
 _FRAGMENT_RE = re.compile(rf"^{re.escape(FRAGMENTS)}/(\d+)(?:-[\w-]+)?\.md$")
@@ -305,6 +308,23 @@ def _shown(text: str) -> str:
     return re.sub(r"\?[^\s'\"]+", "?***", without_credentials(text))
 
 
+def _repository_authorizes(repo: str, commit: str) -> bool:
+    """Whether the tracked `.agents/quenching.json` of `commit`, which the caller read from the
+    remote, holds a literal `true` at `AGENT_RELEASE`, declared once. Never the working tree or a
+    configuration layer, and no `refs/replace`: an agent could write any of those for itself."""
+    code, out, _ = _git_run(repo, "--no-replace-objects", "cat-file", "blob",
+                            f"{commit}:.agents/quenching.json", raw=True)
+    if code != 0:
+        return False
+    try:
+        document, duplicates = loads_noting_duplicates(out.encode("utf-8").decode("utf-8"))
+    except (UnicodeError, ValueError):
+        return False
+    for part in AGENT_RELEASE.split("."):
+        document = document.get(part) if isinstance(document, dict) else None
+    return document is True and not repeated_key(duplicates, AGENT_RELEASE)
+
+
 def cmd_push(args) -> int:
     from quenching.git.push import PUBLISH, remote_ok
     from quenching.specs.release import lockstep_error
@@ -363,7 +383,10 @@ def cmd_push(args) -> int:
         message = f"nothing to push: {args.remote} already has {primary} at {head[:7]} and the tag {version}"
         emit(args.json, {**base, "message": message}, message)
         return OK
-    if is_agent_run():
+    authorized = "person"
+    if is_agent_run() and branch_ref in held and _repository_authorizes(repo, held[branch_ref]):
+        authorized = "repository"
+    elif is_agent_run():
         span = f"{held[branch_ref]}..{head}" if branch_ref in held else head
         commits = int(_git(repo, "rev-list", "--count", span).strip())
         what = (f"version {version}, tag {version}, branch {primary} at {head[:7]}, "
@@ -372,7 +395,9 @@ def cmd_push(args) -> int:
             command = person_push(repo, primary, version, args.remote)   # this checkout is on it
             return _refuse(args.json, "git-release-unconfirmed",
                            f"nothing was pushed: publishing ({what}) takes a person's confirmation, "
-                           f"and none was given. A person runs `{command}` in their own terminal.",
+                           f"and none was given. A person runs `{command}` in their own terminal. "
+                           f"A repository authorizes its agents with `{AGENT_RELEASE}: true` in "
+                           f".agents/quenching.json, already on {args.remote}'s {primary}.",
                            version=version, tag=version, branch=primary, commits=commits,
                            remote=args.remote, url=shown, remedy=command)
     if _push_target(repo, args.remote)[0] != url:
@@ -386,8 +411,9 @@ def cmd_push(args) -> int:
     if code != 0:
         return emit_err(args.json, {"code": "git-release-push-refused", "exit": FINDINGS,
                                     "message": f"push refused, nothing published: {_shown(err.strip())}"})
-    message = f"pushed {', '.join(missing)} to {args.remote} ({shown})"
-    emit(args.json, {**base, "message": message}, message)
+    by = f"the repository ({AGENT_RELEASE})" if authorized == "repository" else "a person"
+    message = f"pushed {', '.join(missing)} to {args.remote} ({shown}), authorized by {by}"
+    emit(args.json, {**base, "authorized": authorized, "message": message}, message)
     return OK
 
 
