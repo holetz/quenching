@@ -300,6 +300,17 @@ class IndirectImports(unittest.TestCase):
         self.assertIn(f"{TESTS}/test_far.py", got.tests)
         self.assertNotIn(f"{TESTS}/test_other.py", got.tests)
 
+    def test_a_deleted_module_still_selects_what_depended_on_it(self):
+        root = self._tree({
+            f"{self.PKG}/__init__.py": "",
+            f"{self.PKG}/mid.py": "from . import gone\n",
+            f"{TESTS}/test_base.py": "",
+            f"{TESTS}/test_mid.py": "import quenching.mid\n",
+        })
+        got = self.select(root, f"{self.PKG}/gone.py")
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_mid.py", got.tests)
+
     def test_a_module_that_does_not_parse_fails_open(self):
         root = self._tree({
             f"{self.PKG}/__init__.py": "",
@@ -470,6 +481,39 @@ class PathCitations(unittest.TestCase):
         root = self._root({"scripts/x.py": "", f"{TESTS}/test_broken.py": "def (:\n"})
         got = affected.select(root, files=["scripts/x.py"])
         self.assertTrue(got.complete)
+
+
+class JoinedNames(unittest.TestCase):
+    """A file named in two parts, a folder constant and a name, is still named."""
+
+    _tree = IndirectImports._tree
+
+    def test_a_folder_constant_and_a_name_reach_the_file_and_only_that_one(self):
+        # Assembled so the citation check does not read the fixture paths as claims about this checkout.
+        refs = "quenching/" + "skills/s/references"
+        changed = f"{refs}/done/gate.md"
+        root = self._tree({
+            changed: "",
+            f"{TESTS}/test_base.py": "",
+            f"{TESTS}/test_joined.py": 'REFS = ROOT / "skills" / "s" / "references"\n'
+                                       'DONE = REFS / "done"\nREAD = DONE / "gate.md"\n',
+            f"{TESTS}/test_unknown.py": 'def read(folder):\n    return folder / "gate.md"\n',
+            f"{TESTS}/test_listed.py": 'for name in ("gate.md",):\n    pass\n',
+            f"{TESTS}/test_other.py": 'OTHER = ROOT / "open"\nREAD = OTHER / "gate.md"\n',
+        })
+        rules = (affected.Rule(("quenching/" + "skills/",), ("test_base",)),)
+        with mock.patch.object(affected, "RULES", rules), mock.patch.object(affected, "SWEEPS", ()):
+            got = affected.select(root, files=[changed])
+        self.assertFalse(got.complete)
+        names = ("test_base", "test_joined", "test_listed", "test_unknown")
+        self.assertEqual(tuple(f"{TESTS}/{name}.py" for name in names), got.tests)
+
+    def test_the_two_references_the_split_names_hid_reach_their_readers(self):
+        refs = "quenching/" + "skills/quenching-specs/references"
+        for path, test in ((f"{refs}/specs-conclude/step-7-gate.md", "test_git_prose"),
+                           (f"{refs}/specs-execute/via-runner.md", "test_execute_via_runner")):
+            with self.subTest(path=path):
+                self.assertIn(f"{TESTS}/{test}.py", affected.select(REPO_ROOT, files=[path]).tests)
 
 
 class MeasuredHoles(unittest.TestCase):

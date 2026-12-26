@@ -3,6 +3,7 @@
 A git store over a temporary bare remote, the only one that keeps notes; every request goes through `Portal.handle`."""
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -110,6 +111,21 @@ class Reading(Portal):
         with mock.patch("quenching.specs.commands.notes.model.parse_notes") as parse:
             self.assertEqual(1000, self.waiting())
         parse.assert_not_called()   # the kept answer serves the poll while the store stands
+        cold, kept = [], []
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana", "QUENCHING_AGENT": "0"}):
+            for _ in range(3):
+                store_loan._ANSWERS.clear()
+                cold.append(self.timed_unread())
+                with mock.patch.object(GitBackend, "read_log", autospec=True) as read:
+                    kept.append(self.timed_unread())
+                read.assert_not_called()
+        # Both sides run on this machine now, so a slow one stretches the two alike.
+        self.assertLess(min(kept), min(cold))
+
+    def timed_unread(self) -> float:
+        started = time.perf_counter()
+        self.assertEqual(0, store_loan.verb(self.a, ["notes", "--unread"])[0])
+        return time.perf_counter() - started
 
 
 class Writing(Portal):
