@@ -12,8 +12,8 @@ import time
 from quenching.common.output import say as print, stderr
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.legacy.hybrid import (hybrid_join, hybrid_title_join, hybrid_unwrap,
-                                           hybrid_unwrap_part)
+from quenching.specs.legacy.hybrid import (SPEC_LABEL, hybrid_join, hybrid_part_total,
+                                           hybrid_title_join, hybrid_unwrap, hybrid_unwrap_part)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -196,14 +196,47 @@ def announce_listing_suspect(repo: str, open_issues: int | None) -> None:
     print(f"warning: {message}; {GH_LISTING_SUSPECT_REMEDY}", file=stderr())
 
 
+#: Above any repository's issues: `gh` pages by itself and stops at the last one.
+GH_EVERY_ISSUE = 1_000_000
+
+
+def _unread(message: str, **extra) -> BackendRefusal:
+    return BackendRefusal({"code": "sp-gh-item-unreadable", "exit": 2, **extra,
+                           "message": message + "; nothing was read and nothing was written"})
+
+
+def _nothing_listed(action: str, said: str) -> BackendRefusal:
+    return BackendRefusal({
+        "code": "sp-gh-empty-listing", "exit": 2, "action": action,
+        "message": f"`gh` exited 0 while {action} but returned {said}, which no complete answer "
+                   "is; nothing was read and nothing was written",
+        "remedy": GH_EMPTY_LISTING_REMEDY})
+
+
+def _numbers(found) -> str:
+    return ", ".join(f"#{n}" for n in sorted(found))
+
+
+def _entry_number(issue, where: str) -> int:
+    number = issue.get("number") if isinstance(issue, dict) else None
+    if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+        raise _unread(f"an entry of {where} is not an issue with a number")
+    return number
+
+
 class GitHubReader:
     """Specs held as GitHub issues, read through `gh`: one issue is one spec, its body the whole
     document, open is `plans` and closed is `archive`.
 
     The listing is fetched once and kept for the life of the object; it carries every body, so
-    `read_spec` costs nothing beyond it for a spec that fits in one."""
+    `read_spec` costs nothing beyond it for a spec that fits in one.
+
+    It reads the whole store or refuses (`_proved`): what calls it moves the specs elsewhere or says
+    there are none, and a spec that was not read would be left behind in silence."""
 
     name = "github"
+    #: Off in the write class, whose verbs keep the reading they always had.
+    _whole = True
 
     def __init__(self, repo: str, cwd: str, open_issues: int | None = None) -> None:
         self.repo = repo
@@ -253,10 +286,12 @@ class GitHubReader:
         # asked for a list of pages, and the whole front is derived from what it returns —
         # a listing that silently comes back empty reports every spec in the repository as
         # missing, with `ok: true` and exit 0.
-        refusal = empty_listing_refusal(action, pages, self.open_issues)
+        if self._whole:
+            self._proved(action, pages)
+        refusal = None if self._whole else empty_listing_refusal(action, pages, self.open_issues)
         if refusal:
             raise BackendRefusal(refusal)
-        short = short_listing_refusal(action, pages, self.open_issues)
+        short = None if self._whole else short_listing_refusal(action, pages, self.open_issues)
         if short:
             # The count may be the stale half (an issue closed since it was read): read it
             # again ONCE and refuse only if the listing is still below the new number.
@@ -294,10 +329,91 @@ class GitHubReader:
                             or f"https://github.com/{self.repo}/issues/{number}",
                 }, number, head, parts, str(issue.get("title") or ""), self._native_fields(issue),
                     self._issue_labels(issue), issue.get("updated_at")))
-        if listing_is_suspect(len(rows), self.open_issues):
+        if not self._whole and listing_is_suspect(len(rows), self.open_issues):
             announce_listing_suspect(self.repo, self.open_issues)
         self._rows = rows
         return rows
+
+    def _proved(self, action: str, pages) -> None:
+        """Refuse a listing that is not the whole repository, or a row whose text cannot be told.
+
+        The second answer is `gh issue list`, another API (GraphQL), which names every issue with
+        its state, closed ones included. A null or blank text is an ordinary issue's only when that
+        answer says it is blank too and no `spec:` label says a spec was there."""
+        if pages is None or pages == []:
+            raise _nothing_listed(action, "nothing" if pages is None else "zero pages")
+        if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+            raise _unread(f"`gh` answered something that is not a list of pages while {action}")
+        issues = [(_entry_number(issue, "a page of the issue listing"), issue)
+                  for page in pages for issue in page
+                  if not (isinstance(issue, dict) and "pull_request" in issue)]
+        blank = {}
+        for number, issue in issues:
+            body = issue.get("body", False)
+            if body is not None and not isinstance(body, str):
+                raise _unread(f"the listing brought issue #{number} with no readable text",
+                              issue=number)
+            if not (body or "").strip():
+                blank[number] = issue
+            elif hybrid_unwrap(body)[1]:
+                self._whole_row(number, issue)
+        seen = [(number, issue.get("state")) for number, issue in issues]
+        said = self._every_issue(bool(blank))
+        differ = {n for n, _ in set(seen) ^ {(n, state) for n, (state, _) in said.items()}}
+        if len(seen) != len(said):          # one listed twice has the right set and not the count
+            numbers = [n for n, _ in seen]
+            differ |= {n for n in numbers if numbers.count(n) > 1}
+        if differ:
+            raise BackendRefusal({
+                "code": "sp-gh-listing-mismatch", "exit": 2, "issues": sorted(differ),
+                "message": f"two listings of {self.repo} disagree about {_numbers(differ)}: one was "
+                           "cut short, or an issue changed meanwhile; nothing was read and nothing "
+                           "was written",
+                "remedy": "run it again; if it disagrees again, look at the issues named"})
+        for number, issue in blank.items():
+            labels = issue.get("labels")
+            if said[number][1].strip() or not isinstance(labels, list) \
+                    or any(name.startswith(SPEC_LABEL) for name in self._issue_labels(issue)):
+                raise _unread(f"issue #{number} holds a spec, and its text came back empty",
+                              issue=number)
+
+    def _whole_row(self, number: int, issue: dict) -> None:
+        """Refuse a spec's row that lost what the document is put back together from."""
+        title = issue.get("title")
+        wrong = [name for name, ok in (
+            ("title", isinstance(title, str) and title.strip()),
+            ("labels", isinstance(issue.get("labels"), list)),
+            ("assignees", isinstance(issue.get("assignees"), list))) if not ok]
+        if wrong:
+            raise _unread(f"the listing brought spec #{number} with no readable {', '.join(wrong)}",
+                          issue=number)
+
+    def _every_issue(self, with_text: bool) -> dict[int, tuple[str, str]]:
+        """`{number: (state, text)}` of every issue, open and closed, from the second API; the text
+        is asked for only when some row needs it."""
+        action = "listing every issue a second time"
+        code, out, err, attempts = gh_mod._gh_result(gh_mod._gh_run(
+            self.cwd, "issue", "list", "--repo", self.repo, "--state", "all", "--json",
+            "number,state" + (",body" if with_text else ""), "--limit", str(GH_EVERY_ISSUE)))
+        if code != 0:
+            raise BackendRefusal(gh_mod.gh_refusal(action, code, out, err, attempts))
+        try:
+            rows = json.loads(out or "null")
+        except json.JSONDecodeError as e:
+            raise _unread(f"`gh` exited 0 while {action} but its output is not JSON: {e}") from e
+        if rows is None:
+            raise _nothing_listed(action, "nothing")
+        if not isinstance(rows, list):
+            raise _unread(f"`gh` answered something that is not a list while {action}")
+        found = {}
+        for row in rows:
+            number = _entry_number(row, "the second issue listing")
+            text = row.get("body") if with_text else ""
+            if not isinstance(row.get("state"), str) or not isinstance(text, str):
+                raise _unread(f"the second listing brought issue #{number} with no readable state "
+                              "or text", issue=number)
+            found[number] = row["state"].lower(), text
+        return found
 
     def _invalidate(self) -> None:
         self._rows = None
@@ -322,13 +438,16 @@ class GitHubReader:
         return [str(lbl.get("name")) for lbl in (issue.get("labels") or [])
                 if isinstance(lbl, dict) and lbl.get("name")]
 
-    def _search(self, fields: str) -> list:
-        """The `fields` of the issues whose body names the marker's word, from GitHub's search
-        index: an ordinary issue that writes the word is among them."""
+    def _lean_rows(self) -> list[dict]:
+        """The provider's cheap spec index: title, state and the visible `spec:` labels.
+
+        `gh issue list` searches the body marker server-side, so the document body never
+        crosses the wire. It is intentionally separate from `_load`: a caller asking for the
+        complete front still needs the canonical document and its native fields."""
         action = "listing specs through GitHub's lean index"
         code, out, err, attempts = gh_mod._gh_result(gh_mod._gh_run(
             self.cwd, "issue", "list", "--repo", self.repo, "--state", "all", "--search",
-            '"quenching-spec" in:body', "--json", fields, "--limit",
+            '"quenching-spec" in:body', "--json", "number,title,state,labels", "--limit",
             str(GH_LEAN_LIMIT)))
         if code != 0:
             raise BackendRefusal(gh_mod.gh_refusal(action, code, out, err, attempts))
@@ -351,21 +470,6 @@ class GitHubReader:
             raise BackendRefusal(refusal)
         if len(issues) >= GH_LEAN_LIMIT:
             raise BackendRefusal(lean_limit_refusal(action, len(issues), attempts))
-        return issues
-
-    def marked_ids(self) -> list[int]:
-        """The numbers of the issues that hold a spec, each body checked for the marker here."""
-        return [int(issue["number"]) for issue in self._search("number,body")
-                if isinstance(issue, dict) and issue.get("number")
-                and hybrid_unwrap(issue.get("body") or "")[1]]
-
-    def _lean_rows(self) -> list[dict]:
-        """The provider's cheap spec index: title, state and the visible `spec:` labels.
-
-        `gh issue list` searches the body marker server-side, so the document body never
-        crosses the wire. It is intentionally separate from `_load`: a caller asking for the
-        complete front still needs the canonical document and its native fields."""
-        issues = self._search("number,title,state,labels")
         rows: list[dict] = []
         for issue in issues:
             if not isinstance(issue, dict):
@@ -486,9 +590,18 @@ class GitHubReader:
 
     # -- the continuation comments a spilled document uses --------------------- #
     def _comments(self, number: int) -> list[dict]:
-        return self._api(f"listing comments on #{number}",
-                         "--paginate", "--slurp",
-                         f"repos/{self.repo}/issues/{number}/comments?per_page=100") or []
+        action = f"listing comments on #{number}"
+        pages = self._api(action, "--paginate", "--slurp",
+                          f"repos/{self.repo}/issues/{number}/comments?per_page=100")
+        if self._whole:
+            if pages is None or pages == []:
+                raise _nothing_listed(action, "nothing" if pages is None else "zero pages")
+            if not isinstance(pages, list) or not all(
+                    isinstance(page, list) and all(isinstance(c, dict) and isinstance(
+                        c.get("body"), str) for c in page) for page in pages):
+                raise _unread(f"a comment of spec #{number} came back with no readable text",
+                              issue=number)
+        return pages or []
 
     def _part_comments(self, number: int) -> list[tuple[int, dict]]:
         """`(index, comment)` for this issue's continuation comments, in part order.
@@ -512,17 +625,23 @@ class GitHubReader:
         A part the marker promised and the comments do not hold is a REFUSAL, not a shorter
         document: silently returning the head would hand every downstream command a spec whose
         `## Tasks` simply stops, and the next write would then persist that truncation as the
-        new truth."""
+        new truth. Parts are matched by their own index and total, each exactly once: a part held
+        twice beside a missing one has the right count and is another document."""
         chunks = [(head, False)]      # nothing precedes the head, so its flag is unused
-        for _, comment in self._part_comments(number):
-            _, chunk, eol = hybrid_unwrap_part(comment.get("body") or "")
+        held = []
+        for index, comment in self._part_comments(number):
+            body = comment.get("body") or ""
+            _, chunk, eol = hybrid_unwrap_part(body)
             chunks.append((chunk, eol))
-        if len(chunks) != parts:
+            held.append((index, hybrid_part_total(body)))
+        if held != [(index, parts) for index in range(2, parts + 1)]:
+            said = ", ".join(f"{index}/{total}" for index, total in held) or "none"
             raise BackendRefusal({
                 "code": "sp-gh-parts-missing", "exit": 2, "issue": number,
                 "found": len(chunks), "declared": parts,
                 "message": f"issue #{number} declares {parts} document parts and "
-                           f"{len(chunks)} are present — a continuation comment was deleted, or a "
+                           f"{len(chunks)} are present (in its comments: {said}) — a continuation "
+                           f"comment was deleted or repeated, or a "
                            f"multi-part write was interrupted before it finished; "
                            f"nothing was read and nothing was written",
             })

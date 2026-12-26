@@ -95,7 +95,7 @@ class Probe:
 class OnGitHub(Probe, GitHubStore):
     def test_a_tracker_that_gives_no_answer_is_unknown(self):
         self.undeclared()
-        self.change(lambda state: state.update(faults={"search": "HTTP 401: Bad credentials"}))
+        self.change(lambda state: state.update(faults={"index": "HTTP 401: Bad credentials"}))
         code, said = self.cq("specs", "tracker-store")
         self.assertEqual((2, False), (code, said["ok"]), said)
 

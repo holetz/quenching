@@ -180,7 +180,7 @@ class LegacyStore(unittest.TestCase):
     # -- the old store --------------------------------------------------------------- #
     def tracker(self):
         """What the tracker holds, without the log of calls."""
-        return {k: v for k, v in self.FAKE.load(self.state).items() if k not in ("log", "faults")}
+        return {k: v for k, v in self.FAKE.load(self.state).items() if k not in ("log", "faults", "spoil")}
 
     def calls(self):
         return self.FAKE.load(self.state)["log"]
@@ -203,7 +203,7 @@ class LegacyStore(unittest.TestCase):
 
 
 class GitHubStore(LegacyStore):
-    """Specs as issues, beside an ordinary issue, a card and a pull request."""
+    """Specs as issues, beside two ordinary issues, one with no text, a card and a pull request."""
 
     def put(self, state, number, held):
         phase, text = held
@@ -219,13 +219,14 @@ class GitHubStore(LegacyStore):
 
     def others(self, state):
         _fake_gh.add_issue(state, 1, "A bug", "It breaks.")
+        _fake_gh.add_issue(state, 4, "No text", None, closed=True, labels=["bug"])
         _fake_gh.add_issue(state, 2, "A card", "<!-- quenching-card -->\nSpec: x, a quenching-spec")
         _fake_gh.add_issue(state, 3, "A pull request", hybrid_wrap("---\ntitle: No\n---\n"),
                            pull_request=True)
 
 
 class AzureStore(LegacyStore):
-    """Specs as work items, beside an ordinary one."""
+    """Specs as work items, beside ordinary ones: with a text, with none, and tagged by hand."""
 
     ORIGIN = "git@ssh.dev.azure.com:v3/example/Proj/repo"
     TOOL, FAKE, BACKEND = "az", _fake_az, "azure-boards"
@@ -244,4 +245,6 @@ class AzureStore(LegacyStore):
 
     def others(self, state):
         _fake_az.add_item(state, 1, "A story", "<div>As a person</div>")
+        _fake_az.add_item(state, 3, "No text", "")
+        del state["items"]["3"]["fields"]["System.Description"]     # Azure leaves an empty one out
         _fake_az.add_item(state, 2, "Tagged by hand", "<div>No spec</div>", **{"System.Tags": "quenching-spec"})

@@ -100,6 +100,8 @@ def hybrid_unwrap(body: str) -> tuple[str, int]:
 
 HYBRID_PART_MARKER_RE = re.compile(r"\A<!--\s*quenching-spec-part:\s*(\d+)/(\d+)"
                                    r"(?:\s+eol=(\d))?\s*-->[ \t]*\r?\n")
+#: The label prefix the tool writes on the items it keeps a spec or a card in.
+SPEC_LABEL = "spec:"
 
 
 def hybrid_unwrap_part(body: str) -> tuple[int, str, bool]:
@@ -110,6 +112,12 @@ def hybrid_unwrap_part(body: str) -> tuple[int, str, bool]:
     if not m:
         return 0, "", False
     return int(m.group(1)), body[m.end():], m.group(3) == "1"
+
+
+def hybrid_part_total(body: str) -> int:
+    """How many parts a continuation comment says its document has; 0 for a person's comment."""
+    m = HYBRID_PART_MARKER_RE.match((body or "").replace("\r\n", "\n"))
+    return int(m.group(2)) if m else 0
 
 
 def hybrid_join(chunks: list[tuple[str, bool]]) -> str:

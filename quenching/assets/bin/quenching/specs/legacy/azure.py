@@ -13,7 +13,7 @@ from quenching.common.config import config_name
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import AZ_DEFAULT_DISCOVERY_TAG
-from quenching.specs.legacy.hybrid import hybrid_title_join, hybrid_unwrap
+from quenching.specs.legacy.hybrid import SPEC_LABEL, hybrid_title_join, hybrid_unwrap
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -94,13 +94,30 @@ def azure_restore_trailing_newline(doc: str) -> str:
     return doc
 
 
+def _unread(message: str, *ids: int) -> BackendRefusal:
+    return BackendRefusal({"code": "sp-az-item-unreadable", "exit": 2, "items": list(ids),
+                           "message": message + "; nothing was read and nothing was written"})
+
+
+def _disagree(message: str, ids, remedy: str) -> BackendRefusal:
+    return BackendRefusal({
+        "code": "sp-az-listing-mismatch", "exit": 2, "items": sorted(ids), "remedy": remedy,
+        "message": f"{message}: {', '.join(map(str, sorted(ids)))}; nothing was read and nothing "
+                   "was written"})
+
+
 class AzureReader:
     """Specs held as Azure Boards work items, read through `az`: one item is one spec, the whole
     document in `System.Description`, and the declared archive state means closed.
 
-    The listing is fetched once and kept for the life of the object."""
+    The listing is fetched once and kept for the life of the object.
+
+    It reads the whole store or refuses (`_proved_items`): what calls it moves the specs elsewhere or
+    says there are none, and a spec that was not read would be left behind in silence."""
 
     name = "azure-boards"
+    #: Off in the write class, whose verbs keep the reading they always had.
+    _whole = True
 
     def __init__(self, org: str, project: str, states: dict, cwd: str,
                  area_path: str | None = None, discovery_tag: str | None = None) -> None:
@@ -211,6 +228,9 @@ class AzureReader:
     def _load(self) -> list[tuple[dict, int, str, str, dict, list[str]]]:
         if self._rows is not None:
             return self._rows
+        if self._whole:
+            self._rows = [row for row in map(self._row_of, self._proved_items()) if row]
+            return self._rows
         # WIQL rather than a saved query: the filter is this tool's, not the project's, and
         # a saved query is one more thing a human has to create before the backend works.
         found = self._az("querying the project's work items", "query", "--project",
@@ -222,6 +242,13 @@ class AzureReader:
                for r in found]
         wanted = [i for i in ids if i]
         items = self._show_many(wanted)
+        self._guard_batch(wanted, items)
+        rows = [row for row in (self._row_of(item) for item in items) if row]
+        self._rows = rows
+        return rows
+
+    def _guard_batch(self, wanted: list[int], items: list[dict]) -> None:
+        """Refuse a batch read that did not bring every item it was asked for."""
         missing = sorted(set(wanted) - {int(item.get("id") or 0) for item in items})
         if missing:
             raise BackendRefusal({
@@ -232,9 +259,82 @@ class AzureReader:
                            f"was cut short, so nothing was derived from it",
                 "remedy": "re-run the command — this is a transport fault, not a state",
             })
-        rows = [row for row in (self._row_of(item) for item in items) if row]
-        self._rows = rows
-        return rows
+
+    def _queried(self, action: str, tag: str | None) -> set[int]:
+        """The ids one WIQL query names. `az` prints nothing for a query with no match, and also
+        when the answer was lost: the caller decides what silence means."""
+        found = self._az(action, "query", "--project", self.project, "--wiql",
+                         azure_query_wiql(self.project, self.area_path, tag), expect="array")
+        self._guard_wiql(action, found)
+        if found is None:
+            return set()
+        ids = [row.get("id") if isinstance(row, dict) else None for row in found] \
+            if isinstance(found, list) else [None]
+        if not all(isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in ids):
+            raise _unread(f"`az` answered a row that is not a work item with an id while {action}")
+        return set(ids)
+
+    def _proved_items(self) -> list[dict]:
+        """Every work item of the area, each one readable, after two queries agreed on the specs.
+
+        The second query asks for the area without the tag, and its items are all read, so a spec
+        the tag query omits is found by its own marker. An id that both omit is not."""
+        tagged = self._queried("querying the work items with the discovery tag", self.discovery_tag)
+        area = self._queried("querying every work item of the area", None)
+        if not area:
+            raise BackendRefusal({
+                "code": "sp-az-empty-listing", "exit": 2,
+                "message": f"no work item came back for `azurePlacement.areaPath` {self.area_path!r}: `az` prints "
+                           "nothing both for an area with no item and for an answer that was lost, "
+                           "so nobody can say that there is no spec; nothing was read and nothing "
+                           "was written",
+                "remedy": "check `azurePlacement.areaPath` and run it again; if the area really is "
+                          'empty, set `"backend": "git"` in the configuration by hand'})
+        if tagged - area:
+            raise _disagree("the query of the whole area omits work items the tag query names",
+                            tagged - area, "run it again")
+        items = self._show_many(sorted(area))
+        if not all(isinstance(item, dict) and isinstance(item.get("id"), int) for item in items):
+            raise _unread("the batch read brought an entry that is not a work item with an id")
+        ids = [item["id"] for item in items]
+        if len(ids) != len(set(ids)):
+            twice = sorted({i for i in ids if ids.count(i) > 1})
+            raise _unread(f"the batch read brought work item(s) {', '.join(map(str, twice))} twice",
+                          *twice)
+        self._guard_batch(sorted(area), items)
+        lost = [item["id"] for item in items
+                if self._is_spec(item, item["id"] in tagged) and item["id"] not in tagged]
+        if lost:
+            raise _disagree(f"work items hold a spec and the query of the tag "
+                            f"'{self.discovery_tag}' does not name them", lost,
+                            f"run it again; if they are named again, put the tag "
+                            f"'{self.discovery_tag}' back on them")
+        return items
+
+    def _is_spec(self, item: dict, tagged: bool) -> bool:
+        """Whether the item holds a spec, by the marker its text starts with. Refuses one whose
+        fields cannot be read. Azure leaves an empty description out, so an item with no text is an
+        ordinary one only when neither the tag query nor a `spec:` tag says a spec was there."""
+        number, fields = item["id"], item.get("fields")
+        if not isinstance(fields, dict):
+            raise _unread(f"work item {number} came back with no fields", number)
+        text = fields.get("System.Description", "")
+        wrong = [name for name in ("System.Title", "System.State")
+                 if not isinstance(fields.get(name), str) or not fields[name].strip()]
+        wrong += [name for name in ("System.Description", "System.Tags")
+                  if not isinstance(fields.get(name, ""), str)]
+        person = fields.get("System.AssignedTo", "")
+        if not isinstance(person, str) and not (isinstance(person, dict) and (
+                person.get("uniqueName") or person.get("displayName"))):
+            wrong.append("System.AssignedTo")
+        if wrong:
+            raise _unread(f"work item {number} came back with no readable {', '.join(wrong)}",
+                          number)
+        if not text.strip() and (tagged or any(
+                tag.startswith(SPEC_LABEL) for tag in self._raw_tags(item))):
+            raise _unread(f"work item {number} is tagged as a spec, and its text came back empty",
+                          number)
+        return bool(hybrid_unwrap(text)[1])
 
     def _row_of(self, item: dict) -> tuple[dict, int, str, str, dict, list[str]] | None:
         """One work item as a listing row, or None where the marker says it is not a spec.
@@ -281,15 +381,12 @@ class AzureReader:
                     "--http-method", "POST", "--in-file", path, "--api-version", "7.1")
             finally:
                 os.unlink(path)
-            items.extend((result or {}).get("value") or [])
+            value = result.get("value") if isinstance(result, dict) else None
+            items.extend(value if isinstance(value, list) else [])
         return items
 
     def _invalidate(self) -> None:
         self._rows = None
-
-    def marked_ids(self) -> list[int]:
-        """The ids of the work items that hold a spec."""
-        return [int(row["id"]) for row in self.list_specs()]
 
     # -- the five primitives -------------------------------------------------- #
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:

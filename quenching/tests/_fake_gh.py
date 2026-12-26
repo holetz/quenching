@@ -3,14 +3,15 @@
 `run(state, argv, stdin)` answers one `gh` call in process, in the wire shapes the backend reads:
 one array per page under `--slurp`, bodies with CRLF line endings, labels in alphabetical order, a
 pull request listed beside the issues. A write is applied, so a run that made one leaves another
-state, and every call is named in the state's `log`: `WRITES` are the ones that change something.
+state, and every call is named in the state's `log`: `WRITES` are the ones that change something. `spoil` makes
+an answer lose something with exit 0, as in `_fake_az`.
 
 Not named `test*.py`, therefore never collected as a test.
 """
 import json
 import re
 
-from _fake_az import dump, load
+from _fake_az import dump, load, spoil_of, spoiled
 
 REPO = "org/repo"
 STAMP = "2026-12-01T00:00:00Z"
@@ -24,7 +25,7 @@ def new_state():
 def add_issue(state, number, title, body, *, closed=False, labels=(), assignee=None, comments=(),
               pull_request=False):
     """Put one issue in the state, as GitHub would give it back."""
-    issue = {"number": number, "title": title, "body": body.replace("\n", "\r\n"),
+    issue = {"number": number, "title": title, "body": body and body.replace("\n", "\r\n"),
              "state": "closed" if closed else "open", "updated_at": STAMP,
              "closed_at": STAMP if closed else None,
              "html_url": f"https://github.com/{REPO}/issues/{number}",
@@ -89,14 +90,14 @@ def run(path, argv, stdin=""):
         kind, answer = "view", {"nameWithOwner": REPO, "url": f"https://github.com/{REPO}",
                                 "issues": {"totalCount": _open_issues(state)}}
     elif argv[:2] == ["issue", "list"]:
-        if '"quenching-spec" in:body' not in argv:
-            raise AssertionError(f"unexpected gh search: {argv}")
-        # The search index matches words anywhere in the body, so a card's text can match too.
-        kind, answer = "search", [
-            {"number": i["number"], "title": i["title"], "state": i["state"].upper(),
-             "labels": i["labels"], "body": i["body"]}
-            for i in state["issues"].values()
-            if "quenching-spec" in i["body"] and "pull_request" not in i]
+        if "--search" in argv or argv[argv.index("--state") + 1] != "all":
+            raise AssertionError(f"unexpected gh issue list: {argv}")
+        # GraphQL: no pull request, states in capitals, a text that is never null.
+        names = argv[argv.index("--json") + 1].split(",")
+        kind, answer = "index", [
+            {k: v for k, v in {"number": i["number"], "state": i["state"].upper(),
+                               "body": i["body"] or ""}.items() if k in names}
+            for i in state["issues"].values() if "pull_request" not in i]
     elif argv[:1] == ["api"]:
         kind, answer = _api(state, argv, stdin)
     else:
@@ -106,6 +107,13 @@ def run(path, argv, stdin=""):
     dump(path, state)
     if fault:
         return 1, "", fault
+    how = spoil_of(state, kind)
+    if "raw" in how:
+        return 0, how["raw"], ""
+    if how and kind in ("list", "comments"):
+        answer = [spoiled(page, how, "number" if kind == "list" else "id") for page in answer]
+    elif how:
+        answer = spoiled(answer, how, "number")
     if answer is None:
         return 1, json.dumps({"message": "Not Found"}), "gh: Not Found (HTTP 404)"
     return 0, json.dumps(answer), ""

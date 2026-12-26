@@ -507,8 +507,11 @@ class TheMigrationOfATrackerNobodyDeclared(Tracker):
         if done.stdout == "[[]]" and self.asked[-1][:2] == ("gh", "api") \
                 and any("/issues?" in word for word in self.asked[-1]):
             issue = {"number": 5, "title": "t", "body": hybrid_wrap(DOC), "state": "open", "labels": [],
+                     "assignees": [],
                      "html_url": "https://x.test/5", "updated_at": "2026-12-01T00:00:00Z"}
             done.stdout = json.dumps([[issue]])
+        elif done.stdout == "[[]]" and self.asked[-1][:3] == ("gh", "issue", "list"):
+            done.stdout = json.dumps([{"number": 5, "state": "OPEN"}])
         return done
 
     def test_nothing_is_written_to_the_tracker_and_the_rerun_works(self):

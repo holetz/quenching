@@ -11,6 +11,9 @@ field the item does not hold, and a `test /rev` that does not match refuses.
 - `"timeout-before"`: nothing applied, and the answer is lost;
 - `"ok"`: no fault.
 
+`spoil` in the state file maps an operation, or its nth call as `query:1`, to what its answer loses
+(`spoiled`), with exit 0: the faults a command does not report.
+
 The operations `WRITES` names are the ones that change the project; `log` holds every call's.
 
 Not named `test*.py`, therefore never collected as a test.
@@ -39,6 +42,31 @@ def load(path):
 def dump(path, state):
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(state, fh)
+
+
+def spoiled(rows, how, key="id"):
+    """`rows` after a fault: `omit` ids, `twice` ids, `null` ids become null, `set` and `drop` change
+    or remove fields by id (`fields/<name>` goes one level down)."""
+    out = []
+    for row in rows:
+        ident = row.get(key)
+        if ident in how.get("omit", ()):
+            continue
+        row = json.loads(json.dumps(row))
+        for name, value in how.get("set", {}).get(str(ident), {}).items():
+            head, _, rest = name.partition("/")
+            (row[head] if rest else row)[rest or head] = value
+        for name in how.get("drop", {}).get(str(ident), ()):
+            head, _, rest = name.partition("/")
+            (row[head] if rest else row).pop(rest or head)
+        out += [None if ident in how.get("null", ()) else row] * (2 if ident in how.get("twice", ()) else 1)
+    return out
+
+
+def spoil_of(state, kind):
+    """What the call just logged as `kind` loses, or {}."""
+    spoil = state.get("spoil") or {}
+    return spoil.get(kind) or spoil.get(f"{kind}:{state['log'].count(kind)}") or {}
 
 
 def new_state(**faults):
@@ -156,6 +184,14 @@ def run(path, argv):
         dump(path, state)
         return (1, "", ERRORS[fault]) if fault in ERRORS else (TIMED_OUT, "", "timed out")
     result, error = act()
+    how = spoil_of(state, kind)
+    if how and not error:
+        if "raw" in how:
+            result = how["raw"]
+        elif kind == "query":
+            result = json.dumps(spoiled(json.loads(result or "[]"), how))
+        else:
+            result = {**result, "value": spoiled(result["value"], how)}
     dump(path, state)
     if error:
         return 1, "", error

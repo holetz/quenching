@@ -76,5 +76,5 @@ def tracker_store(root: str) -> dict:
     reader, err = open_reader(root, provider)
     if err:
         raise BackendRefusal(err)
-    left = set(reader.marked_ids()) - held
+    left = {int(row["id"]) for row in reader.list_specs()} - held
     return _answer(bool(left), "found" if left else "none", provider, len(left))

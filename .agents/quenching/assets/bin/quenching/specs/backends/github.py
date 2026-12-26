@@ -494,6 +494,8 @@ class GitHubBackend(GitHubReader, SpecBackend):
     `read_spec` costs NOTHING beyond it for a one-part spec — which is every spec but the
     largest two this repository holds."""
 
+    _whole = False
+
     def __init__(self, repo: str, cwd: str, types: dict[str, str] | None = None,
                  open_issues: int | None = None,
                  milestones: dict[str, int] | None = None) -> None:

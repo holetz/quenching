@@ -762,6 +762,8 @@ class AzureBoardsBackend(AzureReader, SpecBackend):
     The listing is fetched once per process and cached — a local cache and NOT a store:
     not authoritative, read by nothing outside this object, dropped on every write."""
 
+    _whole = False
+
     def __init__(self, org: str, project: str, states: dict, cwd: str,
                 area_path: str | None = None, discovery_tag: str | None = None,
                 work_item_type: str | None = None, iteration_path: str | None = None,
