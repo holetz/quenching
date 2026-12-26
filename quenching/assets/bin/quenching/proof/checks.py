@@ -29,6 +29,8 @@ def check_unlayered(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_unmarked(inventory: ProofInventory) -> list[Finding]:
+    if inventory.runner != "pytest":
+        return []
     findings: list[Finding] = []
     registered = set(inventory.gate.markers)
     if inventory.test_modules and not inventory.gate.strict_markers:
@@ -95,6 +97,8 @@ def check_stop_first(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_empty_layer(inventory: ProofInventory) -> list[Finding]:
+    if inventory.runner == "other":
+        return []
     present = {item.layer for item in inventory.test_modules if item.layer}
     return [_error("pf-empty-layer", "required layer has no collected test module",
                    path=item.path, layer=item.name)
@@ -102,10 +106,11 @@ def check_empty_layer(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_no_ci(inventory: ProofInventory) -> list[Finding]:
-    if any(item.runs_gate for item in inventory.ci):
+    """An error only with no CI definition at all. With definitions and no recognised command the
+    front cannot tell, and `conditional_status` says so."""
+    if inventory.ci:
         return []
-    return [_error("pf-no-ci", "no CI definition invokes the proof gate",
-                   path=inventory.ci[0].path if inventory.ci else None)]
+    return [_error("pf-no-ci", "no CI definition invokes the proof gate")]
 
 
 def _ops_root_module(repo_root: str, operations_root: str) -> str | None:
@@ -117,15 +122,19 @@ def _ops_root_module(repo_root: str, operations_root: str) -> str | None:
 
 
 def check_order_unproven(inventory: ProofInventory) -> list[Finding]:
-    if any(item.randomizes_order for item in inventory.ci if item.runs_gate):
+    if inventory.order_proof or any(
+            item.randomizes_order for item in inventory.ci if item.runs_gate):
         return []
     return [_error("pf-order-unproven",
-                   "no proof-gate invocation declares randomized test order",
+                   "no proof-gate invocation declares randomized test order; where no flag can be "
+                   "read, declare how order is proven in `proof.orderProof`",
                    path=inventory.ci[0].path if inventory.ci else None)]
 
 
 def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
     """Compare test imports with the ops inventory, or stay silent when ops is not configured."""
+    if inventory.runner == "other":
+        return []
     operations, err = build_ops_inventory(inventory.repo_root)
     if err:
         if err.get("code") == "op-config-missing":
@@ -244,11 +253,23 @@ def check_readme_stale(inventory: ProofInventory) -> list[Finding]:
 
 
 def conditional_status(inventory: ProofInventory) -> dict[str, str]:
-    """State why the cross-front entry-point check did not run when ops is absent."""
+    """State, once per code, what did not run or could not be told, and why."""
+    result: dict[str, str] = {}
     _, err = load_ops_config(inventory.repo_root)
     if err.get("code") == "op-config-missing":
-        return {"pf-untested-entrypoint": "not-applicable — ops is not configured"}
-    return {}
+        result["pf-untested-entrypoint"] = "not-applicable — ops is not configured"
+    if inventory.runner == "unittest":
+        result["pf-unmarked"] = "not-applicable — the tests are unittest, with no pytest markers"
+    if inventory.runner == "other":
+        reason = ("not-applicable — no Python test under the proof root, and the root holds "
+                  "another language's manifest")
+        for code in ("pf-empty-layer", "pf-unmarked", "pf-untested-entrypoint"):
+            result[code] = reason
+    if inventory.ci and not any(item.runs_gate for item in inventory.ci):
+        result["pf-no-ci"] = (
+            f"undetermined — could not tell: no line of the {len(inventory.ci)} CI definition(s) "
+            "runs the declared `ci` scope or a known test runner")
+    return result
 
 
 CHECK_REGISTRY = register_checks(

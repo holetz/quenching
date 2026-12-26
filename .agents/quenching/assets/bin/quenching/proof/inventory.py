@@ -250,6 +250,27 @@ def _source_surfaces(repo_root: str, proof_root: str) -> tuple[str, ...]:
     return tuple(result)
 
 
+# A manifest of another language at the repository root.
+_FOREIGN_MANIFESTS = ("package.json", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
+                      "Cargo.toml", "Gemfile", "composer.json", "mix.exs",
+                      "*.sln", "*.slnx", "*.csproj")
+
+
+def _runner(repo_root: str, gate: GateConfig, tests: list[TestModule],
+            conftests: list[Conftest]) -> str:
+    """`pytest`, `unittest` or `other`: which Python-only checks have something to read.
+
+    `other` takes positive evidence: no pytest configuration, no Python test under the proof root,
+    and a manifest of another language."""
+    imports = {name.split(".")[0] for module in tests for name in module.imports}
+    if gate.path or conftests or "pytest" in imports:
+        return "pytest"
+    if tests:
+        return "unittest" if "unittest" in imports else "pytest"
+    foreign = any(any(Path(repo_root).glob(name)) for name in _FOREIGN_MANIFESTS)
+    return "other" if foreign else "pytest"
+
+
 def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
     """Walk one configured proof root and return a single static inventory."""
     config, err = load_proof_config(root)
@@ -304,8 +325,10 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
     config_path = (_rel(declared_config, repo_root) if declared_config else None)
     return ProofInventory(
         repo_root, proof_root, layers, tuple(tests), tuple(fixtures), tuple(conftests), gate,
-        discover_ci(repo_root, proof_root),
+        discover_ci(repo_root, proof_root, cost.scopes.get("ci") if cost else None),
         cost=cost,
+        runner=_runner(repo_root, gate, tests, conftests),
+        order_proof=config.get("orderProof"),
         config_path=config_path,
         measured_roots=measured,
         exclusions=exclusions,
