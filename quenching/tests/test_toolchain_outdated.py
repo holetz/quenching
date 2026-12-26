@@ -302,7 +302,7 @@ class Outdated(unittest.TestCase):
         def answer(path, body):
             if body is None:
                 return record
-            if batch.get("again") and next(pages, None) is None:
+            if "next_page_token" in (batch.get("each") or {}) and next(pages, None) is None:
                 return {"results": [{} for _ in body["queries"]]}
             return batch.get("said") or {"results": [
                 batch.get("each", {"vulns": [{"id": "GHSA-1"}]}) for _ in body["queries"]]}
@@ -321,8 +321,9 @@ class Outdated(unittest.TestCase):
             batch = {"each": each}
             with self.subTest(each=each):
                 self.assertEqual("not-measured", self.part()["state"])
-        batch = {"each": {"next_page_token": "same"}, "again": True}
-        self.assertEqual("not-measured", self.part()["state"])
+        batch = {"each": {"next_page_token": "same"}}
+        with self.subTest("the same page again"):
+            self.assertEqual("not-measured", self.part()["state"])
         batch = {}
         for record in ([], {}, {**good, "id": "GHSA-2"}, {**good, "affected": ["web"]},
                        {**good, "withdrawn": True}, {**good, "aliases": [1]}, ranges({}),

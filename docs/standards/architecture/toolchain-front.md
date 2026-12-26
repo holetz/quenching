@@ -7,7 +7,7 @@ tags: [architecture, toolchain, dependencies, build, configuration]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository; spec 3063 (the dependency check)
+source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository; specs 3063 and 3093 (the dependency check)
 maintainer: quenching
 ---
 
@@ -144,7 +144,7 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 
 | Ecosystem | Read from | Newer versions | Vulnerabilities |
 | --- | --- | --- | --- |
-| `uv` | every tracked `uv.lock` | `uv pip compile --exclude-newer`, on the target's own index | OSV |
+| `uv` | every tracked `uv.lock` | `uv pip compile --exclude-newer`, for what the lock takes from PyPI | OSV |
 | `npm` | every tracked `package-lock.json` with `packages` | `npm view`, on the target's own registry, never past the `latest` tag | `npm audit` |
 | `github-actions` | actions pinned by SHA, placed by the version tag on that commit | the action's GitHub releases (`gh`) | OSV |
 
@@ -152,16 +152,32 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   `not-measured` with its `reasons`, and never reads as up to date; what was found is still listed. A
   declared ecosystem outside the table is `not-measured`.
 - **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
-  pinned by tag or branch, a package from git or a local path. It does not change the state.
+  pinned by tag or branch, a package from git or a local path. It does not change the state; the names not asked about
+  (below) do.
 - **Updates cover direct dependencies**: the newest within the current major, and the newest beyond
-  it (`level`: `patch`, `minor`, `major`). **Vulnerabilities cover every locked package.**
+  it (`level`: `patch`, `minor`, `major`). **Vulnerabilities cover every locked package.** Neither
+  covers a package that is not asked about (below).
 - **The wait is 7 days**, a constant: a version published later is not proposed. A vulnerability's
   `fixedIn` ignores the wait.
 - **A request carries package names and versions only.** `npm` runs over a throwaway lock rebuilt
-  from them; the names of the project and of its workspaces are never sent. A Python package from a
-  registry other than PyPI is not sent to OSV, and is a reason for `not-measured`.
+  from them; the names of the project and of its workspaces are never sent.
+- **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
+  name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
+  - `uv`: a package the lock takes from a registry other than PyPI;
+  - `npm`: a package whose `resolved`, or whose scope, names a registry other than the default one npm
+    reports for the lock's folder (`npm config list`, so the person's own `.npmrc` and the environment
+    count), and one the lock places nowhere. `registry.npmjs.org` ties nothing, because npm itself
+    rewrites that host to the default registry. When npm does not tell its registry, nothing is asked;
+  - `github-actions`: an action goes to OSV only when GitHub says its repository is public.
+- **A range that cannot be ordered against the version holds.** Two pre-releases of one version follow
+  SemVer precedence; a wildcard or an unknown suffix counts as affected.
+- **A newer version tag without a dated release** makes the action `not-measured`, with the tag named.
+  A tag on the commit of a dated release has its date.
+- **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
+  finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
-  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy.
+  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy, or a configuration that
+  cannot be read.
 - Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
   nothing.
 
