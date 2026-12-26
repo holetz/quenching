@@ -140,7 +140,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
 function Loose({ specs, epics, writable, onDone }) {
   const [all, setAll] = useState(false);
   const [linking, setLinking] = useState(null);
-  if (!specs.length) return null;
+  if (!specs.length && !linking) return null;   // a escolha aberta fica quando a última sai da lista
   const shown = all ? specs : specs.slice(0, FIRST);
   const team = specs.some((s) => s.team || s.person);
   const features = specs.filter((s) => s.level === "feature").length;

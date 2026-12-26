@@ -276,7 +276,7 @@ class Page(unittest.TestCase):
 
     def test_the_waiting_view_is_split_by_person_with_the_minutes_of_attention(self):
         detail = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
-        for said in ('title="Esperando"', "d.people ? d.groups.map", "atenção: ${minutesText(item.minutes)}"):
+        for said in ('title="Esperando"', "withNoted(d.people ? d.groups : ", "atenção: ${minutesText(item.minutes)}"):
             self.assertIn(said, detail)
 
     def test_an_address_names_one_milestone(self):

@@ -22,6 +22,7 @@ from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
+from test_portal_honest_read import Refusing
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
 BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
@@ -207,6 +208,19 @@ class Unread(StoreCase):
         self.assertEqual({"text": "Sem leitura: Fora", "spec": ""}, row["next"])
         seen = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
         self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
+        progress, = (m for m in self.panel.summary(self.ctx).metrics if m.label == "Avanço dos épicos")
+        self.assertRegex(progress.text, r"^\d+ de \d+ stories concluídas · 1 não lida$")
+
+    def test_the_home_number_is_a_floor_without_an_epic_that_was_not_read(self):
+        def progress(refuse):
+            metrics = portfolio.Portfolio(loan=Refusing(refuse)).summary(self.ctx).metrics
+            return next(m for m in metrics if m.label == "Avanço dos épicos")
+
+        whole = progress(lambda argv: False)
+        self.assertEqual(("", "0 de 3 stories concluídas", (("running", 0), ("unknown", 3))), (whole.unit, whole.text, whole.bar))
+        lost = progress(lambda argv: argv[:2] == ["status", self.empty])
+        self.assertEqual(("nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
+                         (lost.unit, lost.text, lost.bar))
 
 
 class Checking(StoreCase):

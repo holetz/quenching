@@ -167,6 +167,15 @@ const opened = (path) => {
   const held = validated.get(path);
   return { data: held ? held.data : null, error: null, loading: Boolean(path) && !held };
 };
+// As leituras desta página que estão em falha: um "Tentar de novo" pede todas de uma vez, não só a da parte em que está.
+const failed = new Set();
+export const retryFailed = () => {
+  changed();      // a moldura é relida junto: o resumo de um painel falha dentro de uma resposta boa
+  return Promise.all([...failed].map((again) => again()));
+};
+// `resource` pode não ser de `useResource`, então também é pedido pelo próprio `reload`; o pedido em curso é um só.
+const retryAll = (resource) => Promise.all([resource.reload(), retryFailed()]);
+
 export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
@@ -189,6 +198,12 @@ export function useResource(path, tick) {
   }, [path]);
   const seen = useRef(tick);      // o `tick` de quando a tela abriu já foi atendido pela abertura
   useEffect(() => { if (tick !== seen.current) { seen.current = tick; load(true); } }, [tick]);
+  useEffect(() => {
+    if (!state.error) return undefined;
+    const again = () => load(true);
+    failed.add(again);
+    return () => failed.delete(again);
+  }, [state.error, load]);
   return { ...state, readAt: good.current, reload: () => load(true) };
 }
 
@@ -256,11 +271,12 @@ export function Card({ title, note, flush, tone, children, ...rest }) {
     ${children}</section>`;
 }
 
-// Um número com o seu rótulo e a linha que o explica.
-export function Kpi({ label, value, unit, text, source, bar, waits, href }) {
+// Um número com o seu rótulo e a linha que o explica. `barLabel` é o que a barra diz quando as partes são só o que foi
+// lido; sem ele, ela diz as quantidades como exatas.
+export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href }) {
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value">${value}</span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
-    ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} thin />` : null}
+    ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
     ${text ? html`<span class="kpi-text">${text}</span>` : null}
     ${source ? html`<span class="kpi-text">fonte: ${source}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
@@ -334,6 +350,17 @@ export function Dialog({ title, children, onClose, test = "dialog" }) {
   return html`<div class="dialog-backdrop" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="dialog" role="dialog" aria-modal="true" aria-label=${title} data-test=${test} ref=${box}>
       <h2>${title}</h2>${children}</div></div>`;
+}
+
+// Uma releitura pode mudar de lugar a linha em que está um campo, e mover o nó tira o foco dele: volta, com o cursor.
+export function useKeptFocus(field) {
+  const node = field.current;
+  const at = node && document.activeElement === node ? [node.selectionStart, node.selectionEnd] : null;
+  useLayoutEffect(() => {
+    if (!at || document.activeElement === node || !node.isConnected) return;
+    node.focus({ preventScroll: true });
+    node.setSelectionRange(...at);
+  });
 }
 
 // Um formulário curto em diálogo. `fields`: `[{name, label, type?, options?, value?, optional?, hint?}]`, onde `options`
@@ -470,7 +497,7 @@ export function Offline({ retry }) {
 export function Stale({ resource }) {
   const [busy, setBusy] = useState(false);
   if (!resource.data || !resource.error) return null;
-  const retry = async () => { if (!busy) { setBusy(true); await resource.reload(); setBusy(false); } };
+  const retry = async () => { if (!busy) { setBusy(true); await retryAll(resource); setBusy(false); } };
   return html`<div class="notice notice-stale" role="status" data-test="stale"><p><strong>Pode estar desatualizado.</strong>
     ${resource.readAt ? ` A última leitura boa foi às ${clock(resource.readAt)}.` : ""} Motivo: ${resource.error.message}</p>
     <button type="button" class="btn btn-small" aria-disabled=${busy} onClick=${retry}>${busy ? "Lendo…" : "Tentar de novo"}</button></div>`;
@@ -527,8 +554,8 @@ export function EffortTotals({ path, tick }) {
 export function ResourceView({ resource, isEmpty, empty, children }) {
   if (resource.loading && !resource.data) return html`<${Loading} />`;
   if (resource.error && !resource.data) {
-    return resource.error.offline ? html`<${Offline} retry=${resource.reload} />`
-      : html`<${ErrorState} error=${resource.error} retry=${resource.reload} />`;
+    const retry = () => retryAll(resource);
+    return resource.error.offline ? html`<${Offline} retry=${retry} />` : html`<${ErrorState} error=${resource.error} retry=${retry} />`;
   }
   const body = resource.data === null || (isEmpty && isEmpty(resource.data)) ? html`<${Empty} text=${empty} />`
     : typeof children === "function" ? children(resource.data) : children;
@@ -590,9 +617,21 @@ function Cited({ item, tick }) {
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
 // falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
-export function NoteItem({ note, writable, readable, agent, onDone, tick, showTarget = true, replies = true }) {
+// A resposta a uma nota, desenhada por quem mostra a lista e fora dela: uma releitura que tira a nota da lista (respondida
+// ou lida em outro lugar) não leva o que se escreve.
+export function NoteReply({ note, agent, listed, onClose, onDone }) {
+  if (!note) return null;
+  return html`<${FormDialog} title="Responder" action="Enviar" onClose=${onClose}
+    note=${(listed ? "" : "Esta nota saiu da lista enquanto você escrevia. ") + (agent ? AGENT_WARNING : "Até 600 caracteres, sem e-mail. A resposta é pública onde o store é.")}
+    fields=${[{ name: "text", label: "Resposta", type: "textarea" }]}
+    onSubmit=${async (v) => {
+      const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
+      onDone(sent.agent ? "Resposta gravada como nota de agente: nada foi encerrado." : "Resposta gravada.");
+    }} />`;
+}
+
+export function NoteItem({ note, writable, readable, onDone, onReply, tick, showTarget = true, replies = true }) {
   const [open, setOpen] = useState(null);
-  const [replying, setReplying] = useState(false);
   const [error, setError] = useState("");
   const items = [...(showTarget ? [note.target] : []), ...note.refs];
   const mark = async () => {
@@ -622,18 +661,12 @@ export function NoteItem({ note, writable, readable, agent, onDone, tick, showTa
           onClick=${() => setOpen(shown ? null : { key, item: i })}>${i.word}: ${i.label}${i.missing ? " (removido)" : ""}</button>`;
       })}</div>` : null}
       <div class="note-actions">
-        ${writable && replies ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => setReplying(true)}>Responder</button>` : null}
+        ${writable && replies ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => onReply(note)}>Responder</button>` : null}
         ${writable && readable && note.unread ? html`<button type="button" class="btn btn-small" data-test="note-mark" onClick=${mark}>Marcar como lida</button>` : null}
         ${error ? html`<span class="action-error" role="alert">Não feito: ${error}</span>` : null}
       </div>
     </div>
     ${open ? html`<aside class="cited" aria-label="Item citado" data-test="cited"><${Cited} item=${open.item} tick=${tick} key=${open.key} /></aside>` : null}
-    ${replying ? html`<${FormDialog} title="Responder" action="Enviar" onClose=${() => setReplying(false)} note=${agent ? AGENT_WARNING : "Até 600 caracteres, sem e-mail. A resposta é pública onde o store é."}
-      fields=${[{ name: "text", label: "Resposta", type: "textarea" }]}
-      onSubmit=${async (v) => {
-        const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
-        onDone(sent.agent ? "Resposta gravada como nota de agente: nada foi encerrado." : "Resposta gravada.");
-      }} />` : null}
   </li>`;
 }
 
@@ -642,16 +675,20 @@ export function NoteItem({ note, writable, readable, agent, onDone, tick, showTa
 export function NotesCard({ kind, id, tick }) {
   const res = useResource(`${NOTES}/notes?${new URLSearchParams({ [kind]: id })}`, tick);
   const [all, setAll] = useState(false);
+  const [replying, setReplying] = useState(null);
   const data = res.data;
-  if (!data || !data.notes.length) {
-    return !res.error || res.error.status === 404 ? null
-      : html`<${Card} title="Notas" data-test="notes-card"><${ResourceView} resource=${{ ...res, data: null }} /><//>`;
+  const notes = data ? data.notes : [];
+  const reply = html`<${NoteReply} note=${replying} agent=${data && data.agent} listed=${Boolean(replying && notes.some((n) => n.id === replying.id))}
+    onClose=${() => setReplying(null)} onDone=${res.reload} key="reply" />`;
+  if (!notes.length) {
+    return html`${!res.error || res.error.status === 404 ? null
+      : html`<${Card} title="Notas" data-test="notes-card" key="card"><${ResourceView} resource=${{ ...res, data: null }} /><//>`}${reply}`;
   }
-  const shown = all ? data.notes : data.notes.slice(0, 10);
-  return html`<${Card} title="Notas" flush data-test="notes-card">
+  const shown = all ? notes : notes.slice(0, 10);
+  return html`<${Card} title="Notas" flush data-test="notes-card" key="card">
     <${Stale} resource=${res} />
     <${RoleNote} data=${data} writes=${[["revisao/message", "responder notas"]]} />
     <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
-      replies=${may(data, "revisao/message")} writable=${data.writable} readable=${data.reader.known} agent=${data.agent} onDone=${res.reload} />`)}</ul>
-    ${shown.length < data.notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${data.notes.length}</button>` : null}<//>`;
+      replies=${may(data, "revisao/message")} writable=${data.writable} readable=${data.reader.known} onDone=${res.reload} onReply=${setReplying} />`)}</ul>
+    ${shown.length < notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>Mostrar as ${notes.length}</button>` : null}<//>${reply}`;
 }

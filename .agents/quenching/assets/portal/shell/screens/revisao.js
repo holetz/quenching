@@ -1,7 +1,7 @@
 // A tela "Revisão": as notas, não lidas primeiro, e as specs sem lugar para ligar a um marco ou projeto de uma vez. O que
 // é não lido e o que está aberto vêm dos verbos. Abrir não marca; "Marcar as mostradas" manda os ids que estão na tela.
 import {
-  html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty, NoteItem, writeNote,
+  html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty, NoteItem, NoteReply, writeNote,
   useSelection, AGENT_WARNING, plural, may, RoleNote,
 } from "/static/js/kit.js";
 
@@ -36,6 +36,7 @@ function Notes({ tick }) {
   const [limit, setLimit] = useState(PAGE);
   const [notice, setNotice] = useState("");
   const [sent, setSent] = useState("");
+  const [replying, setReplying] = useState(null);
   const [busy, setBusy] = useState(false);
   const [marked, setMarked] = useState("");
   // o botão fica desabilitado depois de marcar: o foco vai para o resultado, não para o `body`
@@ -65,6 +66,7 @@ function Notes({ tick }) {
         setBusy(false);
       }
     };
+    const told = (message) => { setSent(message || ""); res.reload(); };
     const filtered = Object.values(filters).some(Boolean) || wanted;
     return html`
       <p class="note" data-test="reader">${reading(d.reader)}</p>
@@ -90,11 +92,13 @@ function Notes({ tick }) {
         note=${d.writable && d.reader.known ? html`<button type="button" class="btn btn-small" data-test="mark-shown" disabled=${busy || !marks}
           onClick=${markShown}>Marcar as mostradas como lidas</button>` : null}>
         ${chosen.length ? html`<ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} tick=${tick}
-            replies=${may(d, "revisao/message")} writable=${d.writable} readable=${d.reader.known} agent=${d.agent}
-            onDone=${(message) => { setSent(message || ""); res.reload(); }} />`)}</ul>`
+            replies=${may(d, "revisao/message")} writable=${d.writable} readable=${d.reader.known}
+            onReply=${setReplying} onDone=${told} />`)}</ul>`
           : html`<${Empty} text=${!d.notes.length && !filtered ? "Ainda não há notas." : "Nenhuma nota com esse filtro."} />`}
         ${shown.length < chosen.length ? html`<button type="button" class="more" onClick=${() => setLimit(limit + PAGE)}>Mostrar mais (${chosen.length - shown.length})</button>` : null}
-      <//>`;
+      <//>
+      <${NoteReply} note=${replying} agent=${d.agent} listed=${Boolean(replying && chosen.some((n) => n.id === replying.id))}
+        onClose=${() => setReplying(null)} onDone=${told} />`;
   }}<//>`;
 }
 
