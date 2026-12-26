@@ -767,13 +767,17 @@ def _apply_user_layer(out: dict, layer: dict, repo: dict) -> None:
     """Fill each namespace with the user's keys the repository does not declare.
 
     The repository wins key by key: a key present in the repository's namespace replaces the
-    user's value whole, never merges into it. A namespace the repository declares as a
+    user's value whole, never merges into it, except a malformed `artifactLanguage`, which gives
+    way to the user's valid one. A namespace the repository declares as a
     non-object stays invalid and the user layer does not paper over it.
     """
     for name, values in layer.items():
         if name in out["invalidNamespaces"] or (name in repo and not isinstance(repo[name], dict)):
             continue
-        merged = {**values, **(repo.get(name) or {})}
+        declared = dict(repo.get(name) or {})
+        if language_in(values) and not language_in(declared):
+            declared.pop("artifactLanguage", None)   # a malformed one must not hide this layer's
+        merged = {**values, **declared}
         out[name] = merged
         out["namespaces"][name] = merged
         if isinstance(out["data"], dict):
