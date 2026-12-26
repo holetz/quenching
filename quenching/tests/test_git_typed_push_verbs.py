@@ -434,6 +434,16 @@ class PlainPush(Repository):
         head, code, got = self.push("main")
         self.assertEqual((0, head), (code, self.remote("refs/heads/main")), got)
 
+    def test_a_repeated_protection_does_not_open_the_branch(self):
+        """Spec 3098: the last `shared.git` said false, and the primary took a direct push."""
+        self.declare()
+        path = self.repo / ".claude" / "quenching.json"
+        path.write_text('{"shared": {"git": {"protectBranches": true}, "git": {"protectBranches": false}}}',
+                        encoding="utf-8")
+        self.assertRefused("main")
+        head, code, got = self.push("plan/9-z")
+        self.assertEqual((0, head), (code, self.remote("refs/heads/plan/9-z")), got)
+
     def test_every_branch_a_flow_publishes_with_this_verb(self):
         """pr-create and `cq specs delegate` (work branch), promote selective (promotion branch),
         back-merge, revert, hotfix, and the release tests' executor branch."""

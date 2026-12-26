@@ -85,6 +85,48 @@ class DeployRules(unittest.TestCase):
                 (self.target / home).unlink()
                 self.assertEqual(0, self.deploy("--write"))
 
+    def test_a_repeated_guard_key_refuses_and_keeps_the_installed_rules(self):
+        """Spec 3098: the last declaration won, and the deploy wrote `rules.json` without the guard."""
+        path = self.target / ".agents" / "quenching.json"
+        self.configure({"git": {"worktreeGuard": True}})
+        self.assertEqual(0, self.deploy("--write"))
+        installed = (self.target / RULES).read_bytes()
+        mcp = f'"mcp": {{"command": {json.dumps(PY)}}}'
+        for text, named in (
+                (f'{{"shared": {{{mcp}, "git": {{"worktreeGuard": true}}}}, "shared": {{{mcp}}}}}',
+                 "`shared`"),
+                (f'{{"shared": {{{mcp}, "git": {{"worktreeGuard": true}}, "git": {{}}}}}}', "`shared.git`"),
+                (f'{{"shared": {{{mcp}, "git": {{"worktreeGuard": true, "worktreeGuard": false}}}}}}',
+                 "`shared.git.worktreeGuard`")):
+            with self.subTest(named=named):
+                path.write_text(text, encoding="utf-8")
+                code, out = self.refusal("--write")
+                self.assertEqual((2, "ct-deploy-config"), (code, out.get("code")), out)
+                self.assertIn(f"{named} is declared more than once", out["message"])
+                self.assertEqual(installed, (self.target / RULES).read_bytes())
+        path.write_text(f'{{"shared": {{{mcp}, "hooks": {{}}, "hooks": {{}}}}, "ops": {{}}, "ops": {{}}}}',
+                        encoding="utf-8")
+        self.assertEqual(0, self.deploy("--write"), "a repetition over no guard key only warns")
+
+    def test_a_directory_in_the_place_of_the_configuration_refuses(self):
+        self.configure({"git": {"worktreeGuard": True}})
+        self.assertEqual(0, self.deploy("--write"))
+        installed = (self.target / RULES).read_bytes()
+        path = self.target / ".agents" / "quenching.json"
+        path.unlink()
+        path.mkdir()
+        code, out = self.refusal("--write")
+        self.assertEqual((2, "ct-deploy-config"), (code, out.get("code")), out)
+        self.assertEqual(installed, (self.target / RULES).read_bytes())
+
+    def test_an_emptied_guard_key_is_a_warning(self):
+        for git, named in ((None, "shared.git"), ({"worktreeGuard": None}, "shared.git.worktreeGuard"),
+                           ({"worktreeGuard": True}, None)):
+            with self.subTest(git=git):
+                self.configure({"git": git})
+                said = [w for w in self.refusal()[1]["warnings"] if "no value to read" in w]
+                self.assertEqual([] if named is None else [True], [f"declares {named} " in w for w in said])
+
     def test_a_first_deploy_over_an_unreadable_configuration_writes_nothing(self):
         path = self.target / ".agents" / "quenching.json"
         path.parent.mkdir(parents=True)
