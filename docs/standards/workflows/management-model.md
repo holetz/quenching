@@ -149,7 +149,8 @@ an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
   without `id`/`name`, dropped), `sp-directory-duplicate-id` (the first kept),
   `sp-directory-unknown-member` (a member who is no person, kept), `sp-directory-unknown-role`
   (kept) and `sp-directory-email` (the value dropped). An entry of
-  `people` nobody can then be matched to also leaves the policy unread, an error of the doctor
+  `people` nobody can then be matched to also leaves the policy unread, an error of the doctor;
+  one whose handles are all e-mails stops only an actor who matches nobody
   (§Roles and the write policy). `cq specs config` shows both keys.
 - **Reading it.** `cq specs people [--role R] [--team T]`, `cq specs teams` and `cq specs whoami`,
   each with `--json` and `--contract management/v1`; the MCP serves them as
@@ -983,11 +984,16 @@ stamping an approval.
   remote that is a local folder, plain or `file://`, goes by its name (`<origin>`). A branch `quenching.json` that is not a JSON object with an object
   `specs` refuses the same way, and so does a `people` list with **an entry nobody can be matched
   to**, whose person would write as an unknown actor: an `id` or a `name` that is missing, `null`,
-  blank or an e-mail, an `id` an earlier and different entry has, or handles that are all e-mails.
+  blank or an e-mail, or an `id` an earlier and different entry has.
   An absent file (except beside a store branch, the next rule), an absent or `null` key and an unknown role or
   mode name behave as described here. Only those two are judged: a personal file (the user or the
-  local layer) with a wrong type never refuses a write, and never replaces a `people` or
-  `rolePolicy` the repository declares.
+  local layer) with a wrong type never refuses a write, and never replaces a `people` the
+  repository declares. A `rolePolicy` in either is ignored, whether the repository declares one or
+  not: in a person's own file it would lift the default for that person.
+- **A person with only e-mails as handles** (an Azure UPN) is still matched by `id` or `name`. While
+  the policy is in mode `enforce`, an actor who matches nobody may be that person, so their guarded
+  writes refuse with `sp-role-policy-unread`; whoever matches somebody writes as usual. The way out is
+  a handle that is no e-mail, or `QUENCHING_ACTOR` with the actor's own `id`.
 - **A tracker nobody declared.** Where the file is missing, or names no `backend`, the tracker is
   inferred from the remote. A repository that has the store branch is never written to that way: every
   write to the tracker refuses with `sp-role-policy-unread`, one no role guards included, and
@@ -995,7 +1001,12 @@ stamping an approval.
   (the head, the `origin` tracking ref, the pending ref) and then with one `ls-remote` that prompts
   nobody, kept for 60 seconds. When the remote gives no answer, a missing file refuses, and a file
   that was read and names no backend does not. A repository that never had the branch keeps the
-  inference; one that has it and uses the tracker declares `backend`.
+  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git
+  --thin-open-cards` is the exception: it goes on writing to the items it read, on a rerun too.
+- **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
+  `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
+  They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when
+  it does not. `pr merge --wait` asks once, before the wait.
 - **An open store keeps its policy.** A process that opened the git store or a tracker (the portal, the
   MCP server) goes on writing to it after the configuration file is gone or no longer names it, so the
   store's own configuration stays in effect, with the `people` and `rolePolicy` the

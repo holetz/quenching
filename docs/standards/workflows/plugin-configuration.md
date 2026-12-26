@@ -58,8 +58,9 @@ replaces the user's value whole, never merged into it, and a key only the user d
 The merged result is what `namespace()` and `data` return, so no reader changes.
 
 Only the namespaces (`shared`, `specs`, `ops`, `proof`, `delivery`) count there. The root `backend`
-and the pre-envelope flat keys describe one repository, so they are ignored and listed in
-`userConfig.ignoredKeys`. A missing file is a no-op; an unreadable one is reported in
+and the pre-envelope flat keys describe one repository, and `rolePolicy` (under `specs` or `shared`)
+is the team's, so they are ignored and listed in `userConfig.ignoredKeys`; `cq config show --effective`
+also warns about the `rolePolicy`. A missing file is a no-op; an unreadable one is reported in
 `userConfig.unparseable` and never fatal. A namespace the repository declares as a non-object
 stays invalid. `present` and `path` still describe only the repository file.
 
@@ -128,7 +129,7 @@ denylist stops no write.
 | Protection | Repeated | Emptied, or not a readable file |
 | --- | --- | --- |
 | `shared.denylistFile`, in any layer | the store write, the sync and the leak gate refuse `leak-denylist-invalid` | a user or local layer that is there and is not a readable file refuses the same way |
-| `people` and `rolePolicy`, in the store branch, the repository file or the user layer | the guarded writes refuse `sp-role-policy-unread`; reads go on. A declaration the store branch makes does not depend on the file | the repository file and the store branch refuse the same way |
+| `people` and `rolePolicy`, in the store branch or the repository file, and `people` in the user layer | the guarded writes refuse `sp-role-policy-unread`; reads go on. A declaration the store branch makes does not depend on the file | the repository file and the store branch refuse the same way |
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
