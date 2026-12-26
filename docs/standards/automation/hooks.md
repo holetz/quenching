@@ -542,7 +542,8 @@ group or `exec` in the call), or it is the text of a message (a `"$(cat <<'E' â€
 argument, after the subcommand, of `git commit`, `git tag`, `git notes`, `gh pr`, `gh issue` or
 `gh release`). Everywhere else the body is judged: no list of readers that run it is kept. A call with
 `$'`, a CR or more than 16 such bodies keeps them all judged. Limits: what a later command does with
-the file or the message is not followed, so a script or hook written and run in the same call passes.
+the file or the message is not followed, so a script or hook written and run in the same call passes;
+nor is a redefined `cat`, `git` or `gh`, or a shell set as the editor, so those calls pass too.
 In OpenCode, a permission request that lists the `cat` of a message substitution as a resource of its
 own would have it judged alone and refused; whether it does was not measured.
 
