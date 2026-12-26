@@ -18,6 +18,9 @@ and no context spent. One line, coloured by how full the fuller window is:
   `/quenching-quota toggle` hides or shows the band in every window (another folder's window follows within
 a minute).
 
+A slash command OpenCode does not know is not refused: typed while the plugin is not loaded,
+`/quenching-quota` may go to the model as plain text.
+
 With no Claude subscription login, no band is drawn; `/quenching-quota` says why.
 
 The band speaks the language the repository's `AGENTS.md` (else `CLAUDE.md`) declares on its
@@ -66,7 +69,7 @@ defaults below without `cq`):
 | `shared.quota.intervalSeconds` | `300` | how long one reading is reused; never under 60 (a machine key) |
 | `shared.quota.showSonnet` | `true` | the detail lists the Sonnet and Opus weekly windows |
 
-The `cq` that answers is `QUENCHING_CQ`, then this checkout's `quenching/assets/bin/cq`, then `cq`
+The `cq` that answers is `QUENCHING_CQ` (an absolute path; a relative one is refused), then this checkout's `quenching/assets/bin/cq`, then `cq`
 on `PATH` — never the open project's `.agents/quenching/bin/cq`, which a hostile repository could
 plant — always with the fixed argv above and no shell. On Windows `cmd.exe` is told not to search the
 current directory, so a `cq.cmd` in the open project is not picked up.

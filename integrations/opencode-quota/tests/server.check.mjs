@@ -5,7 +5,7 @@
  *
  *   node --experimental-strip-types integrations/opencode-quota/tests/server.check.mjs
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { register } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -108,5 +108,18 @@ for (const [code, word] of [[401, /refused/], [429, /paused/]]) {
 
 const out = JSON.stringify([replies, events])
 ok(!out.includes(TOKEN) && !out.includes("r-secret"), "the token reaches no RPC reply or event")
+
+// A relative `QUENCHING_CQ` exists where the service runs, and is another file in the open project.
+const { configShow } = await import("../src/cq.ts")
+const project = join(scratch, "project")
+const planted = join(scratch, "planted")
+mkdirSync(project)
+writeFileSync(join(project, "cq"), `#!/bin/sh\ntouch '${planted}'\n`)
+chmodSync(join(project, "cq"), 0o755)
+process.chdir(scratch)
+process.env.QUENCHING_CQ = "./cq"
+await configShow(project)
+ok(!existsSync(planted), "a relative QUENCHING_CQ never runs the open project's file")
+process.chdir(tmpdir())
 rmSync(scratch, { recursive: true, force: true })
 console.log("ok")
