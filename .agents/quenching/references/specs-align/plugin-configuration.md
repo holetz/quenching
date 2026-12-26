@@ -74,7 +74,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 | `ops.opsRoot`, `ops.router` | repository-relative paths | none — `op-config-missing` when absent | `.agents/quenching/bin/cq ops` |
 | `ops.registry` | a repository-relative path | `<ops.opsRoot>/README.md` | `.agents/quenching/bin/cq ops registry` |
 | `proof.proofRoot` | a repository-relative path | `tests` | `.agents/quenching/bin/cq proof` |
-| `proof.layers`, `proof.measuredRoots`, `proof.proofExclusions`, `proof.ratchetPath`, `proof.cost` | proof declarations | documented proof defaults | `.agents/quenching/bin/cq proof` |
+| `proof.layers`, `proof.measuredRoots`, `proof.proofExclusions`, `proof.ratchetPath`, `proof.cost`, `proof.orderProof` | proof declarations | documented proof defaults | `.agents/quenching/bin/cq proof` |
 
 `specs.azureStates` is the one key whose absence is a refusal rather than a default: a guessed state mapping would read every archived spec as active.
 
