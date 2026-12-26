@@ -13,12 +13,12 @@ Git says what is the same content; the host says which runs happened on it. No l
   policies on Azure DevOps) to have ended well in a run that counts, and no run that counts to have
   ended red. A green run of a workflow nobody requires proves nothing, and with no required check the
   answer is `unknown`: nothing says which run is the gate.
-* **A cancelled run can hide a red.** A job that ended red in a cancelled run that counts makes the content
+* **A cancelled or unfinished run can hide a red.** A job that ended red in one that counts makes the content
   `not-proved`, and the run enters `red` with those `jobs`. On GitHub every attempt is read and a job is
-  judged by the last one that ended it, because a re-run cancelled before the job answered nothing about
-  the earlier red. A summary job that runs always ends red when its parts were cancelled: it counts too,
+  judged by the last one that ended it, because a re-run cancelled before the job, or still running,
+  answered nothing about the earlier red. A summary job that runs always ends red when its parts were cancelled: it counts too,
   and a re-run of that run clears it. Jobs not read whole are `unknown`. On Azure DevOps the list names no
-  job, so a cancelled build that counts is `unknown`.
+  job, so a cancelled or unfinished build that counts is `unknown`.
 * **`repeated`** lists each workflow that ended green on the content more than once, by push or PR,
   with the minutes of each run. It does not depend on the verdict.
 
@@ -103,6 +103,10 @@ def _run(rid: object, workflow: str, event: str, commit: str, status: bool, conc
             "conclusion": conclusion, "minutes": _minutes(start, end) if status else None}
 
 
+def _ending(run: dict) -> str:
+    return f"ended {run['conclusion']}" if run["completed"] else "is not finished"
+
+
 class GitHub:
     """Runs by commit, and the jobs of a run by the name a required check carries."""
 
@@ -152,8 +156,8 @@ class GitHub:
         return found
 
     def red_jobs(self, run: dict) -> list[str]:
-        """The jobs of a cancelled run whose last attempt that ended them ended them red."""
-        what = f"the jobs of the cancelled run {run['id']}"
+        """The jobs of a cancelled or unfinished run whose last attempt that ended them ended them red."""
+        what = f"the jobs of run {run['id']}, {_ending(run)}"
         page = self._api(f"actions/runs/{run['id']}/jobs?filter=all&per_page={PAGE}", what)
         jobs = page.get("jobs") if isinstance(page, dict) else None
         if not isinstance(jobs, list) or page.get("total_count") != len(jobs):
@@ -228,7 +232,7 @@ class Azure:
         return found
 
     def red_jobs(self, run: dict) -> list[str]:
-        raise Unanswered(f"build {run['id']} of {run['workflow']} was cancelled on this content, and the "
+        raise Unanswered(f"build {run['id']} of {run['workflow']} {_ending(run)} on this content, and the "
                          "list of builds does not say how its jobs ended")
 
     def passed(self, runs: list[dict], wanted: list[str]) -> set[str]:
@@ -244,11 +248,11 @@ def _repeated(runs: list[dict]) -> list[dict]:
             for name, rows in sorted(by_workflow.items()) if len(rows) > 1]
 
 
-def _cancelled_red(host: "GitHub | Azure", runs: list[dict]) -> list[dict]:
-    """The cancelled runs with a red job. One that is found decides, though another did not answer."""
+def _hidden_red(host: "GitHub | Azure", runs: list[dict]) -> list[dict]:
+    """The cancelled and unfinished runs with a red job. One that is found decides, though another did not answer."""
     red, unanswered = [], None
     for run in runs:
-        if run["completed"] and run["conclusion"] in CANCELLED:
+        if not run["completed"] or run["conclusion"] in CANCELLED:
             try:
                 if jobs := host.red_jobs(run):
                     red.append({**run, "jobs": jobs})
@@ -266,10 +270,10 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
         out["runs"] = runs = host.runs(content)
         out["repeated"] = _repeated(runs)
         out["red"] = [run for run in runs if run["completed"] and run["conclusion"] in RED]
-        out["red"] = out["red"] or _cancelled_red(host, runs)
+        out["red"] = out["red"] or _hidden_red(host, runs)
         if out["red"]:
             out["state"] = "not-proved"
-            out["reasons"] = [f"run {r['id']} of {r['workflow']} ended {r['conclusion']} on this content"
+            out["reasons"] = [f"run {r['id']} of {r['workflow']} {_ending(r)} on this content"
                               + (f", after its job {', '.join(r['jobs'])} ended red" if r.get("jobs") else "")
                               for r in out["red"]]
             return out

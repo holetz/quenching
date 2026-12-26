@@ -669,7 +669,7 @@ def _alike(one: str, other: str) -> float:
 def near_keys(unknown: list[str]) -> dict[str, str]:
     """`{unknown leaf: the known name it is close to}`, for the leaves that have one.
 
-    Close is a mistyped last name under the same parent, or the right last name under a parent that
+    Close is a mistyped last name under a parent alike segment by segment, or the right last name under a parent that
     is mistyped or is the only one to have it. A catalog matches by its own name, and what the
     unknown leaf holds below it stays. A key in this map was meant to be read: nothing may treat it
     as dead."""
@@ -689,7 +689,8 @@ def near_keys(unknown: list[str]) -> dict[str, str]:
             if len(name) < 2 or len(head) < 2:
                 continue
             last, parent = _alike(head[-1], name[-1]), _alike(".".join(head[:-1]), ".".join(name[:-1]))
-            if (head[:-1] == name[:-1] and last >= NEAR) or (
+            segments = len(head) == len(name) and all(_alike(*pair) >= 0.6 for pair in zip(head, name))
+            if (segments and last >= NEAR) or (
                     head[-1] == name[-1] and (parent >= NEAR or leaves.count(name[-1]) == 1)):
                 best = max(best, (last + parent, ".".join((*name, *parts[len(head):]))))
         if best[1] and best[1] != key:

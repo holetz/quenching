@@ -157,6 +157,10 @@ class InitAndCheck(unittest.TestCase):
         _, text, _ = self.run_cli("check")
         self.assertIn("shared.autonomy.maxWorkers?", text)
 
+    def test_a_typo_in_two_segments_is_still_near(self):
+        self.assertEqual({"shared.gti.protectBranchs": "shared.git.protectBranches"},
+                         schema.near_keys(["shared.gti.protectBranchs", "shared.zzz.protectBranchs"]))
+
     def test_every_known_key_is_found_from_a_one_letter_typo(self):
         for key in schema.REGISTRY:
             head, _, last = key.rpartition(".")

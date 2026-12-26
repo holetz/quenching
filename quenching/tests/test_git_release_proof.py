@@ -84,7 +84,8 @@ def runs(*rows: dict, total: int | None = None) -> dict:
 
 
 def jobs(**named: str) -> dict:
-    return {"jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in named.items()]}
+    return {"total_count": len(named),
+            "jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in named.items()]}
 
 
 class OnGitHub(Proof):
@@ -141,10 +142,12 @@ class OnGitHub(Proof):
         got = self.proof(code=1)
         self.assertEqual(("not-proved", [2]), (got["state"], [r["id"] for r in got["red"]]))
 
-    def cancelled_beside_a_green_one(self, *rows: tuple, total: int | None = None) -> None:
-        """An older green run, and a newer one cancelled with the jobs `rows` (name, conclusion, attempt)."""
+    def cancelled_beside_a_green_one(self, *rows: tuple, total: int | None = None, running: bool = False) -> None:
+        """An older green run, and a newer one cancelled, or `running`, with the jobs `rows` (name,
+        conclusion, attempt)."""
         self.promote()
-        self.answer(merge=runs(run(2, "push", "cancelled")), head=runs(run(1, "pull_request")))
+        newer = run(2, "push", None, status="in_progress") if running else run(2, "push", "cancelled")
+        self.answer(merge=runs(newer), head=runs(run(1, "pull_request")))
         listed = [{"name": n, "conclusion": c, "run_attempt": a} for n, c, a in rows]
         self.host.answers = {"/runs/2/jobs": {"total_count": len(rows) if total is None else total, "jobs": listed},
                              **self.host.answers}
@@ -180,6 +183,26 @@ class OnGitHub(Proof):
             with self.subTest(answer=answer):
                 self.host.answers["/runs/2/jobs"] = answer
                 self.assertEqual("unknown", self.proof(code=1)["state"])
+
+    def test_an_unfinished_run_is_judged_by_the_jobs_that_ended(self):
+        cases = {"a red run being re-run": ((("Gate", "failure", 1), ("Gate", None, 2)), "not-proved"),
+                 "a first attempt with a red job": ((("Gate", "failure", 1), ("Lint", None, 1)), "not-proved"),
+                 "the re-run already ended the job green": (
+                     (("Gate", "failure", 1), ("Gate", "success", 2), ("Lint", None, 2)), "proved"),
+                 "no job ended red": ((("Gate", None, 1), ("Lint", "success", 1)), "proved")}
+        for name, (rows, state) in cases.items():
+            with self.subTest(name=name):
+                self.setUp()
+                self.cancelled_beside_a_green_one(*rows, running=True)
+                got = self.proof(code=0 if state == "proved" else 1)
+                self.assertEqual((state, [] if state == "proved" else [(2, ["Gate"])]),
+                                 (got["state"], [(r["id"], r["jobs"]) for r in got["red"]]))
+                if state != "proved":
+                    self.assertRegex(got["reasons"][0], "run 2 .*not finished.*Gate")
+
+    def test_the_jobs_of_an_unfinished_run_read_in_part_are_unknown(self):
+        self.cancelled_beside_a_green_one(("Gate", None, 1), total=2, running=True)
+        self.assertEqual("unknown", self.proof(code=1)["state"])
 
     def test_only_the_required_check_proves(self):
         self.promote()
@@ -292,6 +315,14 @@ class OnAzure(Proof):
     def test_a_cancelled_build_is_unknown_because_the_list_names_no_job(self):
         self.answer(self.build(1, "pullRequest", "f" * 40, **self.pr),
                     self.build(2, "individualCI", self.merge, result="canceled"))
+        got = self.proof(code=1)
+        self.assertEqual("unknown", got["state"])
+        self.assertIn("build 2", got["reasons"][0])
+        self.assertEqual(1, sum("/build/" in call for call in self.host.calls))
+
+    def test_an_unfinished_build_is_unknown_because_the_list_names_no_job(self):
+        self.answer(self.build(1, "pullRequest", "f" * 40, **self.pr),
+                    {**self.build(2, "individualCI", self.merge), "status": "inProgress", "result": None})
         got = self.proof(code=1)
         self.assertEqual("unknown", got["state"])
         self.assertIn("build 2", got["reasons"][0])
