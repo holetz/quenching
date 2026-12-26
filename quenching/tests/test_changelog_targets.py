@@ -43,7 +43,7 @@ def problem(text: str, root: Path) -> str | None:
             return f"no align front {front!r}"
         if not (_names(prose, check) or _names(root / "quenching/assets/bin/quenching", check)):
             return f"the align front {front!r} has no check {check!r}"
-    if action and not (root / "quenching/assets/upgrades" / f"{action}.json").is_file():
+    if action and not (root / "quenching/assets" / "upgrades" / f"{action}.json").is_file():
         return f"no upgrade action {action!r}"
     return None
 
@@ -55,7 +55,7 @@ class Grammar(unittest.TestCase):
         self.root = Path(temp.name)
         for path, text in (("quenching/references/ops-align/bands.md", "reads `op-check`.\n"),
                            ("quenching/assets/bin/quenching/ops/doctor.py", 'CODE = "op-code"\n'),
-                           ("quenching/assets/upgrades/12-move.json", "{}\n")):
+                           (Path("quenching/assets", "upgrades", "12-move.json"), "{}\n")):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text, encoding="utf-8")
 

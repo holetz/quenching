@@ -4,7 +4,7 @@ title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
 resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-12-20
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635; Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740, spec 2630; lineage in ADR 0004, 0013, 0017
@@ -193,6 +193,24 @@ on a conflicting PR. `cq git release draft` adds to the `## Unreleased` body eve
 has and the previous tag lacks. Fragments are never deleted or edited once released; a later PR of
 the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt the same convention
 by declaring it in a standard of its own; without one, nothing changes for it.
+
+**Each fragment says how its gain reaches a target repository**, in exactly one line at the start of
+a line, which `cq git release draft` keeps as it is:
+
+| Line | Meaning |
+| --- | --- |
+| `Targets: deploy` | the deploy alone brings it; the target does nothing |
+| `Targets: align <front>: <check>` | a check of that align front finds it; the check exists |
+| `Targets: upgrade action <id>` | an upgrade action asks it; its file exists |
+| `Targets: none — <why>` | it does not reach a target |
+
+`quenching/tests/test_changelog_targets.py` holds the grammar and checks `<front>`, `<check>` and
+`<id>` against the tree; the PR's CI is what refuses. The fragments in `develop` when the rule landed
+are named in `quenching/tests/changelog_targets_exempt.txt`, a closed list: a new fragment is never
+added to it.
+
+**A key added to the configuration schema names, in its spec's fragment, the evidence that
+recommends it**, so the align's review of a repository's configuration can tell when to propose it.
 
 ## What a bump does not need to do any more
 
