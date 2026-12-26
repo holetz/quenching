@@ -27,7 +27,7 @@ STEPS = workflow_steps(AUTOPILOT)
 class AutopilotQueueEpicsTests(unittest.TestCase):
     def test_step_2_reads_each_open_epic_and_closes_terminal_ones(self):
         body = STEPS[2]["body"]
-        self.assertIn("**Open epics.**", body)
+        self.assertIn("**Open composites.**", body)
         assert_tool_call(self, body, "specs_read", verb="epic_progress", contains=("epic=<id>",))
         assert_tool_call(self, body, "specs_write", verb="promote", contains=('outcome="done"',))
         self.assertIn('outcome="abandoned"', body)
