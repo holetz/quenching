@@ -15,7 +15,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |
 | `backend` | `git` · `github` · `azure-boards` (the last two deprecated) | derived from the repository remote | store selection and legacy-value refusal |
-| `specs.card` | `{provider: github \| azure-boards \| none, at: capture}` | `github` on a GitHub remote, else `none` | the card layer, on the branch or here |
+| `specs.card` | `{provider: github \| azure-boards \| none, at: capture}` | no card: a person declares it, and `specs_read(verb="card_choice")` says when that is owed | the card layer, on the branch or here |
 | `shared.worktreeSetup` | a shell command, run as written | none | the isolation cut, after `git worktree add` |
 | `shared.worktreeSlots` | `{min, max, waitMinutes, pollSeconds}`, positive integers, `setupIdempotent: boolean` and `location: sibling \| inside` (where a new slot goes) | `{min: 4, max: 12, waitMinutes: 30, pollSeconds: 30, setupIdempotent: false, location: sibling}`, key by key; `max` never below `min` | `git_write(verb="worktree_acquire")`, `slots` and `git_read(verb="stale")` (the floor); `setupIdempotent` silences `specs_read(verb="doctor")`'s `sp-config-setup-idempotence` |
 | `shared.sharedPaths` | a list of repo-relative paths | none — an absent or empty list declares no shared area | `git_write(verb="worktree_link")`, from the isolation flow |

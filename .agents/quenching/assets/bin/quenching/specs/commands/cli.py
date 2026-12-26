@@ -1036,6 +1036,8 @@ def _add_inspection(sub) -> None:
     add_json(sub.add_parser("doctor", help="workspace shape; remedies declared"))
     add_json(sub.add_parser("tracker-store", help="whether the specs are still kept in a tracker: "
                                                   "exit 1 yes, 0 no, 2 unknown"))
+    add_json(sub.add_parser("card-choice", help="whether a person still has to say if the specs "
+                                                "keep their cards: exit 1 yes, 0 no, 2 unknown"))
 
 
 def _add_migrate_export_serve(sub) -> None:
@@ -1241,6 +1243,7 @@ DISPATCH: dict = _LazyDispatch({
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
+    "card-choice": "quenching.specs.commands.card_choice:cmd_card_choice",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",

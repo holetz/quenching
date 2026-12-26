@@ -204,7 +204,7 @@ CATALOG: dict[str, Row] = {
     # `--pre-push` reads the commits from stdin: a call has none, and the scan of nothing is clean.
     "security_leak": Row("security", ("leak",), "read", hidden=frozenset({"pre_push"})),
     # The verbs `references/**` cites beyond the skill and agent bodies.
-    **_rows("specs", "read", "doctor", "schedule"),
+    **_rows("specs", "read", "doctor", "schedule", "card-choice"),
     # Whether the specs are still in a tracker (spec 3129): a read, though it may ask that tracker.
     "specs_tracker_store": Row("specs", ("tracker-store",), "read", open_world=True),
     **_rows("specs", "write", "title", "depends"),

@@ -508,6 +508,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/card_choice.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/claim.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/cli.py": "source",
