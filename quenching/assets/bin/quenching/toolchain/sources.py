@@ -718,10 +718,10 @@ def _action_tags(slug: str, cwd: str) -> dict[str, str]:
     return tags
 
 
-def _shape(tag: str) -> tuple[bool, bool]:
-    """What tells a version from a date or a build number: the `v`, and a major of four digits or
-    more. The number of parts does not: `v5` moves over `v5.0.0`."""
-    return tag.startswith("v"), len(tag.removeprefix("v").partition(".")[0]) > 3
+def _long_major(tag: str) -> bool:
+    """What tells a date or a build number from a version: a major of four digits or more. The `v`
+    does not, since an action may drop or adopt it, nor the number of parts: `v5` moves over `v5.0.0`."""
+    return len(tag.removeprefix("v").partition(".")[0]) > 3
 
 
 def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
@@ -730,7 +730,7 @@ def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
     named = [name for name, commit in tags.items() if commit == sha]
     if not named:
         raise Unanswered(f"{slug}@{sha[:12]} carries no version tag")
-    return max(named, key=lambda name: (not _shape(name)[1], name.count("."), version_key(name)))
+    return max(named, key=lambda name: (not _long_major(name), name.count("."), version_key(name)))
 
 
 def _action_releases(slug: str, cwd: str) -> list[dict]:
@@ -783,13 +783,13 @@ def _action(slug: str, shas: set[str], cwd: str,
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
-    shapes = {_shape(tag) for tag in (*pinned.values(), *(
+    shapes = {_long_major(tag) for tag in (*pinned.values(), *(
         item["tag_name"] for item in releases if item.get("published_at") and item["tag_name"] in tags))}
     for sha, version in pinned.items():
         now = version_key(version)
         undated = sorted((tag for tag, commit in tags.items()
                           if commit not in dated and version_key(tag) > now
-                          and _shape(tag) in shapes), key=version_key)
+                          and _long_major(tag) in shapes), key=version_key)
         if undated:
             answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
                                   f"release: {', '.join(undated[-5:])}")

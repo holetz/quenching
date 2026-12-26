@@ -611,6 +611,19 @@ class Outdated(unittest.TestCase):
         with self.subTest("a version of the action"):
             self.assertIn("v3", self.part()["reasons"][0])
 
+    def test_a_tag_that_drops_or_adopts_the_v_is_still_a_newer_version(self):
+        """Spec 3098: an undated `5.0.0` after `v4.1.0` gave no reason."""
+        self.write(".github/workflows/ci.yml")
+        for pinned, newer, state in (("v4.1.0", "5.0.0", "not-measured"),
+                                     ("4.1.0", "v5.0.0", "not-measured"),
+                                     ("v4.1.0", "v2024.1.0", "measured")):
+            with self.subTest(pinned=pinned, newer=newer):
+                self.world.tags = {pinned: PIN, newer: "d" * 40}
+                self.world.releases = [{"tag_name": pinned, "published_at": OLD}]
+                part = self.part()
+                self.assertEqual(state, part["state"])
+                self.assertEqual(state != "measured", any(newer in said for said in part["reasons"]))
+
     def test_a_pinned_commit_is_read_by_its_version_not_by_its_date(self):
         """Spec 3098: a commit tagged `v5` and `20240101` was asked about as `20240101`, past any fix."""
         self.write(".github/workflows/ci.yml")

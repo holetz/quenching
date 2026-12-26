@@ -177,8 +177,10 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   SemVer precedence; a wildcard or an unknown suffix counts as affected.
 - **A newer version tag without a dated release** makes the action `not-measured`, with the tag named,
   a major one (`v5`) included. A tag on the commit of a dated release has its date. A tag counts only
-  in a shape the action publishes, taken from its dated releases and the pinned version: with or
-  without the `v`, and a major of up to three digits or a longer one, as a date or a build number has.
+  in a shape the action publishes, taken from its dated releases and the pinned version: a major
+  of up to three digits, or a longer one, as a date or a build number has. The leading `v` does not
+  count, so `5.0.0` after `v4.1.0` is a reason. An action that moves from `v4.1.0` to an undated
+  `v2024.1.0` gives none.
   A pinned commit that carries both is read by its version.
 - **A contradictory range holds what the contradiction is about.** An end (`fixed` or
   `last_affected`) closes the interval open where it is met. One that meets none open contradicts the
