@@ -72,15 +72,24 @@ class ArtifactLanguage(unittest.TestCase):
         self.assertEqual("en", json.loads(self.cq(root, ["specs", "config"], "--json"))
                          ["artifactLanguage"])
 
+    @unittest.skipIf(os.name == "nt", "the fake `gh` is a script")
     def test_the_users_file_is_read_with_no_repository_file(self):
         root = self.repo()
         os.remove(os.path.join(root, ".agents", "quenching.json"))
         subprocess.run(["git", "remote", "set-url", "origin", "https://github.com/o/r.git"],
                        cwd=root, check=True)
-        user = os.path.join(os.path.dirname(root), "user.json")
-        Path(user).write_text(json.dumps({"shared": {"artifactLanguage": "de"}}), encoding="utf-8")
+        tmp = Path(root).parent
+        user = tmp / "user.json"
+        user.write_text(json.dumps({"shared": {"artifactLanguage": "de"}}), encoding="utf-8")
+        # With no file the specs live on GitHub: a `gh` that only names the repository, and an
+        # empty cache, keep this machine's login and network out of the answer.
+        (tmp / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "repo view" ] || exit 1\n'
+                                'echo \'{"nameWithOwner": "o/r"}\'\n', encoding="utf-8")
+        (tmp / "gh").chmod(0o755)
         argvs = (ANSWERS["conventions"], ANSWERS["check"], ["specs", "config"])
-        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": user}):
+        with mock.patch.dict(os.environ, {
+                "QUENCHING_USER_CONFIG": str(user), "XDG_CACHE_HOME": str(tmp / "cache"),
+                "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"}):
             found = [json.loads(self.cq(root, argv, "--json")).get("artifactLanguage")
                      for argv in argvs]
         self.assertEqual(["de"] * 3, found)
