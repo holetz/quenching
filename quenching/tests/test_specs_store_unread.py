@@ -122,7 +122,7 @@ class Unread(GitStoreFixture):
                 self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
 
     def test_a_corrupt_config_on_the_store_branch_refuses_the_write(self):
-        for text in ("{ruim", "[]", '{"specs": "x"}'):
+        for text in ("{ruim", "[]", '{"specs": "x"}', '{"specs": []}', '{"specs": {"people": "x"}}'):
             with self.subTest(text):
                 backends_mod._BACKEND_CACHE.clear()
                 self.publish_config(text)

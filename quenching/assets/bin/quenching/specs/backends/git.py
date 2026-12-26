@@ -130,7 +130,8 @@ def _holds_config(text: str | None) -> bool:
         value = json.loads(text) if text and text.strip() else {}
     except ValueError:
         return False
-    return isinstance(value, dict) and isinstance(value.get("specs") or {}, dict)
+    specs = value.get("specs") if isinstance(value, dict) else False
+    return specs is None or isinstance(specs, dict)
 
 
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
