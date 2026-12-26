@@ -154,6 +154,13 @@ entry before the plan with `cq git release draft <version>` — the `## Unreleas
 keeps one, and one line per merge of `<last tag>..<tip>` on the tip's first-parent line, with its PR
 number and spec id — and the human corrects it before the bump.
 
+`cq git release push` run by an agent publishes only on a person's confirmation, or the person runs
+it in their own terminal. A repository may authorize its agents with
+`shared.git.agentRelease: true`, read only from `.agents/quenching.json` of the commit the remote
+already holds at the primary branch, never from the working tree, the commit being pushed, a personal
+file or the environment; anything but one readable literal `true` asks. The payload says on whose
+authority it went (`authorized: "repository"` or `"person"`). This repository declares it.
+
 After the push, `cq git release publish <version>` turns the tag into the provider's release, reading
 the same entry back:
 

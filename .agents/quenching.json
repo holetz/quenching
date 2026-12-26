@@ -105,6 +105,7 @@
     "git": {
       "integrationBranch": "develop",
       "releaseBranch": "main",
+      "agentRelease": true,
       "branchNaming": "semantic",
       "branchPattern": "^((plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/[0-9]+-[a-z0-9-]+|develop|main)$",
       "protectBranches": true,
