@@ -1211,14 +1211,21 @@ class GitBackend(SpecBackend):
             held = self._derived[spec_id] = (seen, info)
         return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
 
-    def kept(self, name: str, key, make):
-        """One value per `name`, only under `keep_derived`: a write and the CLI make their own."""
-        if key is None or not self.keep_derived:
+    def kept(self, name: str, key, make, always: bool = False):
+        """One value per `name`, only under `keep_derived`: a write and the CLI make their own.
+        `always` keeps it without that."""
+        if key is None or not (self.keep_derived or always):
             return make()
         held = self._kept.get(name)
         if held is None or held[0] != key:
             held = self._kept[name] = (key, make())
         return held[1]
+
+    def archive_key(self) -> tuple[tuple[int, str], ...]:
+        """`(id, blob)` of every archived document."""
+        snapshot = self._view()
+        return tuple((i, snapshot.blobs[path])
+                     for i, (phase, path) in self._read_index(snapshot).items() if phase == "archive")
 
     def read_archived_marked(self, marker: str) -> list[dict]:
         """One snapshot and one blob load; a document without `marker` is never parsed."""

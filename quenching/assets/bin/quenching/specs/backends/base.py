@@ -131,11 +131,17 @@ class SpecBackend:
         raise BackendRefusal(notes_unsupported(self.name))
 
     # -- the activity feed (only the git store records one) -------------------- #
-    def kept(self, name: str, key, make):
+    def kept(self, name: str, key, make, always: bool = False):
         """`make()`, or what it made last time under `name` for the same `key`, on a store that
         keeps what a long-lived reader derives from it. `key` is the content it was made from
-        (None: nothing names it, so it is made every time), and who gets it never edits it."""
+        (None: nothing names it, so it is made every time), and who gets it never edits it.
+        `always`: plain values that hold no document, kept by every reader that lives on."""
         return make()
+
+    def archive_key(self):
+        """What names the content of every archived document, or None when the store has no such
+        name."""
+        return None
 
     def events_key(self):
         """What names the content of the whole activity feed, or None when the store has no such
