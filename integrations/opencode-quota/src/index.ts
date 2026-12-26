@@ -11,6 +11,10 @@ type Checkout = { settings: Settings; lang: Lang; at: number }
 
 const CHECKOUT_TTL_MS = 5 * 60_000
 
+// The quota is the account's, not a folder's: one band, hidden or shown everywhere. OpenCode sets a
+// plugin up once per folder in the same process, so the choice lives on `globalThis`.
+const band = ((globalThis as Record<symbol, unknown>)[Symbol.for("quenching-quota/band/v1")] ??= { hidden: false }) as { hidden: boolean }
+
 function viewOf(reading: Reading, settings: Settings, lang: Lang, hidden: boolean, now: number): QuotaView {
   const words = WORDS[lang]
   const plain = (text: string, tone = ""): QuotaView => ({ text, short: text, tone, hidden, title: words.detailTitle, detail: text, lang })
@@ -38,8 +42,6 @@ function viewOf(reading: Reading, settings: Settings, lang: Lang, hidden: boolea
 export default Plugin.define({
   id: "quenching-quota",
   async setup(ctx) {
-    // The quota is the account's, not a session's: one band for every window, hidden or shown together.
-    let hidden = false
     const checkouts = new Map<string, Checkout>()
     const loading = new Map<string, Promise<Checkout>>()
 
@@ -65,14 +67,14 @@ export default Plugin.define({
     async function show(directory: string, force: boolean): Promise<QuotaView> {
       const { settings, lang } = await checkoutOf(directory)
       const reading = await readQuota({ intervalSeconds: settings.intervalSeconds, force })
-      return viewOf(reading, settings, lang, hidden, Date.now())
+      return viewOf(reading, settings, lang, band.hidden, Date.now())
     }
 
     const rpc = await ctx.rpc.register(Quota, {
       state: async (input) => show((input as { directory: string }).directory, false),
       refresh: async (input) => show((input as { directory: string }).directory, true),
       toggle: async (input) => {
-        hidden = !hidden
+        band.hidden = !band.hidden
         void Promise.resolve(rpc.events.emit("changed", {})).catch(() => undefined)
         return show((input as { directory: string }).directory, false)
       },

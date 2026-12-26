@@ -88,6 +88,15 @@ await call("toggle")
 ok(sent.length === 1 && events.length === 1, "refresh and toggle stay under the 60 s floor")
 await call("toggle")
 
+// A second folder's instance, as the host sets one up: hidden in one is hidden in both.
+const first = handlers
+await plugin.setup(host)
+const second = handlers
+await first.toggle({ directory: scratch })
+ok((await second.state({ directory: scratch })).hidden === true, "the band hides in every folder's window")
+await second.toggle({ directory: scratch })
+ok((await first.state({ directory: scratch })).hidden === false, "and shows again")
+
 for (const [code, word] of [[401, /refused/], [429, /paused/]]) {
   forget()
   sent.length = 0

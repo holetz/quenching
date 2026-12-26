@@ -16,6 +16,8 @@ export default Plugin.define({
     const directory = () => ctx.location?.directory ?? process.cwd()
 
     ctx.keymap.layer(() => ({
+      // The default `base` mode is not the one the palette and slash completion read from.
+      mode: "global",
       commands: [{
         id: "quenching-quota",
         title: "quenching-quota",

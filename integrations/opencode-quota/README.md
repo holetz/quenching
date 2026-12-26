@@ -15,7 +15,8 @@ and no context spent. One line, coloured by how full the fuller window is:
 - **TUI**: the same line in the prompt footer's status slot (`prompt.footer.status`).
 - **`/quenching-quota`** shows the detail in a toast: both windows with their reset, the Sonnet and
   Opus weekly windows when the reply carries them, where the token came from and when it was read.
-  `/quenching-quota toggle` hides or shows the band in every window.
+  `/quenching-quota toggle` hides or shows the band in every window (another folder's window follows within
+a minute).
 
 With no Claude subscription login, no band is drawn; `/quenching-quota` says why.
 

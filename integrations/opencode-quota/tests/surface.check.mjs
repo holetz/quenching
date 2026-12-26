@@ -48,6 +48,8 @@ for (const path of files) {
   if (/refresh_?token|grant_type/i.test(text)) fail.push(`${file}: lê o refresh token`)
   if (["src/token.ts", "src/fetch.ts"].includes(file) && /\.refresh\b|\[\s*["']refresh["']/.test(text)) fail.push(`${file}: lê o campo refresh`)
 }
+// Fora do modo global o comando não aparece na paleta nem no `/`.
+if (!readFileSync(join(root, "src/tui.tsx"), "utf8").includes('mode: "global"')) fail.push("src/tui.tsx: comando fora do modo global")
 // Nada vai para o modelo: o servidor só registra o RPC.
 const server = readFileSync(join(root, "src/index.ts"), "utf8")
 for (const [, member] of server.matchAll(/\bctx\.(\w+)/g)) if (member !== "rpc") fail.push(`src/index.ts usa ctx.${member}`)
