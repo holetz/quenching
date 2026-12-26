@@ -60,7 +60,11 @@ globalThis.fetch = async (path, { method }) => {
   return { status, ok: status < 300, headers: { get: () => null },
     text: async () => { if (next === "torn") throw new TypeError("network"); return JSON.stringify(body); } };
 };
-const rest = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+// Counted turns of the event loop, never one long timer: a render chains timers, and on a loaded machine a
+// single `ms` timer expires before the next link of the chain is even scheduled.
+const rest = async (ms = 60) => {
+  for (let turn = 0; turn * 10 < ms; turn++) await new Promise((done) => setTimeout(done, 10));
+};
 const { html, render, api, useResource, ResourceView } = await import(ROOT + "/js/kit.mjs");
 const page = make("div");
 const words = () => page.text.replace(/\\s+/g, " ");

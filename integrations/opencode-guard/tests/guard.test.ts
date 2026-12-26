@@ -558,7 +558,7 @@ describe("a sessão", () => {
 
   it("limpa o teste pendente com o comando declarado em `proof.cost.scopes`", async () => {
     const config = JSON.stringify({ proof: { cost: { scopes: { task: "npm test", ci: "make  check" } } } })
-    for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'"].entries()) {
+    for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'", "npm test>log", "npm test<input"].entries()) {
       const { entries, run } = await edited(`scopes-${index}`, { ".agents/quenching.json": config })
       expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
       for (const other of ["npm testx", "npm test:unit", "make checks", "ls"]) await run(other)
@@ -573,6 +573,8 @@ describe("a sessão", () => {
       {},
       { ".agents/quenching.json": "{" },
       { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: " ", close: 7 } } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: "npm test" } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: ["npm test"] } } }) },
     ]
     for (const [index, files] of targets.entries()) {
       const { entries } = await edited(`no-gate-${index}`, files)

@@ -70,6 +70,10 @@ class SecurityQuestions(unittest.TestCase):
             workflow.write_text(text, encoding="utf-8")
             return workflow_permissions(root).as_dict()
 
+    def test_a_workflow_starting_with_a_bom_is_read(self):
+        result = self._permissions("\ufeffpermissions: write-all\njobs:\n  t:\n    runs-on: x\n")
+        self.assertEqual("unbounded", result["state"])
+
     def test_a_quoted_permissions_key_counts_like_a_bare_one(self):
         text = ("permissions:\n  contents: read\njobs:\n  test:\n    permissions:\n"
                 "      contents: write\n")
@@ -340,9 +344,9 @@ class SecurityQuestions(unittest.TestCase):
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()
             (root / ".claude/settings.json").write_text(json.dumps({"permissions": {"allow": rules}}))
-            started = time.monotonic()
+            started = time.process_time()
             self.assertEqual([], agent_grants(root).details.get("findings", []))
-            self.assertLess(time.monotonic() - started, 5)
+            self.assertLess(time.process_time() - started, 5)
 
     def test_cli_reports_version_json_and_missing_root(self):
         output = io.StringIO()

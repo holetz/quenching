@@ -78,7 +78,8 @@ same suite unmeasured on 3.13 in the same run, and that cell was the whole wall 
 
 The gate stays the only gate; what changes is what each stage proves. A task pays for the evidence
 its own change needs, the close pays for the branch, and CI pays for the whole suite. A narrower
-scope never replaces CI: the merge still waits for a green full run.
+scope never replaces CI: the merge still waits for a green full run, or, under an integration
+branch, for that branch's PR check.
 
 | Stage | Proof | Suite |
 | --- | --- | --- |
@@ -95,6 +96,27 @@ imports reach a changed module, and takes the diff from the merge base plus the 
 untracked files. It answers "the whole suite" whenever it cannot be sure — a global file, a path no
 rule covers, a rule naming a test that no longer exists, an unresolvable base — and prints the
 reason instead of guessing.
+
+## Why the selection stays wide
+
+Measured on 2026-12-25, spec 3073. The selector seldom narrows: over the 300 latest merges into
+`develop` it ran the whole suite in 155 (52%), and a median of 281 of the 471 test files in the
+others. It stays that way, because what narrowing was tried or estimated saves little and loses
+real failures:
+
+- **Spec 2812 tried it.** Over 60 merges and 31 red runs, the pure version lost a real failure and
+  the corrected one saved no time.
+- **A replay of 50 failed CI runs repeats it.** With `quenching/assets/bin/quenching/common/` and
+  `quenching/references/` out of the global list, one run loses a failing test; following only
+  direct imports, 7 lose one.
+- **The gain is small.** An approximation of the narrower selection takes the mean share of suite
+  time over those 300 merges from 80.6% to 74.5%; rules for the uncovered paths alone, to 79.9%.
+
+**The bar for a new attempt** is both: no failing test lost in any replayable red run, and at least
+10 points off the mean share of suite time over 300 merges. The share is the stored weight of the
+selected files over the weight of all, on the current tree, a whole-suite merge counting as 100%. A
+failure leaves the count only when the same test also failed on the base commit or passed on a rerun
+of the same commit, and it is listed by name.
 
 ## The light gate runs in parts
 
@@ -150,3 +172,19 @@ file a reader opens cannot drift apart.
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### The PR check as the closing check
+
+A target whose PR check already runs the gate on the head merged into its base can name that check
+in `AGENTS.md` as the closing check. `conclude` then waits for it instead of running the same gate
+locally, under the conditions of `quenching-specs` `specs-conclude/step-7-gate.md` §The CI as the
+closing gate. The proof align and its status say which check qualifies and whether it is named; the
+owner writes the line, or writes that the local gate closes the specs.
+
+The trade-off: the machine stops paying for the gate, and the merge starts waiting for the check. A
+queued or slow runner delays the close, and a failure shows on the PR instead of in the session.
+Without any PR check, the local gate is the only proof before the merge.
+
+In this plugin's own repository, the local gate ran 296 times for 36.4 hours in the 12 days before
+2026-12-23 and 5 times for 0.2 hours in the 3 days after, with more than 200 merges in those 3 days.
+The second window is short.

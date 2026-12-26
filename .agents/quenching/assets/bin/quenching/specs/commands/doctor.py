@@ -273,10 +273,11 @@ def cmd_config(args, root: str, out: Emitter) -> int:
 
 
 # Keys the payload carries only when the repository declares them: asked and absent, they read null.
-_DECLARED_ONLY = ("store", "storeRefusal")
+_DECLARED_ONLY = ("store", "storeRefusal", "configUnread")
 # What says the configuration could not be read: a narrow answer carries them unasked, or its
 # empty values read as "nothing declared".
-_READ_SIGNALS = ("unparseable", "migrationRefusal", "storeRefusal", "configProviderRefusal")
+_READ_SIGNALS = ("unparseable", "migrationRefusal", "storeRefusal", "configProviderRefusal",
+                 "configUnread")
 
 
 def _config_fields(args, payload: dict, out: Emitter) -> int:

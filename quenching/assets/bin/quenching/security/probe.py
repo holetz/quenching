@@ -30,7 +30,7 @@ _ACCESS_FILES = (
 
 def _read(path: Path) -> tuple[str | None, str | None]:
     try:
-        return path.read_text(encoding="utf-8"), None
+        return path.read_text(encoding="utf-8-sig"), None
     except FileNotFoundError:
         return None, "missing"
     except (OSError, UnicodeDecodeError):

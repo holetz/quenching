@@ -255,7 +255,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
 | root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
-| `shared` | `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
+| `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
@@ -689,8 +689,8 @@ say which store the specs live in; it never carries anything that authenticates.
 ## A narrow read keeps the read signals
 
 `cq specs config --fields` (`specs_read(verb="config", fields=[…])`) answers only the asked paths,
-except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal` or
-`configProviderRefusal`: each one with a value follows the asked paths, so empty values never read
+except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal`,
+`configProviderRefusal` or `configUnread`: each one with a value follows the asked paths, so empty values never read
 as "nothing declared" over a file that could not be read. The exit code stays 0, and a sound
 configuration adds no key.
 

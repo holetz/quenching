@@ -810,6 +810,18 @@ class FindingFixtures(unittest.TestCase):
                 self.assertEqual([f.code for f in check_untyped_exit(self._inventory(source))],
                                  ["op-untyped-exit"])
 
+    def test_a_bare_exit_call_in_the_guard_is_judged(self):
+        guard = "import sys\nif __name__ == '__main__':\n    "
+        typed = "def run() -> int:\n    return 0\n\n"
+        for call in ("sys.exit('error')", "exit('error')", "SystemExit('error')", "sys.exit(run())"):
+            with self.subTest(call):
+                self.assertEqual([f.code for f in check_untyped_exit(self._inventory(guard + call))],
+                                 ["op-untyped-exit"])
+        for call in ("sys.exit(main())", "sys.exit(0)", "sys.exit()", "sys.exit(run())",
+                     "parser.exit('error')"):
+            with self.subTest(call):
+                self.assertEqual(check_untyped_exit(self._inventory(typed + guard + call)), [])
+
     def test_a_bom_changes_no_finding(self):
         source = (
             b"import requests\n"

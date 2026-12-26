@@ -32,8 +32,15 @@ Run the verifier before reading the proof tree:
 proof_read(verb="doctor", root="$TARGET_ROOT")
 ```
 
-When it exits `0` with no findings, report "proof conformant, nothing to align" and stop. The run
-reads no inventory, asks for no confirmation and writes nothing. When it exits `2`, report the
+When it exits `0` with no findings, answer the closing check, report "proof conformant, nothing to
+align" with that answer, and stop. The run reads no inventory, asks for no confirmation and writes
+nothing; the contract section and the evidence it names are all it reads:
+
+```text
+components_read(verb="read", path=".agents/quenching/references/proof-align/gate-contract.md", sections=["§The closing check"])
+```
+
+When it exits `2`, report the
 refusal exactly as returned — including a missing configured proof root — and stop.
 
 When `omitted` names `findings`, the payload carries only the first page: read the rest before
@@ -43,7 +50,7 @@ classifying, adding the number already read to `offset` until `omitted` is empty
 proof_read(verb="doctor", detail="findings", offset=<findings already read>, root="$TARGET_ROOT")
 ```
 
-**Done when:** the clean case or a refusal has stopped without an inventory, or a non-clean probe
+**Done when:** the clean case (closing check answered) or a refusal has stopped without an inventory, or a non-clean probe
 has authorized the inventory stage below.
 
 ### 2. Read one inventory and the contracts
@@ -130,7 +137,8 @@ suite has run, and the closing probe has been executed.
 ### 6. Report the cycle
 
 Report the target root, proof root, layer and test-module counts, measured roots, CI evidence,
-applied changes, floor deferral or ratchet result, and the closing probe. List every judgement
+applied changes, floor deferral or ratchet result, the closing probe, and the answer to the closing
+check (`gate-contract.md` §The closing check). List every judgement
 finding with its evidence and the exact command from `bands.md` that closes it. State explicitly
 that the suite was not run. This report is the run's account.
 
