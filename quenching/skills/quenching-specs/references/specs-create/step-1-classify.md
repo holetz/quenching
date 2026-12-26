@@ -10,7 +10,7 @@ to capture. Never search plan directories automatically for a candidate.
 
 | The request asks for | Captured as |
 | --- | --- |
-| an epic ("épico") | `level="epic"`, no `## Tasks` of its own; the stories it names become members |
+| an epic ("épico") | `level="epic"`, no task of its own; the stories it names become members |
 | a feature ("funcionalidade") | the feature and the stories the input names; with none named, one spec that reads as a story until one is linked |
 | a story ("história", "US", "user story", a "tarefa" meaning one), or nothing | one story |
 

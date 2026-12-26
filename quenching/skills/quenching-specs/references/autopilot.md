@@ -169,7 +169,7 @@ The map is ephemeral, under `<ephemeral area>/autopilot/<date>/`.
 **Done when:** the candidates kept are listed with evidence, or the map found none.
 
 ### 4. Composition
-**A composite taken from the queue is reused as it stands**: its waves are declared; only loose members get a new one, and it receives the round's dated bullets in its `## Design`.
+**A composite taken from the queue is reused as it stands**: its waves are declared; loose members get a new one, and the reused one the round's dated `## Design` bullets.
 **Mechanical capture, by default.** When the queue and the kept candidates already decide the
 members (title, `complexity`, dependencies), this session creates the composite and the members
 itself: search all pages of `specs_read(verb="list", limit=200)` by title first

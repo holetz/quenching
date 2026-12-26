@@ -26,7 +26,7 @@ specs_read(verb="validate", spec=<id>)   # <id>: the `id` the create returned
 list — the subject's own fixed tags are folded in by the tool, never lost.
 
 **A feature or epic with named stories** is N+1 creates: the stories first, each `## Problem` naming
-it ("Part of the feature <title>."), then it, with the same metadata and one more entry in `sections`:
+it ("Part of the feature <title>."), then it, same metadata, its `## Tasks` the members:
 `{"heading": "Tasks", "body": "### 1. Stories\n\n- [ ] S1 <story title> — spec: #<id>"}`, one line per
 story. A create that fails midway stops the run: name the stories already created as loose, and what
 is missing.
