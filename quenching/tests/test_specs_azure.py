@@ -26,11 +26,10 @@ from quenching.specs.backends.azure import (
     azure_patch_culprit,
     azure_predecessor_ids,
     azure_predecessor_ops,
-    azure_query_wiql,
-    azure_restore_trailing_newline,
 )
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.github import GitHubBackend
+from quenching.specs.legacy.azure import azure_query_wiql, azure_restore_trailing_newline
 from quenching.specs.config import (azure_workitemtype_retirement, resolve_type_key,
                                     resolve_work_item_type)
 from quenching.specs.parse import (

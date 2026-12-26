@@ -600,6 +600,14 @@
 
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/legacy/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/azure.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/github.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/hybrid.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/members.py": "source",

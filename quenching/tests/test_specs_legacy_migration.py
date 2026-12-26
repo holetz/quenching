@@ -3,6 +3,8 @@ were. The real `cq` runs with a fake `gh` and a fake `az` on PATH."""
 import unittest
 
 from _legacy_store import DOCS, AzureStore, GitHubStore
+from quenching.specs.legacy.azure import AzureReader
+from quenching.specs.legacy.github import GitHubReader
 
 
 class Move:
@@ -48,6 +50,15 @@ class FromAzure(Move, AzureStore):
         code, report = self.migrate("--write")
         self.assertEqual(0, code, report)
         self.assertEqual(DOCS, self.branch_docs())
+
+
+class Readers(unittest.TestCase):
+    def test_a_reader_offers_the_two_reads_and_nothing_else(self):
+        for reader in (GitHubReader, AzureReader):
+            with self.subTest(reader.__name__):
+                self.assertEqual((object,), reader.__bases__)
+                self.assertEqual(["list_specs", "name", "read_spec"],
+                                 [n for n in dir(reader) if not n.startswith("_")])
 
 
 if __name__ == "__main__":
