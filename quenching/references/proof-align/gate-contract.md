@@ -87,7 +87,7 @@ a job runs and on branch policies. What a named check then does is owned by
 - **Azure:** the `ci` check of `git_read(verb="preflight")`, which reads the build policy of the
   integration branch, then what that pipeline runs. A `ci` check with no `buildPolicy` field read no
   policy: that is `undetermined`, not "no check".
-- **GitLab:** the pipeline file's merge request rules. Add that `cq git pr checks` has no GitLab
+- **GitLab:** the pipeline file's merge request rules. Add that `git_read(verb="pr_checks")` has no GitLab
   reader, so `conclude` step 7 would still run the local gate.
 
 The name that counts is the one step 7 reads, the check as the PR shows it: on GitHub the job, often
