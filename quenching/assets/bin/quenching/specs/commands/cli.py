@@ -838,6 +838,9 @@ def _add_inspection(sub) -> None:
     sp.add_argument("--overwrite", action="append", metavar="ID[,ID]",
                     help="discard the stored numbers of these specs' records with no per-session detail")
     sp.add_argument("--opencode-db", help="the OpenCode database (default: the client's own)")
+    sp.add_argument("--time-limit", type=float, default=90, metavar="SECONDS",
+                    help="give up reading the sessions after this long and write nothing "
+                         "(default 90, 0 for no limit)")
 
     sp = add_json(sub.add_parser("test-cost", help="the test-cost gate before a release: run the "
                                                    "declared estimator or actual-cost reader, or "
