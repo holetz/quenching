@@ -380,8 +380,7 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **The history of a dropped entry** joins the element's, without repeats and in date order; what in
   it is no row becomes a row with `field: history` and the value in `from`. It goes into the element
   and not only into `discarded`, which is the command's answer and is not stored.
-- **Changing store.** A move to a tracker, which holds no elements, prints them as
-  `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
+- **Changing store.** A move to git copies back no entry an element holds.
 
 ## Objectives and key results
 
@@ -440,8 +439,7 @@ write no client, person or confidential goal in them.
 - **Only the git store writes.** The others refuse `okr-set` (`sp-element-unsupported`) and save
   nothing. `specs.okrs`, a list of objectives, is what they can carry: it is read together with the
   elements, the element winning by id, and the first `okr-set` of a listed objective moves it into
-  an element. A move from the git store to a tracker prints the objectives there, beside the
-  milestones; a move to git copies back no entry an element holds.
+  an element. A move to git copies back no entry an element holds.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
@@ -574,8 +572,7 @@ and no PR to close it, and a note has no date and holds nothing.
   result. The portal draws a step as a hollow diamond, never as a bar. MCP:
   `specs_write(verb="step_set")`, `specs_read(verb="steps")`.
 - **Nothing is dropped in silence.** The links are joined as sets between two writers; `doctor`
-  names an unreadable step and one linked to something gone; a move to a tracker counts the steps it
-  leaves (`steps`), since only the git store holds them.
+  names an unreadable step and one linked to something gone. Only the git store holds them.
 
 ## Notes
 
