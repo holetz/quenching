@@ -85,7 +85,8 @@ a job runs and on branch policies. What a named check then does is owned by
 - **GitHub:** the workflow's `pull_request` trigger with its branch and path filters, and what its
   jobs call, following a reusable workflow.
 - **Azure:** the `ci` check of `git_read(verb="preflight")`, which reads the build policy of the
-  integration branch, then what that pipeline runs.
+  integration branch, then what that pipeline runs. A `ci` check with no `buildPolicy` field read no
+  policy: that is `undetermined`, not "no check".
 - **GitLab:** the pipeline file's merge request rules. Add that `cq git pr checks` has no GitLab
   reader, so `conclude` step 7 would still run the local gate.
 
