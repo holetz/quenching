@@ -1206,7 +1206,7 @@ class NoMatchCost(unittest.TestCase):
 
 
 class HeredocAndCd(Repository):
-    """3104: `cd` with options and `cd $HOME`."""
+    """3104: a text here-document body, `cd` with options and `cd $HOME`."""
 
     settings = {**FLOW, "worktreeGuard": True}
 
@@ -1222,6 +1222,18 @@ class HeredocAndCd(Repository):
         home = mock.patch.dict(os.environ, {"HOME": str(self.root.parent)})
         home.start()
         self.addCleanup(home.stop)
+
+    def test_a_quoted_body_no_shell_reads_is_text(self):
+        body = 'x "$(\n`git worktree add /tmp/x` and git switch feature\nEOF'
+        for command in (f"cat > f <<'EOF'\n{body}", f'tee f <<"EOF"\n{body}\ngit status',
+                        f"cat > f <<'EOF'\n{body}\nbash f"):  # the known limit of a script run in the same call
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        for command in (f"bash <<'EOF'\n{body}", f"cat <<'EOF' | sh\n{body}",
+                        f"cat > f <<EOF\n{body}", f"$SHELL <<'EOF'\n{body}",
+                        'eval "$(cat <<\'EOF\'\n"$(git worktree add /tmp/x)"\nEOF\n)"'):
+            with self.subTest(command=command):
+                self.assertIn("deny", str(run(command, self.root)), command)
 
     def test_a_cd_with_an_option_is_followed_into_the_main_checkout(self):
         for command in (f'X={self.root}; cd -- "$X" && git switch feature', 'cd -P "$X" && git switch feature',

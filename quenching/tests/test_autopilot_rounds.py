@@ -45,6 +45,23 @@ class AutopilotRoundsTests(unittest.TestCase):
                          contains=('heading="Outcome"',))
         assert_tool_call(self, body, "specs_write", verb="promote", contains=('outcome="abandoned"',))
 
+    def test_step_2_settles_the_findings_of_an_archived_spec(self):
+        body = STEPS[2]["body"]
+        assert_tool_call(self, body, "specs_read", verb="findings")
+        self.assertIn("`settle: true`", body)
+        self.assertIn("`sp-element-unsupported`", body)
+        for contains in (("resolve=", 'proof="spec:<ref>"', "from_state="),
+                         ("reopen=", "from_state=")):
+            assert_tool_call(self, body, "specs_write", verb="finding_set", contains=contains)
+
+    def test_step_6_registers_each_finding_with_its_composite_and_head(self):
+        body = STEPS[6]["body"]
+        assert_tool_call(self, body, "specs_write", verb="finding_new",
+                         contains=('stage="review"', "spec=<composite>", "commit=<head>"))
+        assert_tool_call(self, body, "specs_write", verb="finding_set",
+                         contains=("spec=<new spec>", 'from_state="open"'))
+        self.assertIn("`sp-element-unsupported`", body)
+
     def test_the_round_record_is_a_readable_contract(self):
         invariants = TEXT.split("## Invariants", 1)[1].split("\n## ", 1)[0]
         for field in ("autopilot/<date>/rounds.md", "`launches`", "`resumes`", "`open|closed`"):

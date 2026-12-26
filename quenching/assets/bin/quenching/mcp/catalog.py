@@ -155,6 +155,9 @@ CATALOG: dict[str, Row] = {
     # Human steps: work no agent builds and a spec waits for (spec 2889).
     **_rows("specs", "write", "step-set"),
     **_rows("specs", "read", "steps"),
+    # What a review or a build saw and nobody corrected on the spot (spec 3122).
+    **_rows("specs", "read", "findings"),
+    **_rows("specs", "write", "finding-new", "finding-set"),
     # Several specs to milestones and projects in one commit (spec 2794).
     **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
