@@ -151,6 +151,21 @@ class Rights(unittest.TestCase):
                 self.configure(specs)
                 self.assert_every_write_refused(".agents/quenching.json")
 
+    def test_a_person_nobody_can_be_matched_to_refuses(self):
+        """Spec 3105: the entry was dropped, and its person then wrote as an unknown actor."""
+        bruno = PEOPLE[1]
+        for label, entry in (("no name", {"id": "bruno", "roles": ["dev"]}), ("blank id", {**bruno, "id": " "}),
+                             ("null id", {**bruno, "id": None}), ("e-mail name", {**bruno, "name": "b@x.test"}),
+                             ("e-mail handle", {**bruno, "id": "b1", "name": "B", "handles": {"github": "b@x.test"}}),
+                             ("used id", {**bruno, "id": "ana"})):
+            with self.subTest(label):
+                self.configure({"people": [PEOPLE[0], entry]})
+                self.assert_every_write_refused(".agents/quenching.json")
+                error, = [f for f in self.cli("doctor")[1]["findings"] if f["severity"] == "error"]
+                self.assertEqual("sp-role-policy-unread", error["code"])
+                self.assertIn("people[1]", error["message"])
+                self.assertNotIn("b@x.test", error["message"])
+
     def test_handles_of_the_right_type_or_absent_change_nothing(self):
         for label, handles in (("none", None), ("empty", {}), ("null handle", {"github": None}),
                                ("blank handle", {"github": ""}), ("login", {"github": "bruno-gh", "azure": "Bruno"})):
@@ -168,7 +183,8 @@ class Rights(unittest.TestCase):
 
     def test_a_mistyped_personal_file_does_not_stop_a_repository_with_no_policy(self):
         self.configure({})
-        for number, specs in enumerate(({"people": "x"}, {"people": [{"id": 7}]}, {"rolePolicy": "x"},
+        for number, specs in enumerate(({"people": "x"}, {"people": [{"id": 7}]}, {"people": [{"id": "x"}]},
+                                        {"rolePolicy": "x"},
                                         {"rolePolicy": {"actions": []}})):
             with self.subTest(specs):
                 self.personal(specs)

@@ -26,6 +26,7 @@ from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFI
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
 from quenching.specs.parse import derive_info
+from quenching.specs.roles import unread_policy
 from quenching.specs.selective import load_release_calendar
 from quenching.specs.iterations import declared_milestones, unread_milestone
 from quenching.specs.milestone_scope import load_scope
@@ -266,8 +267,8 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    # `fileDeclared` is the writes' fallback and `policyUnread` the role guard's, no part of the answer.
-    shown = {k: v for k, v in cfg.items() if k not in ("fileDeclared", "policyUnread")}
+    # `fileDeclared` is the writes' fallback and `policyUnread` the role guard's, as is `handlesUnread`.
+    shown = {k: v for k, v in cfg.items() if k not in ("fileDeclared", "policyUnread", "handlesUnread")}
     payload = {"ok": True, **front_fields(root), **shown}
     if getattr(args, "fields", None) is not None:
         return _config_fields(args, payload, out)
@@ -349,7 +350,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  remedy="join the declarations of each key into one, or fix the "
                                         "file it names"))
     # The one configuration error: until it is fixed, every write a role guards is refused.
-    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    unread = unread_policy(root, cfg)
     if unread:
         findings.append(_finding(unread["code"], "error",
                                  f"every write the role policy guards is refused: {unread['message']}",
