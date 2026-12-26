@@ -26,7 +26,7 @@ from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
-from quenching.config.schema import REGISTRY, schema as key_schema, unknown_leaves, validate
+from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
 from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
 
@@ -205,8 +205,11 @@ def cmd_check(args) -> int:
     human = ("seeded keys missing from the file:\n" + "\n".join(f"  {k}" for k in missing)
              if missing else "every seeded key is declared")
     if unknown:
+        near = near_keys(unknown)
         human += ("\nkeys nothing reads (a typo yields the default):\n"
-                  + "\n".join(f"  {k}" for k in unknown))
+                  + "\n".join(f"  {k}" + (f" (did you mean {near[k]}?)" if k in near else "")
+                              for k in unknown))
+        named["near"] = near
     malformed = [f"{name}.artifactLanguage" for name in ("shared", "specs")
                  if isinstance(block := document.get(name), dict)
                  and block.get("artifactLanguage") is not None and language_in(block) is None]

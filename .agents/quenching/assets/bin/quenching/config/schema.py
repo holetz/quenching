@@ -18,6 +18,7 @@ Scope says which layer may hold the key:
 """
 from __future__ import annotations
 
+import difflib
 import re
 
 from quenching.common.output import printable
@@ -638,6 +639,45 @@ def unknown_leaves(document: dict) -> list[str]:
                 continue
             out.append(key)
     return sorted(printable(key) for key in out)
+
+
+#: How alike two names must be to read as one of them mistyped. A miss offers a removal, so it is low.
+NEAR = 0.7
+
+
+def _alike(one: str, other: str) -> float:
+    return difflib.SequenceMatcher(None, one.lower(), other.lower()).ratio()
+
+
+def near_keys(unknown: list[str]) -> dict[str, str]:
+    """`{unknown leaf: the known name it is close to}`, for the leaves that have one.
+
+    Close is a mistyped last name under the same parent, or the right last name under a parent that
+    is mistyped or is the only one to have it. A catalog matches by its own name, and what the
+    unknown leaf holds below it stays. A key in this map was meant to be read: nothing may treat it
+    as dead."""
+    from quenching.common.config import NAMESPACES
+    from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS   # deferred: specs imports config
+
+    known = {tuple(key.split(".")) for key in REGISTRY}
+    known |= {(name, key) for name in ("shared", "specs") for key in (*CONFIG_KEYS, *BRANCH_CONFIG_KEYS)
+              if name in NAMESPACES and key != "backend"}
+    leaves = [name[-1] for name in known]
+    out: dict[str, str] = {}
+    for key in unknown:
+        parts = tuple(key.split("."))
+        best = (0.0, "")
+        for name in sorted(known):
+            head = parts[:len(name)]
+            if len(name) < 2 or len(head) < 2:
+                continue
+            last, parent = _alike(head[-1], name[-1]), _alike(".".join(head[:-1]), ".".join(name[:-1]))
+            if (head[:-1] == name[:-1] and last >= NEAR) or (
+                    head[-1] == name[-1] and (parent >= NEAR or leaves.count(name[-1]) == 1)):
+                best = max(best, (last + parent, ".".join((*name, *parts[len(head):]))))
+        if best[1] and best[1] != key:
+            out[key] = best[1]
+    return out
 
 
 def local_decision(key: str, project_declares: bool) -> tuple[bool, str | None]:
