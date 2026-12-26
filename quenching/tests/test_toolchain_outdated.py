@@ -389,7 +389,8 @@ class Outdated(unittest.TestCase):
         self.assertEqual(
             {f"package-lock.json: {name} ({why})" for name, why in (
                 ("by-lock", tied), ("@corp/by-scope", tied), ("look-alike", tied),
-                ("corp-bundle", tied), ("unplaced", "from no registry the lock names"))},
+                ("corp-bundle", tied), ("unplaced", "the lock omits `resolved` "
+                                          "(npm's `omit-lockfile-registry-resolved`)"))},
             set(part["notCompared"]))
 
     def test_a_lock_whose_root_is_marked_as_bundled_is_read_to_its_end(self):
@@ -411,6 +412,15 @@ class Outdated(unittest.TestCase):
         (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
                                                      encoding="utf-8")
         self.assertEqual(("not-measured", set()), (self.part()["state"], self.world.public))
+
+    def test_the_reason_names_the_npm_option_that_drops_resolved(self):
+        """Spec 3093: the reason has to say what to change."""
+        self.write("package-lock.json")
+        lock = json.dumps(NPM_LOCK).replace("https://r.example/ui/-/ui-1.0.0.tgz", "")
+        (self.root / "package-lock.json").write_text(lock, encoding="utf-8")
+        (reason,) = self.part()["reasons"]
+        for said in ("the lock omits `resolved`", "omit-lockfile-registry-resolved", ": ui"):
+            self.assertIn(said, reason)
 
     def test_a_mirror_is_asked_about_what_the_lock_takes_from_it_or_from_npm(self):
         self.write("package-lock.json")

@@ -624,7 +624,8 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
                      or any(url and not _npm_place(url).startswith((default, NPMJS)) for url in urls)}
         unplaced = {name for name, urls in came.items() if not any(urls)} - elsewhere
         _not_asked(answer, lock, elsewhere, f"tied to a registry other than {default.rstrip('/')}")
-        _not_asked(answer, lock, unplaced, "from no registry the lock names")
+        _not_asked(answer, lock, unplaced, "the lock omits `resolved` "
+                   "(npm's `omit-lockfile-registry-resolved`)")
         locked = {name: held for name, held in locked.items() if name not in elsewhere | unplaced}
         if not locked:
             return answer
