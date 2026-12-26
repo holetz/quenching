@@ -40,8 +40,10 @@ setting, or a wrapper that discards failures after the first one.
 The suite runs with randomized or otherwise declared test ordering and records the result. The
 order check is repeatable and its seed or equivalent is observable in CI output.
 
-`pf-order-unproven` is raised when no order experiment is declared, when the runner's order is
-fixed without an independence check, or when the check cannot report its seed/equivalent.
+`pf-order-unproven` is raised when no CI definition that runs the gate carries a randomizing flag
+and `proof.orderProof` declares nothing. Where the flag cannot be read (a runner without one, or one
+set inside the runner's own configuration), the owner declares in that key, in a sentence, how order
+is proven and where its seed or equivalent is observable. The verifier takes the sentence as given.
 
 ### 5. Carry the gate into CI and the active interface
 
@@ -49,10 +51,14 @@ CI invokes the same proof command and preserves the measured roots, layers, floo
 settings. When the repository declares an operations front, every active entry point that is part
 of the presented interface has a test or a recorded not-applicable reason.
 
-`pf-no-ci` is raised when the proof gate has no CI invocation or when CI invokes a materially
-different contract. `pf-untested-entrypoint` is conditional: it is raised only when an operations
-front is declared and an active entry point has neither a test nor an explicit not-applicable
-record. Without an operations front, the code does not apply.
+The gate invocation is a CI line that runs the declared `cost.scopes.ci` command or a known test
+runner of the project's language: in a `pytest` or `unittest` project another language's runner or
+order flag is noted and never counts. `pf-no-ci` is raised when the repository holds no CI
+definition. With definitions and no recognised line, the doctor's `conditional` says `undetermined`:
+declaring `cost.scopes.ci` with the command CI runs settles it. `pf-untested-entrypoint` is
+conditional: it is raised only when an operations front is declared and an active entry point has
+neither a test nor an explicit not-applicable record. Without an operations front, the code does not
+apply.
 
 ### 6. The gate is cheap without being narrower
 
@@ -73,6 +79,11 @@ the task scope is the close scope or has no slot for the target: `<word>` or `{w
 space or comma inside and no `$` before it, as in `npm test -- <path>`. A fixed command can only be the
 whole suite or a selection by diff. All four are judgement: moving a temp root, choosing a scope,
 narrowing a task and bounding workers are changes to the target's own runner.
+
+## Projects that do not use pytest
+
+`runner` in the inventory is `pytest`, `unittest` or `other` (another language). A check that does
+not apply to the runner is named once under `conditional` as `not-applicable` and raises no finding.
 
 ## The closing check
 
@@ -103,6 +114,9 @@ pipeline.
 | no PR check runs it, or the branch has none | say so, and the consequence: the local gate is the only proof before the merge |
 | `AGENTS.md` says the local gate closes the specs | the owner declined; suggest nothing |
 | the evidence does not settle it | `undetermined`, with what is missing |
+
+Report every `undetermined` entry of the doctor's `conditional` beside this answer, so a clean probe
+does not read as a gate that was seen.
 
 The align edits neither `AGENTS.md` nor the CI: the owner decides.
 
@@ -163,7 +177,7 @@ The gate contract defines these codes:
 | `pf-no-floor` | A measured source root has no coverage floor or ratchet record. | `error` | structural |
 | `pf-stop-first` | The authoritative gate stops after the first failure. | `error` | structural |
 | `pf-order-unproven` | Test order independence has not been exercised with observable evidence. | `error` | structural* |
-| `pf-no-ci` | CI does not invoke the same proof contract. | `error` | judgement |
+| `pf-no-ci` | The repository holds no CI definition. | `error` | judgement |
 | `pf-untested-entrypoint` | An active operations entry point lacks test or not-applicable evidence. | `error` | judgement |
 | `pf-cost-undeclared` | A target that declares layers leaves the cost contract whole or in part undeclared. | `error` | judgement |
 | `pf-temp-shared` | The declared temp root is the machine's directory, so each run writes the disk. | `error` | judgement |

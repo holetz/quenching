@@ -130,7 +130,7 @@ stage returns exactly **once**; it never returns 36 times, and jumps to a third 
 Reporting every command's counts as exact off this pointer alone over-credits a conducted stage
 with its conductor's own later work — concretely, `/specs:isolate` was once credited with 5
 question rounds (then `AskUserQuestion` calls; today often decision sheets) that were `/quenching-specs develop`'s own composition questions (recorded in
-`improve-command-from-session`'s `## Discoveries`, session 94120e96).
+`improve-command-from-session`'s old `## Discoveries`, session 94120e96).
 
 <!-- rationale -->
 
@@ -221,6 +221,6 @@ across repeated independent use. It graduates to `current` on the same criterion
 `improve-command-from-session`'s own `## Validation` states — a run must surface **at least one
 counted finding no participant stated during the session**, checked against a real conducted
 session and not merely a rereading of the same transcript. That criterion has been met **once**
-(task 1.3, session 94120e96, `## Discoveries`); graduation is a separate, later judgment for
+(task 1.3, session 94120e96, its old `## Discoveries`); graduation is a separate, later judgment for
 whether `/quenching-components command-retro` keeps clearing that bar in independent use, not an automatic consequence of
 this one internal test.

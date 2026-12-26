@@ -95,7 +95,7 @@ Four sub-headings, the first one machine-checked:
 `sp-impact-uncovered` (warn) for any `docs/standards/**.md` path under it that no `## Tasks` item
 names. Without the sub-heading, or with an unfilled `<placeholder>`, nothing is checked. A standard
 named here and by a task is written during execution; what the work merely reveals is one
-`specs_write(verb="discover")` line, written at conclude
+finding in the registry (`finding-new`), written at conclude
 ([execution-delegation.md](.agents/quenching/references/specs-execute/execution-delegation.md) §Declared
 versus emergent `/docs/`).
 
@@ -251,15 +251,13 @@ without the marker run serially.
 `per-task` / `per-section` (default) / `end-of-plan`, in frontmatter. It says when the checks run;
 `verify:` says what runs.
 
-## `## Discoveries` and `## Outcome`
+## `## Execution`, the `blocked:` section and `## Outcome`
 
-**`## Discoveries`** takes one line per finding during execution, by `specs_write(verb="discover")`.
-Record every finding: `/quenching-specs develop` judges later and resolves each line in place:
-
-```markdown
-- the rate limiter double-counts retries -> promoted: fix-retry-accounting
-- the config loader is slow on cold start -> dismissed: acceptable, runs once
-```
+**`## Execution`** is the proof of the build, written by `cq`: `files-added:`, a reopened task or spec, a
+taken lease (`claim:`). **`## Discoveries`** takes block lines only, `blocked:` and `unblocked:`, by
+`specs_write(verb="discover")`; a `decision:` line lands in `## Design`. A finding goes to the registry
+(`specs_write(verb="finding_new")`, `finding-new`), never into the spec; an older spec's other lines are
+read as old notes.
 
 **`## Outcome`** is the archive gate, written at close-out: what shipped, what was left out, what the
 next reader needs. For an abandoned spec, the reason it will not be built.
