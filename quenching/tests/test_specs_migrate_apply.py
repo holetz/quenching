@@ -199,8 +199,7 @@ class PersonalLayer(Fixture):
             self.assertNotIn(entry_["name"], said)
 
     def run_cli(self, to, **patches):
-        args = argparse.Namespace(to=to, write=to == "git", thin_open_cards=False, json=False,
-                                  accept_loss=True)
+        args = argparse.Namespace(to=to, write=to == "git", json=False, accept_loss=True)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
                 mock.patch.multiple(migrate_mod, **patches):
@@ -230,7 +229,7 @@ class PersonalLayer(Fixture):
                 self.fresh()
                 source = MemoryBackend()
                 source.name = "github"
-                said = self.run_cli("git", open_backend=lambda root: (source, None))
+                said = self.run_cli("git", open_source=lambda root, _n: (source, None))
                 self.fresh()
                 written = GitBackend(self.repo).read_config()
                 for key in self.MINE:

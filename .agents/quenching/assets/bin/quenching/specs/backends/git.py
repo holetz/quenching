@@ -1538,14 +1538,16 @@ class GitBackend(SpecBackend):
         return self._taken(self._view(), items)
 
     def import_specs(self, items: list[tuple[int, str, str]],
-                     config: dict | None = None) -> list[str]:
+                     config: dict | None = None, record: dict | None = None) -> list[str]:
         """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
 
         `items` is `[(id, phase, text)]`. A document already on the branch with the same text
         and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
         batch, because a migration must never overwrite what the branch already holds.
         `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit; the file's other keys stay. Returns the paths written."""
+        `quenching.json` in the SAME commit; the file's other keys stay. `record`, when given, is
+        what `migration_record` answers from then on, joined to the hashes already there; one that
+        adds nothing leaves the date it has. Returns the paths written."""
         items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
                  for spec_id, phase, text in items]
 
@@ -1572,10 +1574,17 @@ class GitBackend(SpecBackend):
                     counter = 0
                 top = max([int(i) for i, _, _ in items] + list(index) + [0])
                 changes[COUNTER_PATH] = f"{max(counter, top + 1)}\n"
+            if record is not None:
+                held = self._record(snapshot) or {}
+                hashes = {**held.get("specs", {}), **record["specs"]}
+                if any(held.get(k) != v for k, v in {**record, "specs": hashes}.items()
+                       if k != "date"):
+                    changes[RECORD_PATH] = json.dumps({**record, "specs": hashes}, indent=2,
+                                                      ensure_ascii=False) + "\n"
             return changes, None
 
         written = self._store(apply, f"import {len(items)} specs")
-        return sorted(path for path in written if path not in (COUNTER_PATH, CONFIG_PATH))
+        return sorted(path for path in written if _spec_id(path) is not None)
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
         spec_id = int(info["id"])

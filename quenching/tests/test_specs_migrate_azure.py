@@ -252,7 +252,7 @@ class Migration(unittest.TestCase):
 class Command(unittest.TestCase):
     def _run(self, *, backend="git", target=None, **flags):
         args = argparse.Namespace(**{"json": True, "to": "azure", "write": False,
-                                     "thin_open_cards": False, "dry_run": False, **flags})
+                                     "dry_run": False, **flags})
         target = target or AzureDouble()
         buf = io.StringIO()
         with mock.patch.object(migrate_mod, "load_config", lambda _r: {"backend": backend}), \
@@ -277,8 +277,8 @@ class Command(unittest.TestCase):
     def test_each_refusal_is_exit_2_with_its_code(self):
         code, payload, _ = self._run(backend="github")
         self.assertEqual((2, "sp-migrate-source-not-git"), (code, payload["code"]))
-        code, payload, _ = self._run(write=True, thin_open_cards=True)
-        self.assertEqual((2, "sp-migrate-thin-git-only"), (code, payload["code"]))
+        code, payload, _ = self._run(write=True, from_="github")
+        self.assertEqual((2, "sp-migrate-from-git-only"), (code, payload["code"]))
         busy = AzureDouble()
         busy.create_spec("plans", doc("Taken"))
         code, payload, _ = self._run(write=True, target=busy)

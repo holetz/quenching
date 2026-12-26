@@ -162,6 +162,19 @@ def config_refusal(root: str, cfg: dict) -> dict | None:
     return None
 
 
+def provider_refusal(root: str, cfg: dict) -> dict:
+    """The refusal of a repository whose host is none of the known ones."""
+    provider = cfg.get("unknownProvider") or "no recognized repository provider"
+    remedy = alias_remedy(root) if cfg.get("unknownProvider") else ""
+    return {
+        "code": "sp-provider-unknown", "exit": 2, "provider": provider,
+        "message": f"repository provider '{provider}' is not recognized; supported "
+                   "providers are GitHub and Azure DevOps — no spec was read or written"
+                   + (f"; {remedy}" if remedy else ""),
+        **({"remedy": remedy} if remedy else {}),
+    }
+
+
 def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend | None, dict]:
     """Open the provider selected from the repository remote, or return a refusal.
 
@@ -201,15 +214,7 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         from quenching.specs.sync import wrap_if_enabled   # local: sync imports this package
         backend = wrap_if_enabled(az)                       # type: ignore[assignment]
     else:
-        provider = cfg.get("unknownProvider") or "no recognized repository provider"
-        remedy = alias_remedy(root) if cfg.get("unknownProvider") else ""
-        return None, {
-            "code": "sp-provider-unknown", "exit": 2, "provider": provider,
-            "message": f"repository provider '{provider}' is not recognized; supported "
-                       "providers are GitHub and Azure DevOps — no spec was read or written"
-                       + (f"; {remedy}" if remedy else ""),
-            **({"remedy": remedy} if remedy else {}),
-        }
+        return None, provider_refusal(root, cfg)
     if not isinstance(backend, GitBackend) and (cfg.get("present") or root not in _TRACKERS):
         # Opened again with no file, a tracker keeps what the file said when it was there.
         _TRACKERS[root] = named_backend(cfg.get("document"))

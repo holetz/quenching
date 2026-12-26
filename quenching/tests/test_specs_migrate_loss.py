@@ -18,6 +18,7 @@ from quenching.specs import claims
 from quenching.specs.activity import now_utc, stamp
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import migrate as migrate_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.fields import set_frontmatter_record
@@ -129,8 +130,7 @@ class Loss(Store):
     def test_the_command_takes_accept_loss_and_says_the_counts(self):
         source = self.backend()
         self.fill(source)
-        args = argparse.Namespace(json=False, to="github", write=True, thin_open_cards=False,
-                                  accept_loss=False)
+        args = argparse.Namespace(json=False, to="github", write=True, accept_loss=False)
         for accept, code in ((False, 2), (True, 0)):
             args.accept_loss = accept
             out, err = io.StringIO(), io.StringIO()
@@ -171,9 +171,8 @@ class Import(Store):
         target.update_element("milestone", "m1", lambda current, specs: (
             {"id": "m1", "name": "One"},
             {**specs, "milestones": [{"id": "m1", "due": "2026-12-31"}]}))
-        source = mock.Mock()
+        source = MemoryBackend()
         source.name = "github"
-        source.list_specs.return_value = []
         report = migrate_mod.migrate(source, target, {}, write=True)
         self.assertEqual([{"id": "m1", "due": "2026-12-31"}],
                          report["branchConfig"]["milestones"])

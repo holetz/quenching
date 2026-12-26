@@ -396,19 +396,3 @@ def resolve_card_client(root: str) -> CardClient | None:
                          states=cfg.get("azureStates"), columns=cfg.get("azureColumns"),
                          types=cfg.get("workItemTypes"))
     return None
-
-
-def client_for_backend(source, source_namespace: dict | None = None) -> CardClient:
-    """The client that thins the items a TRACKER backend currently holds as whole specs —
-    built from the open backend itself, so `migrate` talks to the tracker it just read."""
-    if source.name == "github":
-        return GitHubCard(source.repo, source.cwd)
-    if source.name == "azure-boards":
-        ns = source_namespace or {}
-        return AzureCard(source.org, source.project, source.cwd,
-                         placement=ns.get("azurePlacement") or {
-                             "areaPath": source.area_path, "iterationPath": source.iteration_path,
-                             "team": source.team, "boardColumn": source.board_column},
-                         states=source.states, columns=source.column_map, types=source.types)
-    raise BackendRefusal({"code": "sp-card-unsupported", "exit": 2,
-                          "message": f"backend '{source.name}' has no tracker items to thin"})

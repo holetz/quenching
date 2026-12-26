@@ -500,7 +500,7 @@ class ASpecVerbThatActsFirst(Tracker):
 
 
 class TheMigrationOfATrackerNobodyDeclared(Tracker):
-    """`migrate --to git --thin-open-cards` creates the store branch, then thins the cards it read."""
+    """`migrate --to git` creates the store branch and only reads the tracker it was inferred from."""
 
     def run_tool(self, argv, *args, **kw):
         done = super().run_tool(argv, *args, **kw)
@@ -511,15 +511,15 @@ class TheMigrationOfATrackerNobodyDeclared(Tracker):
             done.stdout = json.dumps([[issue]])
         return done
 
-    def test_the_cards_are_thinned_and_the_rerun_works(self):
+    def test_nothing_is_written_to_the_tracker_and_the_rerun_works(self):
         for name, document in (("the first run", None), ("the rerun", None), ("no `backend`", {"specs": {}})):
             with self.subTest(name):
                 self.file(document)
                 self.new_process()
                 self.asked.clear()
-                code, report = self.cli("migrate", "--to", "git", "--write", "--thin-open-cards")
-                self.assertEqual((0, []), (code, report.get("cardErrors")), report)
-                self.assertEqual(1, len(self.writes()))
+                code, report = self.cli("migrate", "--to", "git", "--write")
+                self.assertEqual((0, True), (code, report["ok"]), report)
+                self.assertEqual([], self.writes())
         with self.subTest("the next command is judged again"):
             self.assertEqual("sp-role-policy-unread", self.cli("new", "x")[1]["code"])
 

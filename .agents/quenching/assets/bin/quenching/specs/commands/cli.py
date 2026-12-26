@@ -958,11 +958,11 @@ def _add_migrate_export_serve(sub) -> None:
                                                  "unless --write"))
     sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
     sp.add_argument("--write", action="store_true",
-                    help="commit the batch to the branch, or create the work items "
-                         "(default: report only)")
-    sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
-                    help="with --write: rewrite every OPEN source issue / work item to the "
-                         "thin card; closed ones are never touched")
+                    help="commit the batch to the branch and name the git store in the "
+                         "configuration, or create the work items (default: report only)")
+    sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
+                    help="with --to git: read this tracker, whatever the configuration names; "
+                         "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
                     help="write although something is not carried: what a tracker cannot hold "
                          "(notes, artifacts, activity), or a value the branch holds differently")
