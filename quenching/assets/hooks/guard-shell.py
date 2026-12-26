@@ -46,7 +46,8 @@ Warns on:
 The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
 only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
 `HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`, and for the
-branch switch also by `env -C`/`--chdir` (`judge_env`). It is not
+branch switch also by `env -C`/`--chdir` (`judge_env`), where bash runs each segment
+(`judge_places`). It is not
 a security boundary: it reads the command text, so an alias or a variable goes unseen. A command
 that does not tokenize is read once more line by line, its unpaired quotes as plain characters, and
 only that reading's denials count. Fails open: an unreadable configuration or any crash prints `{}`.
@@ -74,8 +75,16 @@ HEREDOC = re.compile(r"<<-?[ \t]*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")  # th
 METACHARACTERS = " \t\n;&|<>()"  # what ends bash's here-document delimiter word
 PREFIXES = ("then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
             "command", "exec", "while", "until")
+# The programs that only run the rest of the line, with their options: skipped as `timeout` is.
+# `(options that take a value, options that take none)`; `nohup` has neither and is in `PREFIXES`.
+LAUNCHERS = {
+    "nice": (("-n", "--adjustment"), r"-\d+"),
+    "ionice": (("-c", "-n", "--class", "--classdata"), r"-t|--ignore"),
+    "setsid": ((), r"-[cfw]+|--ctty|--fork|--wait"),
+    "stdbuf": (("-i", "-o", "-e", "--input", "--output", "--error"), r"(?!)"),
+}
 # The programs among them, with `timeout`: also read when called by path or as `.exe`.
-WRAPPERS = ("time", "sudo", "env", "nohup", "command", "timeout")
+WRAPPERS = ("time", "sudo", "env", "nohup", "command", "timeout", *LAUNCHERS)
 SEPARATORS = ";&|()\n"
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
@@ -493,9 +502,9 @@ def bare_shell(words: list[str]) -> bool:
         for word in words[1:])
 
 
-def heredoc_free(command: str) -> tuple[list[str], list[str]]:
-    """`(lines outside a heredoc body, the bodies a shell reads)`."""
-    lines, outside, fed, index = command.split("\n"), [], [], 0
+def heredoc_free(command: str) -> tuple[list[str], list[str], list[str]]:
+    """`(lines outside a heredoc body, the bodies a shell reads)`; `every` takes all the bodies."""
+    lines, outside, fed, index, every = command.split("\n"), [], [], 0, []
     while index < len(lines):
         line = lines[index]
         outside.append(line)
@@ -514,9 +523,10 @@ def heredoc_free(command: str) -> tuple[list[str], list[str]]:
             body.append(lines[index])
             index += 1
         index += 1
+        every.append("\n".join(body))
         if any(bare_shell(words) for words in segments(tokens)):
-            fed.append("\n".join(body))
-    return outside, fed
+            fed.append(every[-1])
+    return outside, fed, every
 
 
 def fed_scripts(command: str) -> list[str]:
@@ -524,17 +534,22 @@ def fed_scripts(command: str) -> list[str]:
     `echo`/`printf` piped into it."""
     if "<<" not in command and "|" not in command:
         return []
-    outside, fed = heredoc_free(command)
+    outside, fed, every = heredoc_free(command)
     try:
-        tokens = lex(strip_noise("\n".join(outside)))
+        # the bodies are already out, so an opener left without its delimiter line swallows nothing
+        tokens = lex(strip_noise("\n".join(outside), inline=True))
     except ValueError:
         return fed
-    previous, words, piped = [], [], False
+    previous, words, piped, closed = [], [], False, False
     for token in [*tokens, "\n"]:
         if not is_separator(token):
             words.append(token)
             continue
-        if words:
+        if words and without_redirects(words):
+            # `( … ) | sh`, `{ …; } | sh`: the shell reads what the group printed, its heredocs included
+            if piped and bare_shell(words) and (closed or previous[:1] in (["}"], ["done"], ["fi"])):
+                fed += [body for body in every if body not in fed]
+            closed = False
             if bare_shell(words):
                 if "<<<" in words[:-1]:
                     fed.append(words[words.index("<<<") + 1])
@@ -546,8 +561,10 @@ def fed_scripts(command: str) -> list[str]:
                             args = args[1:]
                         glue = " " if program(said[0]) == "echo" else "\n"
                         fed.append(glue.join(args).replace("\\n", "\n"))
-            previous, words = words, []
-        piped = token in ("|", "|&")
+            previous = words
+        words = []
+        closed = closed or ")" in token
+        piped = token.lstrip(")") in ("|", "|&")
     return fed
 
 
@@ -615,15 +632,38 @@ def program(word: str) -> str:
     return os.path.basename(word).lower().removesuffix(".exe")
 
 
-def command_words(words: list[str], by_path: bool = True) -> list[str]:
+def launched(name: str, args: list[str]) -> list[str] | None:
+    """What a launcher of `LAUNCHERS` runs, else None: an option not read for sure leaves the
+    launcher where it is."""
+    takes, flags = LAUNCHERS[name]
+    index = 0
+    while index < len(args) and args[index].startswith("-"):
+        word = args[index]
+        index += 1
+        if word == "--":
+            break
+        if word in takes:
+            index += 1
+        elif not (re.fullmatch(flags, word)
+                  or any(word.startswith(option + "=") if option.startswith("--")
+                         else word.startswith(option) for option in takes)):
+            return None
+    return args[index:] or None
+
+
+def command_words(words: list[str], by_path: bool = True, launch: bool = True) -> list[str]:
     """The segment from its program on: assignments, shell keywords and wrappers skipped. `by_path`
     also reads a wrapper by its program name (`/usr/bin/env`, `env.exe`); a caller that would allow
-    more because of it (a `cd`, a `timeout`) reads the bare form only."""
+    more because of it (a `cd`, a `timeout`) reads the bare form only. `launch` skips the
+    `LAUNCHERS` too; a caller that already searches behind them turns it off."""
     while words:
         head = words[0]
         if by_path and not ASSIGNMENT.match(head) and program(head) in WRAPPERS:
             head = program(head)
-        if ASSIGNMENT.match(head) or head in PREFIXES:
+        rest = launched(head, words[1:]) if launch and head in LAUNCHERS else None
+        if rest is not None:
+            words = rest
+        elif ASSIGNMENT.match(head) or head in PREFIXES:
             words = words[1:]
         elif head == "timeout":
             words = words[1:]
@@ -1349,7 +1389,7 @@ def inner_text(name: str, args: list[str]) -> str | None:
 
 def judge_consent(words: list[str], found: dict, depth: int = 0) -> None:
     """What one segment publishes or deletes, through the wrappers that run it."""
-    words = command_words(words)
+    words = command_words(words, launch=False)
     if words and (words[0].startswith("-") or program(words[0]) in RUNNERS):
         runs = ("git", "eval", "cmd", *SHELLS, *POWERSHELLS)
         words = next((words[index:] for index in range(1, len(words))
@@ -1404,12 +1444,12 @@ def judge_wrapped(words: list[str], directory, found: dict, depth: int = 0) -> N
     """Denies the `git clean` of `judge_clean` run by another program: `env`, `sudo`, `xargs` and
     their like, or the text of a shell or `eval`, each read from the directory it moves to. What cannot
     be read is denied when it names one (`UNREAD_CLEAN`)."""
-    inner = command_words(words, by_path=False)
+    inner = command_words(words, by_path=False, launch=False)
     if not inner or (depth == 0 and os.path.basename(inner[0]) == "git"):  # `judge_git` read this one
         return
     # a wrapper called by path, or a script named like a keyword (`./do`), which `command_words` leaves alone
     while inner and not command_words([program(inner[0])]):
-        inner = command_words([program(inner[0]), *inner[1:]])
+        inner = command_words([program(inner[0]), *inner[1:]], launch=False)
     if not inner:
         return
     if not (inner[0].startswith("-") or program(inner[0]) in RUNNERS):
@@ -1476,7 +1516,7 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
         judge_wrapped_text(script, directory, found, depth + 1)
     for part in parts:
         part = without_redirects(part)
-        words = command_words(part, by_path=False)  # `/usr/bin/env cd` moves nothing
+        words = command_words(part, by_path=False, launch=False)  # `/usr/bin/env cd` moves nothing
         words = words[1:] if words[:1] == ["builtin"] else words
         if words and words[0].lower() in CHANGES_DIRECTORY:
             operands = [word for word in words[1:] if not (len(word) > 1 and word[0] == "-")]
@@ -1561,7 +1601,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
     while True:
         at = next((index for index, word in enumerate(words)
                    if program(word) == "env" and not ASSIGNMENT.match(word)), None)
-        if at is None or command_words(words[:at]):
+        if at is None or command_words([*words[:at], "env"]):
             break
         options = env_options(words[at + 1:])
         if options is None:
@@ -1578,12 +1618,203 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
     return (command_words(words), directory) if moves else None
 
 
+# --- where a branch switch runs -------------------------------------------------------------------
+
+_tidy = True  # whether the parentheses of the text being read can be trusted to scope a `cd`
+_inherited: tuple = ()  # the `GIT_DIR`/`GIT_WORK_TREE` a nested `sh -c` starts with
+STAYS = 8  # how many directories a failed `cd` may leave the shell in
+GIT_PLACE = re.compile(r"(GIT_DIR|GIT_WORK_TREE)=(.*)", re.S)
+CASE_WORD = re.compile(r"(?<![\w-])case(?![\w-])")
+QUOTED = re.compile(r"\\(.)|'([^']*)'|\"((?:\\.|[^\"\\])*)\"", re.S)
+
+
+def tidy_parens(command: str) -> bool:
+    """Whether every `(` and `)` token of `command` is one bash reads as grouping: none quoted or
+    escaped on its own, no `case` pattern, and balanced. Else a `cd` is also read as leaking out."""
+    try:
+        text = strip_noise(command)
+        tokens = lex(text)
+    except ValueError:
+        return False
+    if CASE_WORD.search(text):
+        return False
+    punctuation = set(SEPARATORS + "<>")
+    for found in QUOTED.finditer(text):
+        content = next((group for group in found.groups() if group is not None), "")
+        if set(content) <= punctuation and set(content) & set("()"):
+            return False
+    depth = 0
+    for token in tokens:
+        if set(token) <= punctuation:
+            for mark in token:
+                depth += (mark == "(") - (mark == ")")
+                if depth < 0:
+                    return False
+    return depth == 0
+
+
+def project_directory() -> str | None:
+    """The directory the session was opened in, where the client says it."""
+    return os.environ.get("CLAUDE_PROJECT_DIR") or None
+
+
+def main_checkout(directory) -> str | None:
+    """The primary checkout of the repository holding `directory`, else of the session's project."""
+    for place in (directory, project_directory()):
+        literal, resolved = primaries_of(place)
+        if resolved or literal:
+            return resolved or literal
+    return None
+
+
+def checkout_of(path: str) -> str | None:
+    """The primary checkout of the repository a `--git-dir` value names, None when it names none."""
+    if os.path.isfile(path):
+        literal, resolved = primaries_of(os.path.dirname(path))
+        return resolved or literal
+    if not os.path.isfile(os.path.join(path, "HEAD")):
+        return None
+    common = path
+    try:
+        with open(os.path.join(path, "commondir"), encoding="utf-8") as handle:
+            common = os.path.join(path, handle.read().strip())
+    except OSError:
+        pass
+    common = os.path.realpath(common)
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def git_places(before: list[str], words: list[str], rest: int) -> list[tuple[str, str]]:
+    """The `GIT_DIR`, `GIT_WORK_TREE`, `--git-dir` and `--work-tree` a `git` call is given: from the
+    words before it, what it inherits and its global options (`rest` arguments follow them)."""
+    given = list(_inherited)
+    for word in before:
+        found = GIT_PLACE.match(word)
+        if found:
+            given.append((found[1], found[2]))
+    options = words[1:len(words) - rest - 1]
+    for index, word in enumerate(options):
+        name, equals, value = word.partition("=")
+        if name in ("--git-dir", "--work-tree") and (equals or index + 1 < len(options)):
+            given.append(("GIT_DIR" if name == "--git-dir" else "GIT_WORK_TREE",
+                          value if equals else options[index + 1]))
+    return given
+
+
+def judge_moving(before: list[str], words: list[str], directory, known, found: dict) -> None:
+    """Judges a `git switch`/`checkout` run from `directory`. None is a directory a `cd` made
+    unreadable: the main checkout, as for one given `--git-dir` or `GIT_DIR` and their like."""
+    here = directory if directory is not None else main_checkout(known)
+    call = git_call(words, here)
+    if not call or call[0] not in ("switch", "checkout"):
+        return
+    subcommand, args, where = call
+    places = [where]
+    given = git_places(before, words, len(args))
+    if given:
+        at = where if where is not None else here
+        stores = [value for name, value in given if name == "GIT_DIR"]
+        for value in stores:
+            path = moved(at, value)
+            named = None if path is None else checkout_of(path)
+            places.append(named or main_checkout(at))
+            if path is None:
+                places.append(main_checkout(project_directory()))
+        if not stores:
+            places += [main_checkout(at)]
+            places += [main_checkout(path) for path in (moved(at, value) for _, value in given) if path]
+    for place in dict.fromkeys(places):
+        judge_switch(subcommand, args, place, found)
+
+
+def judge_shell_text(words: list[str], directory, known, found: dict, given: list) -> None:
+    """The constant text given to `sh -c` and its like, judged as a command run from `directory`."""
+    global _depth, _inherited, _tidy
+    if not words or program(words[0]) not in SHELLS or _depth >= NESTING:
+        return
+    text = inner_text(program(words[0]), words[1:])
+    if not text:
+        return
+    try:
+        tokens = tokens_of(text)
+    except ValueError:
+        tokens = tolerant_tokens(text)
+    previous = _depth, _inherited, _tidy
+    _depth, _inherited, _tidy = _depth + 1, (*_inherited, *given), tidy_parens(text)
+    inner: dict = {"deny": [], "warn": []}
+    try:
+        judge_reading(tokens, directory if directory is not None else main_checkout(known), inner)
+    finally:
+        _depth, _inherited, _tidy = previous
+        found["deny"] += inner["deny"]  # what only warns or asks is left to the rules of the outer line
+
+
+def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> None:
+    """The branch switch of each segment, and the text of each `sh -c`, where bash runs it. With
+    `scoped`, a `cd` inside `( )` or `$( )` ends with them. A `cd` to a directory that does not exist
+    leaves the shell where it was for what does not depend on it through `&&`."""
+    moves = any("switch" in token or "checkout" in token for token in tokens)
+    if not moves and not any(program(token) in SHELLS for token in tokens):
+        return
+    state = (directory, directory, (), ())  # directory, the last known one, stays, pending
+    outer: list = []
+    words: list[str] = []
+    exported: list = []
+    undo = None
+    punctuation = set(SEPARATORS + "<>")
+    for token in [*tokens, "\n"]:
+        ends = is_separator(token)
+        grouping = set(token) <= punctuation and bool(set(token) & set("()"))
+        if not (ends or grouping):
+            words.append(token)
+            continue
+        if ends and words:
+            check()
+            stripped = without_redirects(words)
+            words = []
+            run = command_words(stripped)
+            here, known, stays, pending = state
+            if undo is not None and run[:1] in (["exit"], ["return"]):
+                stays = undo
+            undo = None
+            if stripped[:1] == ["export"]:
+                exported += [(found_[1], found_[2]) for found_ in map(GIT_PLACE.match, stripped) if found_]
+            follows, new = followed_cd(stripped, here)
+            if follows:
+                if moves and new is not None and not os.path.isdir(new):
+                    if here is not None and new != here:
+                        pending = tuple(dict.fromkeys((*pending, here)))[-STAYS:]
+                elif new is not None and new != here:
+                    stays, pending = (), ()
+                state = (new, new if new is not None else known, stays, pending)
+            else:
+                state = (here, known, stays, pending)
+                before = stripped[:len(stripped) - len(run)]
+                given = [(m[1], m[2]) for m in map(GIT_PLACE.match, before) if m]
+                for base in dict.fromkeys((here, *stays)):
+                    judge_moving([*(f"{n}={v}" for n, v in exported), *before], run, base, known, found)
+                    judge_shell_text(run, base, known, found, [*exported, *given])
+                for base in stays:  # `env -C`, which `judge_env` reads only where the shell went
+                    judge_env_segment(stripped, base, base, found)
+        here, known, stays, pending = state
+        operator = token.strip("()<>") if ends else ""
+        if operator and operator != "&&" and pending:
+            undo = stays if operator == "||" else None
+            state = (here, known, tuple(dict.fromkeys((*stays, *pending)))[-STAYS:], ())
+        if scoped and grouping:
+            for mark in token:
+                if mark == "(":
+                    outer.append(state)
+                elif mark == ")" and outer:
+                    state = outer.pop()
+
+
 def judge_env(tokens: list[str], directory, found: dict) -> None:
     """The branch switch run by `env -C`, judged in the directory it moves to; where the text does not
     fix it, in the primary checkout of the directory `env` is called from. Both the segments as the
     other rules cut them and the scoped ones are read: it only adds denials."""
     current = directory
-    for raw in segments(tokens):
+    for raw in segments(tokens) if not _tidy else ():
         current = judge_env_segment(raw, current, directory, found)
     walk = scoped_segments(tokens, directory)
     try:
@@ -1599,20 +1830,23 @@ def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | No
     stripped = without_redirects(raw)
     follows, directory = followed_cd(stripped, directory)
     run = None if follows else env_call(stripped, directory)
-    call = git_call(*run) if run else None
-    if call and call[0] in ("switch", "checkout"):
-        subcommand, args, where = call
-        if where is None:
-            literal, resolved = primaries_of(directory or start)
-            where = resolved or literal
-        judge_switch(subcommand, args, where, found)
+    if not (run or follows):  # `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
+        at = next((index for index, word in enumerate(stripped) if os.path.basename(word) == "git"), 0)
+        if any(GIT_PLACE.match(word) and word.endswith("$") for word in stripped[:at]):
+            run = stripped[at:], directory
+    if run:
+        words, where = run
+        before = stripped[:len(stripped) - len(words)]
+        judge_moving(before, words, where, directory or start, found)
+        judge_shell_text(words, where, directory or start, found,
+                         [(m[1], m[2]) for m in map(GIT_PLACE.match, before) if m])
     return directory
 
 
 def followed_cd(words: list[str], directory) -> tuple[bool, str | None]:
     """`(is a cd, directory after the segment)`."""
-    inner = command_words(words)
-    if inner[:1] != ["cd"] or len(inner) < 2 or command_words(words, by_path=False) != inner:
+    inner = command_words(words, launch=False)
+    if inner[:1] != ["cd"] or len(inner) < 2 or command_words(words, by_path=False, launch=False) != inner:
         return False, directory
     operands = [word for word in inner[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
     # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
@@ -1627,8 +1861,6 @@ def judge_git(call, found: dict) -> None:
         judge_worktree(args, directory, found)
     if subcommand == "clean":
         judge_clean(args, directory, found)
-    if subcommand in ("switch", "checkout"):
-        judge_switch(subcommand, args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
@@ -2206,7 +2438,9 @@ def read(found: dict, command: str, split: bool, ansi: bool, directory, **mode) 
     """One reading: its tokens, the extra readings of the heredocs it leaves open and of each `$(...)`
     inside double quotes, and its tolerant reading and its prefix when it does not tokenize; it stops
     at its first denial."""
+    global _tidy
     check()
+    _tidy = "(" not in command and ")" not in command or tidy_parens(command)
     tails: list = []
     try:
         tokens = tokens_of(command, split, tails, ansi, **mode)
@@ -2356,6 +2590,14 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         az = az_call(words)
         if az:
             judge_az(az, directory, found, settled)
+    try:
+        judge_places(tokens, start, found, scoped=True)
+        if not _tidy:
+            judge_places(tokens, start, found, scoped=False)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
     try:
         judge_env(tokens, start, found)
     except Exception:  # raised, it would drop the denials this reading already has
