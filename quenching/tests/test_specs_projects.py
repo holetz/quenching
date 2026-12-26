@@ -79,7 +79,9 @@ class Store(store.GitStoreFixture):
     def test_the_move_to_git_does_not_copy_back_a_project_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
         _write(target, name="Portal")
-        report = migrate(MemoryBackend(), target, {"projects": [{"id": "p1"}, {"id": "p2"}]},
+        source = MemoryBackend()
+        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
+        report = migrate(source, target, {"projects": [{"id": "p1"}, {"id": "p2"}]},
                          write=False)
         self.assertEqual([{"id": "p2"}], report["branchConfig"]["projects"])
 

@@ -54,7 +54,7 @@ class AzDouble:
             "System.Description": "<p>not a spec</p>"}}
 
     def text_of(self, item_id: int) -> str:
-        from quenching.specs.backends.hybrid import hybrid_unwrap
+        from quenching.specs.legacy.hybrid import hybrid_unwrap
         return hybrid_unwrap(self.items[item_id]["fields"]["System.Description"])[0]
 
     def count(self, kind: str) -> int:

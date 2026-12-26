@@ -598,6 +598,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/tracker_store.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
@@ -621,6 +623,16 @@
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/azure.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/github.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/hybrid.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/probe.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
@@ -1522,6 +1534,9 @@
       "warn-deploy-health",
       "spec-pointer",
       "report-check",
+      "test-required",
+      "test-required",
+      "test-required",
       "warn-git-add-all",
       "guard-shell",
       "scripts/hooks/guard-test-scope.py",

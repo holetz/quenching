@@ -110,8 +110,7 @@ class Unknown(unittest.TestCase):
     def run_migrate(self, tracker, as_json=True):
         to = "github" if isinstance(tracker, GitHub) else "azure"
         backend = tracker.open()
-        args = argparse.Namespace(json=as_json, to=to, write=True, thin_open_cards=False,
-                                  accept_loss=False)
+        args = argparse.Namespace(json=as_json, to=to, write=True, accept_loss=False)
         out = io.StringIO()
         with tracker.patched(backend), \
                 mock.patch.object(migrate_mod, "load_config", lambda _r: {"backend": "git"}), \

@@ -623,7 +623,9 @@ class Reads(store.GitStoreFixture):
     def test_the_move_to_git_does_not_copy_back_a_milestone_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
         _set(target, due="2027-05-05")
-        report = migrate(MemoryBackend(), target,
+        source = MemoryBackend()
+        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
+        report = migrate(source, target,
                          {"milestones": [{"id": "r1"}, {"id": "r2"}]}, write=False)
         self.assertEqual([{"id": "r2"}], report["branchConfig"]["milestones"])
 
