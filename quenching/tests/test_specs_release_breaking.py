@@ -1,11 +1,9 @@
 """A release refuses a breaking change that ships no upgrade action and states no reason."""
 import json
-import os
 import unittest
 from pathlib import Path
 
 import _paths  # noqa: F401
-from quenching.common.io import write_text
 
 import test_specs_release as base
 
