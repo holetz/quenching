@@ -47,6 +47,8 @@ class Whole:
         declared = {"backend": self.BACKEND, "specs": self.SPECS}
         for name, (how, code, named) in self.FAULTS.items():
             with self.subTest(name):
+                if self.commits():      # what a fault before this one moved is not this one's
+                    self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.bare)
                 self.configure(declared)
                 self.spoil(**how)
                 self.refuses(code, *named)
