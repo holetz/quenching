@@ -81,6 +81,18 @@ class Unread(GitStoreFixture):
     def approve(self):
         return self.run_cli("record", "1", "approved", "--by", "session", "--json")
 
+    def publish_config(self, text):
+        """Put `text` as the store branch's `quenching.json`, as a commit from another clone would."""
+        other = os.path.join(self.tmp, "edit")
+        shutil.rmtree(other, ignore_errors=True)
+        _sh(self.tmp, "clone", "--quiet", "--branch", git_mod.STORE_BRANCH, self.remote, other)
+        with open(os.path.join(other, "quenching.json"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        _sh(other, "commit", "--quiet", "-am", "config")
+        _sh(other, "push", "--quiet", "origin", git_mod.STORE_BRANCH)
+        _sh(self.path, "fetch", "--quiet", "origin",
+            f"+refs/heads/{git_mod.STORE_BRANCH}:{GitBackend(self.path).tracking_ref}")
+
     def test_a_forbidden_write_never_goes_through_while_git_is_silent(self):
         code, out, _ = self.approve()
         self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out)["code"]), out)
@@ -108,6 +120,14 @@ class Unread(GitStoreFixture):
             with self.subTest(name), self.only_while_reading_config(matches):
                 code, out, _ = self.approve()
                 self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
+
+    def test_a_corrupt_config_on_the_store_branch_refuses_the_write(self):
+        for text in ("{ruim", "[]", '{"specs": "x"}'):
+            with self.subTest(text):
+                backends_mod._BACKEND_CACHE.clear()
+                self.publish_config(text)
+                code, out, _ = self.approve()
+                self.assertEqual((2, "sp-role-policy-unread"), (code, json.loads(out).get("code")), out)
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)

@@ -1,6 +1,7 @@
 """The rights a portal read answers (spec 3028): `denied` lists the writes the write's own role check
 refuses, each with who may, so a screen hides only what the server would answer 403 to."""
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,8 +15,10 @@ from quenching.common import lent
 from quenching.common.config import find_repo_root
 from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
+from quenching.specs import mcp as specs_mcp
 from quenching.specs import roles, store_loan
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli as specs_cli
 from quenching.specs.schema import canonical_headings
 
 TOKEN, PORT = "t0ken", 4321
@@ -69,6 +72,93 @@ class Rights(unittest.TestCase):
         with contextlib.redirect_stderr(None):
             status, _, raw = self.portal().handle("POST", f"/api/panels/{panel}/{name}", JSON, b"{}")
         return status, json.loads(raw).get("code")
+
+    def write_text(self, text, encoding="utf-8"):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding=encoding) as handle:
+            handle.write(text)
+
+    def cli(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(None):
+            code = specs_cli.main(["--root", self.root, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def assert_every_write_refused(self, said):
+        """Each role-guarded write of the portal answers 403 naming the file, one of the command line and one
+        of the MCP server refuse too, and the store is left as it was."""
+        store = backends_mod._BACKEND_CACHE[self.root]
+        before = store.list_specs()
+        denied = self.get("/api/frame")["denied"]
+        every = {f"{p.id}/{name}" for p in self.portal().panels for name, w in p.writes().items() if w.action}
+        self.assertEqual(every, set(denied))
+        for key in every:
+            with self.subTest(write=key):
+                panel, name = key.split("/")
+                with contextlib.redirect_stderr(None):
+                    status, _, raw = self.portal().handle("POST", f"/api/panels/{panel}/{name}", JSON, b"{}")
+                answer = json.loads(raw)
+                self.assertEqual((403, "sp-role-policy-unread"), (status, answer.get("code")))
+                self.assertIn(".agents/quenching.json", answer["message"])
+        code, answer = self.cli("new", "a-capture")
+        self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
+        payload, failed = specs_mcp.call_tool("specs_create", {"name": "another"}, self.root)
+        self.assertEqual((True, "sp-role-policy-unread"), (failed, payload.get("code")), payload)
+        self.assertEqual(before, store.list_specs())
+
+    def test_a_configuration_broken_while_the_portal_runs_refuses_every_write(self):
+        self.assertIn("tarefas/approve", self.get("/api/frame")["denied"])
+        healthy = json.dumps({"specs": {"people": PEOPLE}})
+        for label, text, encoding in (("corrupt", "{ruim", "utf-8"), ("empty", "", "utf-8"),
+                                      ("BOM", healthy, "utf-8-sig"), ("top level", "[]", "utf-8")):
+            with self.subTest(label):
+                self.write_text(text, encoding)
+                self.assert_every_write_refused(".agents/quenching.json")
+
+    def test_something_that_is_no_readable_file_refuses_too(self):
+        path = os.path.join(self.root, ".agents", "quenching.json")
+        os.remove(path)
+        os.mkdir(path)
+        self.assert_every_write_refused(".agents/quenching.json")
+        os.rmdir(path)
+        os.symlink(os.path.join(self.root, "gone.json"), path)
+        self.assert_every_write_refused(".agents/quenching.json")
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "permissions do not bind here")
+    def test_a_file_without_read_permission_refuses_too(self):
+        path = os.path.join(self.root, ".agents", "quenching.json")
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o600)
+        self.assert_every_write_refused(".agents/quenching.json")
+
+    def test_role_declarations_of_the_wrong_type_refuse(self):
+        for label, specs in (("specs", "x"), ("people", {"people": {"bruno": "dev"}}),
+                             ("person", {"people": ["bruno"]}),
+                             ("roles", {"people": [{**PEOPLE[1], "roles": "dev"}]}),
+                             ("role", {"people": [{**PEOPLE[1], "roles": [1]}]}),
+                             ("policy", {"people": PEOPLE, "rolePolicy": "enforce"}),
+                             ("mode", {"people": PEOPLE, "rolePolicy": {"mode": False}}),
+                             ("agents", {"people": PEOPLE, "rolePolicy": {"agents": 1}}),
+                             ("actions", {"people": PEOPLE, "rolePolicy": {"actions": []}}),
+                             ("action", {"people": PEOPLE, "rolePolicy": {"actions": {"approve": "po"}}})):
+            with self.subTest(label):
+                self.configure(specs)
+                self.assert_every_write_refused(".agents/quenching.json")
+
+    def test_no_file_or_no_declared_roles_behaves_as_before(self):
+        path = os.path.join(self.root, ".agents", "quenching.json")
+        for label, specs in (("empty", {}), ("nulls", {"people": None, "rolePolicy": None}), ("no file", None)):
+            with self.subTest(label):
+                if specs is None:
+                    os.remove(path)
+                else:
+                    self.configure(specs)
+                self.assertNotIn("denied", self.get("/api/frame"))
+        self.assertEqual(0, self.cli("new", "a-capture")[0])
+
+    def test_the_config_read_carries_no_new_key(self):
+        keys = set(self.cli("config")[1])
+        self.write_text("{ruim")
+        self.assertEqual(keys, set(self.cli("config")[1]))
 
     def test_a_read_lists_what_the_write_refuses_and_who_may(self):
         denied = self.get("/api/panels/tarefas/board")["denied"]

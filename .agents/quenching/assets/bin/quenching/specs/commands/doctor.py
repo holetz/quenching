@@ -263,8 +263,8 @@ def cmd_config(args, root: str, out: Emitter) -> int:
              "  rolePolicy: " + _role_line(cfg["rolePolicy"])]
     if cfg["legacyPath"]:
         lines.append(f"  legacy config still on disk, unread: {cfg['legacyPath']}")
-    # `fileDeclared` is the writes' fallback, no part of the answer.
-    shown = {k: v for k, v in cfg.items() if k != "fileDeclared"}
+    # `fileDeclared` is the writes' fallback and `policyUnread` the role guard's, no part of the answer.
+    shown = {k: v for k, v in cfg.items() if k not in ("fileDeclared", "policyUnread")}
     payload = {"ok": True, **front_fields(root), **shown}
     if getattr(args, "fields", None) is not None:
         return _config_fields(args, payload, out)
