@@ -551,6 +551,23 @@ class Versions(unittest.TestCase):
         self.assertEqual((True, None), reach("3", ranges=[{"type": "GIT", "events": []}]))
         self.assertEqual((True, None), reach("3", package={"name": "other/act"}))
 
+    def test_a_range_that_closes_and_reopens_at_one_version_holds_what_follows(self):
+        """Spec 3093: the end of the first interval also closed the second one."""
+        def reach(version, *events):
+            record = advisory("own/act", "GitHub Actions", *events)
+            return sources._reach(record, "GitHub Actions", "own/act", version)
+        for end in ("fixed", "last_affected"):
+            events = [{"introduced": "0"}, {end: "5"}, {"introduced": "5"}, {"fixed": "6"}]
+            for listed in (events, events[::-1], events[2:] + events[:2]):
+                with self.subTest(listed=listed):
+                    self.assertEqual((True, "6"), reach("v5.1", *listed))
+                    self.assertTrue(reach("v5", *listed)[0])
+                    self.assertEqual((False, None), reach("v6", *listed))
+        one = ({"introduced": "0"}, {"fixed": "3"}, {"introduced": "5"}, {"last_affected": "5"})
+        for version, expected in (("v2", True), ("v4", False), ("v5", True), ("v5.1", False)):
+            with self.subTest(version=version):
+                self.assertEqual(expected, reach(version, *one)[0])
+
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,
                             code="PYSEC-1", aliases=("CVE-1",)),

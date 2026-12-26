@@ -20,6 +20,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cmp_to_key
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
@@ -248,13 +249,29 @@ def _checked(record: Any, name: str) -> dict:
 
 def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
     """Whether one range holds `version`, and the version that ends it. The events come in any
-    order, and one that cannot be placed against `version` never clears it."""
+    order, and one that cannot be placed never clears it."""
     marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
-    past = [text for kind, text, place in marks
-            if (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
-    if all(kind != "introduced" or (place == -1 and text != "0")
-           or any(text == "0" or order(end, text) in (0, 1) for end in past)
-           for kind, text, place in marks):
+    start = ("introduced", "0")   # before every version
+    past = [(kind, text) for kind, text, place in marks
+            if (kind == "introduced" and (place != -1 or text == "0"))
+            or (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
+    unsure = any(kind == "introduced" and place is None for kind, _text, place in marks)
+
+    def compare(one: tuple[str, str], other: tuple[str, str]) -> int:
+        nonlocal unsure
+        if start in (one, other):
+            return (other == start) - (one == start)
+        place = order(one[1], other[1])
+        unsure = unsure or place is None
+        return place or 0
+
+    past.sort(key=cmp_to_key(compare))
+    held = 0
+    for _version, group in groupby(past, key=cmp_to_key(compare)):
+        # Events of one version are counted together: a range may close and reopen there.
+        held = min(held, 1) + sum(1 if kind == "introduced" else -1 for kind, _text in group)
+        held = max(held, 0)
+    if not held and not (unsure and any(kind == "introduced" for kind, _text in past)):
         return False, None
     ahead = [(text, kind) for kind, text, place in marks
              if (kind == "fixed" and place == -1) or (kind == "last_affected" and place in (-1, 0))]
