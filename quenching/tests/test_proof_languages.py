@@ -119,7 +119,7 @@ class AnotherLanguagesRunnerInAPythonProject(unittest.TestCase):
                 inventory, codes, conditional = _read("pyproject.toml", command, files=self.PYTHON)
                 self.assertFalse(any(row.runs_gate for row in inventory.ci))
                 self.assertIn("pf-order-unproven", codes)
-                self.assertIn("another language", conditional["pf-no-ci"])
+                self.assertIn("another runner", conditional["pf-no-ci"])
 
     def test_its_order_flag_does_not_prove_the_python_gate(self):
         codes = _read("pyproject.toml", "pytest && npx jest --randomize", files=self.PYTHON)[1]

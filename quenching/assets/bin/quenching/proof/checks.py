@@ -271,7 +271,7 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
             f"undetermined — could not tell: no line of the {len(inventory.ci)} CI definition(s) "
             f"runs the declared `ci` scope or a {known}")
         if any(item.other_language for item in inventory.ci):
-            result["pf-no-ci"] += "; a runner of another language was seen and does not count"
+            result["pf-no-ci"] += "; another runner was seen and does not count"
     return result
 
 
