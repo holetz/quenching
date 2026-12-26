@@ -98,6 +98,36 @@ def hybrid_unwrap(body: str) -> tuple[str, int]:
     return "", 0
 
 
+#: The opening of a spec's marker, in either form, wherever it is.
+_MARKER_ANYWHERE = re.compile(
+    r"(?:<!--|<div[^>]*display:\s*none[^>]*>)\s*quenching-spec(?![\w-])")
+_CARD_MARKER = re.compile(r"\A(?:<!--|<div[^>]*>)\s*quenching-card(?![\w-])")
+#: What Markdown shows as it is written: a fenced block, up to its end or the text's, an indented
+#: line, and a span between backticks on one line.
+_CODE = re.compile(
+    r"^[ \t>*+\-\d.)]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})(?s:.*?)(?:^[ \t>]*(?P=fence)[`~]*[ \t]*$|\Z)"
+    r"|^(?: {4}|\t).*$"
+    r"|(?<!`)(?P<span>`+)(?!`).*?(?<!`)(?P=span)(?!`)", re.M)
+#: What to do with an item `marker_displaced` names.
+MARKER_REMEDY = (
+    "if it is a spec, edit its text so that the marker is the very first thing in it, on a line of "
+    "its own; if it only quotes the marker, put it in a code block and take off any `spec:` label "
+    "and the discovery tag")
+
+
+def marker_displaced(body: str, by_tool: bool) -> bool:
+    """Whether a text that is no spec holds the marker of one out of its place, which a reader that
+    only looks at the start would leave behind in silence.
+
+    A quotation is told apart by being code: outside it the host hides the marker, so nobody writes
+    one there on purpose. `by_tool` says the item has a label or a tag only the tool writes, and
+    then even one in code is not taken for a quotation. A card is no spec whatever its text says."""
+    body = (body or "").replace("\r\n", "\n")
+    if hybrid_unwrap(body)[1] or _CARD_MARKER.match(body) or not _MARKER_ANYWHERE.search(body):
+        return False
+    return by_tool or bool(_MARKER_ANYWHERE.search(_CODE.sub(" ", body)))
+
+
 HYBRID_PART_MARKER_RE = re.compile(r"\A<!--\s*quenching-spec-part:\s*(\d+)/(\d+)"
                                    r"(?:\s+eol=(\d))?\s*-->[ \t]*\r?\n")
 #: The label prefix the tool writes on the items it keeps a spec or a card in.

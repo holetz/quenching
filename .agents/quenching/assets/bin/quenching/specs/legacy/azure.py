@@ -14,8 +14,8 @@ from quenching.common.config import config_name
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import AZ_DEFAULT_DISCOVERY_TAG
-from quenching.specs.legacy.hybrid import (SPEC_LABEL, filled, hybrid_title_join, hybrid_unwrap,
-                                           unreadable_fields)
+from quenching.specs.legacy.hybrid import (MARKER_REMEDY, SPEC_LABEL, filled, hybrid_title_join,
+                                           hybrid_unwrap, marker_displaced, unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -147,7 +147,9 @@ class AzureReader:
     unchecked = (
         "an assignee or a date that Azure lost on the way, because it leaves an empty field out: "
         "compare the specs that came with none",
-        "a spec that both queries of Azure leave out: compare the count and the ids")
+        "a spec that both queries of Azure leave out: compare the count and the ids",
+        "a spec whose text a person put whole in a code block, or emptied, and that has neither the "
+        "discovery tag nor a `spec:` tag, which reads as an ordinary item")
     #: Off in the write class, whose verbs keep the reading they always had.
     _whole = True
 
@@ -341,7 +343,16 @@ class AzureReader:
                             f"'{self.discovery_tag}' does not name them", lost,
                             f"run it again; if they are named again, put the tag "
                             f"'{self.discovery_tag}' back on them")
+        displaced = [item["id"] for item in items if marker_displaced(
+            self._field(item, "System.Description"), item["id"] in tagged or self._by_tool(item))]
+        if displaced:
+            raise _unread(f"work item(s) {', '.join(map(str, displaced))}: the text holds the hidden "
+                          f"marker of a spec, and not at its start; {MARKER_REMEDY}", *displaced)
         return items
+
+    def _by_tool(self, item: dict) -> bool:
+        """Whether the item has a tag only the tool writes, on a spec or a card."""
+        return any(tag.startswith(SPEC_LABEL) for tag in self._raw_tags(item))
 
     def _is_spec(self, item: dict, tagged: bool) -> bool:
         """Whether the item holds a spec, by the marker its text starts with. Refuses one whose
@@ -362,8 +373,7 @@ class AzureReader:
         if wrong:
             raise _unread(f"work item {number} came back with no readable {', '.join(wrong)}",
                           number)
-        if not text.strip() and (tagged or any(
-                tag.startswith(SPEC_LABEL) for tag in self._raw_tags(item))):
+        if not text.strip() and (tagged or self._by_tool(item)):
             raise _unread(f"work item {number} is tagged as a spec, and its text came back empty",
                           number)
         return marked

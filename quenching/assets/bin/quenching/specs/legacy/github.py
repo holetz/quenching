@@ -12,9 +12,9 @@ import time
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.legacy.hybrid import (SPEC_LABEL, filled, hybrid_join, hybrid_part_total,
+from quenching.specs.legacy.hybrid import (MARKER_REMEDY, SPEC_LABEL, filled, hybrid_join, hybrid_part_total,
                                            hybrid_title_join, hybrid_unwrap, hybrid_unwrap_part,
-                                           unreadable_fields)
+                                           marker_displaced, unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -268,8 +268,8 @@ class GitHubReader:
     unchecked = (
         "a closed spec that both listings of GitHub leave out, because the open count covers open "
         "issues only",
-        "a spec whose text a person emptied and that has no `spec:` label, which reads as an "
-        "ordinary empty issue")
+        "a spec whose text a person emptied, or put whole in a code block, and that has no `spec:` "
+        "label, which reads as an ordinary issue")
     #: Off in the write class, whose verbs keep the reading they always had.
     _whole = True
 
@@ -416,11 +416,19 @@ class GitHubReader:
                            f"brought {listed}: they were cut short, or an issue was closed just now "
                            "and the count does not have it yet, so run it again in a few minutes; "
                            "nothing was read and nothing was written"})
+        displaced = {number for number, issue in issues
+                     if marker_displaced(issue.get("body"), self._by_tool(issue))}
+        if displaced:
+            raise _unread(f"{_numbers(displaced)}: the text holds the hidden marker of a spec, and "
+                          f"not at its start; {MARKER_REMEDY}", issues=sorted(displaced))
         for number, issue in blank.items():
-            if said[number][1].strip() or any(name.startswith(SPEC_LABEL)
-                                                  for name in self._issue_labels(issue)):
+            if said[number][1].strip() or self._by_tool(issue):
                 raise _unread(f"issue #{number} holds a spec, and its text came back empty",
                               issue=number)
+
+    def _by_tool(self, issue: dict) -> bool:
+        """Whether the issue has a label only the tool writes, on a spec or a card."""
+        return any(name.startswith(SPEC_LABEL) for name in self._issue_labels(issue))
 
     def _counted_open(self) -> int:
         """How many issues the repository says it has open, or the refusal when it does not say.

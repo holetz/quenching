@@ -34,6 +34,12 @@ class Whole:
     def spoil(self, **how):
         self.change(lambda state: state.update(spoil=how, log=[]))
 
+    def start_again(self):
+        """Undo what an earlier case moved, so that it is not taken for this one's."""
+        if self.commits():
+            self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.bare)
+        self.configure({"backend": self.BACKEND, "specs": self.SPECS})
+
     def refuses(self, code, *named, write=True):
         key = self.config.read_bytes()
         exit_code, said = self.migrate(*(["--write"] if write else []))
@@ -47,9 +53,7 @@ class Whole:
         declared = {"backend": self.BACKEND, "specs": self.SPECS}
         for name, (how, code, named) in self.FAULTS.items():
             with self.subTest(name):
-                if self.commits():      # what a fault before this one moved is not this one's
-                    self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.bare)
-                self.configure(declared)
+                self.start_again()
                 self.spoil(**how)
                 self.refuses(code, *named)
                 self.spoil(**how)
@@ -92,6 +96,56 @@ class Whole:
         self.assertEqual(DOCS, self.branch_docs())
 
 
+    def displaced(self, marked):
+        """`marked`, the text of a spec in the tracker, with its marker out of place."""
+        marker, _, rest = marked.partition("\n")
+        return {"after a BOM": "\ufeff" + marked, "after a blank line": "\n" + marked,
+                "after a space": " " + marked, "after a note": "See the board.\n\n" + marked,
+                "after a note on its line": "Note: " + marked,
+                "before a note on its line": f"{marker} a note\n{rest}",
+                "in a quotation": "> " + marked, "with nothing below": marker,
+                "never closed": marked.replace("-->", "").replace("</div>", ""),
+                "after a code span": "See `x` and `y`.\n" + marked}
+
+    def test_a_marker_out_of_its_place_is_named_and_moves_nothing(self):
+        for number in (12, 14):
+            held = self.text_of(number)
+            for name, text in self.displaced(held).items():
+                with self.subTest(name, number=number):
+                    self.start_again()
+                    self.write(number, text)
+                    said = self.refuses(self.ITEM, str(number))
+                    self.assertRegex(said["message"], "very first.*code block")
+                    self.configure({"specs": self.SPECS})
+                    code, said = self.cq("specs", "tracker-store")
+                    self.assertEqual((2, self.ITEM), (code, said.get("code")), said)
+                    self.configure({"backend": self.BACKEND, "specs": self.SPECS})
+            self.write(number, held)
+        self.start_again()
+        self.write(12, "\n" + self.text_of(12))
+        self.write(14, "\n" + self.text_of(14))
+        self.refuses(self.ITEM, "12", "14")
+
+    def test_a_quoted_marker_and_a_card_are_no_spec(self):
+        marked = self.text_of(12)
+        marker = marked.partition("\n")[0]
+        quotes = {"a fence": f"The form is:\n\n```html\n{marked}\n```\nand so on.",
+                  "a fence of tildes": f"~~~\n{marked}\n~~~\n", "a fence never closed": f"```\n{marked}",
+                  "a fence in a list": f"- so:\n\n  ```\n  {marker}\n  ```\n",
+                  "a span": f"It starts with `{marker}` and goes on.", "a double span": f"``{marker}``",
+                  "an indented block": f"The form is:\n\n    {marker}\n",
+                  "its name": "quenching-spec is the word, <!-- quenching-specs --> another.",
+                  "a card": marker.replace("quenching-spec", "quenching-card") + f"\nSpec: x\n{marker}\n"}
+        for name, text in quotes.items():
+            with self.subTest(name):
+                self.write(1, text)
+                self.assertEqual(0, self.migrate()[0])
+        self.assertIn("code block", self.moves_whole())
+
+    def test_a_quoted_marker_on_what_the_tool_marked_is_named(self):
+        self.write(12, f"```\n{self.text_of(12)}\n```\n")
+        self.refuses(self.ITEM, "12")
+
     def last_lines(self):
         """The end of what a dry run prints for a person."""
         done = subprocess.run(
@@ -128,6 +182,12 @@ JUST_CLOSED = {"state": "closed", "closed_at": datetime.datetime.now(
 
 
 class OnGitHub(Whole, GitHubStore):
+    def text_of(self, number):
+        return self.FAKE.load(self.state)["issues"][str(number)]["body"].replace("\r\n", "\n")
+
+    def write(self, number, text):
+        self.change(lambda state: state["issues"][str(number)].update(body=text.replace("\n", "\r\n")))
+
     LISTING, ITEM = "sp-gh-listing-mismatch", "sp-gh-item-unreadable"
     FAULTS = {
         "nothing printed": ({"list": {"raw": ""}}, "sp-gh-empty-listing", ()),
@@ -228,6 +288,13 @@ class OnGitHub(Whole, GitHubStore):
 
 
 class OnAzure(Whole, AzureStore):
+    def text_of(self, number):
+        return self.FAKE.load(self.state)["items"][str(number)]["fields"]["System.Description"]
+
+    def write(self, number, text):
+        self.change(lambda state: state["items"][str(number)]["fields"].update(
+            {"System.Description": text}))
+
     LISTING, ITEM, EMPTY = "sp-az-listing-mismatch", "sp-az-item-unreadable", "sp-az-empty-listing"
     FAULTS = {
         "the first query prints nothing": ({"query:1": {"raw": ""}}, LISTING, ("11", "14")),
