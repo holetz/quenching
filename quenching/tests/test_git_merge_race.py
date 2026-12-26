@@ -10,7 +10,7 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from quenching.git import azure_pull, pull
-from test_git_azure_merge import BUILD, ORIGIN, PR, URL as AZURE_URL
+from test_git_azure_merge import BUILD, BUILT, ORIGIN, PR, URL as AZURE_URL
 
 GH_URL = "https://github.com/o/r/pull/7"
 GREEN = [{"name": "gate", "bucket": "pass"}]
@@ -48,6 +48,7 @@ _SYNC_STUBS = [mock.patch(target, return_value={"ok": True, "skipped": "test"})
                for target in ("quenching.git.pull.sync_store",
                               "quenching.git.azure_pull.sync_store",
                               "quenching.specs.commands.push.sync_store")]
+_SYNC_STUBS.append(mock.patch("quenching.git.pull._head_on_remote", return_value={}))
 # A PR into `develop` would read the release window from this checkout's real `origin`.
 _SYNC_STUBS.append(mock.patch("quenching.git.window.read", return_value=(None, None)))
 
@@ -119,6 +120,8 @@ class AzureRaceTests(unittest.TestCase):
         def az(*argv):
             if argv[:4] == ("repos", "pr", "policy", "list"):
                 return 0, json.dumps([BUILD]), ""
+            if argv[:3] == ("pipelines", "build", "show"):
+                return 0, json.dumps(BUILT), ""
             if argv[:2] == ("rest", "--method=patch"):
                 return 1, "", "already completed"
             return 0, json.dumps(next(reads)), ""
