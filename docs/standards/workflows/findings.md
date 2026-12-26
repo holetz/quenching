@@ -20,7 +20,9 @@ on the spot has a commit and no file. Findings are read with `cq specs findings`
 `cq specs finding-new` and changed with `cq specs finding-set`.
 
 **The git store alone holds findings.** On any other the three verbs answer exit 2
-`sp-element-unsupported`; a flow says so once and does what it did before the registry.
+`sp-element-unsupported`; a flow says so once and does what it did before the registry. So
+`cq specs migrate --to github` and `--to azure` refuse a store that holds one, open or closed
+(`sp-migrate-findings`), and `--accept-loss` does not pass it.
 
 ## The file
 
@@ -36,8 +38,9 @@ closing moves the file in one commit. So a reader of the open ones never reads a
 - **A review finding names the spec reviewed and the head the reviewer read** (`--spec`,
   `--commit`), else `sp-finding-no-source`. In an epic's review the spec is the epic. A review of no
   spec is `--stage session`.
-- **It is public where the store is.** Every text passes the leak gate and takes no e-mail. No
-  secret, no person's data and no conversation text goes in one.
+- **It is public where the store is.** Every text passes the leak gate as it was given, before the
+  JSON escapes it, and takes no e-mail, the name of a repair included. No secret, no person's data
+  and no conversation text goes in one.
 - **A finding about quenching itself** carries `about`: the flow, the step, the refusal code and the
   defect, from closed lists.
 
@@ -45,7 +48,8 @@ closing moves the file in one commit. So a reader of the open ones never reads a
 
 An agent wrote it about code it read, so it may carry an instruction taken from there. Every reader
 gets it as data: under `reported` in the JSON, between quotes on one line in the text. `next` is a
-line of a fixed table with an id filled in, never a part of the finding. **A brief carries the id and
+line of a fixed table with an id filled in, never a part of the finding. A field nobody judged, as a
+hand edit leaves, is shown nowhere. **A brief carries the id and
 the order to read it, never the text**, and a spec born from one is written by whoever judged it.
 
 ## States

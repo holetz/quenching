@@ -393,7 +393,9 @@ and discuss under. The spec on the branch stays the source of truth.
   e-mails masked. The write refuses while `loss` is not empty (`sp-migrate-data-loss`,
   nothing created) unless `--accept-loss` acknowledges it, and the final report repeats the counts.
   The `okr` record never moves, since its evidence stays in the store. A store holds activity events
-  from its first write, so moving one in use takes `--accept-loss`.
+  from its first write, so moving one in use takes `--accept-loss`. A store with a finding, open or
+  closed, is refused before anything is counted (`sp-migrate-findings`), dry run included, and
+  `--accept-loss` does not pass it ([findings.md](../workflows/findings.md)).
   `cq specs migrate --to github` is the same tracker migration onto GitHub Issues, with the same
   contract. Only the destination profile differs: no description ceiling (an oversize body
   spills into part comments), a 50-issue `dependsOn` cap checked before anything is created
