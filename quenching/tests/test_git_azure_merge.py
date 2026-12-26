@@ -26,7 +26,9 @@ PR = {"pullRequestId": 226343, "status": "active", "isDraft": False,
 BUILD = {"configuration": {"id": 1, "isEnabled": True, "isBlocking": True,
                            "type": {"id": azure_pull.BUILD_POLICY,
                                     "displayName": "Repository gate"}},
-         "status": "approved"}
+         "status": "approved", "context": {"buildId": 5}}
+#: `az pipelines build show` for the build behind `BUILD`: it ran for `HEAD`.
+BUILT = {"triggerInfo": {"pr.sourceSha": HEAD}}
 
 
 
@@ -34,6 +36,8 @@ _SYNC_STUBS = [mock.patch(target, return_value={"ok": True, "skipped": "test"})
                for target in ("quenching.git.pull.sync_store",
                               "quenching.git.azure_pull.sync_store",
                               "quenching.specs.commands.push.sync_store")]
+# No remote of this checkout holds the simulated head (`test_git_pr_checks_head.py` compares it).
+_SYNC_STUBS.append(mock.patch("quenching.git.pull._head_on_remote", return_value={}))
 
 
 def setUpModule():
@@ -70,6 +74,8 @@ class AzureMergeTests(unittest.TestCase):
                 return (0, json.dumps(found), "") if found else (1, "", "not found")
             if argv[:4] == ("repos", "pr", "policy", "list"):
                 return policy_code, json.dumps([BUILD] if policies is None else policies), "denied"
+            if argv[:3] == ("pipelines", "build", "show"):
+                return 0, json.dumps(BUILT), ""
             if argv[:2] == ("rest", "--method=patch"):
                 self.assertIn("--url=https://", argv[2])
                 self.assertIn("/_apis/git/repositories/repo/pullrequests/226343?", argv[2])
@@ -238,7 +244,8 @@ class AzureMergeTests(unittest.TestCase):
         self.assertEqual((code, result["reason"]), (1, "merge-state"))
 
     def test_expired_build_and_pending_review_block_an_approved_build(self):
-        code, result = self.run_merge(policies=[{**BUILD, "context": {"isExpired": True}}])
+        code, result = self.run_merge(
+            policies=[{**BUILD, "context": {"buildId": 5, "isExpired": True}}])
         self.assertEqual((code, result["reason"]), (1, "pending"))
         review = copy.deepcopy(BUILD)
         review["configuration"]["type"]["id"] = "minimum-reviewers"

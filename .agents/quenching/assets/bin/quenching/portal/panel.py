@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from quenching.common.language import DEFAULT
+
 #: The states of a summary, lightest first: the aggregate of many panels is the heaviest of them.
 STATES = ("ok", "unknown", "running", "attention", "critical")
 #: The sections of the navigation, in the order the shell shows them (Início, Trabalho, Configuração).
@@ -191,8 +193,8 @@ class InboxItem:
 
 @dataclass(frozen=True)
 class PortalContext:
-    """What a panel may read about the request: the project root, its store, whether writes are off and, under an
-    embedding host, who is asking. An extension's panel gets no store."""
+    """What a panel may read about the request: the project root, its store, whether writes are off, the language the
+    portal answers in and, under an embedding host, who is asking. An extension's panel gets no store."""
 
     root: str
     project: str
@@ -200,6 +202,7 @@ class PortalContext:
     read_only: bool = False
     extras: Mapping[str, Any] = field(default_factory=dict)
     caller: Caller | None = None
+    language: str = DEFAULT
 
 
 @dataclass(frozen=True)
