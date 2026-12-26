@@ -1,0 +1,467 @@
+"""A host that mounts the portal (`quenching.portal.host`, spec 3078): the two ways in, what an extension serves, what a
+person may do, and what never passes from one person to another."""
+import contextlib
+import io
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_server as base
+from test_specs_notes import Store
+from quenching.common import lent
+from quenching.portal import extension as ex
+from quenching.portal import host
+from quenching.portal import panel as pm
+from quenching.portal import server as srv
+from quenching.portal.panels import all_panels
+from quenching.specs import store_loan
+from quenching.specs.backends.memory import MemoryBackend
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+JSON = {"Content-Type": "application/json"}
+WHO = "X-Who"
+
+
+class Jobs(pm.Panel):
+    """An extension's panel that keeps what it was asked and by whom."""
+
+    id, title, section, order = "jobs", "Jobs", "engineering", 1
+
+    def __init__(self):
+        self.asked, self.wrote, self.renewed = [], [], []
+
+    def summary(self, ctx):
+        self.asked.append(ctx)
+        return pm.Summary("attention", waiting=1, text=ctx.caller.id if ctx.caller else "here")
+
+    def inbox(self, ctx):
+        return [pm.InboxItem("jobs", "1", "Failed run", action={"label": "Repair", "write": "repair"})]
+
+    def renew(self, ctx):
+        self.renewed.append(ctx.caller and ctx.caller.id)
+
+    def reads(self):
+        return {"list": self.list, "boom": self.boom, "odd": lambda ctx, q: {"n": float("nan")}}
+
+    def writes(self):
+        return {"repair": pm.Action(self.repair, "acme:operate"), "loose": pm.Action(self.repair, ""),
+                "stamp": pm.Action(self.repair, "acme:operate", also=("approve",)), "plan": pm.Action(self.repair, "plan")}
+
+    @staticmethod
+    def list(ctx, query):
+        return {"who": ctx.caller and ctx.caller.id, "store": ctx.store, "read_only": ctx.read_only}
+
+    @staticmethod
+    def boom(ctx, query):
+        raise RuntimeError("token=abc")
+
+    def repair(self, ctx, body):
+        self.wrote.append((ctx.caller and ctx.caller.id, body))
+        return {"n": len(self.wrote)}
+
+
+class Lender(base.Lender):
+    """The loan of `test_portal_server`, which also records who each request was answered for."""
+
+    def __init__(self):
+        super().__init__()
+        self.acted, self.sent = [], []
+
+    @contextlib.contextmanager
+    def acting(self, caller, person=""):
+        self.acted.append((caller, person))
+        yield
+
+    def send_soon(self, root, delay=None):
+        self.sent.append(root)
+
+
+class Case(base.Case):
+    """The core of `test_portal_server` (`notes`, `broken`) with the extension `acme` beside it."""
+
+    people = {"ana": pm.Caller("ana", {"acme:operate"}, person="ana"), "bia": pm.Caller("bia")}
+
+    def setUp(self):
+        super().setUp()
+        self.lender = Lender()
+        self.jobs = Jobs()
+        (pathlib.Path(self.tmp) / "jobs.js").write_text("export default 2;", "utf-8")
+        (pathlib.Path(self.tmp) / "jobs.css").write_text("p{}", "utf-8")
+        (pathlib.Path(self.tmp) / "common.js").write_text("export {};", "utf-8")
+        self.jobs.screen, self.jobs.style = (pathlib.Path(self.tmp) / name for name in ("jobs.js", "jobs.css"))
+        said = contextlib.redirect_stderr(io.StringIO())
+        self.said = said.__enter__()
+        self.addCleanup(said.__exit__, None, None, None)
+
+    def extension(self, *panels, **over):
+        return ex.Extension("acme", ex.CONTRACT, panels or (self.jobs,), (ex.Section("engineering", "Engineering"),),
+                            {"common.js": pathlib.Path(self.tmp) / "common.js"}, **over)
+
+    def make(self, *panels, **over):
+        given = {"store": MemoryBackend(), "lender": self.lender, "port": base.PORT, "nonce": "n0nce",
+                 "panels": [self.notes, base.Broken()], "assets": self.assets, "extensions": [self.extension(*panels)]}
+        return srv.Portal(self.root, **{**given, **over})
+
+    def embedded(self, *panels, **over):
+        return self.make(*panels, caller=lambda request: self.people.get(request.headers.get("x-who")), **over)
+
+    def ask(self, portal, target, who="ana", body=None, **headers):
+        method = "GET" if body is None else "POST"
+        given = {WHO: who, **JSON, **headers} if who else {**JSON, **headers}
+        status, head, raw = portal.handle(method, target, given, b"" if body is None else json.dumps(body).encode())
+        return status, json.loads(raw) if head["Content-Type"].startswith("application/json") and raw else raw
+
+
+class WaysIn(Case):
+    def test_a_portal_with_no_way_in_or_with_both_refuses_to_run(self):
+        for given in ({}, {"token": ""}, {"token": "t", "caller": lambda request: None}, {"caller": "ana"}):
+            with self.subTest(given=given), self.assertRaises(ex.HostRefused) as refused:
+                self.make(**given)
+            self.assertEqual("sp-portal-no-gate", refused.exception.code)
+
+    def test_a_token_never_leaves_loopback(self):
+        with self.assertRaises(ex.HostRefused) as refused:
+            self.make(token="t", host="0.0.0.0")
+        self.assertEqual("sp-serve-host", refused.exception.code)
+
+    def test_a_store_that_cannot_tell_people_apart_refuses(self):
+        with self.assertRaises(ex.HostRefused):
+            self.make(caller=lambda request: None, lender=base.Lender())
+
+    def test_every_route_asks_who_is_calling_and_nobody_is_a_401(self):
+        portal = self.embedded()
+        for target in ("/", "/static/js/shell.js", "/screens/notes.js", "/screens/jobs.js", "/extensions/acme/common.js",
+                       "/favicon.ico", "/brand/brand.css", "/api/frame", "/api/shell", "/api/panels/jobs/list", "/nope",
+                       "/?nonce=n0nce"):
+            for who in ("", "stranger"):
+                with self.subTest(target=target, who=who):
+                    status, body = self.ask(portal, target, who, **{"X-Quenching-Token": "", "Cookie": "qtoken="})
+                    self.assertEqual((401, "sp-portal-no-caller"), (status, body["code"]))
+        for target in ("/api/refresh", "/api/send", "/api/panels/jobs/repair"):
+            self.assertEqual(401, self.ask(portal, target, "stranger", {})[0])
+        self.assertEqual(([], []), (self.jobs.wrote, self.lender.acted))
+
+    def test_an_answer_that_is_no_caller_or_a_failure_of_the_host_lets_nobody_in(self):
+        for answer in (True, "ana", {"id": "ana"}, pm.Caller):
+            self.assertEqual(401, self.ask(self.make(caller=lambda request, a=answer: a), "/api/frame")[0])
+
+        def failing(request):
+            raise RuntimeError("token=abc")
+
+        def refusing(request):
+            raise pm.Refused(403, "acme-origin", "another origin")
+        status, body = self.ask(self.make(caller=failing), "/api/frame")
+        self.assertEqual((500, "sp-portal-failure"), (status, body["code"]))
+        self.assertNotIn("abc", json.dumps(body) + self.said.getvalue())
+        self.assertEqual((403, "acme-origin"), (lambda s, b: (s, b["code"]))(*self.ask(self.make(caller=refusing), "/")))
+
+    def test_the_host_replaces_the_loopback_checks_with_its_own(self):
+        seen = []
+        portal = self.make(caller=lambda request: seen.append(request) or self.people["ana"])
+        status, _ = self.ask(portal, "/api/panels/jobs/repair?x=1", body={}, Host="app.example", Origin="https://app.example")
+        self.assertEqual(200, status)
+        self.assertEqual(("POST", "/api/panels/jobs/repair?x=1", "https://app.example"),
+                         (seen[0].method, seen[0].target, seen[0].headers["origin"]))
+        self.assertEqual(415, portal.handle("POST", "/api/panels/jobs/repair", {}, b"{}")[0])
+
+    def test_the_loopback_gates_stand_with_an_extension_mounted(self):
+        self.portal = self.make(token=base.TOKEN)
+        for headers, status in ((base.HOST, 401), ({**base.AUTH, "Host": "evil:1"}, 403), (base.AUTH, 200)):
+            for target in ("/screens/jobs.js", "/screens/jobs.css", "/extensions/acme/common.js", "/api/panels/jobs/list"):
+                with self.subTest(status=status, target=target):
+                    self.assertEqual(status, self.get(target, headers)[0])
+        self.assertEqual(403, self.post("/api/panels/jobs/repair", {}, {**base.AUTH, **JSON})[0], "no Origin")
+        self.assertEqual(200, self.post("/api/panels/jobs/repair", {})[0])
+
+    def test_the_command_takes_no_extension(self):
+        from quenching.portal import build_parser
+        actions = build_parser()._subparsers._group_actions[0].choices["serve"]._actions
+        self.assertEqual({"help", "port", "host", "read_only", "open", "json"}, {a.dest for a in actions})
+        with mock.patch.object(srv, "borrow", return_value=mock.Mock(open_store=mock.Mock(return_value=(MemoryBackend(), {})))), \
+                mock.patch.object(srv, "make_server", side_effect=OSError("stop")) as made, \
+                contextlib.redirect_stdout(io.StringIO()):
+            srv.cmd_serve(mock.Mock(host="127.0.0.1", port=0, read_only=False, json=True))
+        self.assertEqual({"store", "lender"}, set(made.call_args.kwargs))
+
+
+class Core(Case):
+    def test_the_installation_is_never_served_to_other_people(self):
+        shipped = [p.id for p in all_panels()]
+        ids = [p.id for p in self.embedded(panels=None).panels]
+        self.assertEqual([p for p in shipped if p not in ("configuracao", "deploy")] + ["jobs"], ids)
+        for asked in (["configuracao"], ("inicio", "deploy"), "deploy"):
+            with self.subTest(asked=asked), self.assertRaises(ex.HostRefused) as refused:
+                self.embedded(panels=None, core=asked)
+            self.assertEqual("sp-portal-core", refused.exception.code)
+
+    def test_a_host_chooses_the_core_panels_and_a_wrong_name_refuses(self):
+        self.assertEqual(["inicio", "deploy", "jobs"], [p.id for p in self.make(token="t", panels=None, core=["deploy", "inicio"]).panels])
+        self.assertEqual(["jobs"], [p.id for p in self.make(token="t", core=[]).panels])
+        with self.assertRaises(ex.HostRefused):
+            self.make(token="t", core=["nope"])
+
+    def test_the_id_of_a_core_panel_left_out_stays_the_cores(self):
+        class Deploy(Jobs):
+            id = "deploy"
+        guest = self.embedded(Deploy(), panels=None).panels[-1]
+        self.assertEqual("acme-panel-1", guest.id)
+
+    def test_the_cores_panels_come_first_in_a_section_they_share(self):
+        class First(Jobs):
+            id, section, order = "aaa", "work", -1
+        frame = self.ask(self.embedded(First(), self.jobs), "/api/frame")[1]
+        self.assertEqual(["overview", "work", "engineering", "settings"], frame["sections"])
+        self.assertEqual({"engineering": "Engineering"}, frame["section_titles"])
+        self.assertEqual(["notes", "aaa", "jobs", "broken"], [p["id"] for p in frame["panels"]])
+
+    def test_where_the_project_is_on_disk_is_not_told_to_a_caller(self):
+        portal = self.embedded(panels=None)
+        self.assertNotIn(self.root, json.dumps(self.ask(portal, "/api/frame")[1]))
+        self.assertNotIn(self.root, json.dumps(self.ask(portal, "/api/panels/sobre/info")[1]))
+        shutil.rmtree(self.root)
+        status, body = self.ask(portal, "/api/shell")
+        self.assertEqual(410, status)
+        self.assertNotIn(self.root, body["message"])
+
+
+class Files(Case):
+    def test_only_declared_files_are_served_under_the_same_policy(self):
+        portal = self.embedded()
+        (pathlib.Path(self.tmp) / "secret.js").write_text("x", "utf-8")
+        for target, kind in (("/screens/jobs.js", "text/javascript"), ("/screens/jobs.css", "text/css"),
+                             ("/extensions/acme/common.js", "text/javascript")):
+            status, headers, _ = portal.handle("GET", target, {WHO: "ana"})
+            self.assertEqual((200, srv.CSP, "nosniff"), (status, headers["Content-Security-Policy"], headers["X-Content-Type-Options"]))
+            self.assertTrue(headers["Content-Type"].startswith(kind))
+        for target in ("/extensions/acme/secret.js", "/extensions/acme/../secret.js", "/extensions/acme/%2e%2e/secret.js",
+                       "/extensions/acme/", "/extensions/other/common.js", "/screens/notes.css", "/screens/secret.js",
+                       "/extensions/acme/common%2ejs"):
+            with self.subTest(target=target):
+                self.assertEqual(404, self.ask(portal, target)[0])
+        self.jobs.screen.unlink()
+        self.assertEqual(404, self.ask(portal, "/screens/jobs.js")[0])
+
+
+class Allowed(Case):
+    def test_an_extensions_write_needs_its_action_from_the_host(self):
+        portal = self.embedded()
+        self.assertEqual((200, 1), (lambda s, b: (s, b["n"]))(*self.ask(portal, "/api/panels/jobs/repair", body={"run": 1})))
+        for who, write, code in (("bia", "repair", "sp-portal-not-allowed"), ("ana", "loose", "sp-portal-not-allowed"),
+                                 ("ana", "stamp", "sp-read-only"), ("ana", "plan", "sp-read-only")):
+            with self.subTest(who=who, write=write):
+                status, body = self.ask(portal, f"/api/panels/jobs/{write}", who, {})
+                self.assertEqual((403, code), (status, body["code"]))
+        self.assertEqual([("ana", {"run": 1})], self.jobs.wrote)
+
+    def test_no_write_of_a_work_screen_runs_whatever_the_host_allows(self):
+        self.people = {"ana": pm.Caller("ana", {*pm.ACTIONS, "", "acme:operate"}, person="ana")}
+        portal = self.embedded()
+        for write in ("add", "free", "refuse", "nope"):
+            status, body = self.ask(portal, f"/api/panels/notes/{write}", body={"text": "x"})
+            self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+        self.assertEqual(403, self.ask(portal, "/api/send", body={})[0])
+        self.ask(portal, "/api/panels/jobs/repair", body={})
+        self.assertEqual(([], [], []), (self.notes.seen, self.lender.guarded, self.lender.sent))
+        self.assertTrue(self.ask(portal, "/api/frame")[1]["read_only"])
+
+    def test_the_real_core_refuses_each_write_it_has(self):
+        portal = self.embedded(panels=None)
+        writes = [(p.id, name) for p in portal.panels if not isinstance(p, ex.Guest) for name in p.writes()]
+        self.assertGreater(len(writes), 15)
+        for panel, name in writes:
+            self.assertEqual("sp-read-only", self.ask(portal, f"/api/panels/{panel}/{name}", body={})[1]["code"], (panel, name))
+
+    def test_a_host_may_open_it_all_to_read_only(self):
+        portal = self.embedded(read_only=True)
+        self.assertEqual("sp-read-only", self.ask(portal, "/api/panels/jobs/repair", body={})[1]["code"])
+        self.assertTrue(self.ask(portal, "/api/panels/jobs/list")[1]["read_only"])
+
+    def test_a_screen_is_told_what_this_person_is_refused(self):
+        portal = self.embedded()
+        for who, refused in (("ana", {"jobs/loose", "jobs/stamp", "jobs/plan"}),
+                             ("bia", {"jobs/loose", "jobs/stamp", "jobs/plan", "jobs/repair"})):
+            for target in ("/api/frame", "/api/shell", "/api/panels/jobs/list"):
+                self.assertEqual(refused, set(self.ask(portal, target, who)[1]["denied"]), (who, target))
+        actions = {who: self.ask(portal, "/api/shell", who)[1]["inbox"][0]["action"] for who in ("ana", "bia")}
+        self.assertEqual({"ana": {"label": "Repair", "write": "repair"}, "bia": {}}, actions)
+
+    def test_on_loopback_the_role_policy_judges_every_store_action_of_an_extension(self):
+        self.portal = self.make(token=base.TOKEN)
+        self.assertEqual(200, self.post("/api/panels/jobs/repair", {})[0])
+        self.assertEqual([], self.lender.guarded)
+        self.assertEqual(200, self.post("/api/panels/jobs/stamp", {})[0])
+        self.assertEqual([("approve", self.root)], self.lender.guarded)
+        self.lender.refusal = {"code": "sp-role-forbidden", "message": "no"}
+        self.assertEqual(403, self.post("/api/panels/jobs/stamp", {})[0])
+
+
+class Apart(Case):
+    """Nothing kept between requests passes from one person to another."""
+
+    def test_each_request_is_answered_for_its_own_person(self):
+        portal = self.embedded()
+        for who in ("ana", "bia", "ana"):
+            shell = self.ask(portal, "/api/shell", who)[1]
+            self.assertEqual(who, next(p for p in shell["panels"] if p["id"] == "jobs")["summary"]["text"])
+            self.assertEqual({"who": who, "store": None, "read_only": False}, {
+                k: v for k, v in self.ask(portal, "/api/panels/jobs/list", who)[1].items() if k != "denied"})
+        self.assertEqual([("ana", "ana"), ("ana", "ana"), ("bia", ""), ("bia", ""), ("ana", "ana"), ("ana", "ana")], self.lender.acted)
+        self.assertIsNone(srv._CALLER.get())
+
+    def test_an_answered_form_answers_only_the_one_who_sent_it(self):
+        self.people = {who: pm.Caller(who, {"acme:operate"}) for who in ("ana", "bia")}
+        portal = self.embedded()
+        body = {"form_key": "k", "text": "one"}
+        answers = [self.ask(portal, "/api/panels/jobs/repair", who, body)[1]["n"] for who in ("ana", "ana", "bia", "bia", "ana")]
+        self.assertEqual([1, 1, 2, 2, 1], answers)
+        status, reused = self.ask(portal, "/api/panels/jobs/repair", "bia", {**body, "text": "two"})
+        self.assertEqual((409, "sp-portal-key-reused", []), (status, reused["code"], reused["created"]))
+
+    def test_people_asking_at_once_get_their_own_answers(self):
+        both = threading.Barrier(2, timeout=5)
+
+        class Slow(Jobs):
+            def summary(self, ctx):
+                both.wait()
+                return pm.Summary("ok", text=ctx.caller.id)
+        portal, got = self.embedded(Slow()), {}
+
+        def ask(who):
+            got[who] = next(p for p in self.ask(portal, "/api/shell", who)[1]["panels"] if p["id"] == "jobs")["summary"]["text"]
+        threads = [threading.Thread(target=ask, args=(who,)) for who in ("ana", "bia")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual({"ana": "ana", "bia": "bia"}, got)
+
+    def test_reading_again_drops_what_the_panel_keeps_for_the_one_who_asked(self):
+        self.lender.refresh = lambda root: None
+        self.assertEqual(200, self.ask(self.embedded(), "/api/refresh", "bia", {})[0])
+        self.assertEqual(["bia"], self.jobs.renewed)
+
+
+class Contained(Case):
+    def test_a_panel_that_does_not_mount_or_answer_leaves_the_portal_standing(self):
+        def missing():
+            raise ImportError("no databricks")
+
+        class Dead(Jobs):
+            id = "dead"
+
+            def summary(self, ctx):
+                raise SystemExit(3)
+        shell = self.ask(self.embedded(missing, Dead(), self.jobs), "/api/shell")[1]
+        said = {p["id"]: p["summary"]["reason"] for p in shell["panels"]}
+        self.assertEqual("não foi montado: ImportError", said["acme-panel-1"])
+        self.assertIn("SystemExit", said["dead"])
+        self.assertEqual("", said["jobs"])
+
+    def test_a_panel_that_hangs_delays_no_other_screen_and_is_asked_once(self):
+        release, asked = threading.Event(), []
+        self.addCleanup(release.set)
+
+        class Hung(Jobs):
+            id = "hung"
+
+            def summary(self, ctx):
+                asked.append(ctx.caller.id)
+                release.wait(20)
+                return pm.Summary("ok")
+        portal = self.embedded(Hung(), self.jobs)
+        with mock.patch.object(srv, "GUEST_WAIT", 0.2):
+            for _ in range(3):
+                rows = {p["id"]: p["summary"] for p in self.ask(portal, "/api/shell")[1]["panels"]}
+        self.assertEqual((True, "", "attention"), (rows["hung"]["partial"], rows["hung"]["reason"], rows["jobs"]["state"]))
+        self.assertEqual(["ana"], asked)
+        self.assertEqual(200, self.ask(portal, "/api/panels/notes/list")[0])
+
+    def test_a_read_that_raises_is_that_screens_error_without_its_message(self):
+        portal = self.embedded()
+        for read in ("boom", "odd"):
+            status, body = self.ask(portal, f"/api/panels/jobs/{read}")
+            self.assertEqual((500, "sp-portal-failure"), (status, body["code"]))
+        self.assertNotIn("abc", self.said.getvalue())
+        self.assertEqual(200, self.ask(portal, "/api/shell")[0])
+
+    def test_another_contract_refuses_the_portal(self):
+        with self.assertRaises(ex.HostRefused):
+            self.make(token="t", extensions=[ex.Extension("acme", "99.0")])
+
+
+class RealStore(Store):
+    """Every read of the real core, over a real git store with two people, for a host's callers."""
+
+    def setUp(self):
+        super().setUp()
+        store_loan._ANSWERS.clear()
+        self.addCleanup(store_loan._ANSWERS.clear)
+        held = dict(lent._LENT)
+        self.addCleanup(lambda: (lent._LENT.clear(), lent._LENT.update(held)))
+        lent._LENT.clear()
+        self.note(self.a, "1", "first")
+        self.enterContext(mock.patch.object(store_loan, "serve_in_background"))     # process-wide state
+        self.enterContext(mock.patch.object(store_loan, "warm"))
+
+    def test_the_work_screens_read_and_the_notes_are_the_callers(self):
+        people = {"b@x": pm.Caller("b@x", person="bruno"), "a@x": pm.Caller("a@x", person="ana"), "c@x": pm.Caller("c@x")}
+        portal = host.embed(self.a, lambda request: people.get(request.headers.get("x-who")))
+
+        def ask(target, who):
+            status, _, raw = portal.handle("GET", target, {WHO: who})
+            self.assertEqual(200, status, (target, raw[:300]))
+            return json.loads(raw)
+        for who, name in (("b@x", "Bruno"), ("a@x", "Ana"), ("c@x", None), ("b@x", "Bruno")):
+            self.assertEqual(name, ask("/api/panels/revisao/notes", who)["reader"]["name"], who)
+        shell = ask("/api/shell", "b@x")
+        self.assertEqual([], [p["id"] for p in shell["panels"] if p["summary"]["reason"]])
+        for panel in portal.panels:
+            for read in panel.reads():
+                with self.subTest(panel=panel.id, read=read):
+                    status, _, raw = portal.handle("GET", f"/api/panels/{panel.id}/{read}?id=1", {WHO: "b@x"})
+                    self.assertIn(status, (200, 400, 404, 422), raw[:300])
+                    self.assertFalse(json.loads(raw).get("writable"))
+        self.assertTrue(ask("/api/panels/tarefas/spec?id=1", "b@x"))
+
+    def test_a_host_in_a_process_of_its_own_loads_the_deployed_core(self):
+        """What a project does: the core of its `.agents/quenching`, in its own interpreter, with one extension."""
+        with tempfile.TemporaryDirectory() as tmp:
+            screen = pathlib.Path(tmp, "jobs.js")
+            screen.write_text("export default 1;", "utf-8")
+            code = f"""
+import json, sys, pathlib
+sys.path.insert(0, {str(REPO / ".agents" / "quenching" / "assets" / "bin")!r})
+from quenching.portal import host
+
+class Jobs(host.Panel):
+    id, title, section, screen = "jobs", "Jobs", "engineering", pathlib.Path({str(screen)!r})
+    def summary(self, ctx): return host.Summary("ok", text=ctx.caller.id if ctx.caller else "here")
+
+extension = host.Extension("acme", host.CONTRACT, (Jobs(),), (host.Section("engineering", "Engineering"),))
+portal = host.embed({self.a!r}, lambda r: host.Caller(r.headers["x-who"]) if "x-who" in r.headers else None, extensions=[extension])
+out = [portal.handle("GET", "/api/shell", {{}})[0]]
+for who in ("ana", "bia"):
+    shell = json.loads(portal.handle("GET", "/api/shell", {{"X-Who": who}})[2])
+    out.append([p["summary"]["text"] for p in shell["panels"] if p["id"] == "jobs"])
+out.append(portal.handle("GET", "/screens/jobs.js", {{"X-Who": "ana"}})[0])
+server = host.serve({self.a!r}, extensions=[extension])
+out.append(host.url_of(server.portal).startswith("http://127.0.0.1:"))
+server.server_close()
+print(json.dumps(out))
+"""
+            run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", timeout=90, cwd=tmp,
+                                 env={**os.environ, "QUENCHING_SPECS_NO_FETCH": "1"})
+        self.assertEqual(0, run.returncode, run.stderr[-3000:])
+        self.assertEqual([401, ["ana"], ["bia"], 200, True], json.loads(run.stdout.splitlines()[-1]))
+
+
+if __name__ == "__main__":
+    unittest.main()

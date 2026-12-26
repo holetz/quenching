@@ -490,7 +490,13 @@ class Portal:
             with self._keeping:
                 del self._asking[key]
             asked.set_result(said)
-        threading.Thread(target=work, daemon=True, name=f"quenching-panel-{guest.id}").start()
+        thread = threading.Thread(target=work, daemon=True, name=f"quenching-panel-{guest.id}")
+        try:
+            thread.start()
+        except RuntimeError:        # no thread left: say so now, and ask again next time
+            with self._keeping:
+                del self._asking[key]
+            asked.set_result((guest.unknown(partial=True), [], []))
         return asked
 
     def _answer_of(self, guest: Guest, asked: Future, until: float) -> tuple[dict, list[dict], list[dict]]:
