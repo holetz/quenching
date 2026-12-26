@@ -4,7 +4,7 @@ title: Proof front
 description: The target repository's canonical verification surface — layered tests, explicit fixture reach, measured source roots, a coverage ratchet, order evidence and a CI gate
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/proof/**, quenching/references/proof-align/target-structure.md, quenching/references/proof-align/layer-contract.md, quenching/references/proof-align/gate-contract.md
 tags: [architecture, proof, tests, coverage, verification]
-timestamp: 2026-12-16
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: spec 1065 (task 3.3) — the `proof` namespace and its shared-loader refusal boundary are implemented by the shipped cq proof route
@@ -94,8 +94,9 @@ adapter resolves these values relative to the repository root and applies the de
 rules defined below. No proof declaration is read from the `ops` or `specs` namespace.
 
 `cost` is the run's declared price: `tempRoot` is `isolated` or `system`, `workers` is `auto` or a
-positive integer, and `scopes` names the `task`, `close` and `ci` commands. Every key is optional,
-and an absent key is reported (`pf-cost-undeclared`) instead of being defaulted into a pass; a value
+positive integer, `scopes` names the `task`, `close` and `ci` commands, and `rerun` the command that
+repeats only what failed. Every key is optional,
+and an absent key other than `rerun` is reported (`pf-cost-undeclared`) instead of being defaulted into a pass; a value
 of the wrong shape is a `pf-config-invalid` refusal, so a typo cannot read back as an honest
 declaration. The standard that states the rules is
 [test-cost.md](../ci-cd/test-cost.md).
@@ -236,6 +237,35 @@ only for a layer whose declaration is complete and explicitly carries `required:
 minted layer defaults to `required: false`, so its intentional empty state is reported in the
 README and mint report but does not masquerade as a failed proof gate. The owner may promote it to
 required after its tests are in place; the next doctor run then enforces the promise.
+
+## The run of a declared scope
+
+`cq proof run <task|close|ci> [target]` is the one place where the front executes a target's command.
+The doctor, the inventory, the status and the align never do.
+
+- **The command is the project's own**, read from the repository's configuration file alone: a scope in
+  the user or the local layer does not run.
+- **It runs with no shell.** Leading `NAME=value` words become environment; an unquoted operator,
+  expansion or glob is refused, because an operator can hide a red step. A project that wants a shell
+  declares `bash -c '…'`. The `task` target fills the declared slot as one word.
+- **A record is written only by the run that made it**, for `close` and `ci`, in
+  `.quenching/gate/record.json`: the commit, the scope and the exit observed. No argument carries an
+  exit code. A tree that was not clean before or after, a commit that moved, a killed or interrupted
+  command: no record, and the older one is gone.
+- **What it proves.** `ci` is recorded as `full` and proves any merge. `close` is recorded as
+  `affected` and proves only a merge into the integration branch. `task` records nothing.
+- **A gate that writes its own record only narrows this one**: a scope it says was smaller stays
+  smaller, and its red stays red.
+- **The output** goes whole to `.quenching/gate/<scope>.log`; the verb prints its end, and after a red
+  run the declared `rerun` command, which it never runs.
+- **The temporary root** is a directory of the run, on a RAM disk that has room and allows execution,
+  else the system's; `tempRoot: system` leaves the environment alone, and `QUENCHING_TEST_TMPDIR`
+  names another place.
+- **It has no MCP tool**, and a generated grant holds it only where the source grant names it.
+
+The record prevents a mistake and not a forgery. It does not see a file git ignores, nor a gate
+hidden behind `npm test` or `make`: the audit of a branch compares the declared `close` and `ci`
+commands and the scripts they name with the base's, and not what those scripts call.
 
 ## Finding ownership
 
