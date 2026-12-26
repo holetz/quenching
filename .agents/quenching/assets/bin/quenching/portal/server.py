@@ -82,13 +82,14 @@ STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
 COOKIE_NAME = "qtoken"
 MAX_BODY = 1_000_000
-#: The creation forms whose answer the server remembers.
+#: The written forms the server remembers.
 MAX_KEYS = 256
 #: Under a host: how many of them each person keeps, and all of them together.
 MAX_KEYS_EACH, MAX_KEYS_ALL = 32, 1024
-#: The bytes of those answers, for all and for each person under a host. The last one always stays: a form sent twice
-#: must not write twice.
+#: The bytes of their answers, for all and for each person under a host. Past them only the text of an answer goes, never
+#: the record that the form was written.
 MAX_KEYS_BYTES, MAX_KEYS_BYTES_EACH = 16_000_000, 2_000_000
+MAX_MADE = 200                  # bytes of what a form created that stay with its record
 MAX_DEPTH = 32                  # no write sends a body nested deeper
 MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
 #: How long the shell waits for what the extensions' panels say of themselves, all together (seconds).
@@ -136,15 +137,21 @@ def _error(status: int, code: str, message: str, extra: dict | None = None) -> t
     return _json(status, {**(extra or {}), "ok": False, "code": code, "error": message, "message": message})
 
 
-def _refusal(refused: Refused) -> tuple[int, dict, bytes]:
-    """The answer of a `Refused`, which the code of a project may have built wrong: then it is a failure."""
+def _again(refused: Refused) -> Refused:
+    """The same refusal as the page reads it, which is what may be kept: with no traceback, whose frames would keep the
+    whole form. One that the code of a project built wrong is a failure."""
     try:
         if not isinstance(refused.status, int) or not 400 <= refused.status <= 599:
             raise ValueError("a refusal is a 4xx or a 5xx")
-        return _error(refused.status, plain(refused.code), plain(refused.message), plain(refused.extra))
+        return Refused(refused.status, plain(refused.code), plain(refused.message), plain(refused.extra))
     except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
         tell("a refusal", exc)
-        return _error(500, "sp-portal-failure", f"a refusal could not be answered: {type(exc).__name__}")
+        return Refused(500, "sp-portal-failure", f"a refusal could not be answered: {type(exc).__name__}")
+
+
+def _refusal(refused: Refused) -> tuple[int, dict, bytes]:
+    said = _again(refused)
+    return _error(said.status, said.code, said.message, said.extra)
 
 
 def _is_json(headers: dict) -> bool:
@@ -153,17 +160,10 @@ def _is_json(headers: dict) -> bool:
     return headers.get("content-type", "").partition(";")[0].strip().lower() == "application/json"
 
 
-def _again(refused: Refused) -> Refused:
-    """The same refusal with no traceback, whose frames would keep the whole form."""
-    return Refused(refused.status, refused.code, refused.message, refused.extra)
-
-
-def _size(answer: object) -> int:
-    """The bytes a kept answer stands for."""
-    try:
-        return len(_encoded(answer.extra if isinstance(answer, Refused) else answer))
-    except Exception:  # noqa: BLE001 — an answer that is no JSON is answered as a failure, and kept as one
-        return sys.getsizeof(answer)
+def _payload(answer: object, guest: bool) -> dict:
+    """The body a write answers with."""
+    said = plain(answer) if guest else answer
+    return {"ok": True, **(said if isinstance(said, dict) else {"result": said})}
 
 
 class _Same:
@@ -234,11 +234,13 @@ class Portal:
         self.panels = [*self._core(panels, core), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
-        self._answered: dict = {}       # (`_who`, route, key) -> (digest of the body, answer, bytes), the oldest first
+        #: (`_who`, route, key) of each written form, the oldest first -> (digest of the body, status, what it created)
+        self._written: dict = {}
+        self._answered: dict = {}       # the same key -> (digest, answer, bytes), while its text is kept
         self._asking: dict = {}         # (extension's panel, question, `_who`) -> its answer, while it is asked
         self._threads: Counter = Counter()      # panel, and (panel, person's id) -> the threads it holds
         self._salt = secrets.token_bytes(32)
-        self._keeping = threading.Lock()    # held only to change the three above
+        self._keeping = threading.Lock()    # held only to change the four above
 
     def _core(self, panels: list[Panel] | None, core: Iterable[str] | None) -> list[Panel]:
         """The core's panels: the ones the host chose, or every one it may have."""
@@ -733,51 +735,79 @@ class Portal:
         tell(f"panel {panel.id}: {name}", exc)
         return _error(500, "sp-portal-failure", f"the panel failed: {type(exc).__name__}")
 
-    def _once(self, route: tuple[str, str], run: Callable[[], object], data: dict):
-        """`run` run once per `form_key`, the one a creation form carries: the same key with the same body answers
-        what the first write answered, so sending again after a lost response creates nothing. Kept in memory, apart for
-        each caller, and called under the lock of the panel. A refusal that wrote nothing is not kept."""
+    def _once(self, route: tuple[str, str], run: Callable[[], object], data: dict, guest: bool) -> dict:
+        """The body `run` answers with, run once per `form_key`, the one a creation form carries: the same key with the
+        same body answers what the first write answered, so sending again after a lost response creates nothing. Kept in
+        memory, apart for each caller, and called under the lock of the panel. A refusal that wrote nothing is not kept."""
         key = data.get("form_key")
         if not isinstance(key, str) or not 0 < len(key) <= 100:
-            return run()
+            return _payload(run(), guest)
         kept, sent = (self._who(), route, key), hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
-        if (held := self._answered.get(kept)) is not None:
-            before, answer, _ = held
-            if sent != before:
-                made = answer.extra["created"] if isinstance(answer, Refused) else \
-                    [answer["spec"]] if isinstance(answer, dict) and answer.get("spec") else []
-                what = f"já criou a #{', #'.join(map(str, made))}" if made else "já foi gravado"
-                raise Refused(409, "sp-portal-key-reused",
-                              f"este formulário {what} com outro texto, e nada "
-                              "mais foi gravado: abra-a para editar, ou feche o formulário e abra de novo para "
-                              "criar outra", {"created": made})
-            if isinstance(answer, Refused):
-                raise _again(answer)
-            return answer
+        if (written := self._written.get(kept)) is not None:
+            return self._replay(kept, sent, *written)
         try:
             answer = run()
         except Refused as refused:
-            if refused.extra.get("created"):
-                self._keep(kept, (sent, _again(refused), _size(refused)))
+            if not refused.extra.get("created"):
+                raise
+            said = _again(refused)
+            created = said.extra.get("created", [])
+            self._keep(kept, sent, said, created if isinstance(created, list) else [created])
+            raise _again(said) from None
+        try:        # it wrote: an answer that cannot be sent is kept as the failure it is
+            payload = _payload(answer, guest)
+            text = _encoded(payload)
+        except FAILURES as exc:
+            self._keep(kept, sent, Refused(500, "sp-portal-failure", f"the panel failed: {type(exc).__name__}"), [])
             raise
-        self._keep(kept, (sent, answer, _size(answer)))
-        return answer
+        self._keep(kept, sent, text, [payload["spec"]] if payload.get("spec") else [])
+        return payload
 
-    def _keep(self, key: tuple, answered: tuple) -> None:
+    def _replay(self, key: tuple, sent: bytes, before: bytes, status: int, made: list) -> dict:
+        """The answer of a form that was already written: the first one, or that it is no longer kept."""
+        what = f"já criou a #{', #'.join(map(str, made))}" if made else "já foi gravado"
+        if sent != before:
+            raise Refused(409, "sp-portal-key-reused",
+                          f"este formulário {what} com outro texto, e nada "
+                          "mais foi gravado: abra-a para editar, ou feche o formulário e abra de novo para "
+                          "criar outra", {"created": made})
+        if (held := self._answered.get(key)) is None:
+            code, message = "sp-portal-answer-dropped", (f"este formulário {what}, e nada mais foi gravado agora: a "
+                                                         "resposta do primeiro envio não está mais guardada")
+            if status != 200:
+                raise Refused(status, code, message, {"created": made})
+            return {"ok": True, **({"spec": made[0]} if made else {}), "code": code, "message": message}
+        if isinstance(held[1], Refused):
+            raise _again(held[1])
+        return json.loads(held[1])
+
+    def _keep(self, key: tuple, sent: bytes, answer: bytes | Refused, made: list) -> None:
+        """Keep that the form of `key` was written, and what it created when that is small; apart from it the text of
+        its answer, unless it is over the ceiling by itself."""
+        status, text = (answer.status, _refusal(answer)[2]) if isinstance(answer, Refused) else (200, answer)
+        size, made = len(text), made if len(_encoded(made)) <= MAX_MADE else []
+        # the person's own oldest goes first, whatever they sent it with
+        ceilings = [(None, MAX_KEYS, MAX_KEYS_BYTES)] if key[0] is None else \
+            [(key[0][0], MAX_KEYS_EACH, MAX_KEYS_BYTES_EACH), (None, MAX_KEYS_ALL, MAX_KEYS_BYTES)]
         with self._keeping:
-            self._answered[key] = answered
-            if key[0] is None:
-                self._cut(list(self._answered), MAX_KEYS, MAX_KEYS_BYTES)
-            else:       # the person's own oldest goes first, whatever they sent it with
-                self._cut([k for k in self._answered if k[0][0] == key[0][0]], MAX_KEYS_EACH, MAX_KEYS_BYTES_EACH)
-                self._cut(list(self._answered), MAX_KEYS_ALL, MAX_KEYS_BYTES)
+            self._written[key] = sent, status, made
+            if all(size <= most for _, _, most in ceilings):
+                self._answered[key] = sent, answer, size
+            for ceiling in ceilings:
+                self._cut(*ceiling)
 
-    def _cut(self, keys: list, count: int, size: int) -> None:
-        """Drop the oldest of `keys` while they are more than `count` or their answers more than `size` bytes, never the
-        last one. A form still running is not here yet."""
-        held = sum(self._answered[key][2] for key in keys)
-        for gone, key in enumerate(keys[:-1]):
-            if len(keys) - gone <= count and held <= size:
+    def _cut(self, person: str | None, count: int, size: int) -> None:
+        """Drop the oldest forms of `person` (everybody's when None) while they are more than `count`, then the oldest
+        texts of the ones left while they are more than `size` bytes. A form still running is not here yet."""
+        keys = [key for key in self._written if person is None or key[0][0] == person]
+        gone = max(0, len(keys) - count)
+        for key in keys[:gone]:
+            del self._written[key]
+            self._answered.pop(key, None)
+        texts = [key for key in keys[gone:] if key in self._answered]
+        held = sum(self._answered[key][2] for key in texts)
+        for key in texts:
+            if held <= size:
                 return
             held -= self._answered.pop(key)[2]
 
@@ -800,8 +830,7 @@ class Portal:
                 return _json(403, {"ok": False, **{k: v for k, v in refusal.items() if k != "exit"}})
         try:
             with panel.writing if guest else self.lock:
-                result = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data)
-            result = plain(result) if guest else result
+                payload = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data, guest)
         except Refused as refused:
             return _refusal(refused)
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
@@ -809,8 +838,7 @@ class Portal:
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it
-        payload = result if isinstance(result, dict) else {"result": result}
-        return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
+        return _json(200, {**payload, **({"roles": warning} if warning else {})})
 
 
 def _joined(headers) -> dict[str, str]:

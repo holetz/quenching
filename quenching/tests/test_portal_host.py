@@ -563,9 +563,99 @@ class Apart(Case):
             for n in range(2, 9):
                 send(f"p{n}", "k")
             self.assertLessEqual(sum(held[2] for held in portal._answered.values()), 8000)
-            self.assertNotEqual(first, send("p1", "mine"), "the oldest went first")
+            wrote = len(self.jobs.wrote)
+            self.assertEqual(self.GONE, self.form(portal, "p1", "mine"), "the oldest text went first, and nothing is written again")
             with mock.patch.object(srv, "MAX_KEYS_BYTES_EACH", 10):
-                self.assertEqual(send("p3", "alone"), send("p3", "alone"), "one answer over the ceiling still replays")
+                self.assertEqual(wrote + 1, send("p3", "alone"), "an answer over the ceiling is given once")
+                self.assertEqual(self.GONE, self.form(portal, "p3", "alone"))
+            self.assertEqual(wrote + 1, len(self.jobs.wrote))
+
+    #: What a form sent again is answered once the text of its answer is gone.
+    GONE = (200, "sp-portal-answer-dropped")
+
+    def form(self, portal, who, key="k", **body):
+        status, said = self.ask(portal, "/api/panels/jobs/repair", who, {"form_key": key, **body})
+        return status, said.get("code")
+
+    def writing(self, answer):
+        """A portal whose write answers `answer(body)` to anybody, and who it wrote for."""
+        wrote = []
+
+        def run(ctx, body):
+            wrote.append(ctx.caller and ctx.caller.id)
+            return answer(body)
+        self.jobs.writes = lambda: {"repair": pm.Action(run, "acme:operate")}
+        return self.make(caller=lambda request: pm.Caller(request.headers["x-who"], {"acme:operate"})), wrote
+
+    def test_an_answer_over_the_ceiling_makes_nobody_write_twice(self):
+        """Spec 3128, the first fault: one answer of 17 MB dropped the kept forms of everybody."""
+        portal, wrote = self.writing(lambda body: {"text": "x" * body.get("size", 1), "n": len(wrote)})
+        self.assertEqual((200, None), self.form(portal, "ana"))
+        self.assertEqual((200, None), self.form(portal, "bia", size=17_000_000), "it is given once")
+        self.assertEqual((200, None), self.form(portal, "ana"), "and drops nobody else's answer")
+        self.assertEqual(self.GONE, self.form(portal, "bia", size=17_000_000))
+        self.assertEqual(["ana", "bia"], wrote)
+
+    def test_the_answers_of_others_make_nobody_write_twice(self):
+        """Spec 3128, the first fault: nine people with an answer of 1.9 MB each did the same."""
+        portal, wrote = self.writing(lambda body: {"text": "x" * body.get("size", 1), "spec": 7})
+        self.form(portal, "ana")
+        for n in range(9):
+            self.form(portal, f"p{n}", size=1_900_000)
+        status, said = self.ask(portal, "/api/panels/jobs/repair", "ana", {"form_key": "k"})
+        self.assertEqual((*self.GONE, 7), (status, said["code"], said["spec"]), "what it created is still named")
+        self.assertIn("não está mais guardada", said["message"])
+        self.assertEqual(["ana", *(f"p{n}" for n in range(9))], wrote)
+        self.assertLessEqual(sum(held[2] for held in portal._answered.values()), srv.MAX_KEYS_BYTES)
+        status, reused = self.ask(portal, "/api/panels/jobs/repair", "ana", {"form_key": "k", "text": "two"})
+        self.assertEqual((409, "sp-portal-key-reused", [7]), (status, reused["code"], reused["created"]))
+
+    def test_on_loopback_a_form_whose_answer_was_dropped_writes_nothing_either(self):
+        _, wrote = self.writing(lambda body: {"text": "x" * body.get("size", 1)})
+        self.portal = self.make(token=base.TOKEN)
+        self.post("/api/panels/jobs/repair", {"form_key": "mine"})
+        for n in range(9):
+            self.post("/api/panels/jobs/repair", {"form_key": str(n), "size": 1_900_000})
+        again = self.post("/api/panels/jobs/repair", {"form_key": "mine"})
+        self.assertEqual(self.GONE, (again[0], self.code(again)))
+        self.assertEqual(10, len(wrote))
+
+    def test_a_refusal_that_wrote_keeps_its_status_once_its_text_is_dropped(self):
+        def half(body):
+            raise pm.Refused(502, "sp-half", "x" * 5000, {"created": [7]})
+        portal, wrote = self.writing(half)
+        with mock.patch.object(srv, "MAX_KEYS_BYTES_EACH", 1000):
+            self.assertEqual((502, "sp-half"), self.form(portal, "ana"))
+            status, said = self.ask(portal, "/api/panels/jobs/repair", "ana", {"form_key": "k"})
+        self.assertEqual((502, "sp-portal-answer-dropped", [7]), (status, said["code"], said["created"]))
+        self.assertIn("#7", said["message"])
+        self.assertEqual(["ana"], wrote)
+
+    def test_an_answer_that_is_no_json_leaves_only_its_failure(self):
+        """Spec 3128, the third fault: 300 of 1 MB were counted as 180 bytes each and kept 270 MB."""
+        def refused(body):
+            raise pm.Refused(502, "sp-half", "half", {"created": [7], "log": "x" * 100_000, "odd": object()})
+        for answer in (lambda body: {"text": "x" * 100_000, "odd": object()}, refused):
+            portal, wrote = self.writing(answer)
+            for _ in range(2):
+                for n in range(20):
+                    self.assertEqual((500, "sp-portal-failure"), self.form(portal, f"p{n}"))
+            self.assertEqual(20, len(wrote), "a failed answer is still a form that wrote")
+            self.assertLess(len(repr(portal._answered)), 20_000)
+            self.assertNotIn("x" * 1000, repr(portal._answered))
+
+    def test_what_is_kept_is_counted_as_it_is_sent(self):
+        portal, _ = self.writing(lambda body: {"rows": [["é", 1000]] * 50})
+        sent = portal.handle("POST", "/api/panels/jobs/repair", {WHO: "ana", **JSON}, b'{"form_key": "k"}')[2]
+        (_, _, size), = portal._answered.values()
+        self.assertEqual(len(sent), size)
+
+    def test_an_answer_the_panel_changes_afterwards_is_replayed_as_it_was(self):
+        rows = [1]
+        portal, _ = self.writing(lambda body: {"rows": rows})
+        first = self.ask(portal, "/api/panels/jobs/repair", "ana", {"form_key": "k"})
+        rows.append(2)
+        self.assertEqual(first, self.ask(portal, "/api/panels/jobs/repair", "ana", {"form_key": "k"}))
 
     def test_the_text_of_a_form_is_not_kept(self):
         self.portal = self.make(token=base.TOKEN)
