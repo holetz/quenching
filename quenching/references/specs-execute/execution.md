@@ -124,6 +124,13 @@ For each task the policy says to verify:
    `[fix-preexistente]` task when the four criteria hold, else a spec captured with `specs_write(verb="create")`; the `verify:` keeps its scope. It does not reproduce → it is this task's own: read the failure, change
    the code, and run it again.
 
+**Ask the machine before a test run.** Chain the guard in front of the command:
+`.agents/quenching/bin/cq config machine --wait && <verify>`. <!-- cli: the exit code is the answer -->
+Not held, it prints nothing. Give the shell call a timeout longer than the 300 s wait plus the
+command. Exit 75 with a `machine-hold:` line is the guard's answer, never the test's: run it once
+more; on a second 75 the task is not done (left unchecked, not blocked) and the run returns that
+line as its reason. Never report it as a red test, and change no code over it.
+
 Two rules bound the loop:
 
 - **Re-read from scratch after two consecutive failures.** Discard the working theory, re-read the
