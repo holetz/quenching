@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - how-to
   - align
-timestamp: 2026-12-16
+timestamp: 2026-12-26
 audience: human
 authority: current
 source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/{quenching-knowledge,quenching-components,quenching-design,quenching-ops,quenching-proof,quenching-toolchain,quenching-delivery,quenching-align}/; spec 2160
@@ -125,7 +125,7 @@ flowchart LR
 | Just the verification surface | `/quenching-align proof` | the declared test gate, fixtures, layers and bounded structural drift |
 | Just the toolchain surface | `/quenching-align toolchain` | manifests, locks, pins and tool configuration |
 | Just the delivery surface | `/quenching-align delivery` | workflows, reachability, provenance and release shape |
-| The whole repository | `/quenching-align` | all seven local aligned fronts, dependency order, one nested OK |
+| The whole repository | `/quenching-align` | all eight local aligned fronts and the `flows` check, dependency order, one nested OK |
 
 !!! tip "Recommendation"
     Default to `/quenching-align` for the study target. The fronts feed each other — a spec's

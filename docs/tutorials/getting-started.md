@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - tutorial
   - install
-timestamp: 2026-12-16
+timestamp: 2026-12-26
 audience: human
 authority: current
 source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/; spec 2160
@@ -119,7 +119,7 @@ not a sandbox: an available shell or Python interpreter remains outside the stat
 /quenching-align
 ```
 
-This conducts the seven local fronts in dependency order. What happens next depends on what the probe
+This conducts the eight local fronts, then the `flows` check, in dependency order. What happens next depends on what the probe
 finds:
 
 - **A clean front stops there.** The probe found nothing, so there is no inventory, no plan and

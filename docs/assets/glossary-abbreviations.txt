@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 8ab7883a1256a729488b4a8153a95867a1678d3545106531079ecee3a83b263b -->
+<!-- source_sha256: 6c7aed7b7b2c17cb9a0647bd69a3557598a2ad5271c8a9afc441b7e7ed74273c -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -44,6 +44,8 @@
 *[Commit record]: the subject: field on a completed task line, written mechanically by cq specs task --check --subject, that links the checkbox to the commit implementing it by naming that commit's subject and resolving with git log --grep --fixed-strings.
 *[commit record]: the subject: field on a completed task line, written mechanically by cq specs task --check --subject, that links the checkbox to the commit implementing it by naming that commit's subject and resolving with git log --grep --fixed-strings.
 <!-- explicit glossary abbr fallback: Compose (quenching/references/specs-develop/questions.md) -->
+*[Conducted pillar check]: a row of the align conductor over what a pillar already answers, with no tree, route or doctor of its own; flows is the one there is.
+*[conducted pillar check]: a row of the align conductor over what a pillar already answers, with no tree, route or doctor of its own; flows is the one there is.
 <!-- explicit glossary abbr fallback: Context (components) -->
 *[Context integral]: a run's true cost, tokens × turns remaining, not tokens: every turn re-sends the whole conversation, so a block loaded once is paid once for each turn that follows it.
 *[context integral]: a run's true cost, tokens × turns remaining, not tokens: every turn re-sends the whole conversation, so a block loaded once is paid once for each turn that follows it.
