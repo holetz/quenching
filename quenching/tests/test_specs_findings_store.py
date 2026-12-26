@@ -2,6 +2,7 @@
 them, and what two clones do to one finding. Offline, against a temporary bare remote."""
 
 import contextlib
+import itertools
 import unittest
 from unittest import mock
 
@@ -28,6 +29,7 @@ class Findings(GitStoreFixture):
             patch.start()
             self.addCleanup(patch.stop)
         self.a, self.b = self.clone("a"), self.clone("b")
+        self.readers = itertools.count()
 
     def new(self, path, ident=F1, sync=False):
         GitBackend(path).update_element("finding", ident, lambda current, _: (
@@ -49,7 +51,7 @@ class Findings(GitStoreFixture):
         return (rows[0]["status"]["state"], bool(held["closed"]), held["both"]) if rows else None
 
     def remote_paths(self):
-        backend = GitBackend(self.clone(f"r{len(self.remote_tip())}{id(object())}"))
+        backend = GitBackend(self.clone(f"r{next(self.readers)}"))
         return sorted(p for p in backend._view() if "/_findings" in p)
 
     @contextlib.contextmanager
