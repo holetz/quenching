@@ -408,100 +408,31 @@ function movesHead(env: Env, subcommand: string, name: string, directory: string
   return refExists(env, gitDir(env, root), base)
 }
 
-/** O que o git aceita como `HEAD`. */
-const HEAD_LINE = /^(?:ref:\s*refs\/|[0-9a-fA-F]{40})/
-
-/** Se o git aceita o `.git` de `root` como repositório: `HEAD` válido, `objects` e `refs`. O ilegível não é um. */
-function gitAccepts(env: Env, root: string): boolean {
-  let git = join(root, ".git")
-  if (env.probe.isFile(git)) {
-    const pointer = /^gitdir: (\S|\S[^\n]*\S)[\r\n]*$/.exec(env.probe.read(git) ?? "")
-    if (!pointer) return false
-    git = resolve(root, pointer[1])
-  }
-  const store = realPath(git)
-  // Um `HEAD` que é link o git só segue como nome de ref.
-  if (store === null || realPath(join(git, "HEAD")) !== join(store, "HEAD")) return false
-  if (!HEAD_LINE.test(env.probe.read(join(git, "HEAD")) ?? "")) return false
-  const common = join(git, "commondir")
-  const shared = env.probe.exists(common) ? env.probe.read(common) : ""
-  if (shared === null) return false
-  const base = resolve(git, shared.trim())
-  // `/.` só existe numa pasta em que se pode entrar.
-  return ["objects", "refs"].every((name) => env.probe.exists(join(base, name) + "/."))
-}
-
-/**
- * `[pasta, raiz]` de cada checkout em que um switch rodado em `directory` pode agir: o mais próximo que o git
- * aceita, pela pasta como o `git -C` e como o `cd` a alcançam (`..` depois de um link difere), e os de cima dele
- * quando o comando pode apontar o git para outro lugar. Se o git não aceita nenhum, vale o `.git` mais externo.
- */
-function switchPlaces(env: Env, directory: string, elsewhere: boolean): Array<[string, string]> {
-  const places: Array<[string, string]> = []
-  for (const start of new Set([directory, resolve(directory)].map((path) => realPath(path) ?? resolve(path)))) {
-    let accepted = false
-    let outermost: string | null = null
-    for (let path = start; ; path = dirname(path)) {
-      if (env.probe.exists(join(path, ".git"))) {
-        outermost = path
-        if (gitAccepts(env, path)) {
-          accepted = true
-          places.push([start, path])
-          if (!elsewhere) break
-        }
-      }
-      if (dirname(path) === path) break
-    }
-    if (outermost !== null && !accepted) places.push([start, outermost])
-  }
-  return places
-}
-
-/** As chaves do `rules.json` legível mais próximo de `start` até `root`, nunca de um acima: um clone não as herda. */
-function gitWithin(env: Env, start: string, root: string): Section {
-  for (let path = start; ; path = dirname(path)) {
-    const rules = env.rules.at(path)
-    if (rules?.path === join(path, RELATIVE)) return rules.git
-    if (path === root || dirname(path) === path) return {}
-  }
-}
-
 /** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
-function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found, created: string | null, elsewhere: boolean): void {
+function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found): void {
   const target = switchTarget(subcommand, args)
-  // `created` é a worktree que este comando acabou de criar.
-  if (target === null || directory === null || resolve(directory) === created) return
-  if (!switchPlaces(env, directory, elsewhere).some(([start, root]) => movesPrimary(env, subcommand, target, start, root))) return
-  found.deny.push(
-    `\`git ${subcommand}\` here changes what the primary checkout has checked out, under every session working in it: take a worktree with \`/quenching-git branch\` (\`cq git worktree acquire\`) and switch there (\`shared.git.worktreeGuard\`).`,
-  )
-}
-
-/** Se o switch tira da sua branch o checkout em `root`, um primário sob a guarda. */
-function movesPrimary(env: Env, subcommand: string, target: [string, boolean, string | null], directory: string, root: string): boolean {
-  let settings = gitWithin(env, directory, root)
-  if (settings.worktreeGuard !== true) {
-    // Um `.git` que leva ao de outro checkout move aquele.
-    const store = realPath(gitDir(env, root))
-    if (store === null || basename(store) !== ".git" || dirname(store) === realPath(root)) return false
-    settings = gitWithin(env, dirname(store), dirname(store))
-    if (settings.worktreeGuard !== true) return false
-  }
-  const { literal, real } = primariesOf(env, root)
-  const top = realPath(root)
-  if (![literal, real].some((home) => home !== null && realPath(home) === top)) return false
+  const root = repository(env, directory)
+  if (target === null || directory === null || root === null) return
+  const settings = gitSettings(env, directory)
+  if (settings.worktreeGuard !== true) return
+  const { literal, real } = primariesOf(env, directory)
+  const here = realPath(root)
+  if (![literal, real].some((home) => home !== null && realPath(home) === here)) return
   const [name, detach, reset] = target
   if (!detach) {
     const release = text(settings.releaseBranch)
     const byRemote = remoteDefault(env, root)
-    const free = [currentBranch(env, root), byRemote, text(settings.integrationBranch), release]
+    const free = [currentBranch(env, directory), byRemote, text(settings.integrationBranch), release]
     if (byRemote === null && !release) free.push("main", "master")
-    if (free.includes(name)) return false
+    if (free.includes(name)) return
     // um nome novo só cria; uma branch que já existe também é reescrita
-    if (reset !== null) return refExists(env, gitDir(env, root), `refs/heads/${name}`)
-    return movesHead(env, subcommand, name, directory, root)
+    if (reset !== null) {
+      if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) return
+    } else if (!movesHead(env, subcommand, name, directory, root)) return
   }
-  return true
+  found.deny.push(
+    `\`git ${subcommand}\` here changes what the primary checkout has checked out, under every session working in it: take a worktree with \`/quenching-git branch\` (\`cq git worktree acquire\`) and switch there (\`shared.git.worktreeGuard\`).`,
+  )
 }
 
 const SECRET_PROGRAMS = ["cp", "ln", "rsync", "install", "mv"]
@@ -896,49 +827,11 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   }
 }
 
-const ADD_FLAGS = new Set(["-f", "--force", "-d", "--detach", "--checkout", "--no-checkout", "--lock", "-q",
-  "--quiet", "--track", "--no-track", "--guess-remote", "--no-guess-remote", "--relative-paths", "--orphan"])
-const ADD_VALUES = new Set(["-b", "-B", "--reason"])
-const REPOINTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]
-/** O que pode levar o switch de um clone ao checkout acima dele: elas, as opções iguais e um caminho num `.git`. */
-const ELSEWHERE = /GIT_(?:DIR|WORK_TREE|COMMON_DIR)|--git-dir|--work-tree|core\.worktree|(?:^|[/=\s])\.git(?:\/|\s|$)/i
-
-/** Se o shell pode fazer de uma palavra outra coisa que não o que ela diz. */
-const mayExpand = (words: string[]): boolean => words.some((word) => /[$`(*?[{]/.test(word))
-
-/** O `gitCall` de um `git` sem prefixo, sem opção global além de `-C` e sem nada que o shell expanda,
- *  senão null: o resto pode apontá-lo para outro repositório ou não criar nada. */
-function plainGit(words: string[], directory: string | null): GitCall | null {
-  if (words[0] !== "git" || mayExpand(words)) return null
-  let index = 1
-  while (words[index] === "-C") index += 2
-  if (words[index]?.startsWith("-")) return null
-  return gitCall(words, directory)
-}
-
-/** A pasta que existe como worktree nova sempre que o que vem depois do `&&` roda, senão null. */
-function createdFolder(env: Env, link: string, words: string[], directory: string | null): string | null {
-  // Depois de `||` a criação pode ser pulada.
-  if (!(["", "&&", ";"].includes(link) || /^\n+$/.test(link))) return null
-  const call = plainGit(words, directory)
-  if (!call || call.subcommand !== "worktree" || call.args[0] !== "add") return null
-  const operands: string[] = []
-  for (let index = 1; index < call.args.length; index++) {
-    const arg = call.args[index]
-    if (ADD_VALUES.has(arg)) index++
-    else if (!arg.startsWith("-")) operands.push(arg)
-    // `--help` e qualquer grafia que não se sabe criar.
-    else if (!ADD_FLAGS.has(arg)) return null
-  }
-  const target = operands.length === 1 || operands.length === 2 ? moved(call.directory, operands[0]) : null
-  return target === null || env.probe.exists(target) ? null : resolve(target)
-}
-
-function judgeGit(env: Env, call: GitCall, found: Found, created: string | null = null, elsewhere = false): void {
+function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "clean") judgeClean(env, args, directory, found)
-  if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found, created, elsewhere)
+  if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found)
   if (subcommand === "push" && forcesPush(args)) {
     found.deny.push(FORCE_REASON)
   }
@@ -1425,31 +1318,13 @@ export const judgeParts = {
   tolerant: judgeTolerant, prefix: judgePrefix, ansi: judgeAnsi,
 }
 
-/** Cada segmento com os separadores antes dele, sem as quebras de linha quando há outro (`&&` no fim da linha é `&&`). */
-function linkedSegments(tokens: string[]): [string, string[]][] {
-  const found: [string, string[]][] = [["", []]]
-  for (const token of tokens) {
-    const last = found[found.length - 1]
-    if (!isSeparator(token)) last[1].push(token)
-    else if (last[1].length) found.push([token, []])
-    else last[0] += token
-  }
-  return found.filter(([, words]) => words.length > 0).map(([link, words]) => [link.replaceAll("\n", "") || link, words])
-}
-
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
-  let created: string | null = null // a worktree recém-criada, enquanto só `cd` ligado por `&&` veio depois
-  const repointed = tokens.some((token) => REPOINTS.some((name) => token.includes(name)))
-  const elsewhere = tokens.some((token) => ELSEWHERE.test(token))
-  for (const [link, raw] of linkedSegments(tokens)) {
+  for (const raw of segments(tokens)) {
     check()
-    const added: string | null = link === "&&" ? created : null
-    created = null
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
-    if (raw[0] === "cd" && raw.length === 2 && !raw[1].startsWith("-") && !mayExpand(raw)) created = added
     if (words[0] === "cd" && words.length > 1 && commandWords(stripped, false)[0] === "cd") {
       const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
       // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
@@ -1458,12 +1333,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     }
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
-    if (call) {
-      // uma substituição no segmento, o alvo de um redirecionamento ou `<(` inclusive, pode rodar antes do git
-      const bare = added !== null && plainGit(stripped, where) !== null && !raw.some((word) => /[$`(]/.test(word))
-      judgeGit(env, call, found, bare ? added : null, elsewhere)
-    }
-    if (!repointed && !raw.some((word) => /[$`(]/.test(word))) created ??= createdFolder(env, link, stripped, where)
+    if (call) judgeGit(env, call, found)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
     const args = ghCall(words)

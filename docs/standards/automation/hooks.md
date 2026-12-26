@@ -514,30 +514,15 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 **The branch of the primary checkout.** Under `shared.git.worktreeGuard: true` only, `guard-shell`
 **denies** a `git switch` or `git checkout` that moves the primary checkout (git directory equal to the
 common one, `cd` and `git -C` followed) off what it has checked out, because every session working
-there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). The keys
-are read from the nearest readable `rules.json` between the folder of the command and the root of its
-repository, that root included, never from one above it: a separate clone kept inside the checkout
-follows its own configuration, and a file kept only in a subfolder counts for the commands run there. A
-`.git` marks a repository only when git would accept it (a valid `HEAD`, with `objects` and `refs`);
-otherwise the search goes on in the folder above, as git does, and a `.git` file that leads nowhere is
-treated the same, though git stops there. A `.git` that leads to the main checkout's is judged as the main
-checkout, and a command that names `GIT_DIR`, `--git-dir`, `--work-tree`, `core.worktree` or a path in a
-`.git` is judged in every repository above its folder too. The rule reads the files before the command
-runs, so a clone that the same command empties by another name (`rm -rf x && mkdir x`) goes unseen. A switch in the folder that
-`git worktree add` creates earlier in the same command is free only when the addition surely created
-it and the switch surely runs there: the folder did not exist, the addition is not after `||` and has
-only options known to create, nothing but a plain `cd` sits between the two, joined by `&&`, the
-switch is that folder itself (not one below it) through `git -C` or `cd` only (no `--git-dir`,
-`--work-tree`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` anywhere in the command), and neither
-segment holds a substitution. Any doubt is refused. Free: the branch
+there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
 `master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
 `--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
 submodule. `-B`, `-C`
 and `--force-create` over an existing local branch other than the free ones are denied, since they
 switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
-denied only when the files name a commit (a local or remote branch, a tag, any of them by qualified
-name, a remote alone for its `HEAD`, a sha that is no path, an ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
+denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
+ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
 reftable format included, and so do `gh pr checkout`, `git bisect`, `git stash branch` and a switch
 inside `sh -c`.
 

@@ -600,23 +600,14 @@ def is_separator(token: str) -> bool:
     return bool(token) and set(token) <= set(SEPARATORS)
 
 
-def linked_segments(tokens: list[str]) -> list[tuple[str, list[str]]]:
-    """Each segment with the separators before it, newlines left out when another one is there
-    (`&&` at the end of a line is `&&`)."""
-    found: list[tuple[list[str], list[str]]] = [([], [])]
-    for token in tokens:
-        if not is_separator(token):
-            found[-1][1].append(token)
-        elif found[-1][1]:
-            found.append(([token], []))
-        else:
-            found[-1][0].append(token)
-    links = ("".join(before) for before, _ in found)
-    return [(link.replace("\n", "") or link, words) for link, (_, words) in zip(links, found) if words]
-
-
 def segments(tokens: list[str]) -> list[list[str]]:
-    return [words for _, words in linked_segments(tokens)]
+    found: list[list[str]] = [[]]
+    for token in tokens:
+        if is_separator(token):
+            found.append([])
+        else:
+            found[-1].append(token)
+    return [words for words in found if words]
 
 
 def program(word: str) -> str:
@@ -1069,55 +1060,6 @@ def judge_worktree(args: list[str], directory, found: dict) -> None:
             + ("" if guard else " (`shared.git.worktreeGuard` denies this)") + ".")
 
 
-ADD_FLAGS = frozenset(("-f", "--force", "-d", "--detach", "--checkout", "--no-checkout", "--lock", "-q",
-                       "--quiet", "--track", "--no-track", "--guess-remote", "--no-guess-remote",
-                       "--relative-paths", "--orphan"))
-ADD_VALUES = frozenset(("-b", "-B", "--reason"))
-REPOINTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
-# what may make a clone's switch act on the checkout above it: those, their options, a path in a `.git`
-ELSEWHERE = re.compile(r"GIT_(?:DIR|WORK_TREE|COMMON_DIR)|--git-dir|--work-tree|core\.worktree"
-                       r"|(?:^|[/=\s])\.git(?:/|\s|$)", re.I)
-
-
-def may_expand(words: list[str], marks: str = "$`(*?[{") -> bool:
-    """Whether the shell may make something else of a word than what it reads."""
-    return any(set(word) & set(marks) for word in words)
-
-
-def plain_git(words: list[str], directory):
-    """`git_call` of a bare `git` with no global option but `-C` and nothing the shell expands, else
-    None: whatever else could point it at another repository or create nothing."""
-    if words[:1] != ["git"] or may_expand(words):
-        return None
-    index = 1
-    while words[index:index + 1] == ["-C"]:
-        index += 2
-    if words[index:index + 1] and words[index].startswith("-"):
-        return None
-    return git_call(words, directory)
-
-
-def created_folder(link: str, words: list[str], directory) -> str | None:
-    """The folder that exists as a new worktree whenever what follows `&&` runs, else None."""
-    if not (link in ("", "&&", ";") or set(link) == {"\n"}):
-        return None  # after `||` the addition may be skipped
-    call = plain_git(words, directory)
-    if not call or call[0] != "worktree" or call[1][:1] != ["add"]:
-        return None
-    operands, rest = [], call[1][1:]
-    while rest:
-        if rest[0] in ADD_VALUES:
-            rest = rest[2:]
-            continue
-        if not rest[0].startswith("-"):
-            operands.append(rest[0])
-        elif rest[0] not in ADD_FLAGS:
-            return None  # `--help` and any spelling not known to create
-        rest = rest[1:]
-    target = moved(call[2], operands[0]) if len(operands) in (1, 2) else None
-    return None if target is None or os.path.lexists(target) else os.path.abspath(target)
-
-
 def copies_secret(words: list[str], directory, found: dict) -> None:
     """Warns on `cp`, `ln`, `rsync`, `install` or `mv` of a `.env*` file to a place outside the
     checkout; a destination or source the text does not fix is left alone."""
@@ -1155,7 +1097,6 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
 
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
-HEAD_LINE = re.compile(r"ref:\s*refs/|[0-9a-fA-F]{40}")  # what git takes for a valid `HEAD`
 
 
 def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool, str | None] | None:
@@ -1258,100 +1199,34 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def git_accepts(root: str) -> bool:
-    """Whether git takes the `.git` of `root` for a repository: a valid `HEAD`, `objects` and `refs`.
-    What cannot be read is not one, and the search goes on above it."""
-    git = os.path.join(root, ".git")
-    try:
-        if os.path.isfile(git):
-            with open(git, encoding="utf-8") as handle:
-                mark, _, pointer = handle.read().rstrip("\r\n").partition("gitdir: ")
-            if mark or not pointer or pointer != pointer.strip() or "\n" in pointer:
-                return False
-            git = os.path.join(root, pointer)
-        head = os.path.join(git, "HEAD")
-        if os.path.realpath(head) != os.path.join(os.path.realpath(git), "HEAD"):
-            return False  # a link: git follows it only as a ref name
-        with open(head, encoding="utf-8") as handle:
-            if not HEAD_LINE.match(handle.read()):
-                return False
-        common = git
-        if os.path.exists(os.path.join(git, "commondir")):
-            with open(os.path.join(git, "commondir"), encoding="utf-8") as handle:
-                common = os.path.join(git, handle.read().strip())
-    except (OSError, ValueError):
-        return False
-    # `/.` is there only for a folder that can be entered
-    return all(os.path.exists(os.path.join(common, name) + "/.") for name in ("objects", "refs"))
-
-
-def switch_places(directory: str, repointed: bool) -> list[tuple[str, str]]:
-    """`(folder, root)` of each checkout a switch run in `directory` may act on: the nearest one git
-    accepts, by the folder as `git -C` and as `cd` reach it (`..` after a link differs), plus every one
-    above it when the command may point git elsewhere (`repointed`). Where git accepts none, the
-    outermost `.git` stands for it."""
-    places = []
-    for start in dict.fromkeys(map(os.path.realpath, (directory, os.path.abspath(directory)))):
-        path, accepted, outermost = start, False, None
-        while True:
-            if os.path.exists(os.path.join(path, ".git")):
-                outermost = path
-                if git_accepts(path):
-                    accepted = True
-                    places.append((start, path))
-                    if not repointed:
-                        break
-            parent = os.path.dirname(path)
-            if parent == path:
-                break
-            path = parent
-        if outermost and not accepted:
-            places.append((start, outermost))
-    return places
-
-
-def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=None,
-                 repointed: bool = False) -> None:
+def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
     """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
     target = switch_target(subcommand, args)
-    if target is None or directory is None or os.path.abspath(directory) == created:
-        return  # `created` is the worktree this command has just added
-    for start, root in switch_places(directory, repointed):
-        if moves_primary(subcommand, target, start, root):
-            found["deny"].append(
-                f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
-                "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
-                "acquire`) and switch there (`shared.git.worktreeGuard`).")
-            return
-
-
-def moves_primary(subcommand: str, target, directory: str, root: str) -> bool:
-    """Whether the switch moves the checkout at `root`, a guarded primary, off its branch."""
-    settings = _rules().git_within(directory, root)
-    if settings.get("worktreeGuard") is not True:
-        store = os.path.realpath(git_folder(root))  # a `.git` that leads to another checkout's moves that one
-        home = os.path.dirname(store)
-        if os.path.basename(store) != ".git" or home == os.path.realpath(root):
-            return False
-        settings = _rules().git_within(home, home)
-        if settings.get("worktreeGuard") is not True:
-            return False
-    homes = [os.path.realpath(home) for home in primaries_of(root) if home]
+    root = repository(directory)
+    if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
+        return
+    homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
     if os.path.realpath(root) not in homes:
-        return False
+        return
     name, detach, reset = target
     if not detach:
+        settings = git_settings(directory)
         declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
-        default = remote_default(root)
-        free = {current_branch(root), default, *(b for b in declared if isinstance(b, str))}
+        default = remote_default(directory)
+        free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
         if default is None and not (isinstance(declared[1], str) and declared[1]):
             free |= {"main", "master"}
         if name in free:
-            return False
+            return
         if reset is not None:  # a new name only creates; an existing branch is also rewritten
-            return ref_exists(git_folder(root), f"refs/heads/{name}")
-        return moves_head(subcommand, name, directory, root)
-    return True
+            if not ref_exists(git_folder(root), f"refs/heads/{name}"):
+                return
+        elif not moves_head(subcommand, name, directory, root):
+            return
+    found["deny"].append(
+        f"`git {subcommand}` here changes what the primary checkout has checked out, under every "
+        "session working in it: take a worktree with `/quenching-git branch` (`cq git worktree "
+        "acquire`) and switch there (`shared.git.worktreeGuard`).")
 
 
 class Ask(str):
@@ -1609,14 +1484,14 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
-def judge_git(call, found: dict, created=None, elsewhere: bool = False) -> None:
+def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
         judge_worktree(args, directory, found)
     if subcommand == "clean":
         judge_clean(args, directory, found)
     if subcommand in ("switch", "checkout"):
-        judge_switch(subcommand, args, directory, found, created, elsewhere)
+        judge_switch(subcommand, args, directory, found)
     if subcommand == "push" and forces_push(args):
         found["deny"].append(FORCE_REASON)
     if mirrors_remote(subcommand, args):
@@ -2321,18 +2196,12 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
-    created = None  # the worktree just added, while only `cd` joined by `&&` has followed
-    repointed = any(name in token for token in tokens for name in REPOINTS)
-    elsewhere = any(ELSEWHERE.search(token) for token in tokens)
-    for link, raw in linked_segments(tokens):
+    for raw in segments(tokens):
         check()
-        added, created = created if link == "&&" else None, None
         settled = following and in_place(raw)
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
         words = command_words(stripped)
-        if raw[:1] == ["cd"] and len(raw) == 2 and not raw[1].startswith("-") and not may_expand(raw):
-            created = added
         if words[:1] == ["cd"] and len(words) > 1 and command_words(stripped, by_path=False) == words:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
@@ -2342,11 +2211,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
-            # a substitution in the segment, a redirect target or `<(` included, may run before git does
-            bare = added and plain_git(stripped, directory) and not may_expand(raw, "$`(")
-            judge_git(call, found, added if bare else None, elsewhere)
-        if not repointed and not may_expand(raw, "$`("):
-            created = created or created_folder(link, stripped, directory)
+            judge_git(call, found)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
         judge_braces(words, directory, found)
