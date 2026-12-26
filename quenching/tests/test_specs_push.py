@@ -83,13 +83,13 @@ class PushVerb(GitStoreFixture):
         info, _ = other.read_spec(1)
         other.write_spec(info, info["text"] + "\nremote\n")
         other.push()
-        pending = self.backend._pending()
+        pending = self.unsent(self.backend)
         with mock.patch("quenching.specs.backends.git.FETCH_TTL_S", 0):
             from quenching.specs.backends.base import BackendRefusal
             with self.assertRaises(BackendRefusal) as caught:
                 self.run_push()
         self.assertEqual("sp-git-stale-write", caught.exception.err["code"])
-        self.assertEqual(pending, self.backend._pending())
+        self.assertEqual(pending, self.unsent(self.backend))
 
     def test_a_repository_without_the_git_store_refuses(self):
         buf = io.StringIO()
