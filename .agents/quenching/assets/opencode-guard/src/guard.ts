@@ -85,7 +85,7 @@ const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
 /** Os caminhos que, existindo no checkout, são um gate de testes conhecido. */
 const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchain")]
 /** O que pode vir antes e depois de um comando declarado numa linha de shell. */
-const BOUNDARY = "[\\s;&|()'\"]"
+const BOUNDARY = "[\\s;&|()<>'\"]"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -194,6 +194,8 @@ export function guard(
       if (text === null) continue
       try {
         const scopes = JSON.parse(text.replace(/^\uFEFF/, ""))?.proof?.cost?.scopes
+        // Só o objeto que `proof/config.py` aceita: um texto viraria uma letra por comando.
+        if (typeof scopes !== "object" || Array.isArray(scopes)) return []
         return Object.values(scopes ?? {})
           .filter((value): value is string => typeof value === "string" && !!value.trim())
           .map((value) => value.trim().replace(/\s+/g, " "))

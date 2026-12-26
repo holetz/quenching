@@ -689,8 +689,8 @@ say which store the specs live in; it never carries anything that authenticates.
 ## A narrow read keeps the read signals
 
 `cq specs config --fields` (`specs_read(verb="config", fields=[…])`) answers only the asked paths,
-except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal` or
-`configProviderRefusal`: each one with a value follows the asked paths, so empty values never read
+except when the whole answer carries `unparseable`, `migrationRefusal`, `storeRefusal`,
+`configProviderRefusal` or `configUnread`: each one with a value follows the asked paths, so empty values never read
 as "nothing declared" over a file that could not be read. The exit code stays 0, and a sound
 configuration adds no key.
 
