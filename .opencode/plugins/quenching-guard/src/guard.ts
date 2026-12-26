@@ -86,6 +86,10 @@ const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
 const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchain")]
 /** O que pode vir antes e depois de um comando declarado numa linha de shell. */
 const BOUNDARY = "[\\s;&|()<>'\"]"
+/** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
+const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
+/** Um argumento no lugar do alvo, entre aspas ou não. */
+const ARGUMENT = "['\"]?[^\\s;&|()<>'\"]"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -240,6 +244,8 @@ export function guard(
         return Object.values(scopes ?? {})
           .filter((value): value is string => typeof value === "string" && !!value.trim())
           .map((value) => value.trim().replace(/\s+/g, " "))
+          // Um escopo que começa pelo lugar do alvo não tem texto a comparar: qualquer comando o limparia.
+          .filter((value) => value.search(SLOT) !== 0)
       } catch {
         return []
       }
@@ -251,13 +257,14 @@ export function guard(
   const knowsGate = (root: string): boolean =>
     testScopes(root).length > 0 || GATE_PATHS.some((path) => env.probe.exists(join(root, path)))
 
-  /** Se `command` roda os testes: um dos caminhos fixos ou um escopo declarado inteiro. */
+  /** Se `command` roda os testes: um dos caminhos fixos, um escopo declarado inteiro ou um com o alvo no lugar. */
   const runsTests = (command: string): boolean => {
     if (TESTED.test(command)) return true
     const line = command.replace(/\s+/g, " ")
     return testScopes(sessionRoot()).some((scope) => {
-      const literal = scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      return new RegExp(`(?:^|${BOUNDARY})${literal}(?:$|${BOUNDARY})`).test(line)
+      const slot = scope.search(SLOT)
+      const literal = (slot < 0 ? scope : scope.slice(0, slot)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      return new RegExp(`(?:^|${BOUNDARY})${literal}${slot < 0 ? `(?:$|${BOUNDARY})` : ARGUMENT}`).test(line)
     })
   }
 

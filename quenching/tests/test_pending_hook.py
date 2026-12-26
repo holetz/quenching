@@ -53,8 +53,11 @@ class Pending(unittest.TestCase):
         self.shell("python3 quenching/assets/bin/cq deploy --target . --write")
         self.assertFalse(self.marker("deploy-pending"))
         self.assertTrue(self.marker("gate-pending"))
-        self.shell("python3 -m scripts.toolchain.test --affected")
-        self.assertFalse(self.marker("gate-pending"))
+        for scope in ("quenching/tests/test_git.py", "--affected"):
+            with self.subTest(scope=scope):
+                self.edit("quenching", "assets", "x.py")
+                self.shell(f"python3 -m scripts.toolchain.test {scope}")
+                self.assertFalse(self.marker("gate-pending"))
 
     def declared_rules(self):
         bodies = json.loads((REPO / ".agents/quenching.json").read_text(encoding="utf-8"))
@@ -107,6 +110,7 @@ class Pending(unittest.TestCase):
                         ".agents/quenching/bin/cq deploy --write",
                         "cd /x && cq deploy --target . --write",
                         "python3 -m scripts.toolchain.test --affected",
+                        "python3 -m scripts.toolchain.test quenching/tests/test_git.py",
                         "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh"):
             with self.subTest(command=command):
                 self.assertTrue(pending.DEPLOYED.search(command) or pending.TESTED.search(command))
@@ -123,7 +127,8 @@ class Pending(unittest.TestCase):
         out = self.call("Stop")
         self.assertEqual("block", out["decision"])
         self.assertIn("cq deploy", out["reason"])
-        self.assertIn("scripts.toolchain.test", out["reason"])
+        self.assertIn("scripts.toolchain.test <path>", out["reason"])
+        self.assertIn("--affected", out["reason"])
         self.assertEqual({}, self.call("Stop"))
 
     def test_garbage_and_no_repository_fail_open(self):

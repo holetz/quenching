@@ -171,6 +171,9 @@ SUITE_SKIP=""
 # readable diff, may skip it; every other path (full scope, a selector that failed, an unreadable
 # selection) keeps it at 1, so CI and `/release` run it as before.
 RUN_INTEGRATIONS=1
+# Whether the diff touches each OpenCode band package: CI installs and typechecks a touched one.
+QUOTA_TOUCHED=1
+CACHE_TOUCHED=1
 INTEGRATIONS_SKIP_REASON=""
 if [ "$TEST_SCOPE" = affected ]; then
   WITH_COVERAGE=0
@@ -191,10 +194,14 @@ unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
+for band in ("quota", "cache"):
+    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh")) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
           PLUGINS) if [ "$value" = 0 ]; then RUN_INTEGRATIONS=0; fi ;;
+          QUOTA) QUOTA_TOUCHED="$value" ;;
+          CACHE) CACHE_TOUCHED="$value" ;;
         esac
       done <<< "$CHANGED_LINES"
     fi
@@ -407,25 +414,49 @@ run_check "functional-checks selfcheck" \
 run_check "functional-checks selftest" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selftest
 
+# The three OpenCode packages under integrations/. The CI has no `node_modules`, so it installs
+# them here; a step it must run and cannot is a failure there, and a skip that says why elsewhere.
+install_on_ci() {
+  if [ ! -d "integrations/$1/node_modules" ] && [ -n "${CI:-}" ]; then
+    run_check "$1 install" \
+      npm ci --prefix "integrations/$1" --no-audit --no-fund
+  fi
+}
+# package_step <name> <ready 0|1> <required on CI 0|1> <why it cannot run> <command...>
+package_step() {
+  local name="$1" ready="$2" required="$3" reason="$4"
+  shift 4
+  if [ "$ready" = 1 ]; then
+    run_check "$name" "$@"
+  elif [ "$required" = 1 ] && [ -n "${CI:-}" ]; then
+    printf '\n==> %s\n' "$name"
+    printf 'FAILED: %s — %s\n' "$name" "$reason" >&2
+    record_failure "$name"
+  else
+    skip_step "$name" "$reason"
+  fi
+}
+can_typecheck() {
+  if [ -d "integrations/$1/node_modules" ] && command -v npm >/dev/null 2>&1; then echo 1; else echo 0; fi
+}
+can_strip_types() {
+  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then echo 1; else echo 0; fi
+}
+
 # The OpenCode quota band reads a credential and talks to the network, so its checks also hold the
 # security contour (one destination, one process, no write, no log, nothing for the model). They need
-# only `node`; the typecheck needs the local `npm ci`, and says so when it is absent.
+# only `node`; the typecheck needs `npm ci`.
 if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-quota typecheck" "$INTEGRATIONS_SKIP_REASON"
   skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
 else
-  if [ -d integrations/opencode-quota/node_modules ] && command -v npm >/dev/null 2>&1; then
-    run_check "opencode-quota typecheck" \
-      npm --prefix integrations/opencode-quota run build
-  else
-    skip_step "opencode-quota typecheck" "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked."
-  fi
-  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-    run_check "opencode-quota checks" \
-      bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node --experimental-strip-types tests/server.check.mjs && node tests/gui.check.mjs && node tests/surface.check.mjs'
-  else
-    skip_step "opencode-quota checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised."
-  fi
+  if [ "$QUOTA_TOUCHED" = 1 ]; then install_on_ci opencode-quota; fi
+  package_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
+    "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked." \
+    npm --prefix integrations/opencode-quota run build
+  package_step "opencode-quota checks" "$(can_strip_types)" 1 \
+    "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised." \
+    bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node --experimental-strip-types tests/server.check.mjs && node tests/gui.check.mjs && node tests/surface.check.mjs'
 fi
 
 # The OpenCode prompt-cache band: its checks hold the state machine, the opt-in compaction and the same
@@ -434,40 +465,29 @@ if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-cache typecheck" "$INTEGRATIONS_SKIP_REASON"
   skip_step "opencode-cache checks" "$INTEGRATIONS_SKIP_REASON"
 else
-  if [ -d integrations/opencode-cache/node_modules ] && command -v npm >/dev/null 2>&1; then
-    run_check "opencode-cache typecheck" \
-      npm --prefix integrations/opencode-cache run build
-  else
-    skip_step "opencode-cache typecheck" "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked."
-  fi
-  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
-    run_check "opencode-cache checks" \
-      npm --prefix integrations/opencode-cache test
-  else
-    skip_step "opencode-cache checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the cache band was not exercised."
-  fi
+  if [ "$CACHE_TOUCHED" = 1 ]; then install_on_ci opencode-cache; fi
+  package_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
+    "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked." \
+    npm --prefix integrations/opencode-cache run build
+  package_step "opencode-cache checks" "$(can_strip_types)" 1 \
+    "no \`node\` with --experimental-strip-types (22.6+) on PATH; the cache band was not exercised." \
+    npm --prefix integrations/opencode-cache test
 fi
 
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
-# engines fails here. Its typecheck and vitest need the local `npm ci`: the CI, which has no
-# `node_modules`, installs them here, so only a run that reaches this step pays for it; a local
-# checkout without them says so.
+# engines fails here. Its typecheck and vitest need `npm ci`: only a run that reaches this step pays
+# for it.
 if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-guard typecheck and tests" "$INTEGRATIONS_SKIP_REASON"
 else
-  if [ ! -d integrations/opencode-guard/node_modules ] && [ -n "${CI:-}" ]; then
-    run_check "opencode-guard install" \
-      npm ci --prefix integrations/opencode-guard --no-audit --no-fund
-  fi
-  if [ -d integrations/opencode-guard/node_modules ] && command -v npm >/dev/null 2>&1; then
-    run_check "opencode-guard typecheck" \
-      npm --prefix integrations/opencode-guard run build
-    run_check "opencode-guard tests" \
-      npm --prefix integrations/opencode-guard test
-  else
-    skip_step "opencode-guard typecheck and tests" "integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
-  fi
+  install_on_ci opencode-guard
+  guard_ready="$(can_typecheck opencode-guard)"
+  guard_reason="integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
+  package_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
+    npm --prefix integrations/opencode-guard run build
+  package_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
+    npm --prefix integrations/opencode-guard test
 fi
 
 # Surface-load checks spawn billed `claude -p` sessions, so they are opt-in: without
