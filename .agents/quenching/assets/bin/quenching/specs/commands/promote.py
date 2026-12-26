@@ -648,9 +648,12 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
         if outcome:
             # The first step is already on the spec; saying so keeps the retry honest.
             refusal.err["outcomeWritten"] = True
+            moved = "whether the spec moved is not known; re-run promote if it did not" \
+                if refusal.err.get("code") == "sp-git-push-unanswered" \
+                else "the spec did not move; re-run promote"
             refusal.err["message"] = (f"{refusal.err.get('message', 'the move failed')} — the "
                                       f"outcome '{outcome}' was ALREADY written to "
-                                      f"'{info['id']}' and the spec did not move; re-run promote")
+                                      f"'{info['id']}' and {moved}")
         raise
     from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
