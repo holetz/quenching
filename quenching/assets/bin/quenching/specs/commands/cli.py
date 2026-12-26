@@ -952,20 +952,18 @@ def _add_inspection(sub) -> None:
 
 def _add_migrate_export_serve(sub) -> None:
     sp = add_json(sub.add_parser("migrate", help="move the specs of a tracker backend onto the "
-                                                 "`quenching` branch (`--to git`), or the git "
-                                                 "store onto Azure Boards (`--to azure`) or "
-                                                 "GitHub Issues (`--to github`); dry run "
+                                                 "`quenching` branch (`--to git`); dry run "
                                                  "unless --write"))
-    sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
+    sp.add_argument("--to", choices=["git"], help="the destination store")
     sp.add_argument("--write", action="store_true",
                     help="commit the batch to the branch and name the git store in the "
-                         "configuration, or create the work items (default: report only)")
+                         "configuration (default: report only)")
     sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
                     help="with --to git: read this tracker, whatever the configuration names; "
                          "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
-                    help="write although something is not carried: what a tracker cannot hold "
-                         "(notes, artifacts, activity), or a value the branch holds differently")
+                    help="write although something is not carried: a value the branch holds "
+                         "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "

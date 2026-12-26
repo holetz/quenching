@@ -27,7 +27,7 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend, open_git_backend, refused_read
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
-from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.commands.migrate import migrate
 from quenching.specs.config import load_config
 
 PATH = "specs/artifacts/_milestones/r1.json"
@@ -610,15 +610,6 @@ class Reads(store.GitStoreFixture):
         _, said = self._cli(path, "forecast", "--milestone", "r1")
         self.assertIn("no JSON object", said["message"])
         self.assertNotIn("storeRead", said["message"])
-
-    def test_the_move_to_a_tracker_carries_the_milestones_into_the_configuration(self):
-        backend = GitBackend(self.clone("a"))
-        _set(backend, due="2027-05-05")
-
-        class Empty(MemoryBackend):
-            pass
-        report = migrate_to_github(backend, Empty(), write=False)
-        self.assertEqual(["r1"], [m["id"] for m in report["configChange"]["specs"]["milestones"]])
 
     def test_the_move_to_git_does_not_copy_back_a_milestone_held_as_an_element(self):
         target = GitBackend(self.clone("a"))

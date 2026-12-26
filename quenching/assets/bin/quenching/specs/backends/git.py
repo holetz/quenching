@@ -1739,16 +1739,6 @@ class GitBackend(SpecBackend):
         held = held if isinstance(held, dict) else {}
         return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
 
-    def store_files(self) -> dict[str, str]:
-        """`{path: text}` of everything the store holds beside the spec documents, the id
-        counter, the configuration and the migration record: what a migration to a tracker has to account for. Bytes
-        that are not UTF-8 come as surrogates."""
-        snapshot = self._view()
-        paths = sorted(p for p in snapshot if _spec_id(p) is None
-                       and p not in (COUNTER_PATH, CONFIG_PATH, RECORD_PATH))
-        texts = self._log_texts([snapshot.blobs[p] for p in paths])
-        return {path: texts[snapshot.blobs[path]] for path in paths}
-
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod
     def _artifact_path(spec_id: str | int | None, name: str) -> str:
@@ -2127,17 +2117,6 @@ class GitBackend(SpecBackend):
                 return self._texts([held])[held]
         blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
         return self._texts([blob])[blob] if blob else None
-
-    def config_document(self) -> dict | None:
-        """The whole `quenching.json` of the store, {} when absent, None when it is no JSON
-        object with an object `specs`."""
-        text = self._config_text()
-        try:
-            value = json.loads(text) if text and text.strip() else {}
-        except ValueError:
-            return None
-        ok = isinstance(value, dict) and isinstance(value.get("specs", {}), dict)
-        return value if ok else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
