@@ -634,6 +634,37 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
     return report
 
 
+def target_report(cwd: str, remote: str, *, branch: str | None = None,
+                  worktree: str | None = None, remote_branch: str | None = None,
+                  slot: str | None = None) -> dict:
+    """`stale_report` cut to the ONE target `cq git prune` acts on: the same judging functions,
+    on facts read now, and nothing about any other branch. The lists and the manifest hold the
+    target's row or nothing."""
+    with remotes_read_once():
+        trees = worktree_list(cwd)
+        context = _context(cwd, remote, trees)
+        base = context["base"]
+        report = {"base": base, "staleBranches": [], "keptBranches": [], "remoteBranches": [],
+                  "orphanWorktrees": [], "worktrees": [], "prLookup": "ok"}
+        facts = _Facts(cwd)
+        if slot is not None:
+            reclaims = _assess_held_slots(cwd, base, remote, only=slot)
+            report["manifest"] = _manifest(cwd, remote, report, [], reclaims, facts)
+        elif branch is not None:
+            report["staleBranches"], report["keptBranches"] = _judge_local(
+                cwd, context, trees, _open_pr_heads(cwd), facts,
+                _first_parent_chain(cwd, base), only=branch)
+        elif worktree is not None:
+            report["orphanWorktrees"] = _orphan_worktrees(cwd, trees)
+            report["worktrees"] = _assess_worktrees(cwd, base, _open_pr_heads(cwd), trees,
+                                                    only=worktree)
+        else:
+            report["remoteBranches"] = _merged_remote_branches(
+                cwd, base, context["protected"], remote, None, context["remoteBase"],
+                context["remoteState"], facts, only=remote_branch)
+    return report
+
+
 # What only the full report carries: the assessed worktrees, the held-slot evidence, the complete
 # manifest and its groups. They run to tens of thousands of characters, and the result a reader
 # acts on (the stale and kept lists) sits in none of them.

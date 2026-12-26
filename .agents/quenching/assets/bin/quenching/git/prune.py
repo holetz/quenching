@@ -4,8 +4,9 @@ A branch of `base.never_deleted` is refused by name. `--remote-branch` asks that
 default before it deletes, because the recorded one may be missing or old, and refuses when the
 remote does not answer.
 
-The report is re-read here, at delete time, so a name the caller passes is acted on only when
-the fresh report still lists it under the matching class. The deletes are the safe forms only —
+The target is judged here, at delete time, by the functions `stale` reports with
+(`stale.target_report`), reading nothing about the other branches, so a name the caller passes is
+acted on only when a fresh report would still list it under the matching class. The deletes are the safe forms only —
 `branch -d`, `worktree remove`, `push --delete` of a reported remote branch leased on the sha
 the report read (a tip that moved since is refused; a branch already gone from the remote only loses its
 tracking ref) — never `-D`, a plain `--force` or a
@@ -29,7 +30,7 @@ from quenching.common.worktree_list import worktree_list
 from quenching.git.audit import SAFE
 from quenching.git.base import RemoteSilent, never_deleted
 from quenching.git.push import remote_ok
-from quenching.git.stale import entry_id, stale_report
+from quenching.git.stale import entry_id, target_report
 
 
 def _same_path(a: str | None, b: str) -> bool:
@@ -72,8 +73,10 @@ def cmd_prune(args) -> int:
     if args.remote_branch is not None and not remote_ok(cwd, args.remote):
         return refuse({"code": "git-prune-remote-unknown",
                        "message": f"not a configured remote: {without_credentials(args.remote)}"}, args.json)
-    report = stale_report(cwd, args.remote)
-    if getattr(args, "slot", None) is not None:
+    slot = getattr(args, "slot", None)
+    report = target_report(cwd, args.remote, slot=slot, branch=args.branch,
+                           worktree=args.worktree, remote_branch=args.remote_branch)
+    if slot is not None:
         return _release_slot(args, report)
     live = None
     if args.branch is not None:
