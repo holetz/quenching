@@ -161,6 +161,9 @@ class WaysIn(Case):
         status, body = self.ask(self.make(caller=failing), "/api/frame")
         self.assertEqual((500, "sp-portal-failure"), (status, body["code"]))
         self.assertNotIn("abc", json.dumps(body) + self.said.getvalue())
+        self.assertEqual(500, self.ask(self.embedded(), "//[")[0], "a target that cannot be parsed is answered too")
+        self.ask(self.make(caller=failing), "/api/\nforged line")
+        self.assertNotIn("\nforged", self.said.getvalue())
         self.assertEqual((403, "acme-origin"), (lambda s, b: (s, b["code"]))(*self.ask(self.make(caller=refusing), "/")))
 
     def test_the_host_replaces_the_loopback_checks_with_its_own(self):
@@ -385,10 +388,15 @@ class Contained(Case):
         self.assertEqual(200, self.ask(portal, "/api/panels/notes/list")[0])
 
     def test_a_read_that_raises_is_that_screens_error_without_its_message(self):
+        self.portal = self.make(token=base.TOKEN)
         portal = self.embedded()
         for read in ("boom", "odd"):
             status, body = self.ask(portal, f"/api/panels/jobs/{read}")
             self.assertEqual((500, "sp-portal-failure"), (status, body["code"]))
+            self.assertNotIn("abc", json.dumps(body))
+            mine = self.get(f"/api/panels/jobs/{read}")      # the same on loopback
+            self.assertEqual(500, mine[0])
+            self.assertNotIn("abc", str(mine))
         self.assertNotIn("abc", self.said.getvalue())
         self.assertEqual(200, self.ask(portal, "/api/shell")[0])
 
@@ -429,6 +437,7 @@ class RealStore(Store):
                     status, _, raw = portal.handle("GET", f"/api/panels/{panel.id}/{read}?id=1", {WHO: "b@x"})
                     self.assertIn(status, (200, 400, 404, 422), raw[:300])
                     self.assertFalse(json.loads(raw).get("writable"))
+                    self.assertNotIn(self.a.encode(), raw)
         self.assertTrue(ask("/api/panels/tarefas/spec?id=1", "b@x"))
 
     def test_a_host_in_a_process_of_its_own_loads_the_deployed_core(self):

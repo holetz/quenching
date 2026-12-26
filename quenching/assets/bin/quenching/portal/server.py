@@ -70,7 +70,7 @@ from quenching.common.git import unattended
 from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
-from quenching.common.output import OK, emit, refuse
+from quenching.common.output import OK, emit, printable, refuse
 from quenching.portal.extension import Extension, Guest, HostRefused, mount, plain, tell
 from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, check,
                                     weight)
@@ -303,7 +303,7 @@ class Portal:
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
         except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
-            tell(f"{method} {urlsplit(target).path}", exc)
+            tell(f"{method} {printable(target.partition('?')[0][:200])}", exc)      # a target that cannot be parsed too
             return _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
 
     def _handle(self, method: str, target: str, headers: dict[str, str],
@@ -613,6 +613,17 @@ class Portal:
                 return _validated(headers, answer)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
+        except Exception as exc:  # noqa: BLE001 — see `_broke`
+            return self._broke(panel, name, exc)
+
+    @staticmethod
+    def _broke(panel: Panel, name: str, exc: Exception) -> tuple[int, dict, bytes]:
+        """The answer of an extension's read or write that failed, without its message, which may quote a credential.
+        A failure of the core goes on to who called the server."""
+        if not isinstance(panel, Guest):
+            raise exc
+        tell(f"panel {panel.id}: {name}", exc)
+        return _error(500, "sp-portal-failure", f"the panel failed: {type(exc).__name__}")
 
     def _once(self, route: tuple[str, str], run: Callable[[], object], data: dict):
         """`run` run once per `form_key`, the one a creation form carries: the same key with the same body answers
@@ -673,6 +684,8 @@ class Portal:
                 result = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
+        except Exception as exc:  # noqa: BLE001 — see `_broke`
+            return self._broke(panel, name, exc)
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it

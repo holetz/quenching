@@ -130,7 +130,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         # `notes` answers for one person: another identity never gets the kept answer. Under a host no verb's
         # answer is shared, so none has to be proved free of who asked.
         caller = _CALLER.get()
-        who = ("caller", caller) if caller is not None else \
+        who = ("caller", caller, ACTING.get()) if caller is not None else \
             _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
         key = (root, tuple(argv), who)
         if signature is not None:

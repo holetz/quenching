@@ -42,6 +42,7 @@ class Notes(Kept, Store):
         self.assertEqual("ana", self.notes("a@x", "ana")["id"])
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
             self.assertIsNone(self.notes("c@x", "")["id"])
+        self.assertEqual("bruno", self.notes("c@x", "bruno")["id"], "a login the host has since tied to a person")
         code, mine = store_loan.verb(self.a, ["notes"])
         self.assertEqual((0, "ana"), (code, mine["reader"]["id"]), "outside a request the process answers again")
 
