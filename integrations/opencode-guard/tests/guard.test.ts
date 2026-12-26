@@ -1276,3 +1276,35 @@ describe("2473: o delimitador somado ao da leitura da base e o custo com teto", 
     for (const command of [PATHOLOGICAL[0].repeat(10), PATHOLOGICAL[1].repeat(10)]) expect(decision(command)).toBe("deny")
   })
 })
+
+describe("a permission request is skipped only for a command already judged", () => {
+  const primary = join(scratch, "judged-primary")
+  mkdirSync(join(primary, ".git", "refs", "heads"), { recursive: true })
+  writeFileSync(join(primary, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+  writeFileSync(join(primary, ".git", "refs", "heads", "feature"), "0123456789012345678901234567890123456789\n")
+  mkdirSync(join(primary, RELATIVE, ".."), { recursive: true })
+  writeFileSync(join(primary, RELATIVE), JSON.stringify({ ...shipped, git: { worktreeGuard: true } }))
+
+  /** `line` goes through `execute.before`; then, in the same message, a request with `resource` arrives. */
+  const after = async (line: string, resource: string): Promise<string> => {
+    const real = await entry({ probe: disk, rules: new RulesReader(disk), env: {} } as any, primary)
+    expect((await real.shell(line, { resources: [line] })).decision).toBe("allow")
+    return (await real.permission([resource], { source: { type: "tool", messageID: "msg_1" } })).decision
+  }
+  const SWITCH = "git switch feature"
+
+  it("a quoted or heredoc text is not a judged command", async () => {
+    for (const line of [`echo "${SWITCH}"`, `echo "a; ${SWITCH}"`, `echo '(${SWITCH})'`, `cat <<'E'\n${SWITCH}\nE`]) {
+      expect(await after(line, SWITCH), line).toBe("deny")
+    }
+  })
+
+  it("a command of the judged line is not judged again", async () => {
+    const worktree = join(scratch, "judged-outside")
+    mkdirSync(worktree, { recursive: true })
+    for (const line of [`cd ${worktree} && ${SWITCH}`, `cd ${worktree} && X=1 ${SWITCH} 2>&1 | tail -1`,
+      `cd ${worktree} && echo $(${SWITCH})`, `cd ${worktree} && if true; then ${SWITCH}; fi`]) {
+      expect(await after(line, SWITCH), line).toBe("allow")
+    }
+  })
+})
