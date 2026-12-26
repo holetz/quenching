@@ -148,6 +148,73 @@ class Loss(Store):
             self.assertIn("notes: 2" if accept else "2 notes", said)
 
 
+class Findings(Store):
+    """Spec 3122: a tracker has no place for a finding, so the move is refused, not counted."""
+
+    FOLDER = "specs/artifacts/_findings"
+
+    def put(self, source, *paths):
+        source._store(lambda view: ({p: '{"title": "t"}' for p in paths}, None), "findings",
+                      sync=False)
+        source.push()
+
+    def run_cmd(self, source, **over):
+        args = argparse.Namespace(**{"json": True, "to": "github", "write": True,
+                                     "thin_open_cards": False, "accept_loss": True, **over})
+        target, out = GitHubDouble(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                mock.patch.object(migrate_mod, "load_config", return_value={"backend": "git"}), \
+                mock.patch.object(migrate_mod, "open_git_backend", return_value=(source, {})), \
+                mock.patch.object(migrate_mod, "open_github_backend", return_value=(target, {})), \
+                mock.patch.object(migrate_mod, "open_azure_backend", return_value=(target, {})), \
+                mock.patch.object(migrate_mod, "takes_effect", return_value=None):
+            code = migrate_mod.cmd_migrate(args, source.repo_root, Emitter())
+        return code, out.getvalue(), target
+
+    def test_no_flag_moves_a_store_that_holds_findings(self):
+        source = self.backend()
+        # Open, closed, unreadable, of an odd name, and one id in both folders: five findings.
+        self.put(source, f"{self.FOLDER}/20261226-00000001.json",
+                 f"{self.FOLDER}-closed/20261226-00000002.json",
+                 f"{self.FOLDER}/20261226-00000003.json",
+                 f"{self.FOLDER}-closed/20261226-00000003.json", f"{self.FOLDER}/odd name.txt")
+        source._store(lambda view: ({f"{self.FOLDER}/20261226-00000004.json": "not json"}, None),
+                      "broken", sync=False)
+        source.push()
+        store, files = self.snapshot_of(), _sh(source.repo_root, "status", "--porcelain")
+        for to, label in (("github", "GitHub Issues"), ("azure", "Azure Boards")):
+            for write in (False, True):
+                for accept in (False, True):
+                    with self.subTest(to=to, write=write, accept=accept):
+                        code, said, target = self.run_cmd(source, to=to, write=write,
+                                                          accept_loss=accept)
+                        self.assertEqual(2, code, said)
+                        self.assertIn("sp-migrate-findings", said)
+                        self.assertIn("5 finding(s)", said)
+                        self.assertIn(f"{label} has no place for them", said)
+                        self.assertEqual(0, target.created)
+        self.assertEqual(store, self.snapshot_of())
+        self.assertEqual(files, _sh(source.repo_root, "status", "--porcelain"))
+
+    def test_closed_ones_alone_refuse_too(self):
+        source = self.backend()
+        self.put(source, f"{self.FOLDER}-closed/20261226-00000002.json")
+        code, said, target = self.run_cmd(source)
+        self.assertEqual((2, 0), (code, target.created), said)
+        self.assertIn("1 finding(s)", said)
+
+    def test_one_not_sent_yet_refuses(self):
+        source = self.backend()
+        source._store(lambda view: ({f"{self.FOLDER}/20261226-00000001.json": "{}"}, None),
+                      "unsent", sync=False)
+        code, said, target = self.run_cmd(source)
+        self.assertEqual((2, 0), (code, target.created), said)
+
+    def test_a_store_with_none_moves_as_before(self):
+        code, said, target = self.run_cmd(self.backend())
+        self.assertEqual((0, 2), (code, target.created), said)
+
+
 class Import(Store):
     def test_an_import_overwrites_nothing_the_branch_holds(self):
         target = self.backend()

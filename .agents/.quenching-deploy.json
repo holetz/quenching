@@ -538,6 +538,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/granular.py": "source",
@@ -607,6 +609,8 @@
     ".agents/quenching/assets/bin/quenching/specs/effort.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
