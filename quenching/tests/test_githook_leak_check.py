@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,7 @@ import unittest
 import _paths  # noqa: F401
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
+HOOKS = ASSETS / "githooks"
 CQ = ASSETS / "bin" / "cq"
 ZERO = "0" * 40
 INVENTED = "AKIA" + "INVENTED" * 2      # the shape of a key id, spelling out that it is none
@@ -155,6 +158,53 @@ class LeakVerb(Repository):
             json.dumps({"shared": {"git": {"leakCheck": "warn"}}}), encoding="utf-8")
         self.stage("a.txt", INVENTED)
         self.assertEqual(1, self.leak("--staged").returncode)
+
+
+@unittest.skipIf(os.name == "nt" or shutil.which("sh") is None, "POSIX sh githooks")
+class ShippedHooks(Repository):
+    """A real `git commit` and `git push` through the two shipped hooks."""
+
+    def setUp(self):
+        super().setUp()
+        self.launcher(f'exec {shlex.quote(sys.executable)} {shlex.quote(str(CQ))} "$@"')
+        self.remote = self.root.parent / "remote.git"
+        self.git("init", "-q", "--bare", str(self.remote))
+        self.git("remote", "add", "origin", str(self.remote))
+        self.git("config", "core.hooksPath", str(HOOKS))
+
+    def launcher(self, body: str):
+        path = self.root / ".agents" / "quenching" / "bin" / "cq"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def test_the_default_warns_and_lets_the_commit_and_the_push_through(self):
+        self.stage("a.txt", INVENTED)
+        done = self.git("commit", "-q", "-m", "one")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("a.txt:1: [aws-access-key-id]", done.stderr)
+        done = self.git("push", "-q", "origin", "main")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("[aws-access-key-id]", done.stderr)
+
+    def test_a_declared_block_refuses_the_commit_and_the_push(self):
+        self.mode("block")
+        self.stage("a.txt", INVENTED)
+        self.assertNotEqual(0, self.git("commit", "-q", "-m", "one").returncode)
+        self.assertNotEqual(0, self.git("rev-parse", "--verify", "HEAD").returncode)
+        self.git("commit", "-q", "--no-verify", "-m", "one")
+        self.assertNotEqual(0, self.git("push", "-q", "origin", "main").returncode)
+        self.assertEqual("", self.git("ls-remote", "origin").stdout)
+
+    def test_a_check_that_is_missing_is_one_line_and_never_refuses(self):
+        self.mode("block")
+        self.launcher('[ "$2" != leak ] || exit 127')
+        self.stage("a.txt", INVENTED)
+        for argv in (("commit", "-q", "-m", "one"), ("push", "-q", "origin", "main")):
+            with self.subTest(argv=argv):
+                done = self.git(*argv)
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertEqual(1, done.stderr.count("leaks were not judged"), done.stderr)
 
 
 if __name__ == "__main__":
