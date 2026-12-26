@@ -112,8 +112,8 @@ inside one, probe only that front and mark the others skipped by scope.
 - **configuration** (not a front) — run `.agents/quenching/bin/cq config check`. Exit 2 `cq-config-absent` puts
   "seed `.agents/quenching.json` with `.agents/quenching/bin/cq config init --write`" in the plan; the Authorization OK
   covers it, and it runs before the first front so every front reads it. Any other
-  exit 2 puts its `remedy` in the plan. Exit 1: report `missing`; `flows` reads `unknown`, `near` and
-  `malformed` from this same payload. Never rewrite a human-edited file. Exit 0 conforms.
+  exit 2 puts its `remedy` in the plan. Exit 1: report `missing`, and leave `unknown`, `near` and
+  `malformed` to `flows`, or report them when it is out. Never rewrite a human-edited file. Exit 0 conforms.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -121,8 +121,7 @@ findings is **conformant**.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An applicable but undeclared front is adoption work,
-not drift.
+align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An undeclared front is adoption work, not drift.
 
 ### Authorization
 
