@@ -610,6 +610,15 @@ class Outdated(unittest.TestCase):
         with self.subTest("a version of the action"):
             self.assertIn("v3", self.part()["reasons"][0])
 
+    def test_a_pinned_commit_is_read_by_its_version_not_by_its_date(self):
+        """Spec 3098: a commit tagged `v5` and `20240101` was asked about as `20240101`, past any fix."""
+        self.write(".github/workflows/ci.yml")
+        self.world.tags = {"v5": PIN, "20240101": PIN}
+        self.world.releases = [{"tag_name": "v5", "published_at": OLD}]
+        self.world.records["own/act"] = [
+            advisory("own/act", "GitHub Actions", {"introduced": "0"}, {"fixed": "5.1"})]
+        self.assertEqual(["v5"], [row["current"] for row in self.part()["vulnerabilities"]])
+
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")
         self.world.releases = []

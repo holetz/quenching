@@ -707,18 +707,19 @@ def _action_tags(slug: str, cwd: str) -> dict[str, str]:
     return tags
 
 
-def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
-    """The most specific version tag on the commit: `v4.2.1` rather than the moving `v4`."""
-    named = [name for name, commit in tags.items() if commit == sha]
-    if not named:
-        raise Unanswered(f"{slug}@{sha[:12]} carries no version tag")
-    return max(named, key=lambda name: (name.count("."), version_key(name)))
-
-
 def _shape(tag: str) -> tuple[bool, bool]:
     """What tells a version from a date or a build number: the `v`, and a major of four digits or
     more. The number of parts does not: `v5` moves over `v5.0.0`."""
     return tag.startswith("v"), len(tag.removeprefix("v").partition(".")[0]) > 3
+
+
+def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
+    """The most specific version tag on the commit: `v4.2.1` rather than the moving `v4`, and either
+    rather than a date or a build number, which no advisory is written about."""
+    named = [name for name, commit in tags.items() if commit == sha]
+    if not named:
+        raise Unanswered(f"{slug}@{sha[:12]} carries no version tag")
+    return max(named, key=lambda name: (not _shape(name)[1], name.count("."), version_key(name)))
 
 
 def _action_releases(slug: str, cwd: str) -> list[dict]:
