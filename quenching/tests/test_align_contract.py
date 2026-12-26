@@ -162,7 +162,8 @@ class KnowledgeAlignmentContract(unittest.TestCase):
     def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
         """12,288 bytes is what a session loads for every align, one front or all of them."""
         path = ROOT / "skills" / "quenching-align" / "SKILL.md"
-        self.assertLessEqual(len(path.read_bytes()), 12288)
+        for installed in (path, ROOT.parent / ".agents" / "skills" / "quenching-align" / "SKILL.md"):
+            self.assertLessEqual(len(installed.read_bytes()), 12288, installed)
         self.assertIn("Under the conductor", path.read_text(encoding="utf-8"))
         for reference in sorted((ROOT / "references").glob("*-align/align.md")):
             with self.subTest(front=reference.parent.name):

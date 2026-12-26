@@ -57,13 +57,9 @@ skipped, named in the report, and its dependants depend on the nearest earlier f
 `specs` and `git` have no row of their own: they own no local tree. `flows` is the one row over their
 live answers. `security` has no align: it is read in the status flow only.
 
-The conductor sequences and reports; each front's reference owns its verifier and repairs
-(common mold: `.agents/quenching/references/front-align/mold.md`).
-
 Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means every
 front is eligible; a declared list limits the run to the fronts it names, in the order above, and
-`flows` is in when it names `flows`, `specs` or `git`. Report the others as skipped by profile. The
-scope is this run's: it removes no command and changes no command's own contract.
+`flows` is in when it names `flows`, `specs` or `git`. Report the others as skipped by profile.
 
 ## Workflow
 
@@ -86,7 +82,8 @@ report its `remedy` and go on. Take what to do from this output alone, never fro
 
 ### Applicability
 
-Probe every declared front in the table before inventory. If `$ARGUMENTS` names a front or a path
+Probe every declared front in the table before inventory, and write the plan from the answers: until
+the OK, read no front's reference but the sections of `flows` named below. If `$ARGUMENTS` names a front or a path
 inside one, probe only that front and mark the others skipped by scope.
 
 - **`knowledge`** — `knowledge_read(verb="validate")`; record the counts, project memory and harness
@@ -197,8 +194,7 @@ a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front pass
 
 Report the upgrade actions settled and still pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
-`sk-unused` skill among them, left to the human. Each front owns its writes, and its report is the
-account of its run.
+`sk-unused` skill among them, left to the human.
 
 ## Flow: status (read-only)
 
@@ -216,7 +212,6 @@ audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 
 ## Invariants
 
-- Each front's own authorization contract stays with the front, so a front interruption is never suppressed and no second authorization is requested.
 - Residue owned by `/quenching-knowledge add`, `/quenching-knowledge learn`,
   `/quenching-knowledge define`, `/quenching-specs develop`, `/quenching-specs conclude`
   or `/quenching-components command-new` goes to that command.
