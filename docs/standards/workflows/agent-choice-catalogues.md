@@ -41,7 +41,7 @@ own description — and it is still the same shape: a key, and prose an agent re
 
 | Catalogue | Key names | Extra fields beside `description` | Read by |
 | --- | --- | --- | --- |
-| `subjects` | a project area (`framework`, `gold`) | `name`, `parent`, `tags` | `/quenching-specs create`'s subject resolution, every backend's `create_spec` |
+| `subjects` | a project area (`framework`, `gold`) | `name`, `team`, `tags` | `/quenching-specs create`'s subject resolution |
 | `tagCatalog` | the tag itself | none — the value IS the description | `/quenching-specs create`'s tag resolution |
 | `workItemTypes` | a nature of work (`incidente`, `tarefa`) | `name`, `classOfService`, `azure`, `github`, `default` | `/quenching-specs create`'s type resolution, `cq specs new --type` and `type`, the default class of service, every backend's `create_spec` |
 

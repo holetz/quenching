@@ -33,8 +33,8 @@ from quenching.specs.commands.doctor import cmd_config, cmd_doctor
 from quenching.specs.commands.output import Emitter
 from quenching.specs import contract
 from quenching.specs.config import load_config
-from quenching.specs.iterations import (declared_milestones, github_milestone_numbers, milestone_state,
-                                        native_milestone, read_milestones, with_elements,
+from quenching.specs.iterations import (declared_milestones, milestone_state,
+                                        read_milestones, with_elements,
                                         spec_plan)
 
 CORE = {"id": "core", "name": "Core", "members": []}
@@ -170,13 +170,6 @@ class ThePlan(unittest.TestCase):
         plan = spec_plan({"frontmatter": {"milestone": "ghost"}}, self.CFG, TODAY)
         self.assertEqual(("ghost", None), (plan["milestone"], plan["milestoneDue"]))
         self.assertEqual(([], None, None), tuple(spec_plan({}, self.CFG).values()))
-
-    def test_the_native_handles(self):
-        numbers = github_milestone_numbers([R1, {"id": "y", "handles": {"github": "4"}},
-                                            {"id": "z", "handles": {"github": True}}])
-        self.assertEqual({"r1": 4}, numbers)
-        self.assertEqual(4, native_milestone({"milestone": "r1"}, numbers))
-        self.assertIsNone(native_milestone({}, numbers))
 
 
 def run_verb(func, root: str, as_json: bool = False, **flags) -> tuple[int, str]:
@@ -467,65 +460,6 @@ class TheUnplaced(okrs.VerbFixture):
         failed, said = self.mcp("specs_read", "list", unplaced=True)
         self.assertFalse(failed, said)
         self.assertEqual([free], [str(s["id"]) for s in said["specs"]], said)
-
-
-class TheNativeMirror(unittest.TestCase):
-    """Store -> provider, on every write: the static iteration path on Azure (a leftover
-    `iteration:` maps to nothing), the milestone on GitHub."""
-
-    DOC = _with(DOC, "iteration: s1\nmilestone: r1")
-
-    def azure(self):
-        from quenching.specs.backends.azure import AzureBoardsBackend
-        az = AzureBoardsBackend("https://example.invalid/org", "proj",
-                                {"plans": "Active", "archive": "Closed"}, ".",
-                                area_path="Proj\\Area", iteration_path="Proj\\Default")
-        patches = []
-        az._az = lambda action, *argv, expect="object": {"id": 7}
-        az._az_patch = lambda action, item_id, ops, rev=None: patches.append(ops)
-        return az, patches
-
-    def iteration_ops(self, patches) -> list:
-        return [op["value"] for ops in patches for op in ops
-                if op["path"] == "/fields/System.IterationPath"]
-
-    def info(self, doc: str, number: str) -> dict:
-        return {"id": number, "phase": "plans", "text": doc, "frontmatter": {}, "tasks": [],
-                "sections": []}
-
-    def test_azure_keeps_the_placement_path_whatever_the_spec_iteration(self):
-        az, patches = self.azure()
-        az.write_spec(self.info(self.DOC, "7"), self.DOC)
-        self.assertEqual(["Proj\\Default"], self.iteration_ops(patches))
-
-    def github(self, milestones):
-        from quenching.specs.backends.github import GitHubBackend
-        gh = GitHubBackend("owner/repo", ".", open_issues=0, milestones=milestones)
-        sent = []
-        gh._write_api = lambda action, method, path, payload: sent.append(payload)
-        gh._sync_parts = lambda *a, **k: None
-        gh._ensure_label_colors = lambda names: None
-        return gh, sent
-
-    def test_github_sends_the_milestone_number_in_the_same_patch(self):
-        gh, sent = self.github(github_milestone_numbers([R1]))
-        gh.write_spec(self.info(self.DOC, "12"), self.DOC)
-        self.assertEqual([4], [p.get("milestone") for p in sent])
-
-    def test_github_sends_no_milestone_when_none_maps(self):
-        gh, sent = self.github({})
-        gh.write_spec(self.info(self.DOC, "12"), self.DOC)
-        self.assertEqual([False], ["milestone" in p for p in sent])
-
-    def test_the_open_backends_hand_the_maps_over(self):
-        from quenching.specs.backends import github as gh_mod
-        with tempfile.TemporaryDirectory() as tmp:
-            root = write_repo(tmp, {"milestones": [R1]})
-            with mock.patch.object(gh_mod, "resolve_github_repo",
-                                   return_value=("owner/repo", 0, {})), \
-                    mock.patch.object(gh_mod, "find_repo_root", return_value=root):
-                gh, err = gh_mod.open_github_backend(root)
-        self.assertEqual(({}, {"r1": 4}), (err, gh.milestones))
 
 
 if __name__ == "__main__":

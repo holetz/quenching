@@ -80,11 +80,6 @@ work proved is written **directly into `/docs/standards/`**, honestly graded
 sync — the knowledge base and the plan cycle meet in [the same bundle](okf-bundle.md), which
 is why the operating model calls the fronts mutually feeding.
 
-!!! note "One honest caveat"
-    The Azure Boards backend ships implemented but **without an end-to-end run against a real
-    Azure DevOps project**. The plugin says so itself, every time: `doctor` raises
-    `sp-backend-unproved`, and the first write each process prints a one-line warning.
-
 ## TL;DR for agents
 
 !!! abstract "TL;DR for agents"

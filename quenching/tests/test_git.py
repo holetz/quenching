@@ -3444,7 +3444,7 @@ class PushVerb(RepoCase):
 
 
 class BoardsGate(RepoCase):
-    """The publication gate: a repository whose specs or cards live on Azure Boards proves the
+    """The publication gate: a repository whose cards live on Azure Boards proves the
     identity reads them before `cq git push` or `cq git pr create` writes to the remote."""
 
     URI_TAIL = "/_apis/wit/classificationnodes/areas?$depth=0&api-version=7.1"
@@ -3458,13 +3458,11 @@ class BoardsGate(RepoCase):
     def test_cards_on_boards_ask_azure_for_the_resolved_project(self):
         from quenching.git import push
         from quenching.specs.backends import azure
-        for cfg in ({"backend": "git", "card": {"provider": "azure-boards"}},
-                    {"backend": "azure-boards"}):
-            with mock.patch("quenching.specs.config.load_config", return_value=cfg), \
-                    mock.patch.object(azure, "azure_boards_preflight",
-                                      return_value={"code": "x"}) as probe:
-                self.assertEqual(push.boards_gate(self.repo), {"code": "x"}, cfg)
-            probe.assert_called_once()
+        cfg = {"backend": "git", "card": {"provider": "azure-boards"}}
+        with mock.patch("quenching.specs.config.load_config", return_value=cfg), \
+                mock.patch.object(azure, "azure_boards_preflight", return_value={"code": "x"}) as probe:
+            self.assertEqual(push.boards_gate(self.repo), {"code": "x"})
+        probe.assert_called_once()
 
     def _probe(self, code: int, err: str = "", out: str = "") -> tuple[dict, list]:
         from quenching.specs.backends import azure
@@ -4219,8 +4217,15 @@ class PullRequestVerbs(RepoCase):
     def _azure_origin(self):
         _run(self.repo, "remote", "add", "origin", "https://dev.azure.com/o/p/_git/r")
 
-    def test_azure_create_has_a_fixed_argv_with_no_completion_or_bypass(self):
+    def _azure_cards(self):
+        """`_azure_origin`, with the cards of its specs on Azure Boards."""
         self._azure_origin()
+        config = pathlib.Path(self.repo, ".agents", "quenching.json")
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('{"specs": {"card": {"provider": "azure-boards"}}}', encoding="utf-8")
+
+    def test_azure_create_has_a_fixed_argv_with_no_completion_or_bypass(self):
+        self._azure_cards()
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
                    "--title", "t", "--body", "corpo", "--work-item", "5",
                    "--transition-work-items", "--json", env=self.env)
@@ -4244,7 +4249,7 @@ class PullRequestVerbs(RepoCase):
             self.assertFalse(any(a.startswith(forbidden) for a in call["argv"]), forbidden)
 
     def test_azure_create_with_an_expired_az_login_opens_no_pr(self):
-        self._azure_origin()
+        self._azure_cards()
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
                    "--title", "t", "--body", "corpo", "--json",
                    env={**self.env, "FAKE_AZ_REST_RC": "1"})

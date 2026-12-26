@@ -49,7 +49,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
-                                     check_flow_branches, config_name_for, declared_backend,
+                                     check_flow_branches, config_name_for,
                                      declared_promotion)
 from quenching.common.config import load_config as load_flow_config
 from quenching.common.git import SAFE, _git_run
@@ -708,7 +708,7 @@ class _Quiet(Emitter):
         self.seen = obj
 
 
-STALE_CODES = ("sp-gh-stale-write", "sp-git-stale-write")
+STALE_CODES = ("sp-git-stale-write",)
 STALE_TRIES = 3
 STALE_PAUSE_S = 1
 
@@ -1161,7 +1161,7 @@ def _probe(args) -> int:
     elif provider == "github":
         code, out, err = _gh("repo", "view", "--json", "nameWithOwner")
     else:
-        remedy = alias_remedy(os.getcwd(), declared_backend(os.getcwd()))
+        remedy = alias_remedy(os.getcwd())
         code, out, err = 1, "", ("origin names neither github nor azure-boards"
                                  + (f"; {remedy}" if remedy else ""))
     payload = {"ok": code == 0, "provider": provider}

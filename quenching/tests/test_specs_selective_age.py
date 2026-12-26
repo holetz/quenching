@@ -15,6 +15,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
 from test_specs_git_backend import GitStoreFixture
+from quenching.specs import backends as backends_mod
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.activity import RECORD_KEYS
@@ -343,11 +344,11 @@ class OverAGitStore(GitStoreFixture):
     def test_the_alert_reaches_flow_context_and_doctor(self):
         """The three places of D2, off one real store: a bare remote and a clone."""
         root = self.clone("a")
-        # Written before the config: once it names the store, a write opens the shared backend,
-        # whose tip is memoized for a second.
         store = GitBackend(root)
         for title, waited, extra in TheAlert.DOCS:
             store.create_spec("archive", shipped(title, waited, **extra))
+        # A write opens the shared backend of the repository, whose tip is memoized for a second.
+        backends_mod._BACKEND_CACHE.clear()
         pathlib.Path(root, ".agents").mkdir()
         pathlib.Path(root, ".agents", "quenching.json").write_text(json.dumps(
             {"backend": "git", "specs": {"release": {

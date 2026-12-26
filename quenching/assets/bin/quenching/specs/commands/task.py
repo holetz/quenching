@@ -382,7 +382,7 @@ def cmd_task(args, root: str, out: Emitter) -> int:
         lines = _record_descope(info, lines, ident, args.reason.strip())
     # THE FAILURE-REPORTING CONTRACT: this call is the one that can fail out from under a
     # tick that already looks applied to `lines`. The backend either persists the document or
-    # raises (`GitHubBackend` raises `BackendRefusal` the instant `gh api` fails). `main()` is
+    # raises `BackendRefusal`. `main()` is
     # the one place that exception becomes an exit code and an `ok: false` JSON body; nothing
     # here catches it and nothing here prints a success message before this line returns.
     backend.write_spec(info, "".join(lines))

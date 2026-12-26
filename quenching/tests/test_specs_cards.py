@@ -284,18 +284,6 @@ class CardCreation(GitStoreFixture):
         self.assertIn("The human's own words.", info["sections"]["Problem"]["body"])
         self.assertEqual(["update"], fake.verbs())
 
-    def test_new_card_refuses_on_a_tracker_backend(self):
-        args = argparse.Namespace(name="X", title=None, verification=None, subject=None,
-                                  type=None, tags=None, complexity=None, card=5, json=True)
-        buf = io.StringIO()
-        with mock.patch.object(create_mod, "open_backend",
-                               lambda _r: (MemoryBackend(), {})), \
-                mock.patch("sys.stdin", io.StringIO("")), \
-                contextlib.redirect_stdout(buf):
-            code = create_mod.cmd_new(args, self.tmp, Emitter())
-        self.assertEqual(2, code)
-        self.assertEqual("sp-card-unsupported", json.loads(buf.getvalue())["code"])
-
 
 class CardTransitions(GitStoreFixture):
     """Card transitions run at the sync: one request per spec whose lifecycle facts changed
@@ -480,16 +468,18 @@ class CardTransitions(GitStoreFixture):
 
 
 class CardConfiguration(GitStoreFixture):
-    def test_the_default_is_none_unless_the_remote_is_github(self):
+    def test_the_card_is_off_unless_a_provider_is_declared(self):
+        for card, wanted in ((None, "none"), ({}, "none"), ({"at": "capture"}, "none"), ({"provider": "none"}, "none"),
+                             ({"provider": "gitlab"}, "none"), ({"provider": "github"}, "github"), ("github", "github"),
+                             ({"provider": "azure-boards", "at": "capture"}, "azure-boards")):
+            with self.subTest(card):
+                self.assertEqual({"provider": wanted, "at": "capture"}, cards.card_settings({"card": card}))
+
+    def test_a_github_remote_gets_no_card_by_itself(self):
         path = self.clone("a")
-        self.assertEqual("none", cards.card_settings({}, path)["provider"])
-        with mock.patch("quenching.specs.config.detect_provider",
-                        return_value=("github", "github.com")):
-            self.assertEqual("github", cards.card_settings({}, path)["provider"])
-            self.assertEqual("none", cards.card_settings(
-                {"card": {"provider": "none"}}, path)["provider"])
-        self.assertEqual("azure-boards", cards.card_settings(
-            {"card": {"provider": "azure-boards", "at": "capture"}}, path)["provider"])
+        _sh(path, "config", "remote.origin.url", "git@github.com:org/repo.git")
+        with mock.patch("quenching.specs.config.load_config", return_value={"provider": "github", "card": {}}):
+            self.assertIsNone(cards.resolve_card_client(path))
 
     def test_the_branch_config_declares_the_card(self):
         from quenching.specs import config as config_mod
@@ -691,7 +681,7 @@ class Migration(GitStoreFixture):
         self.assertTrue(report["ok"], report)
         self.assertEqual((4, 3, 1), (report["count"], report["open"], report["closed"]))
         self.assertEqual({"backend": "git"}, report["configChange"]["set"])
-        self.assertEqual({"provider": "none"}, report["configChange"]["card"])
+        self.assertIsNone(report["configChange"]["card"])
         self.assertEqual([], target.list_specs())
         self.assertEqual("", _sh(self.remote, "branch", "--list", "quenching").strip())
 
@@ -710,7 +700,7 @@ class Migration(GitStoreFixture):
         branch_config = json.loads(self.remote_file("quenching.json"))["specs"]
         self.assertEqual({"name": "S"}, branch_config["subjects"]["s"])
         self.assertNotIn("hooks", branch_config)
-        self.assertEqual({"provider": "none"}, branch_config["card"])
+        self.assertNotIn("card", branch_config)
         self.assertEqual("6\n", self.remote_file("specs/.next-id"))
 
     def test_native_fields_are_reassembled_into_the_frontmatter(self):
@@ -745,9 +735,9 @@ class Migration(GitStoreFixture):
         self.assertEqual([{"id": 3, "kind": "missing-in-target"}],
                          migrate_mod.diff_fronts(infos, infos[:-1]))
 
-    def test_a_declared_card_is_carried_and_an_undeclared_one_is_off(self):
-        for declared, wanted in (({}, {"provider": "none"}),
-                                 ({"card": {"at": "capture"}}, {"provider": "none", "at": "capture"}),
+    def test_a_declared_card_is_carried_and_an_undeclared_one_stays_undeclared(self):
+        self.assertNotIn("card", migrate_mod.migration_config({}, {}))
+        for declared, wanted in (({"card": {"at": "capture"}}, {"at": "capture"}),
                                  ({"card": {"provider": "github"}}, {"provider": "github"}),
                                  ({"card": "github"}, "github")):
             with self.subTest(declared):

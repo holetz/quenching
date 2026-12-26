@@ -9,12 +9,13 @@ import json
 import os
 
 from quenching.common.output import say as print
-from quenching.common.config import load_config
+from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.io import write_text
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import open_git_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
@@ -351,21 +352,15 @@ def _next_phase(phase: str, schema: dict | None = None) -> str | None:
 
 
 def _no_fetch_refusal(args, root: str, backend) -> dict | None:
-    """What `--no-fetch` refuses, for `status` and `list`. Without a backend: the config alone
-    decides (opening a github backend resolves the repo through the API and writes its cache,
-    and `--no-fetch` promises neither); with one: the local ref must already exist."""
+    """What `--no-fetch` refuses, for `status` and `list`: the local ref must already exist. Asked
+    before the store is opened too, because the open of a store nobody declared asks the remote."""
     if not getattr(args, "no_fetch", False):
         return None
     if backend is None:
-        cfg = load_config(root)
-        declared_git = cfg.get("data", {}).get("backend") == "git"
-        if not declared_git and not cfg.get("unknownBackend") \
-                and cfg.get("provider") in ("github", "azure-boards"):
-            return {"code": "sp-no-local-read", "exit": 2,
-                    "message": f"--no-fetch needs the git store; the '{cfg['provider']}' backend has "
-                               "no local copy to read, so it would have to use the network"}
-        return None
-    if not backend.has_local_ref():
+        if not keeps_git_store(repository_document(root)[0]):
+            return None             # refused by the open, which asks nobody
+        backend = open_git_backend(root)[0]
+    if backend is not None and not backend.has_local_ref():
         return {"code": "sp-no-local-ref", "exit": 2,
                 "message": f"--no-fetch reads the local ref '{backend.tracking_ref}', which does not "
                            "exist here; run a command without --no-fetch once to fetch the store"}

@@ -20,14 +20,12 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-import test_specs_backends as remotes
 from quenching.specs import activity, mcp
 from quenching.specs import backends as backends_mod
 from quenching.portal import panel as pm
 from quenching.portal.panels import tarefas
 from quenching.specs import store_loan
-from quenching.specs.backends.azure import AzureBoardsBackend
-from quenching.specs.backends.github import GitHubBackend
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.parse.handoff import parse_handoff
 from quenching.specs.parse.sections import section_version
@@ -196,7 +194,7 @@ class RoundTrip(unittest.TestCase):
 
 class OverAStore(unittest.TestCase):
     """The verbs the project portal borrows (`store_loan.verb`, spec 2695) and the MCP server over
-    the three transports that need no repository."""
+    the test fake and a git store."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -205,20 +203,19 @@ class OverAStore(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
         self.addCleanup(backends_mod._BACKEND_CACHE.clear)
 
+    def git_store(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+        subprocess.run(["git", "-C", self.tmp, "remote", "add", "origin", origin], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.invalid")):
+            subprocess.run(["git", "-C", self.tmp, "config", key, value], check=True)
+        return GitBackend(self.tmp)
+
     def open(self, backend, extra=""):
         backends_mod._BACKEND_CACHE.clear()
         backends_mod._BACKEND_CACHE[self.tmp] = backend
         backend.create_spec("plans", DOC.format(extra=extra))
         self.backend, self.spec = backend, backend.list_specs()[0]["id"]
-
-    def stores(self):
-        yield "memory", MemoryBackend(), contextlib.nullcontext()
-        yield "github", GitHubBackend("owner/repo", self.tmp, open_issues=0), mock.patch.object(
-            remotes.gh_mod, "_gh_run", side_effect=remotes.GithubRemoteFixture())
-        yield "azure", AzureBoardsBackend(
-            "org", "proj", {"plans": "Active", "archive": "Closed"}, self.tmp,
-            discovery_tag="quenching-spec"), mock.patch.object(
-                remotes.az_mod, "_az_run", side_effect=remotes.AzureRemoteFixture())
 
     def text(self):
         return self.backend.read_spec(self.spec)[0]["text"]
@@ -235,8 +232,8 @@ class OverAStore(unittest.TestCase):
         return self.verb("section", self.spec, heading, "--write", stdin=body)
 
     def test_the_portal_and_mcp_keep_it_in_each_store(self):
-        for name, backend, transport in self.stores():
-            with self.subTest(name), transport, contextlib.redirect_stderr(io.StringIO()):
+        for name, backend in (("memory", MemoryBackend()), ("git", self.git_store())):
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
                 self.open(backend)
                 code, answer = self.write("Problem", f"\n{CODE}\n")
                 self.assertEqual((0, "replaced"), (code, answer.get("action")), answer)

@@ -16,6 +16,10 @@ PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Coverage(unittest.TestCase):
+    def test_the_two_checks_of_the_upgrade_actions_are_reads(self):
+        for name in ("specs_tracker_store", "specs_card_choice"):
+            self.assertEqual("read", catalog.CATALOG[name].cls, name)
+
     def test_every_verb_the_skill_agent_and_reference_bodies_cite_has_a_tool(self):
         bodies = coverage.bodies(str(PLUGIN))
         self.assertTrue(any(label.startswith("agents") for label, _ in bodies))
@@ -214,7 +218,7 @@ class Coverage(unittest.TestCase):
 
     def test_the_residue_keeps_the_exceptions_and_the_verbs_with_no_tool(self):
         specs = coverage.cli_residue(("specs",))
-        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "sync")):
+        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "export")):
             self.assertIn(path, specs)
         self.assertNotIn(("specs", "status"), specs)
         self.assertEqual(coverage.cli_residue(("git",)),
@@ -230,7 +234,7 @@ class Coverage(unittest.TestCase):
 
     def test_a_pillar_with_no_tool_below_collapses_to_one_path(self):
         self.assertEqual(coverage.cli_residue(("portal",)), [("portal",)])
-        self.assertEqual(coverage.cli_residue(("specs", "sync")), [("specs", "sync")])
+        self.assertEqual(coverage.cli_residue(("specs", "serve")), [("specs", "serve")])
 
     def test_the_whole_router_residue_has_each_path_once_and_never_the_lease_take(self):
         whole = coverage.cli_residue(())
