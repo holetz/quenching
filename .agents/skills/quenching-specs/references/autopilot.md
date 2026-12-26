@@ -254,8 +254,8 @@ a command, its output, the `path:line` — and omits style, plus a security revi
 the epic touched a grant, a hook or anything that executes. That review hunts the widening a worker
 makes by mistake; deliberate evasion of the audit is outside it. The range gets one review.
 
-Register each finding the reviewer reproduced, with the epic and the head it read:
-`specs_write(verb="finding_new", title=<one line>, severity=<high|medium|low>, effect=<what goes wrong and for whom>, recommendation=<one line>, stage="review", spec=<epic>, commit=<head>, where=["<path>:<line>"], repro_command=<command>, repro_output=<output>)`.
+Register each finding the reviewer reproduced, with the composite and the head it read:
+`specs_write(verb="finding_new", title=<one line>, severity=<high|medium|low>, effect=<what goes wrong and for whom>, recommendation=<one line>, stage="review", spec=<composite>, commit=<head>, where=["<path>:<line>"], repro_command=<command>, repro_output=<output>)`.
 Exit 1 `sp-finding-similar` wrote nothing: read the candidates; one of them is this finding → stop
 there, else repeat the call with `distinct=[<every id shown>]`. Then give each one its destination:
 
@@ -266,7 +266,7 @@ there, else repeat the call with `distinct=[<every id shown>]`. Then give each o
   person: `ask=<question>, option=[<2 to 4>], recommended=<n>`.
 
 `NONE` registers nothing. On `sp-element-unsupported` the store keeps no findings: say it once and
-create the spec alone. The epic gets no `reviewed` record.
+create the spec alone. The composite gets no `reviewed` record.
 **Done when:** the review returned and each reproduced finding is registered with a destination, or
 is a spec where the store keeps no findings.
 

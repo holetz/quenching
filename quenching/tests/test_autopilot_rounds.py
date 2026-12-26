@@ -54,10 +54,10 @@ class AutopilotRoundsTests(unittest.TestCase):
                          ("reopen=", "from_state=")):
             assert_tool_call(self, body, "specs_write", verb="finding_set", contains=contains)
 
-    def test_step_6_registers_each_finding_with_its_epic_and_head(self):
+    def test_step_6_registers_each_finding_with_its_composite_and_head(self):
         body = STEPS[6]["body"]
         assert_tool_call(self, body, "specs_write", verb="finding_new",
-                         contains=('stage="review"', "spec=<epic>", "commit=<head>"))
+                         contains=('stage="review"', "spec=<composite>", "commit=<head>"))
         assert_tool_call(self, body, "specs_write", verb="finding_set",
                          contains=("spec=<new spec>", 'from_state="open"'))
         self.assertIn("`sp-element-unsupported`", body)
