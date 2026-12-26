@@ -29,6 +29,14 @@ from scripts.toolchain import layers  # noqa: E402
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parent
 HAS_PYTEST = importlib.util.find_spec("pytest") is not None
+# `None` in `sys.modules` makes the import fail and `find_spec` answer that the module is absent.
+LOAD_WITHOUT_PYTEST = """
+import sys, unittest
+sys.modules.update(dict.fromkeys(("pytest", "_pytest", "xdist")))
+loader = unittest.TestLoader()
+loader.discover(sys.argv[1], pattern="test_toolchain_*.py")
+sys.exit("\\n".join(loader.errors) or 0)
+"""
 
 
 class Marker(unittest.TestCase):
@@ -65,6 +73,17 @@ class Marker(unittest.TestCase):
         self.assertTrue(collected, "no test collected under the integration marker")
         names = {pathlib.Path(path).name for path in collected}
         self.assertEqual(set(layers.INTEGRATION_MODULES), names)
+
+
+class LoadsWithoutPytest(unittest.TestCase):
+    """The Windows job of the full gate installs nothing. The guard lives here because the selector
+    runs this file on any change in the test folder."""
+
+    def test_every_toolchain_test_loads(self):
+        done = subprocess.run([sys.executable, "-c", LOAD_WITHOUT_PYTEST, str(TESTS_DIR)],
+                              cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
+                              timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
 
 
 class ProseReadersStayLight(unittest.TestCase):
