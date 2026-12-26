@@ -1,5 +1,6 @@
 """A host that mounts the portal (`quenching.portal.host`, spec 3078): the two ways in, what an extension serves, what a
 person may do, and what never passes from one person to another."""
+import asyncio
 import contextlib
 import email
 import io
@@ -7,11 +8,14 @@ import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -260,6 +264,14 @@ class Files(Case):
         self.assertEqual(404, self.ask(portal, "/screens/jobs.js")[0])
 
 
+    def test_a_name_that_is_no_file_is_a_404_for_anybody(self):
+        """Second review, L1; a name the system cannot even look up answered a 500 with the folder in it."""
+        portal, mine = self.embedded(), self.make(token=base.TOKEN)
+        for name in ("screens", "screens/", "js", "", "%00", "a" * 5000, "screens/%00.js"):
+            with self.subTest(name=name[:20]):
+                self.assertEqual(404, self.ask(portal, f"/static/{name}")[0])
+                self.assertEqual(404, mine.handle("GET", f"/static/{name}", base.HOST)[0])
+
     def test_a_link_is_judged_by_what_it_leads_to(self):
         folder = pathlib.Path(self.tmp)
         (folder / "key.pem").write_text("PRIVATE", "utf-8")
@@ -305,7 +317,103 @@ class Files(Case):
         self.assertEqual({"x-who": "ana, bia", "cookie": "a=1; b=2"}, srv._joined(message))
 
 
+class Wire(Case):
+    """What a request says on the socket, which `Portal.handle` never sees (second review, M1 and L3)."""
+
+    #: A line in the middle of the headers that hides, or may hide, the one after it.
+    HIDING = (b"bad line", b"X-B : 1", b"X-A: x\r", b"From x", b": empty")
+
+    def served(self, handle):
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self): host.respond(self, "GET", handle)
+            def do_POST(self): host.respond(self, "POST", handle)
+
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    @staticmethod
+    def say(port, *lines, method=b"GET", body=b""):
+        """`(status, code, whether the server closed)` of one request written byte by byte."""
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+            conn.sendall(b"\r\n".join([method + b" /api/frame HTTP/1.1", *lines, b"", body]))
+            raw = b""
+            while b"\r\n\r\n" not in raw:
+                raw += conn.recv(65536)
+            head, rest = raw.split(b"\r\n\r\n", 1)
+            size = int(next(line for line in head.split(b"\r\n") if line.lower().startswith(b"content-length")).split(b":")[1])
+            while len(rest) < size:
+                rest += conn.recv(65536)
+            closed = b"connection: close" in head.lower() and conn.recv(1) == b""
+        return int(head.split()[1]), json.loads(rest).get("code"), closed
+
+    def test_a_header_line_that_hides_the_next_one_is_refused_before_the_host_is_asked(self):
+        asked = []
+
+        def who(request):
+            asked.append(request.headers["x-who"])
+            return self.people.get(asked[-1])
+        port = self.served(self.make(caller=who).handle)
+        for bad in self.HIDING:
+            for method, body in ((b"GET", b""), (b"POST", b"{}")):
+                with self.subTest(bad=bad, method=method):
+                    said = self.say(port, b"X-Who: ana", b"Content-Length: %d" % len(body), bad, b"X-Who: bia", method=method, body=body)
+                    self.assertEqual((400, "sp-portal-bad-header", True), said)
+        self.assertEqual([], asked)
+        self.assertEqual((200, None, False), self.say(port, b"X-Who: ana", b"X-B: 1"))
+        self.assertEqual((401, "sp-portal-no-caller", False), self.say(port, b"X-Who: ana", b"X-Who: bia"))
+
+    def test_loopback_refuses_it_too(self):
+        server = srv.make_server(self.root, store=MemoryBackend(), lender=self.lender, token=base.TOKEN)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.portal.port
+        given = (b"Host: 127.0.0.1:%d" % port, b"X-Quenching-Token: " + base.TOKEN.encode())
+        for bad in self.HIDING:
+            with self.subTest(bad=bad):
+                self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
+        self.assertEqual((200, None, False), self.say(port, *given))
+
+    def test_only_the_media_type_itself_is_json(self):
+        portal, mine = self.embedded(), self.make(token=base.TOKEN)
+        self.lender.refresh = lambda root: None
+        for kind, status in (("text/plain; application/json", 415), ("text/plain;a=application/json", 415), ("application/jsonp", 415),
+                             ("application/json, text/plain", 415), ("", 415), ("application/json", 200),
+                             ("Application/JSON ; charset=utf-8", 200)):
+            for target in ("/api/panels/jobs/repair", "/api/refresh"):
+                with self.subTest(kind=kind, target=target):
+                    self.assertEqual(status, portal.handle("POST", target, {WHO: "ana", "Content-Type": kind}, b"{}")[0])
+                    self.assertEqual(status, mine.handle("POST", target, {**base.JSON, "Content-Type": kind}, b"{}")[0])
+
+    def test_a_failure_that_reaches_the_socket_is_answered_without_its_message(self):
+        for failure in (OSError(5, "s3cret", "/srv/s3cret"), asyncio.CancelledError("s3cret"), SystemExit("s3cret")):
+            for stderr in (self.said, mock.Mock(write=mock.Mock(side_effect=BrokenPipeError))):
+                with self.subTest(failure=failure), mock.patch.object(sys, "stderr", stderr):
+                    request = mock.Mock(headers=email.message_from_string("Content-Length: 0\n\n"), path="/")
+                    host.respond(request, "GET", mock.Mock(side_effect=failure))
+                    request.send_response.assert_called_once_with(500)
+                    body = request.wfile.write.call_args[0][0].decode()
+                    self.assertIn(type(failure).__name__, body)
+                    self.assertNotIn("s3cret", body + self.said.getvalue())
+
+
 class Allowed(Case):
+    def test_the_further_actions_of_a_write_are_judged_each_time(self):
+        """The class of the second review's L2: `also` given as an iterator was judged at the start and never again."""
+        self.jobs.writes = lambda: {"stamp": pm.Action(self.jobs.repair, "acme:operate", also=iter(("approve",)))}
+        self.lender.refusal = {"code": "sp-role-forbidden", "message": "no", "allowed": ["po"]}
+        self.portal = self.make(token=base.TOKEN)
+        for _ in range(2):
+            self.assertEqual(403, self.post("/api/panels/jobs/stamp", {})[0])
+        self.assertEqual([], self.jobs.wrote)
+
     def test_an_extensions_write_needs_its_action_from_the_host(self):
         portal = self.embedded()
         self.assertEqual((200, 1), (lambda s, b: (s, b["n"]))(*self.ask(portal, "/api/panels/jobs/repair", body={"run": 1})))
@@ -438,6 +546,73 @@ class Apart(Case):
             send("p", "k")
         self.assertLessEqual(len(portal._answered), 1024)
 
+    def test_the_answered_forms_have_a_ceiling_in_bytes_for_each_person_and_for_all(self):
+        """Second review, L6."""
+        big = "x" * 1000
+        self.jobs.repair = lambda ctx, body: self.jobs.wrote.append(body["form_key"]) or {"n": len(self.jobs.wrote), "text": big}
+        self.jobs.writes = lambda: {"repair": pm.Action(self.jobs.repair, "acme:operate")}
+        self.people = {f"p{n}": pm.Caller(f"p{n}", {"acme:operate"}) for n in range(9)}
+        portal = self.embedded()
+        send = lambda who, key: self.ask(portal, "/api/panels/jobs/repair", who, {"form_key": key})[1]["n"]  # noqa: E731
+        with mock.patch.multiple(srv, MAX_KEYS_BYTES=8000, MAX_KEYS_BYTES_EACH=3500):
+            first = send("p1", "mine")
+            for n in range(20):
+                last = send("p0", f"k{n}")
+            self.assertEqual((first, last), (send("p1", "mine"), send("p0", "k19")), "one person's push out only their own")
+            self.assertEqual(3, sum(key[0][0] == "p0" for key in portal._answered))
+            for n in range(2, 9):
+                send(f"p{n}", "k")
+            self.assertLessEqual(sum(held[2] for held in portal._answered.values()), 8000)
+            self.assertNotEqual(first, send("p1", "mine"), "the oldest went first")
+            with mock.patch.object(srv, "MAX_KEYS_BYTES_EACH", 10):
+                self.assertEqual(send("p3", "alone"), send("p3", "alone"), "one answer over the ceiling still replays")
+
+    def test_the_text_of_a_form_is_not_kept(self):
+        self.portal = self.make(token=base.TOKEN)
+        for n in range(20):
+            self.assertEqual(200, self.post("/api/panels/jobs/repair", {"form_key": str(n), "text": "s3cret" * 1000})[0])
+        self.assertLess(len(repr(self.portal._answered)), 10_000)
+        self.assertEqual(409, self.post("/api/panels/jobs/repair", {"form_key": "1", "text": "another"})[0])
+
+        def half(ctx, body):
+            raise pm.Refused(502, "sp-half", "half of it", {"created": [7]})
+        self.jobs.writes = lambda: {"repair": pm.Action(half, "acme:operate")}
+        self.portal = self.make(token=base.TOKEN)
+        for _ in range(3):
+            self.assertEqual((502, "sp-half"), (lambda a: (a[0], self.code(a)))(self.post("/api/panels/jobs/repair", {"form_key": "k"})))
+        (_, refused, _), = self.portal._answered.values()
+        self.assertIsNone(refused.__traceback__, "its frames hold the form")
+
+    def test_a_form_still_running_is_answered_once_whatever_the_others_send(self):
+        running, release, ran, got = threading.Event(), threading.Event(), [], []
+        self.addCleanup(release.set)
+
+        def slow(ctx, body):
+            ran.append(1)
+            running.set()
+            release.wait(20)
+            return {"n": len(ran)}
+
+        class Slow(Jobs):
+            id = "slow"
+
+            def writes(self):
+                return {"go": pm.Action(slow, "acme:operate")}
+        self.people = {who: pm.Caller(who, {"acme:operate"}) for who in ("ana", "bia")}
+        portal = self.embedded(Slow(), self.jobs)
+        send = lambda: got.append(self.ask(portal, "/api/panels/slow/go", "ana", {"form_key": "k"})[1]["n"])  # noqa: E731
+        twice = [threading.Thread(target=send) for _ in range(2)]
+        with mock.patch.multiple(srv, MAX_KEYS_ALL=2, MAX_KEYS_BYTES=60):
+            twice[0].start()
+            self.assertTrue(running.wait(10))
+            twice[1].start()
+            for n in range(10):
+                self.ask(portal, "/api/panels/jobs/repair", "bia", {"form_key": str(n)})
+            release.set()
+            for thread in twice:
+                thread.join(10)
+        self.assertEqual(([1, 1], [1]), (got, ran))
+
     def test_people_asking_at_once_get_their_own_answers(self):
         both = threading.Barrier(2, timeout=5)
 
@@ -496,6 +671,71 @@ class Contained(Case):
         self.assertEqual((True, "", "attention"), (rows["hung"]["partial"], rows["hung"]["reason"], rows["jobs"]["state"]))
         self.assertEqual(["ana"], asked)
         self.assertEqual(200, self.ask(portal, "/api/panels/notes/list")[0])
+
+    def hung(self, **methods):
+        """A panel that answers nothing until the test ends, and the event that lets it go."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+        return type("Hung", (Jobs,), {"id": "hung", **{name: lambda self, ctx: release.wait(20) and None
+                                                       for name in methods}})(), release
+
+    @staticmethod
+    def threads():
+        return [t for t in threading.enumerate() if t.name == "quenching-panel-hung"]
+
+    def test_a_panel_that_hangs_holds_a_bounded_number_of_threads(self):
+        """Second review, M3: with a credential made for each request, 60 reads held 60 threads."""
+        panel, release = self.hung(summary=True)
+        portal = self.embedded(panel, self.jobs)
+        with mock.patch.object(srv, "GUEST_WAIT", 0.01):
+            def ask(who):
+                self.people = {who: pm.Caller(who, credential={"token": object()})}
+                return {p["id"]: p["summary"] for p in self.ask(portal, "/api/shell", who)[1]["panels"]}
+            for _ in range(60):
+                rows = ask("ana")
+            self.assertEqual(srv.MAX_THREADS_EACH, len(self.threads()))
+            self.assertEqual(("unknown", True, ""), (rows["hung"]["state"], rows["hung"]["partial"], rows["hung"]["reason"]))
+            self.assertIn("pedidos anteriores", rows["hung"]["text"])
+            ask("bia")
+            self.assertEqual(srv.MAX_THREADS_EACH + 1, len(self.threads()), "one person takes nobody else's place")
+            for n in range(srv.MAX_THREADS_ALL + 5):
+                ask(f"p{n}")
+            self.assertEqual(srv.MAX_THREADS_ALL, len(self.threads()))
+        release.set()
+        for thread in self.threads():
+            thread.join(10)
+        self.assertIn("o resumo falhou", ask("ana")["hung"]["reason"], "it is asked again once it let go")
+        for thread in self.threads():
+            thread.join(10)
+        self.assertEqual({}, dict(portal._threads))
+
+    def test_a_renew_that_hangs_stops_no_refresh(self):
+        """Second review, L5."""
+        panel, release = self.hung(renew=True)
+        done = []
+        self.lender.refresh = lambda root: done.append(("store", list(self.jobs.renewed)))
+        with mock.patch.object(srv, "GUEST_WAIT", 0.2):
+            portal, until = self.embedded(panel, self.jobs), time.monotonic() + 10
+            for who in ("ana", "ana", "bia"):
+                self.assertEqual(200, self.ask(portal, "/api/refresh", who, {})[0])
+            self.assertLess(time.monotonic(), until)
+        self.assertEqual(("store", []), done[0], "the store of the core comes first")
+        self.assertEqual(["ana", "ana", "bia"], self.jobs.renewed)
+        self.assertEqual(2, len(self.threads()), "one for each person, asked once while it hangs")
+
+    def test_a_cancelled_task_of_the_host_or_of_a_panel_ends_no_request(self):
+        """Second review, L4."""
+        def cancelled(*_):
+            raise asyncio.CancelledError
+        self.jobs.boom = cancelled
+        self.portal = self.make(token=base.TOKEN)
+        for stderr in (self.said, mock.Mock(write=mock.Mock(side_effect=BrokenPipeError))):
+            with mock.patch.object(sys, "stderr", stderr):
+                self.assertEqual(500, self.ask(self.make(caller=cancelled), "/api/frame")[0])
+                self.assertEqual(500, self.ask(self.embedded(), "/api/panels/jobs/boom")[0])
+                self.assertEqual(500, self.get("/api/panels/jobs/boom")[0])
+                with mock.patch.object(self.notes, "reads", return_value={"go": cancelled}):
+                    self.assertEqual(500, self.get("/api/panels/notes/go")[0])
 
     def test_a_read_that_raises_is_that_screens_error_without_its_message(self):
         self.portal = self.make(token=base.TOKEN)
