@@ -180,8 +180,9 @@
     { "heading": "Risks",                   "order": 9,  "group": "definition", "moment": "decision" },
     { "heading": "Handoff",                 "order": 10, "group": "execution",  "moment": "build" },
     { "heading": "Tasks",                   "order": 11, "group": "execution",  "moment": "build" },
-    { "heading": "Discoveries",             "order": 12, "group": "execution" },
-    { "heading": "Outcome",                 "order": 13, "group": "archive",    "moment": "close" }
+    { "heading": "Execution",               "order": 12, "group": "execution" },
+    { "heading": "Discoveries",             "order": 13, "group": "execution" },
+    { "heading": "Outcome",                 "order": 14, "group": "archive",    "moment": "close" }
   ],
 
   "impact": {
