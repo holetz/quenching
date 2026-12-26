@@ -11,6 +11,8 @@ import subprocess
 import sys
 import unittest
 
+import _paths  # noqa: F401
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STEPS = ROOT / "skills/quenching-specs/references/specs-create"
 
