@@ -98,6 +98,10 @@
     "workspace": {
       "vscode": true
     },
+    "worktreeSetup": "uv run --no-project scripts/worktree_setup.py",
+    "worktreeSlots": {
+      "setupIdempotent": true
+    },
     "git": {
       "integrationBranch": "develop",
       "releaseBranch": "main",
