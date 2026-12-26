@@ -15,6 +15,8 @@ from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.parse.sections import parse_sections
+from quenching.specs.parse.text import body_after_frontmatter
 
 SECTION = """- a defect in `src/a.py`: it breaks
   on the second run
@@ -33,11 +35,12 @@ prose of nobody
 
 class Splitting(unittest.TestCase):
     def test_an_item_is_a_top_level_bullet_with_its_continuation(self):
-        blocks, rest = model.split(SECTION)
+        chunks = model.split(SECTION)
+        blocks = [text for item, text in chunks if item]
         self.assertEqual(3, len(blocks))
         self.assertTrue(blocks[0].endswith("and still belongs to the first"), blocks[0])
         self.assertIn("- not a bullet of the section", blocks[2])
-        self.assertEqual(["prose of nobody"], [line for line in rest if line])
+        self.assertEqual(["prose of nobody"], [text for item, text in chunks if not item])
 
     def test_block_lines_are_no_old_line(self):
         items = model.old_items(f"---\ntitle: x\n---\n\n## Discoveries\n\n{SECTION}")
@@ -255,6 +258,56 @@ class Marking(Store):
         self.ok("push", root=other)
         said = self.ok("findings-backlog", root=other)
         self.assertEqual((2, 0, 2), (said["judged"], said["remaining"], said["runs"]["count"]))
+
+class Moving(Store):
+    def text(self, spec) -> str:
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        return GitBackend(self.path).read_spec(spec)[0]["text"]
+
+    def sections(self, spec) -> dict:
+        return {name: held["body"].strip() for name, held in
+                parse_sections(body_after_frontmatter(self.text(spec))).items()}
+
+    def test_the_lines_go_to_their_sections_and_block_lines_stay(self):
+        design = "## Design\n\n- a choice of the design\n\n"
+        spec = self.add(*OLD, "blocked: waiting", "files-added: b.py", "a twin of one",
+                        extra=design)
+        lines = {one["text"]: one for one in self.backlog("--batch", "9")["lines"]}
+        ident = self.register(lines[OLD[0]])
+        self.refused("sp-import-unjudged", "findings-move", str(spec))
+        self.ok("findings-mark", "--mark", f"{spec}:{lines[OLD[1]]['hash']}=noise",
+                "--mark", f"{spec}:{lines['a twin of one']['hash']}=duplicate:{ident}")
+        said = self.ok("findings-move", str(spec))
+        self.assertEqual({"decisions": 1, "removed": 2, "blocks": 1, "execution": 2},
+                         said["moved"])
+        held = self.sections(spec)
+        self.assertEqual("- blocked: waiting", held["Discoveries"])
+        self.assertEqual(f"- {OLD[1]}\n- files-added: b.py", held["Execution"])
+        self.assertIn("- a choice of the design", held["Design"])
+        self.assertIn(f"### Decisions during the build\n\n- {OLD[2]}", held["Design"])
+        self.assertEqual(0, self.backlog(exit_code=0)["remaining"])
+
+    def test_the_heading_goes_with_no_block_line(self):
+        spec = self.add("files-added: b.py")
+        self.ok("findings-move", str(spec))
+        held = self.sections(spec)
+        self.assertNotIn("Discoveries", held)
+        self.assertEqual("- files-added: b.py", held["Execution"])
+        self.assertTrue(self.ok("findings-move", str(spec))["already"])
+
+    def test_an_archived_a_claimed_and_a_foreign_store_are_refused(self):
+        old = self.add("files-added: b.py", phase="archive")
+        claimed = self.add("files-added: b.py")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ok("claim", "acquire", str(claimed))
+        before = [self.text(old), self.text(claimed)]
+        self.refused("sp-import-archived", "findings-move", str(old))
+        self.refused("sp-import-building", "findings-move", str(claimed))
+        self.assertEqual(before, [self.text(old), self.text(claimed)])
+        with mock.patch("quenching.specs.commands.findings.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            self.refused("sp-element-unsupported", "findings-move", str(old))
 
 
 if __name__ == "__main__":

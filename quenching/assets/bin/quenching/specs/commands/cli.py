@@ -683,6 +683,12 @@ def _add_findings_mark(sub) -> None:
                     help="the total the client reported for the dispatch")
 
 
+def _add_findings_move(sub) -> None:
+    sp = add_json(sub.add_parser("findings-move", help="move the old lines of one open spec to "
+                                                       "the new form"))
+    add_spec(sp, True, "id of the open spec")
+
+
 def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
@@ -987,6 +993,7 @@ def _add_inspection(sub) -> None:
     _add_findings(sub)
     _add_findings_import(sub)
     _add_findings_mark(sub)
+    _add_findings_move(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1280,6 +1287,7 @@ DISPATCH: dict = _LazyDispatch({
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
     "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",
+    "findings-move": "quenching.specs.commands.findings_import:cmd_findings_move",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",

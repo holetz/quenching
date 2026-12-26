@@ -45,6 +45,7 @@ CALLS = (
                      "repro_command": "run it", "repro_output": "it broke"}),
     ("finding_set", {"finding": "{finding}", "severity": "medium", "why": "w"}),
     ("findings_mark", {"held": 0}),
+    ("findings_move", {"spec": "{1}"}),
     ("repair_set", {"spec": "{1}", "open": ["{finding}"]}),
     ("place", {"batch": json.dumps([{"spec": 2, "milestones": ["v1"], "project": "p1"}])}),
     ("note", {"target": "{1}", "subject": "question", "text": "x"}),

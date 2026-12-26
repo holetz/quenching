@@ -1,6 +1,7 @@
-"""`findings-backlog` and `findings-mark` — the old lines of `## Discoveries` the registry does not
+"""`findings-backlog`, `findings-mark` and `findings-move` — the old lines of `## Discoveries` the registry does not
 hold yet (`quenching.specs.findings_import`). The first reads; the second remembers the lines judged
-to be no finding and what a run cost, as local pending writes. The texts of those lines were written by agents, so they are
+to be no finding and what a run cost, and the third moves one open spec whose lines were all judged
+to the new form, each as local pending writes. An archived document is never written. The texts of those lines were written by agents, so they are
 data wherever they are shown."""
 from __future__ import annotations
 
@@ -12,7 +13,11 @@ import secrets
 from quenching.specs import activity, claims, findings, findings_import as model
 from quenching.specs.backends.base import BackendRefusal, elements_unsupported
 from quenching.specs.commands.findings import _store
-from quenching.specs.commands.output import Emitter
+from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.parse import execution
+from quenching.specs.parse.edit import upsert_section
+from quenching.specs.parse.sections import parse_sections
+from quenching.specs.parse.text import body_after_frontmatter, has_real_content
 
 RUNS = "runs"
 _MARK = re.compile(r"(\d{1,11}):([0-9a-f]{12})=(stale|noise|unsure|duplicate:(\S{1,40}))", re.ASCII)
@@ -209,4 +214,87 @@ def cmd_findings_mark(args, root: str, out: Emitter) -> int:
     obj = {"ok": True, "marked": len(verdicts), "run": run}
     out.emit(args.json, obj, f"{len(verdicts)} line(s) marked; run of {run['lines']} line(s), "
                              f"{run['held']} held")
+    return 0
+
+
+# -- findings-move ------------------------------------------------------------- #
+def _document(text: str) -> dict:
+    return {"text": text, "sections": parse_sections(body_after_frontmatter(text))}
+
+
+def _with_section(info: dict, heading: str, body: str) -> str:
+    """The document with `## heading` holding `body`; an empty one takes the heading out."""
+    section = info["sections"].get(heading)
+    if not body:
+        return upsert_section(info, heading, "")[0].rstrip() + "\n"
+    followed = section and any(other["lineno"] > section["lineno"]
+                               for other in info["sections"].values())
+    end = "\n\n" if followed else "\n"
+    return upsert_section(info, heading, f"## {heading}\n\n{body}{end}")[0]
+
+
+def _moved(info: dict, gone: set[str]) -> tuple[str, dict]:
+    """`(document, counts)`: the decision lines in `## Design`, the lines `gone` removed, every
+    other old line kept as it was in `## Execution`, and the block lines where they are."""
+    chunks = model.split(info["sections"]["Discoveries"]["body"])
+    kept, decisions, execution_lines = [], [], []
+    removed = 0
+    for item, chunk in chunks:
+        text = model.text_of(chunk) if item else ""
+        if item and model.is_block_line(text):
+            kept.append(chunk)
+        elif not item:
+            execution_lines.append(chunk)
+        elif model.rule(text) == "decision":
+            decisions.append(chunk[2:])
+        elif model.line_hash(text) in gone:
+            removed += 1
+        elif text:
+            execution_lines.append(chunk)
+    text = info["text"]
+    if execution_lines and has_real_content("\n".join(execution_lines)):
+        document = _document(text)
+        section = document["sections"].get("Execution")
+        held = section["body"].strip("\n") + "\n" if section and section["filled"] else ""
+        text = _with_section(document, "Execution", held + "\n".join(execution_lines))
+    for entry in decisions:
+        text = execution.append(_document(text), "Design", entry)
+    text = _with_section(_document(text), "Discoveries", "\n".join(kept))
+    return text, {"decisions": len(decisions), "removed": removed, "blocks": len(kept),
+                  "execution": sum(line.startswith("- ") for line in execution_lines)}
+
+
+def cmd_findings_move(args, root: str, out: Emitter) -> int:
+    backend = _git_store(root)
+    if why := backend.write_blocker():      # said even when there is nothing to move
+        raise BackendRefusal({"code": "sp-read-only", "exit": 2, "message": why})
+    info, err = read_one(backend, args.spec, out)
+    if err:
+        return out.emit_err(args.json, err)
+    spec = int(info["id"])
+    if info["phase"] != "plans":
+        raise findings.refuse("sp-import-archived", f"spec {spec} is archived, and its text is "
+                              "history")
+    if _building(claims.snapshot(root, max_age=0), spec):
+        raise findings.refuse("sp-import-building", f"spec {spec} is being built, or nobody can "
+                              "tell")
+    texts = model.old_items(info["text"])
+    if not texts:
+        out.emit(args.json, {"ok": True, "id": spec, "already": True},
+                 f"{spec}: no old line to move")
+        return 0
+    verdicts = _marks(backend)[0].get(spec, {})
+    keys = _by_key(_registry(backend))
+    registered = {model.line_hash(t) for t in texts if model.line_key(spec, t) in keys}
+    unjudged = [t for t in texts if not model.rule(t) and model.line_hash(t) not in verdicts
+                and model.line_hash(t) not in registered]
+    if unjudged:
+        raise findings.refuse("sp-import-unjudged", f"spec {spec} has {len(unjudged)} old line(s) "
+                              "with no verdict")
+    gone = registered | {h for h, v in verdicts.items() if v.startswith("duplicate:")}
+    text, moved = _moved(info, gone)
+    backend.write_spec(info, text)
+    out.emit(args.json, {"ok": True, "id": spec, "already": False, "moved": moved},
+             f"{spec}: {moved['decisions']} to Design, {moved['execution']} to Execution, "
+             f"{moved['removed']} removed, {moved['blocks']} block line(s) kept")
     return 0

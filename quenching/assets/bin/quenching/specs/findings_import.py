@@ -49,11 +49,10 @@ _MARK = re.compile(r"→\s*`?#\d+|\bpromoted:\s*#?\d+|\bfixed in\s+`?(?:#\d+|[0-
 _PATH = re.compile(r"(?<![\w.-])/?((?:[\w.-]+/)+[\w.-]*\w\.[A-Za-z]{1,5})(?![\w/])")
 
 
-def split(body: str) -> tuple[list[str], list[str]]:
-    """`(blocks, rest)` of a section body in document order: `blocks` are its top-level `- `
-    bullets with their continuation lines, `rest` the text that belongs to none."""
-    found: list[list[str]] = []
-    rest: list[str] = []
+def split(body: str) -> list[tuple[bool, str]]:
+    """The chunks of a section body in document order: `(True, …)` a top-level `- ` bullet with
+    its continuation lines, `(False, …)` a line that belongs to none."""
+    found: list[tuple[bool, list[str]]] = []
     current: list[str] | None = None
     blank: list[str] = []
     fence = None
@@ -61,24 +60,20 @@ def split(body: str) -> tuple[list[str], list[str]]:
         opened = _FENCE.match(line)
         if fence is None and line.startswith("- "):
             current, blank = [line], []
-            found.append(current)
+            found.append((True, current))
         elif not line.strip() and fence is None:
             blank.append(line)
             continue
-        elif current is not None and fence is None and line.startswith("#"):
-            current = None
-            rest += [*blank, line]
-            blank = []
-        elif current is not None and (fence is not None or not blank or line[:1] in (" ", "\t")):
+        elif current is not None and (fence is not None or not blank or line[:1] in (" ", "\t")) \
+                and not (fence is None and line.startswith("#")):
             current += [*blank, line]
             blank = []
         else:
-            current = None
-            rest += [*blank, line]
-            blank = []
+            current, blank = None, []
+            found.append((False, [line]))
         if opened:
             fence = None if fence == opened.group(1) else fence or opened.group(1)
-    return ["\n".join(block) for block in found], rest
+    return [(item, "\n".join(lines)) for item, lines in found]
 
 
 def text_of(block: str) -> str:
@@ -94,8 +89,9 @@ def old_items(text: str) -> list[str]:
     """The old lines of a whole spec document, in order: every item of `## Discoveries` that is no
     block line."""
     section = parse_sections(text, compute_filled=False).get("Discoveries")
-    blocks = split(section["body"])[0] if section else []
-    return [held for block in blocks if (held := text_of(block)) and not is_block_line(held)]
+    chunks = split(section["body"]) if section else []
+    return [held for item, block in chunks
+            if item and (held := text_of(block)) and not is_block_line(held)]
 
 
 def rule(text: str) -> str | None:
