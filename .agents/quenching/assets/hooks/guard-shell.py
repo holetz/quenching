@@ -782,6 +782,53 @@ def moved(directory, target: str):
     return None if directory is None else os.path.join(directory, target)
 
 
+HOME_PREFIX = re.compile(r"\$(?:HOME|\{HOME\})(?=/|$)")
+CD_OPTIONS = ("-P", "-L", "-e")
+# The one shape whose refusal is lifted, at the start of the command: `cd … && git …`.
+REACHED = re.compile(r"""[ \t\n]*cd[ \t]+(?P<options>(?:-[PLe][ \t]+)*(?:--[ \t]+)?)"""
+                     r"""(?P<target>"(?:\$HOME|\$\{HOME\})?[^"$`\\\n]*"|'[^'$`\n]*'"""
+                     r"""|(?:\$HOME|\$\{HOME\})?[^\s"'$`\\;&|<>()*?\[\]{}]+|\$HOME|\$\{HOME\})"""
+                     r"""[ \t]*&&[ \t]*git[ \t]""")
+
+
+def landing(directory, target: str, physical: bool) -> str | None:
+    """The folder a process started after bash's `cd` runs in, links resolved, as git sees it. bash
+    takes `..` from the text first, unless with `-P` (`physical`) or when that path is no directory.
+    A missing directory stays as written; None when the text does not tell."""
+    path = moved(directory, target)
+    if path is None or not os.path.isdir(path):
+        return path
+    written = os.path.normpath(path)
+    return os.path.realpath(path if physical or not os.path.isdir(written) else written)
+
+
+def is_physical(options) -> bool:
+    links = [option for option in options if option in ("-P", "-L")]
+    return links[-1:] == ["-P"]
+
+
+def reached(command: str, directory) -> str | None:
+    """The existing directory of a leading `cd <target> && git …` whose `cd` has `--`, `-P`, `-L` or
+    `-e`, or whose target starts with `$HOME`: there the switch is judged. None for any other shape."""
+    found = REACHED.match(command)
+    if not found:
+        return None
+    options, target = found["options"].split(), found["target"]
+    single = target[0] == "'"
+    if target[0] in "'\"":
+        target = target[1:-1]
+    home = None if single else HOME_PREFIX.match(target)
+    if not (options or home):
+        return None
+    if home:
+        target = "~" + target[home.end():]
+    if not target or target.startswith("-") or "$" in target \
+            or target.startswith("~") and target != "~" and not target.startswith("~/"):
+        return None
+    path = landing(directory, target, is_physical(options))
+    return path if path is not None and os.path.isdir(path) else None
+
+
 def repository(directory) -> str | None:
     if directory is None:
         return None
@@ -1623,6 +1670,9 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
 _tidy = True  # whether the parentheses of the text being read can be trusted to scope a `cd`
 _inherited: tuple = ()  # the `GIT_DIR`/`GIT_WORK_TREE` a nested `sh -c` starts with
 STAYS = 8  # how many directories a failed `cd` may leave the shell in
+_reached: str | None = None  # where `reached` puts the switch of the command being judged
+_optioned = False  # whether this walk follows a `cd` with options; such a walk only adds denials
+_home = False  # whether `$HOME` is the session's: the command assigns none
 GIT_PLACE = re.compile(r"(GIT_DIR|GIT_WORK_TREE)=(.*)", re.S)
 CASE_WORD = re.compile(r"(?<![\w-])case(?![\w-])")
 QUOTED = re.compile(r"\\(.)|'([^']*)'|\"((?:\\.|[^\"\\])*)\"", re.S)
@@ -1761,6 +1811,7 @@ def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> Non
     words: list[str] = []
     exported: list = []
     undo = None
+    count = 0
     punctuation = set(SEPARATORS + "<>")
     for token in [*tokens, "\n"]:
         ends = is_separator(token)
@@ -1773,6 +1824,7 @@ def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> Non
             stripped = without_redirects(words)
             words = []
             run = command_words(stripped)
+            count += 1
             here, known, stays, pending = state
             if undo is not None and run[:1] in (["exit"], ["return"]):
                 stays = undo
@@ -1791,7 +1843,8 @@ def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> Non
                 state = (here, known, stays, pending)
                 before = stripped[:len(stripped) - len(run)]
                 given = [(m[1], m[2]) for m in map(GIT_PLACE.match, before) if m]
-                for base in dict.fromkeys((here, *stays)):
+                lifted = _reached is not None and _depth == 0 and count == 2 and stripped[:1] == ["git"]
+                for base in (_reached,) if lifted else dict.fromkeys((here, *stays)):
                     judge_moving([*(f"{n}={v}" for n, v in exported), *before], run, base, known, found)
                     judge_shell_text(run, base, known, found, [*exported, *given])
                 for base in stays:  # `env -C`, which `judge_env` reads only where the shell went
@@ -1848,6 +1901,15 @@ def followed_cd(words: list[str], directory) -> tuple[bool, str | None]:
     inner = command_words(words, launch=False)
     if inner[:1] != ["cd"] or len(inner) < 2 or command_words(words, by_path=False, launch=False) != inner:
         return False, directory
+    if _optioned:
+        at = 1
+        while at < len(inner) and inner[at] in CD_OPTIONS:
+            at += 1
+        options = inner[1:at]
+        at += inner[at:at + 1] == ["--"]
+        if at > 1 and at == len(inner) - 1 and not any(CR_MARK in word for word in inner):
+            target = HOME_PREFIX.sub("~", inner[at], count=1) if _home else inner[at]
+            return True, landing(directory, target, is_physical(options))
     operands = [word for word in inner[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
     # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
     if len(operands) < 2 and not any(CR_MARK in word for word in inner):
@@ -2368,11 +2430,16 @@ def judge(command: str, directory) -> dict:
     each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
     (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
     extra readings and the verdict is never looser than the base reading's."""
-    global _answers, _command, _deadline
+    global _answers, _command, _deadline, _reached, _home
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
     _answers, _command, _deadline = {}, command, None
     began = time.monotonic()
+    _home = not re.search(r"\bHOME=", command)
+    try:
+        _reached = reached(command, directory)
+    except Exception:  # raised, it would leave the command unjudged
+        _reached = None
     try:
         for split in splits:
             merge(found, judge_base, command, split, directory)
@@ -2386,7 +2453,7 @@ def judge(command: str, directory) -> dict:
             if found["deny"]:
                 break
     finally:
-        _answers, _command, _deadline = None, "", None
+        _answers, _command, _deadline, _reached = None, "", None, None
     return found
 
 
@@ -2602,6 +2669,29 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         judge_env(tokens, start, found)
     except Exception:  # raised, it would drop the denials this reading already has
         pass
+    try:
+        judge_optioned(tokens, start, found)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+
+
+def judge_optioned(tokens: list[str], directory, found: dict) -> None:
+    """The switch after a `cd` with options, judged once more where that `cd` goes."""
+    global _optioned
+    if _optioned or "cd" not in tokens or not any(token in (*CD_OPTIONS, "--") for token in tokens):
+        return
+    _optioned = True
+    extra: dict = {"deny": [], "warn": []}
+    try:
+        judge_places(tokens, directory, extra, scoped=True)
+        if not _tidy:
+            judge_places(tokens, directory, extra, scoped=False)
+        judge_env(tokens, directory, extra)
+    finally:
+        _optioned = False
+        found["deny"] += [reason for reason in extra["deny"] if reason not in found["deny"]]
 
 
 def event_of(raw: str) -> tuple[str | None, str | None]:
