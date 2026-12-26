@@ -2,7 +2,13 @@
   "schemaVersion": 3,
   "source": "quenching",
   "versionConstant": "quenching/assets/bin/quenching/common/version.py",
-  "plugins": [],
+  "plugins": [
+    {
+      "name": "quenching-quota",
+      "path": "integrations/opencode-quota",
+      "marketplace": false
+    }
+  ],
   "modules": [
     {
       "name": "quenching-specs",

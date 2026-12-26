@@ -201,7 +201,8 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertIn("todo   opencode-cleanup", done.stdout)
         self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
-        self.assertEqual(["/x/mine"], document["plugins"])
+        # The restored quota band is not retired: the cleanup leaves it listed.
+        self.assertEqual(["/x/mine", "/x/integrations/opencode-quota/"], document["plugins"])
         self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))

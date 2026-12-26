@@ -495,7 +495,8 @@ class RealRepoLockstep(unittest.TestCase):
         from quenching.common.modules import distribution_findings
         manifest = load_manifest(Path(REPO))
         self.assertNotIn("marketplace", manifest)
-        self.assertEqual([], manifest["plugins"])
+        # The only plugin declared is opt-in by path: it goes to no marketplace and carries no version.
+        self.assertEqual([("quenching-quota", False)], [(p["name"], p["marketplace"]) for p in manifest["plugins"]])
         self.assertFalse(os.path.exists(os.path.join(REPO, ".claude-plugin/marketplace.json")))
         self.assertEqual([], distribution_findings(Path(REPO), manifest))
 
