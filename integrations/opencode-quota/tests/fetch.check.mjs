@@ -4,6 +4,7 @@
  *
  *   node --experimental-strip-types integrations/opencode-quota/tests/fetch.check.mjs
  */
+import "../../test-tmproot.mjs"
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
