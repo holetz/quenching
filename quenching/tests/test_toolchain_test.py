@@ -40,7 +40,7 @@ class Build(unittest.TestCase):
         self.assertNotIn("not integration", filters, argv)
 
     def test_the_integration_layer_is_filtered_and_the_plugin_loaded(self):
-        argv = runner.build(["quenching/tests/test_git.py"], False, ["-q"])
+        argv = runner.build(["quenching/tests"], False, ["-q"])
         self.assertIn("scripts.toolchain.layers", argv)
         self.assertIn("not integration", argv)
         self.assertEqual("-q", argv[-1])
@@ -116,9 +116,10 @@ class Interpreter(unittest.TestCase):
     def test_main_prints_the_note_and_runs_the_chosen_python(self):
         with mock.patch.object(runner, "interpreter", return_value=("/v/python", True, "interpreter: /v/python")), \
                 mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
+                mock.patch.object(runner, "take_gate_lock", return_value=None), \
                 mock.patch.object(runner, "count_integration", return_value=0) as count, \
                 contextlib.redirect_stderr(io.StringIO()) as err:
-            runner.main(["quenching/tests/test_git.py"])
+            runner.main([])
         self.assertIn("[test] interpreter: /v/python", err.getvalue())
         self.assertEqual("/v/python", call.call_args.args[0][0])
         self.assertEqual("/v/python", count.call_args.args[2])
@@ -150,6 +151,32 @@ class Plan(unittest.TestCase):
         targets, reason = runner.plan(REPO_ROOT, "main", False, ["quenching/tests/test_git.py"])
         self.assertEqual(["quenching/tests/test_git.py"], targets)
         self.assertIsNone(reason)
+
+
+class ExplicitTargets(unittest.TestCase):
+    """A named file or directory runs whole; only a run nobody aimed defers the heavy layer."""
+
+    def pytest_argv(self, *argv: str) -> tuple[list[str], bool]:
+        with mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
+                mock.patch.object(runner, "take_gate_lock", return_value=None), \
+                mock.patch.object(runner, "check_citations", return_value=0), \
+                mock.patch.object(runner, "count_integration", return_value=0) as count, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, runner.main(list(argv)))
+        return call.call_args.args[0], count.called
+
+    def test_a_named_file_or_directory_keeps_its_integration_layer(self):
+        for target in ("quenching/tests/test_wheel_guard_plugin.py", "quenching/tests"):
+            with self.subTest(target=target):
+                argv, counted = self.pytest_argv(target)
+                self.assertIn(target, argv)
+                self.assertNotIn("not integration", argv)
+                self.assertFalse(counted)
+
+    def test_a_run_with_no_target_defers_the_layer(self):
+        argv, counted = self.pytest_argv()
+        self.assertIn("not integration", argv)
+        self.assertTrue(counted)
 
 
 class Forwarding(unittest.TestCase):
@@ -207,11 +234,12 @@ class TheResolvedBase(unittest.TestCase):
 
 
 class Citations(unittest.TestCase):
-    """`--affected` refuses a made-up path in a file the gate reads, and warns on an untracked one."""
+    """The task lane refuses a made-up path in a file the gate reads, and warns on an untracked one."""
 
     def run_affected(self, text: str, name: str = "fixture.py",
                      nested: str | None = None, staged: bool = False,
-                     rewrite: str | None = None) -> tuple[int, str, bool]:
+                     rewrite: str | None = None,
+                     scope: str = "--affected") -> tuple[int, str, bool]:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for relative in (("assets", "checks", "citation-check.sh"), ("assets", "modules.json")):
@@ -236,16 +264,18 @@ class Citations(unittest.TestCase):
                     mock.patch.object(runner, "count_integration", return_value=0), \
                     mock.patch.object(runner.subprocess, "call", return_value=0) as call, \
                     contextlib.redirect_stderr(io.StringIO()) as err:
-                code = runner.main(["--affected", "--base", "HEAD"])
+                code = runner.main([scope, "--base", "HEAD"])
         return code, err.getvalue(), call.called
 
     def test_a_made_up_path_stops_the_run_before_pytest(self):
         # Joined, so this file never cites the path itself.
         missing = "/".join(("docs", "a.md"))
-        code, output, ran = self.run_affected(f'PATH = "{missing}"\n', staged=True)
-        self.assertEqual(1, code, output)
-        self.assertIn(missing, output)
-        self.assertFalse(ran)
+        for scope in ("--affected", "quenching/tests/test_git.py"):
+            with self.subTest(scope=scope):
+                code, output, ran = self.run_affected(f'PATH = "{missing}"\n', staged=True, scope=scope)
+                self.assertEqual(1, code, output)
+                self.assertIn(missing, output)
+                self.assertFalse(ran)
 
     def test_a_non_ascii_name_is_checked(self):
         missing = "/".join(("docs", "nope.md"))
@@ -285,15 +315,15 @@ class Citations(unittest.TestCase):
 
 @unittest.skipUnless(HAS_PYTEST, "the end-to-end case runs pytest")
 class EndToEnd(unittest.TestCase):
-    def test_a_real_run_reports_the_deferred_layer(self):
+    def test_a_real_run_of_a_named_file_defers_nothing(self):
         proc = subprocess.run(
             [sys.executable, "-m", "scripts.toolchain.test",
-             "quenching/tests/test_toolchain_layers.py", "--", "-q"],
+             "--base", "HEAD", "quenching/tests/test_toolchain_layers.py", "--", "-q"],
             cwd=REPO_ROOT, capture_output=True, text=True,
             env={**os.environ, "QUENCHING_TEST_SLOTS_HELD": "1"})  # nested: takes no slot
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("target(s) given", proc.stderr)
-        self.assertIn("integration:", proc.stderr)
+        self.assertNotIn("integration:", proc.stderr)
         self.assertIn("passed", proc.stdout)
 
 

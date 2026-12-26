@@ -4,7 +4,7 @@ title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
 resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as three different proofs; spec 628 — the dedicated runner's budget and the measured cell
@@ -83,13 +83,22 @@ branch, for that branch's PR check.
 
 | Stage | Proof | Suite |
 | --- | --- | --- |
-| a task | targeted — the file or directory the task touched | that file or directory's tests, with the expensive layer deferred and counted |
+| a task | targeted — the file or directory the task touched | that file or directory's tests, their expensive layer included |
 | a spec's close | the branch — the diff's selection | the same selection inside the whole gate, the coverage floor reported `SKIPPED` |
 | CI and the release | the whole suite | everything, the floor enforced |
 
 A task's `verify:` is not the repository gate. The gate is the close's proof and the branch's
 contract; the cadence it runs at is the spec's `verification` policy — `per-task`, `per-section` or
 `end-of-plan`, declared once per spec — never encoded in a task's command.
+
+**A task scope has a slot for the target**, `<word>` or `{word}`: `npm test -- <path>`. A command
+with no slot is the same for every task, so it can only be the whole suite or a selection by diff,
+and a selection by diff grows with the branch. `<path>` is where the task puts the test file or
+directory it touched.
+
+**A named target keeps its expensive layer.** Deferring it is for a run nobody aimed, such as the
+branch's selection; a task on a file of that layer would otherwise run nothing. A break in another
+area shows at the close instead of at the task: that is the accepted price of the narrower scope.
 
 The selector maps each source surface to the tests that cover it, adds the tests whose direct
 imports reach a changed module, and takes the diff from the merge base plus the working tree plus
@@ -232,6 +241,23 @@ the whole gate from 723.2 MB and 57,985 operations in 89.2 s to 36.3 MB and 3,00
 79.8 s, the remainder being the documentation build. A task-sized diff ran 89 tests in 3.07 s
 against 27.98 s for the whole suite.
 
+### Four slow tests cut by their own cause
+
+A test is not split among workers, so the slowest one sets a floor for every run that selects it.
+Measured in spec 3075 on one machine, best of three runs, one test at a time, in CPU seconds
+(processes started included); no case or assertion left any of them:
+
+| Test | Before | After | Cut |
+| --- | --- | --- | --- |
+| `test_hook_guard_shell.py`, past the recursion limit | 52.5 | 17.0 | heredocs of 200 lines instead of 500 |
+| `test_portal_approve.py`, every stored shape (143 cases) | 38.1 | 8.4 | one in-memory store per heading, not one for all |
+| `test_suite.py`, every deployed combination (8 cases) | 65.2 | 44.9 | each deployed file parsed once per content |
+| `test_specs_okrs.py`, every JSON type stored (140 cases) | 38.1 | 18.2 | writes kept in the clone, with no push |
+
+**A cut test still has to fail for its reason.** With `TAIL_DEPTH` removed from the shell guard, the
+first test was red in 5 of 5 runs after the cut. Its bound is a ratio with no constant added, since a
+constant hides the defect on a small input.
+
 ## Adopting it in a target
 
 The runner belongs to the target, and the plugin never installs one. What a target declares is the
@@ -248,7 +274,8 @@ contract, in `.agents/quenching.json`:
 is `auto` or a positive integer; `scopes` names the three commands. `cq proof doctor` grades the
 declaration and reports `pf-cost-undeclared` for what is missing, `pf-temp-shared` for a `system`
 root, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` when the task scope is
-the close scope. The values are rendered into the generated proof README, so the declaration and the
+the close scope or has no slot for the target (one name with no space or comma inside and no `$`
+before it, so `${VAR}` and `{unit,int}` are not slots). The values are rendered into the generated proof README, so the declaration and the
 file a reader opens cannot drift apart.
 
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
