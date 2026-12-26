@@ -74,7 +74,7 @@ class DeployRules(unittest.TestCase):
         path = self.target / ".agents" / "quenching.json"
         document = json.loads(path.read_text(encoding="utf-8"))
         document["proof"] = {"cost": {"scopes": {"task": " npm test -- <path> ", "ci": "npm test",
-                                                 "close": "", "nightly": "x"}}}
+                                                 "close": "<command>", "nightly": "x"}}}
         path.write_text(json.dumps(document), encoding="utf-8")
         self.assertEqual(0, self.deploy("--write"))
         self.assertEqual({"scopes": {"task": "npm test -- <path>", "ci": "npm test"}},

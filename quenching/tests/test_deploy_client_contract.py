@@ -174,6 +174,51 @@ class ClientContract(unittest.TestCase):
         self.assertFalse((self.target / ".github").exists())
 
 
+class TheTestReminder(unittest.TestCase):
+    """`test-required` is wired only where the repository declares a test scope."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = pathlib.Path(tmp.name) / "target"
+        self.target.mkdir()
+        subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True, capture_output=True)
+        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(pathlib.Path(tmp.name) / "xdg"),
+                                           "OPENCODE_CONFIG": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
+        precompile.start()
+        self.addCleanup(precompile.stop)
+
+    def deploy(self, *argv) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return deploy_main(["--target", str(self.target), "--modules", "specs",
+                                "--harness", "claude", *argv, "--json"])
+
+    def wired(self) -> dict:
+        hooks = json.loads((self.target / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
+        return {event: sorted(str(hook.get("if")) for group in groups for hook in group["hooks"]
+                              if "test-required" in hook["command"])
+                for event, groups in hooks.items()}
+
+    def test_no_scope_wires_nothing_and_a_declared_one_wires_the_three_events(self):
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertFalse(any(self.wired().values()))
+        path = self.target / ".agents/quenching.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["proof"] = {"cost": {"scopes": {"task": "npm test -- <path>", "ci": "make check"}}}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(0, self.deploy("--write"))
+        wired = self.wired()
+        self.assertEqual(sorted(f"{tool}({rule})" for tool in ("Bash", "PowerShell")
+                                for rule in ("*cq*proof*run*", "*test*", "*check*")), wired["PreToolUse"])
+        self.assertEqual(["None"], wired["PostToolUse"])
+        self.assertEqual(["None"], wired["Stop"])
+        self.assertTrue((self.target / ".agents/quenching/assets/hooks/guard-shell.py").is_file())
+        self.assertEqual(0, self.deploy("--check"))
+
+
 class TheClientProjection(unittest.TestCase):
     """`shared.projections: ["github"]`: the Copilot subagents, from the same source, opt-in."""
 

@@ -41,6 +41,8 @@ CONSTANTS = {
 }
 # The tiers of `proof.cost.scopes` the `tests` block carries.
 TEST_SCOPES = ("task", "close", "ci")
+# A scope that starts with the slot has no text to compare: any command would match it.
+_SLOT_FIRST = re.compile(r"[<{][\w.-]+[>}]")
 
 
 _FLAGS = ((re.IGNORECASE, "i"), (re.MULTILINE, "m"), (re.DOTALL, "s"))
@@ -152,7 +154,8 @@ def test_scopes(target: Path) -> dict:
         if not isinstance(node, dict):
             return {}
         return {key: node[key].strip() for key in TEST_SCOPES
-                if isinstance(node.get(key), str) and node[key].strip()}
+                if isinstance(node.get(key), str) and node[key].strip()
+                and not _SLOT_FIRST.match(node[key].strip())}
     return {}
 
 
