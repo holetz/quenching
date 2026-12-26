@@ -91,7 +91,8 @@ BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement
                       "flow", "rolePolicy", "okrs", "projects")
 # The two that make the role policy: who holds which role, and what each role may do.
 ROLE_KEYS = ("people", "rolePolicy")
-# root -> what its file declared of them when this process last read it naming the git store.
+# root -> what its file declared of them when this process last read it naming the git store: on
+# opening the store and on each load after.
 _FILE_ROLES: dict[str, dict] = {}
 # Specs-axis keys quenching removed and no longer reads (spec 2613: `iterations`). Copied from the
 # store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
@@ -403,6 +404,12 @@ def _repository_values(document: dict) -> dict:
     return values
 
 
+def remember_file_roles(root: str, document: dict | None) -> None:
+    """Keep the role declarations of a file that names the git store, for when it is lost."""
+    own = _repository_values(document or {})
+    _FILE_ROLES[root] = {key: own[key] for key in ROLE_KEYS if own.get(key) is not None}
+
+
 def _holds_git_store(root: str) -> bool:
     from quenching.specs.backends import holds_git_store   # deferred: backends imports config
     return holds_git_store(root)
@@ -573,7 +580,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
         values.update(last)
         own.update(last)
     elif names:
-        _FILE_ROLES[root] = {key: own[key] for key in ROLE_KEYS if own.get(key) is not None}
+        remember_file_roles(root, envelope["document"])
     out["backendDeclared"] = out["backendDeclared"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
     language = (language_in(namespace(envelope, "shared")) or language_in(values)

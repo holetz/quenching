@@ -25,6 +25,7 @@ from quenching.mcp import catalog
 from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, contract, roles, store_loan
+from quenching.specs import config as config_mod
 from quenching.specs import mcp as specs_mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
@@ -142,11 +143,16 @@ class Unread(GitStoreFixture):
             code = cli.main(["--root", self.path, *argv, "--json"])
         return code, json.loads(out.getvalue())
 
+    def new_process(self):
+        """Forget what this process holds of the store, as one that starts now."""
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        config_mod._FILE_ROLES.clear()
+
     def open_portal(self):
         """`post(write, body)` of a portal that opened the store while the file was there, in a
         process of its own: nothing the fixture read before its push is remembered."""
-        git_mod._STORES.clear()
-        backends_mod._BACKEND_CACHE.clear()
+        self.new_process()
         lent_store = mock.patch.dict(lent._LENT, {"portal.store": "quenching.specs.store_loan"})
         lent_store.start()
         self.addCleanup(lent_store.stop)
@@ -418,6 +424,45 @@ class Unread(GitStoreFixture):
             self.rewrite_file('{"backend": "git"}')
             code, answer = self.held("record", "1", "approved", "--by", "session")
             self.assertEqual((0, True), (code, answer.get("ok")), answer)
+
+    #: First calls that open the store without loading its configuration, as MCP tool and as verb.
+    FIRST = {"show": ("specs_show", {"spec": 1}, ["show", "1"]),
+             "section": ("specs_section", {"spec": 1, "headings": "Problem"}, ["section", "1", "Problem"]),
+             "activity": ("specs_activity", {}, ["activity"]),
+             "claim_acquire": ("specs_claim_acquire", {"claim_id": "1"}, ["claim", "acquire", "1"])}
+
+    def declare_in_the_file_alone(self):
+        self.rewrite_file(json.dumps({"backend": "git", "specs": {
+            "people": PEOPLE, "rolePolicy": {"agents": "enforce"}}}))
+
+    def test_a_policy_of_the_file_is_kept_by_a_server_whatever_its_first_call(self):
+        self.publish_config('{"specs": {}}')
+        for name, (tool, args, _) in self.FIRST.items():
+            with self.subTest(name):
+                self.new_process()
+                self.declare_in_the_file_alone()
+                surface = catalog if tool in catalog.CATALOG else None
+                payload, failed = surface.call(tool, args, self.path) if surface \
+                    else specs_mcp.call_tool(tool, args, self.path)
+                self.assertFalse(failed, payload)
+                self.assertTrue(backends_mod.holds_git_store(self.path))
+                self.rewrite_file(None)
+                payload, failed = catalog.call(
+                    "specs_milestone_set", {"milestone": "m1", "name": "M"}, self.path)
+                self.assertEqual((True, "sp-role-forbidden"), (failed, payload.get("code")), payload)
+
+    def test_a_policy_of_the_file_is_kept_by_a_portal_whatever_its_first_read(self):
+        self.publish_config('{"specs": {}}')
+        for name, argv in {"nothing read": None, **{k: v[2] for k, v in self.FIRST.items()}}.items():
+            with self.subTest(name):
+                self.declare_in_the_file_alone()
+                post = self.open_portal()
+                if argv and argv[0] == "claim":
+                    self.assertEqual(0, self.held(*argv)[0])
+                elif argv:
+                    self.assertEqual(0, store_loan.verb(self.path, argv)[0])
+                self.rewrite_file(None)
+                self.refused_on(post, "sp-role-forbidden", ("portal",))
 
     def test_a_store_with_no_remote_is_an_unread_policy_and_names_no_absolute_path(self):
         self.path = os.path.join(self.tmp, "alone")

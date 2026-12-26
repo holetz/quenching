@@ -130,6 +130,8 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         if err:
             return None, err
         backend = store                                     # type: ignore[assignment]
+        from quenching.specs.config import remember_file_roles   # config imports this package
+        remember_file_roles(root, cfg.get("document"))
     elif name == "github":
         gh, err = open_github_backend(root)
         if err:
