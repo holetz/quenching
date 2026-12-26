@@ -17,7 +17,8 @@ maintainer: quenching
 
 ## The format
 
-One file per action, `quenching/assets/upgrades/<spec>-<slug>.json`; the file name is the id. Every
+One file per action, `<spec>-<slug>.json`, in the payload's `upgrades` folder under `assets`; the
+file name is the id. Every
 field but `replaces` is required, and an unknown key is an error.
 
 | Field | Value |
