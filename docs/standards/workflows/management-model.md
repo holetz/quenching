@@ -975,16 +975,24 @@ stamping an approval.
   (exit 2), naming the file, when `.agents/quenching.json` (or `.claude/quenching.json`) is there
   and is not a readable JSON object (syntax, a BOM, no read permission, a directory or a dangling
   link in its place), or when it or the store branch's `quenching.json` declares `specs`,
-  `people`, a person's `id`, `name` or `roles`, `rolePolicy`, its `mode`, `agents`, `actions` or one action's
-  list with the wrong JSON type. A branch `quenching.json` that is not a JSON object with an object
+  `people`, a person's `id`, `name`, `roles`, `handles` or one handle, `rolePolicy`, its `mode`, `agents`,
+  `actions` or one action's list with the wrong JSON type. A git store with no `origin` remote refuses the
+  same way. No message of this refusal, nor of `storeRead`, names an absolute path of the machine: a
+  remote that is a local folder, plain or `file://`, goes by its name (`<origin>`). A branch `quenching.json` that is not a JSON object with an object
   `specs` refuses the same way. An absent file, an absent or `null` key and an unknown role or
   mode name behave as described here. Only those two are judged: a personal file (the user or the
   local layer) with a wrong type never refuses a write, and never replaces a `people` or
   `rolePolicy` the repository declares.
 - **An open store keeps its policy.** A process that holds the git store open (the portal, the MCP
-  server) goes on writing to it after the configuration file is gone, so the store's own
-  configuration stays in effect. When the file is there and no longer names the git store, the
-  store's `people` apply if the file declares none (or an empty list), and its `rolePolicy` too unless the file has one.
+  server) goes on writing to it after the configuration file is gone or no longer names the git
+  store, so the store's own configuration stays in effect, with the `people` and `rolePolicy` the
+  file declared when it last named the store (kept from the read that opened the store on) where the
+  branch declares none. A file that is there
+  replaces both only when it lists at least one usable person (an `id` and a `name`, neither an
+  e-mail), and its `rolePolicy` alone always applies. A file that names the store again decides anew.
+- **The check and the write use one read.** A guarded command opens its store before the role check
+  and judges the configuration that opened it. A store that did not open stays closed until the
+  command ends, so a file that comes back in between lets no write through.
 - **An unread policy is said by the reads.** `cq specs doctor` answers the error
   `sp-role-policy-unread` (exit 1), and `cq specs roles` carries `policyUnread`
   (`{code, message, config?}`) with every action `allowed: false`, `why: policy-unread`; its `mode`,

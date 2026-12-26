@@ -9,16 +9,20 @@ PEP 420 namespace one — an `__init__.py` that carries the factory, never an em
 for its own sake."""
 from __future__ import annotations
 
+import contextlib
+
 from quenching.common.config import (CONFIG_FILE, alias_remedy, enclosing_repository, load_config,
                                      posix_path)
 from quenching.common.output import shell_line
 from quenching.specs.backends.azure import open_azure_backend
-from quenching.specs.backends.base import SpecBackend
+from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.git import GitBackend, open_git_backend
 from quenching.specs.backends.github import open_github_backend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
+#: The refusal of a store that did not open for the guarded command now running, by root.
+_SHUT: dict[str, dict] = {}
 
 
 def backend_root(root: str, cfg: dict) -> str | None:
@@ -49,14 +53,41 @@ def holds_git_store(root: str) -> bool:
     return isinstance(_BACKEND_CACHE.get(root), GitBackend)
 
 
-def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
+@contextlib.contextmanager
+def opened_once(root: str, guarded: bool):
+    """For the length of one command. A guarded write opens its store here, before the role check,
+    and gets the configuration to judge: the one read that opened the store. A store that did not
+    open stays shut until the command ends, so a file that comes back after the check opens none.
+    Yields None, the check reading the configuration itself, when the store was already open."""
+    if not guarded or root in _BACKEND_CACHE:
+        yield None
+        return
+    from quenching.specs.config import load_config as load_policy   # config imports this package
+    envelope, cfg = load_config(root), None
+    try:
+        _, refusal = open_backend(root, envelope)
+        cfg = load_policy(root, envelope=envelope)
+    except BackendRefusal as refused:
+        refusal = refused.err
+    if refusal:
+        _SHUT[root] = refusal
+    try:
+        yield cfg
+    finally:
+        _SHUT.pop(root, None)
+
+
+def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend | None, dict]:
     """Open the provider selected from the repository remote, or return a refusal.
 
     Memoised per root because resolving it reads the config from disk, and a single command
     asks for it more than once. The cache holds the backend, and a backend may hold a full
-    listing: `reset_listing_cache` drops it between the commands of a long-lived process."""
+    listing: `reset_listing_cache` drops it between the commands of a long-lived process.
+    `envelope` is the configuration already read (`opened_once`)."""
     if root in _BACKEND_CACHE:
         return _BACKEND_CACHE[root], {}
+    if root in _SHUT:
+        return None, _SHUT[root]
     nested = enclosing_repository(root)
     if nested:
         repository, enclosing = map(posix_path, nested)
@@ -69,7 +100,7 @@ def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
             "remedy": f"declare {posix_path(CONFIG_FILE)} in {repository}, or pass "
                       f"{shell_line(['--root', enclosing])} to act on the enclosing repository",
         }
-    cfg = load_config(root)
+    cfg = load_config(root) if envelope is None else envelope
     if cfg.get("providerRefusal"):
         # An unknown configuration provider leaves the envelope empty: the declared backend is
         # never read, so going on would infer one from the remote.
@@ -99,6 +130,8 @@ def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
         if err:
             return None, err
         backend = store                                     # type: ignore[assignment]
+        from quenching.specs.config import remember_file_roles   # config imports this package
+        remember_file_roles(root, cfg.get("document"))
     elif name == "github":
         gh, err = open_github_backend(root)
         if err:

@@ -25,6 +25,7 @@ from quenching.common.leak import DenylistRefused
 from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at, comma_list)
 from quenching.common.version import VERSION
+from quenching.specs.backends import opened_once
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.parse.fields import RecordNotReadBack, UnclosedFence
 from quenching.specs.commands.delegate import add_parser as add_delegate_parser
@@ -1225,10 +1226,11 @@ def main(argv: list[str]) -> int:
         from quenching.common.git import deadline
         from quenching.specs.backends.git import CREATE_DEADLINE_S
         limit = deadline(CREATE_DEADLINE_S)
-    with limit, said_store_read(root, args.json and args.cmd != "mcp"):
+    guarded = roles.action_of(args.cmd, args) is not None
+    with limit, said_store_read(root, args.json and args.cmd != "mcp"), opened_once(root, guarded) as cfg:
         try:
             # THE ONE ROLE CHECK (spec 756): every guarded write passes here, the MCP's included.
-            warning, refusal = roles.guard(args.cmd, args, root)
+            warning, refusal = roles.guard(args.cmd, args, root, cfg)
             if refusal:
                 return out.emit_err(args.json, refusal)
             out.roles = warning

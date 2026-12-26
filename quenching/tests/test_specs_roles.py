@@ -443,7 +443,7 @@ class TheChokePoint(GitStoreFixture):
         unread = {"code": "sp-git-config-unread", "exit": 2, "message": "the policy was not read"}
         real = config_mod.load_config
         with mock.patch.object(config_mod, "load_config",
-                               lambda root: {**real(root), "configUnread": unread}):
+                               lambda root, **kw: {**real(root, **kw), "configUnread": unread}):
             code, obj, _ = self.run_cli("effort", "1", "--agent", "30", "--why", "w", "--json")
         self.assertEqual((2, unread["code"]), (code, obj["code"]), obj)
         code, obj, _ = self.run_cli("effort", "1", "--json")
