@@ -71,7 +71,7 @@ def boards_gate(cwd: str) -> dict:
     except Exception:   # an unreadable config is refused by the store verbs, not here
         return {}
     from quenching.specs.cards import card_settings
-    if card_settings(cfg, root)["provider"] != "azure-boards":
+    if card_settings(cfg)["provider"] != "azure-boards":
         return {}
     from quenching.specs.backends.azure import azure_boards_preflight
     return azure_boards_preflight(root)

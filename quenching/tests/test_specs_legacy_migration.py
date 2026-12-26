@@ -241,12 +241,11 @@ class Move:
         self.assertEqual((there, held, tracker),
                          (self.commits(), self.pending(), self.config.read_bytes()))
 
-    def test_the_record_names_the_tracker_and_the_card_is_off(self):
+    def test_the_record_names_the_tracker_and_no_card_is_declared(self):
         report = self.moved()
         record = json.loads(self.stored(".migration.json"))
         self.assertEqual((self.BACKEND, self.PLACE), (record["provider"], record["source"]))
-        self.assertEqual({"provider": "none"},
-                         json.loads(self.stored("quenching.json"))["specs"]["card"])
+        self.assertNotIn("card", json.loads(self.stored("quenching.json"))["specs"])
         self.assertIn(f'"provider": "{self.BACKEND}"', report["configChange"]["cards"])
 
 

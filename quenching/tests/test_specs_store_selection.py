@@ -154,9 +154,11 @@ class Verbs:
         self.assertEqual(0, self.cq(*NEW)[0])
         self.assertEqual(0, self.cq("specs", "push")[0])
         self.git("update-ref", "-d", "refs/remotes/origin/quenching")
-        for document in ({"specs": self.SPECS}, {"shared": {}, "specs": self.SPECS}):
+        for document in ({"specs": self.SPECS}, None):
             with self.subTest(document):
-                self.configure(document)
+                self.config.unlink(missing_ok=True)
+                if document:
+                    self.configure(document)
                 code, answer = self.cq("specs", "list")
                 self.assertEqual((0, 1), (code, len(answer.get("specs", ()))), answer)
                 self.assertEqual(0, self.cq(*NEW)[0])
@@ -165,7 +167,6 @@ class Verbs:
 
 
 class OnGitHub(Verbs, GitHubStore):
-    SPECS = {"card": {"provider": "none"}}
     ITEMS = "issues"
 
     def break_tracker(self):

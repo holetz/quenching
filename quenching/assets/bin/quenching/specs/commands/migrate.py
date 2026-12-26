@@ -29,6 +29,7 @@ from quenching.common.remote import without_credentials
 from quenching.specs.backends import config_refusal, named_backend, provider_refusal
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import open_git_backend
+from quenching.specs.cards import card_settings
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_FILE, load_config
 from quenching.specs.legacy.probe import TRACKERS, open_reader
@@ -103,12 +104,9 @@ def diff_fronts(source: list[dict], target: list[dict]) -> list[dict]:
 
 def migration_config(source_namespace: dict, held: dict) -> dict:
     """The branch's `specs` namespace after the move: what it already holds wins over what
-    the source declares, so a re-run never undoes a hand edit on the branch. A card provider
-    nobody declared is written as `none`: a card would be the old item itself, rewritten."""
+    the source declares, so a re-run never undoes a hand edit on the branch. A card nobody
+    declared stays undeclared, which is off: a card would be the old item itself, rewritten."""
     config = {k: v for k, v in source_namespace.items() if k in (*CARRIED_KEYS, *CARD_KEYS)}
-    card = config.get("card")
-    if not isinstance(card, str):
-        config["card"] = {"provider": "none", **(card if isinstance(card, dict) else {})}
     config.update(held)
     return config
 
@@ -351,7 +349,7 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
                                if int(row["id"]) not in ids],
               "branchConfig": config,
               "configChange": {"file": CONFIG_FILE, "set": {"backend": "git"}, "applied": False,
-                               "card": config["card"], "remove": sorted(carried),
+                               "card": config.get("card"), "remove": sorted(carried),
                                "keep": sorted(set(source_namespace) - carried),
                                "note": "once the branch is pushed, remove from the specs "
                                        "namespace here only the keys under `remove`; those "
@@ -515,7 +513,7 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     change = report["configChange"]
     change.update(file=_config_file(root),
                   applied=named_backend(repository_document(root)[0]) == "git")
-    if report["branchConfig"].get("card") == {"provider": "none"}:
+    if card_settings(report["branchConfig"])["provider"] == "none":
         change["cards"] = CARDS_OFF % report["from"]
     held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
     personal = personal_only(root, target.read_config(), held)

@@ -358,14 +358,12 @@ class AzureCard(CardClient):
 
 
 # -- resolution --------------------------------------------------------------------------- #
-def card_settings(cfg: dict, root: str) -> dict:
-    """`{"provider", "at"}`: the declared card, else `github` for a GitHub remote, else none."""
-    card = cfg.get("card") if isinstance(cfg.get("card"), dict) else {}
+def card_settings(cfg: dict) -> dict:
+    """`{"provider", "at"}` of the declared card; `none`, no card, unless a provider is declared."""
+    card = cfg.get("card")
+    card = card if isinstance(card, dict) else {"provider": card}
     provider = card.get("provider")
-    if provider not in CARD_PROVIDERS:
-        from quenching.specs.config import detect_provider
-        provider = "github" if detect_provider(root)[0] == "github" else "none"
-    return {"provider": provider, "at": card.get("at") or "capture"}
+    return {"provider": provider if provider in CARD_PROVIDERS else "none", "at": card.get("at") or "capture"}
 
 
 def resolve_card_client(root: str) -> CardClient | None:
@@ -373,7 +371,7 @@ def resolve_card_client(root: str) -> CardClient | None:
     from quenching.common.config import find_repo_root
     from quenching.specs.config import load_config
     cfg = load_config(root)
-    provider = card_settings(cfg, root)["provider"]
+    provider = card_settings(cfg)["provider"]
     cwd = find_repo_root(root)
     if provider == "github":
         repo, _, err = gh_mod.resolve_github_repo(cwd)

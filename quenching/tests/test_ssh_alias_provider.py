@@ -181,7 +181,7 @@ class GitHubAlias(AliasCase):
     def test_an_undeclared_card_stays_off(self):
         from quenching.specs.cards import card_settings
         self.origin(GH_ALIAS, backend="git")
-        self.assertEqual(card_settings({}, str(self.repo))["provider"], "none")
+        self.assertEqual(card_settings({})["provider"], "none")
 
 
 class AzureAlias(AliasCase):
