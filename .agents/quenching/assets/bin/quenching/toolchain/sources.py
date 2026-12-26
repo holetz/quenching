@@ -13,6 +13,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -149,21 +151,42 @@ def _said(text: str) -> str:
 def _json(text: str, source: str) -> Any:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise Unanswered(f"{source} answered something that is not JSON") from None
 
 
-def request(path: str, body: dict | None = None) -> Any:
-    """One OSV call."""
+def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
+    """One OSV call, answered whole before `deadline`. A socket timeout starts again at every byte,
+    so the call runs in a thread that is left behind when the time is up."""
+    late = Unanswered(f"OSV gave no complete answer in {TIMEOUT_S} s")
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise late
     asked = urllib.request.Request(
         OSV + path, data=None if body is None else json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(asked, timeout=TIMEOUT_S) as answer:
-            text = answer.read().decode("utf-8", "replace")
-    except (OSError, http.client.HTTPException) as failed:
-        raise Unanswered(f"OSV did not answer: {failed}") from None
-    return _json(text, "OSV")
+    said: list[bytes | Exception] = []
+
+    def ask() -> None:
+        try:
+            with urllib.request.urlopen(asked, timeout=left) as answer:
+                text = b""
+                while part := answer.read1(1 << 16):
+                    if time.monotonic() > deadline:
+                        return
+                    text += part
+            said.append(text)
+        except (OSError, http.client.HTTPException, ValueError) as failed:
+            said.append(failed)
+
+    worker = threading.Thread(target=ask, daemon=True)
+    worker.start()
+    worker.join(left)
+    if not said:
+        raise late
+    if isinstance(said[0], Exception):
+        raise Unanswered(f"OSV did not answer: {said[0]}")
+    return _json(said[0].decode("utf-8", "replace"), "OSV")
 
 
 def _each(items: Iterable[Any], ask: Callable[[Any], Any], reasons: list[str]) -> list[Any]:
@@ -183,6 +206,34 @@ def _each(items: Iterable[Any], ask: Callable[[Any], Any], reasons: list[str]) -
 
 def _package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _part(holder: dict, key: str, kind: type, items: type | None = None) -> Any:
+    """One field of an OSV answer in its documented type, empty when absent."""
+    value = holder.get(key, kind())
+    if not isinstance(value, kind) or (items and not all(isinstance(item, items) for item in value)):
+        raise Unanswered(f"OSV answered a `{key}` outside its documented shape")
+    return value
+
+
+def _checked(record: Any, name: str) -> dict:
+    """The record OSV was asked for, with every field this check reads in its documented type."""
+    if not isinstance(record, dict) or record.get("id") != name:
+        raise Unanswered(f"OSV did not answer with the record of {_said(name)}")
+    _part(record, "withdrawn", str)
+    _part(record, "aliases", list, str)
+    _part(record, "database_specific", dict)
+    for item in _part(record, "affected", list, dict):
+        for key in ("ecosystem", "name"):
+            _part(_part(item, "package", dict), key, str)
+        _part(item, "versions", list, str)
+        for span in _part(item, "ranges", list, dict):
+            events = _part(span, "events", list, dict)
+            if span.get("type") != "GIT" and (
+                    not any("introduced" in event for event in events)
+                    or not all([str] == [type(text) for text in event.values()] for event in events)):
+                raise Unanswered("OSV answered `events` outside their documented shape")
+    return record
 
 
 def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
@@ -251,26 +302,37 @@ def _osv_rows(name: str, version: str, records: list[dict], ecosystem: str) -> l
 
 
 def osv_records(queries: list[dict]) -> list[list[dict]]:
-    """The full records of each query, in order. Any call that fails leaves them all unanswered."""
+    """The full records of each query, in order. Any call that fails, or answers outside the
+    documented shape, leaves them all unanswered; so does the deadline they share."""
+    deadline = time.monotonic() + TIMEOUT_S
+    turned: set[tuple[int, str]] = set()
     found: list[list[str]] = [[] for _ in queries]
     pending = [(position, query) for position, query in enumerate(queries)]
     while pending:
         batch, pending = pending[:OSV_BATCH], pending[OSV_BATCH:]
-        results = request("/querybatch", {"queries": [query for _, query in batch]}).get("results")
-        if not isinstance(results, list) or len(results) != len(batch):
-            raise Unanswered("OSV answered fewer packages than it was asked about")
+        said = request("/querybatch", {"queries": [query for _, query in batch]}, deadline=deadline)
+        results = _part(said if isinstance(said, dict) else {}, "results", list, dict)
+        if len(results) != len(batch):
+            raise Unanswered("OSV did not answer about every package it was asked about")
         for (position, query), result in zip(batch, results):
-            found[position] += [item["id"] for item in (result or {}).get("vulns") or []]
-            if (result or {}).get("next_page_token"):
-                pending.append((position, {**query, "page_token": result["next_page_token"]}))
+            for item in _part(result, "vulns", list, dict):
+                if not _part(item, "id", str):
+                    raise Unanswered("OSV named a vulnerability without its id")
+                found[position].append(item["id"])
+            if token := _part(result, "next_page_token", str):
+                if (position, token) in turned:
+                    raise Unanswered("OSV answered the same page twice")
+                turned.add((position, token))
+                pending.append((position, {**query, "page_token": token}))
     reasons: list[str] = []
     wanted = sorted({name for names in found for name in names})
     records = {item["id"]: item for item in
-               _each(wanted, lambda name: request(f"/vulns/{quote(name, safe='')}"), reasons)}
+               _each(wanted, lambda name: _checked(
+                   request(f"/vulns/{quote(name, safe='')}", deadline=deadline), name), reasons)}
     if reasons:
         raise Unanswered(reasons[0])
-    return [[records[name] for name in names
-             if name in records and not records[name].get("withdrawn")] for names in found]
+    return [[records[name] for name in names if not records[name].get("withdrawn")]
+            for names in found]
 
 
 # --- uv -----------------------------------------------------------------------------------------

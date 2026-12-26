@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import contextlib
+import http.server
 import io
 import json
 import pathlib
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -22,6 +25,7 @@ from quenching.toolchain import sources
 from quenching.toolchain.cli import main
 from quenching.toolchain.outdated import POLICY_KEY, check, human
 
+ASK_OSV = sources.request   # the tests replace it, except the ones about the request itself
 NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)   # the wait ends at 2026-01-13
 OLD, FRESH = "2026-01-01T00:00:00Z", "2026-01-19T00:00:00Z"
 PIN, NEXT, TAG = "a" * 40, "b" * 40, "c" * 40
@@ -103,7 +107,7 @@ class World:
         return 0, json.dumps([{"html_url": "https://github.com/own/act/releases/tag/x", **item}
                               for item in self.releases]), ""
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, **_deadline):
         if self.osv_down:
             raise sources.Unanswered("OSV did not answer: refused")
         if body is None:
@@ -238,6 +242,90 @@ class Outdated(unittest.TestCase):
         part = self.part()
         self.assertEqual(("not-measured", 3), (part["state"], len(part["updates"])))
         self.assertEqual(["OSV did not answer: refused"], part["reasons"])
+
+    def osv(self, answer) -> None:
+        """A local OSV: `answer(path, body)` is the JSON it sends, or the bytes it sends one by one."""
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, body=None):
+                said = answer(self.path, body)
+                self.send_response(200)
+                self.end_headers()
+                with contextlib.suppress(OSError):   # the caller may be gone
+                    if isinstance(said, bytes):
+                        for byte in said:
+                            self.wfile.write(bytes([byte]))
+                            time.sleep(0.02)
+                    else:
+                        self.wfile.write(json.dumps(said).encode())
+
+            def do_GET(self):
+                self.reply()
+
+            def do_POST(self):
+                self.reply(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+            def log_message(self, *_args):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for patch in (mock.patch.object(sources, "request", ASK_OSV),
+                      mock.patch.object(sources, "OSV", f"http://127.0.0.1:{server.server_port}"),
+                      mock.patch.dict("os.environ", {"no_proxy": "127.0.0.1"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_an_osv_answer_outside_its_shape_is_never_clean(self):
+        """Defect 5 of spec 3093: a traceback, an id dropped in silence, or pages without end."""
+        self.write("uv.lock")
+        good = advisory("web", "PyPI", {"introduced": "0"})
+        batch: dict = {}
+        record: object = good
+        pages = iter(range(20))   # a reader that follows a repeated page ends clean, not never
+
+        def answer(path, body):
+            if body is None:
+                return record
+            if batch.get("again") and next(pages, None) is None:
+                return {"results": [{} for _ in body["queries"]]}
+            return batch.get("said") or {"results": [
+                batch.get("each", {"vulns": [{"id": "GHSA-1"}]}) for _ in body["queries"]]}
+        self.osv(answer)
+        self.assertEqual("measured", self.part()["state"])
+        self.assertEqual(3, len(self.part()["vulnerabilities"]))
+
+        def ranges(*events):
+            return {**good, "affected": [{"ranges": [{"type": "ECOSYSTEM", "events": list(events)}]}]}
+        for said in ([1], {"results": None}, {"results": []}):
+            batch = {"said": said}
+            with self.subTest(batch=said):
+                self.assertEqual("not-measured", self.part()["state"])
+        for each in (None, [], {"vulns": None}, {"vulns": ["GHSA-1"]}, {"vulns": [{}]},
+                     {"vulns": [{"id": 1}]}, {"next_page_token": 1}):
+            batch = {"each": each}
+            with self.subTest(each=each):
+                self.assertEqual("not-measured", self.part()["state"])
+        batch = {"each": {"next_page_token": "same"}, "again": True}
+        self.assertEqual("not-measured", self.part()["state"])
+        batch = {}
+        for record in ([], {}, {**good, "id": "GHSA-2"}, {**good, "affected": ["web"]},
+                       {**good, "withdrawn": True}, {**good, "aliases": [1]}, ranges({}),
+                       ranges({"introduced": 0}), ranges({"fixed": "1"}),
+                       ranges({"introduced": "0", "fixed": "1"})):
+            with self.subTest(record=record):
+                part = self.part()
+                self.assertEqual(("not-measured", []), (part["state"], part["vulnerabilities"]))
+
+    def test_an_osv_that_drips_its_answer_is_given_up(self):
+        """Defect 5 of spec 3093: every byte started the wait again."""
+        self.write("uv.lock")
+        self.osv(lambda _path, _body: b'{"results": [{}, {}, {}]}')
+        self.assertEqual("measured", self.part()["state"])
+        with mock.patch.object(sources, "TIMEOUT_S", 0.2):
+            part = self.part()
+        self.assertEqual(("not-measured", ["OSV gave no complete answer in 0.2 s"]),
+                         (part["state"], part["reasons"]))
 
     def test_one_package_uv_cannot_find_does_not_hide_the_others(self):
         self.write("uv.lock")
@@ -376,7 +464,7 @@ class Versions(unittest.TestCase):
         pages = [{"results": [{"vulns": [{"id": "A"}], "next_page_token": "t"}]},
                  {"results": [{"vulns": [{"id": "B"}]}]}]
 
-        def request(path, body=None):
+        def request(path, body=None, **_deadline):
             if body is None:
                 code = path.rpartition("/")[2]
                 return {"id": code} | ({"withdrawn": "x"} if code == "A" else {})
