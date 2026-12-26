@@ -24,6 +24,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from quenching.common.modules import load_manifest  # noqa: E402
 from quenching.components.commands import bridge  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
@@ -201,6 +202,11 @@ class TheTestReminder(unittest.TestCase):
         return {event: sorted(str(hook.get("if")) for group in groups for hook in group["hooks"]
                               if "test-required" in hook["command"])
                 for event, groups in hooks.items()}
+
+    def test_the_release_reader_of_the_manifest_accepts_the_declaration(self):
+        declared = [hook for module in load_manifest(PLUGIN_ROOT.parent)["modules"]
+                    for hook in module["owned"].get("hooks", []) if hook["name"] == "test-required"]
+        self.assertEqual(["PreToolUse", "PostToolUse", "Stop"], [hook["event"] for hook in declared])
 
     def test_no_scope_wires_nothing_and_a_declared_one_wires_the_three_events(self):
         self.assertEqual(0, self.deploy("--write"))
