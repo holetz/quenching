@@ -297,6 +297,38 @@ describe("a sessão", () => {
     })
   })
 
+  it("não julga como comando o corpo literal de um here-document que nenhum shell lê", async () => {
+    const root = repo("heredoc-text")
+    const wired = guard(environment(), root)
+    const effect = async (resources: string[]): Promise<string> => {
+      const event = evaluation("bash", { resources })
+      await wired.evaluate(event)
+      return event.effect
+    }
+    const body = "git push --force origin x"
+    const write = `cat > f <<'E'\n${body}\nE`
+    // As listas de recursos são as que o scanner do OpenCode dá para cada comando.
+    for (const resources of [
+      [write, "true"],
+      ["cd /w", write, "python3 -m pytest", "ruff check ."],
+      ["cp a b", `python3 -I - <<"E"\nL=['${body}']\nE`, "git status"],
+      [`cat <<-\\E > f\n\t${body}\n\tE`, "ls"],
+    ]) expect(await effect(resources), resources.join(" | ")).toBe("allow")
+    for (const resources of [
+      [write, "sh"], // `(cat <<'E' … E) | sh`
+      [write, "bash f"],
+      [write, "./f"],
+      [write, "eval \"$l\""],
+      [`bash <<'E'\n${body}\nE`, "true"],
+      [`cat <<E\n${body}\nE`, "true"], // sem aspas
+      [`<<'E'\n${body}\nE`, "true"], // `done <<'E'`
+      [`cat <<'E'F\n${body}\nE`, "true"],
+      [write, "git -c alias.a=!sh a"],
+      [write, body], // o comando depois do corpo segue julgado
+      ["true", write, body],
+    ]) expect(await effect(resources), resources.join(" | ")).toBe("deny")
+  })
+
   it("nega o git clean com -f duas vezes só quando há vaga dentro do principal", async () => {
     const primary = repo("clean-inside")
     const run = async (command: string): Promise<string> => {

@@ -104,8 +104,49 @@ const EDIT_ACTIONS = new Set(["edit", "write", "patch", "apply_patch", "multiedi
 
 const asText = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
 
+/** Os programas que não rodam como shell o que leem; fora desta lista, não se sabe quem lê o corpo. */
+const TEXT_READERS = new Set(
+  ("cat tee python python3 py node ruff cd pwd true false test echo printf ls mkdir cp mv rm touch wc grep head tail diff").split(" "),
+)
+/** `git` só nos subcomandos que não rodam um comando dado. */
+const TEXT_GIT = /^git(?:\s+-C\s+[^\s'"$`]+)*\s+(?:add|diff|log|show|status)(?:\s|$)/
+/** Um `<<` e, quando a palavra inteira vem entre aspas ou escapada, o delimitador. */
+const OPENER = /(?<!<)<<(?!<)(-?)[ \t]*(?:(?:'([^'\n]*)'|"([^"\n\\$`]*)"|\\([A-Za-z0-9_]+))(?=[ \t;&|<>()]|$))?/g
+
+/** Quantos here-documents o recurso abre, ou null se algum não é literal ou não fecha nele. */
+function quotedBodies(resource: string): number | null {
+  const lines = resource.split("\n")
+  let found = 0
+  for (let index = 0; index < lines.length; ) {
+    for (const [, dash, single, double, escaped] of lines[index++].matchAll(OPENER)) {
+      const word = single ?? double ?? escaped
+      if (!word) return null
+      while (index < lines.length && (dash ? lines[index].replace(/^\t+/, "") : lines[index]) !== word) index++
+      if (index++ >= lines.length) return null
+      found++
+    }
+  }
+  return found
+}
+
+/**
+ * O OpenCode entrega um recurso por comando, sem os operadores entre eles. Juntos por espaço, o que
+ * segue o delimitador fica na linha dele e o here-document nunca fecha. A quebra de linha só entra
+ * quando todo corpo é texto: here-documents literais e fechados, e nenhum programa que possa rodá-los.
+ */
+function joined(resources: readonly string[]): string {
+  let bodies = 0
+  for (const resource of resources) {
+    const found = quotedBodies(resource)
+    const text = TEXT_READERS.has(resource.split(/\s/, 1)[0]) || TEXT_GIT.test(resource)
+    if (found === null || !text) return resources.join(" ")
+    bodies += found
+  }
+  return resources.join(bodies ? "\n" : " ")
+}
+
 function commandOf(event: PermissionEvaluation): string | null {
-  return asText(event.metadata?.command) ?? (event.resources.length ? event.resources.join(" ") : null)
+  return asText(event.metadata?.command) ?? (event.resources.length ? joined(event.resources) : null)
 }
 
 function directoryOf(event: PermissionEvaluation, fallback: string): string {
