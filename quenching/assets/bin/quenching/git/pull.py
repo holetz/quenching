@@ -27,6 +27,11 @@ are waits). On both providers a PR into the integration
 branch that touches what an open release window holds is refused before its checks are read
 (`reason: release-window`, `git/window.py`), and the PR stays open.
 
+`checks` names the commit it answers for (`headSha`) and is `pending`, with no results, while that
+is not `--expect-head` or the tip of the PR's source branch on the remote: a host moves a PR's head
+some time after the push, and until then its checks are the earlier commit's. `merge` waits or
+refuses (`reason: pending`) on the same difference.
+
 Exit 0 done · 1 findings (`gh`/`az` refused, or a check red, pending or absent — `reason` names
 which) · 2 refusal (a malformed name or URL)."""
 from __future__ import annotations
@@ -191,6 +196,11 @@ def _checks_read(args) -> int:
     if not azure and not PR_URL.fullmatch(args.url or ""):
         return refuse({"code": "git-pr-url-invalid",
                        "message": f"not a pull-request URL: {args.url}"}, args.json)
+    expected = getattr(args, "expect_head", None)
+    if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{7,64}", expected):
+        return refuse({"code": "git-pr-expect-head-invalid",
+                       "message": f"--expect-head takes a commit sha of 7 characters or more: "
+                                  f"{expected}"}, args.json)
     if azure:
         return checks_azure(args, azure)
     own, unread = args.url, ""
@@ -198,7 +208,9 @@ def _checks_read(args) -> int:
         _, own, unread = _local_pr(int(PR_URL.fullmatch(args.url).group(1)))
         if own and _pr_key(args.url) != _pr_key(own):
             return refuse(_foreign(args.url, own), args.json)
+    before = _check_head(args.url) if own else ("", "", False)
     state, checks, err = _checks(args.url) if own else ("error", [], unread)
+    after = _check_head(args.url) if own else before
     names = sorted(str(c.get("name")) for c in checks if isinstance(c, dict))
     results = sorted(({"name": str(c.get("name")),
                        "result": RESULT.get(c.get("bucket"), "unknown")}
@@ -215,9 +227,8 @@ def _checks_read(args) -> int:
             payload.update(reason=reason, message=message)
     elif state == "none":
         payload["reason"], payload["message"] = explain_none(err)
-    emit(args.json, payload, f"checks {payload['state']}: {' '.join(names)}"
-         + (f" — {payload['message']}" if payload.get("message") else ""))
-    return OK
+    bind_to_head(payload, before, after, expected)
+    return emit_checks(args, payload)
 
 
 def _required_skipped(url: str, checks: list[dict]) -> set[str]:
@@ -247,6 +258,73 @@ def _view(url: str) -> tuple[str, str, str, str, bool]:
                 data.get("isCrossRepository") is not False)
     except (json.JSONDecodeError, KeyError, TypeError):
         return "", "", "", "", True
+
+
+def _branch_moved(branch: str, head: str, fork: bool) -> str | None:
+    """The tip of the PR's source branch on the remote when it is not the PR's `head`: the host has
+    not moved the PR yet, so its checks are of an earlier commit. `None` when they agree, and when
+    there is nothing to compare: a fork's branch, or a remote that does not show the branch."""
+    if fork or not branch or not head:
+        return None
+    sha = _head_on_remote(os.getcwd(), branch).get("sha")
+    return sha if sha and sha.lower() != head.lower() else None
+
+
+def _stale_message(head: str, tip: str) -> str:
+    return (f"the PR is at {head} and its branch at {tip}: the host has not moved the PR yet, so "
+            "its checks are of an earlier commit; read again")
+
+
+def _check_head(url: str) -> tuple[str, str, bool]:
+    """`(head sha, source branch, comparable)` of a GitHub PR; an empty sha when gh cannot say.
+    Only an OPEN PR of this repository has a source branch whose tip its head must match."""
+    _, out, _ = _gh("pr", "view", url, "--json",
+                    "headRefOid,headRefName,isCrossRepository,state")
+    try:
+        data = json.loads(out)
+        return (str(data.get("headRefOid") or ""), str(data.get("headRefName") or ""),
+                data.get("isCrossRepository") is False and data.get("state") == "OPEN")
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        return "", "", False
+
+
+def bind_to_head(payload: dict, before: tuple[str, str, bool], after: tuple[str, str, bool],
+                 expected: str | None) -> None:
+    """Name the commit a `pr checks` answer is about, and take the answer back when it is not the
+    commit asked for. `before` and `after` are the head read on each side of the checks read, as
+    `(sha, source branch, comparable)`. Checks of another commit are `pending` with no results; a
+    head nobody could read is no answer."""
+    head, branch, comparable = after
+    payload["headSha"] = head or None
+    if expected:
+        payload["expectedHead"] = expected
+    message = None
+    if not head or not before[0]:
+        if payload["state"] in ("error", "none") and not expected:
+            return                  # already no verdict, and its own reason says why
+        payload.update(state="error", reason="unreadable",
+                       message="the PR's head commit could not be read")
+    else:
+        tip = _branch_moved(branch, head, not comparable)
+        if before[0] != head:
+            message = f"the PR head moved from {before[0]} to {head} during the read; read again"
+        elif expected and not head.lower().startswith(expected.lower()):
+            message = f"the PR is at {head}, not at the expected {expected}; read again"
+        elif tip:
+            payload["branchSha"] = tip
+            message = _stale_message(head, tip)
+        if not message:
+            return
+        payload.update(state="pending", reason="stale-head", message=message)
+    payload.update(checks=[], results=[])
+
+
+def emit_checks(args, payload: dict) -> int:
+    emit(args.json, payload, f"checks {payload['state']}"
+         + (f" at {payload['headSha']}" if payload.get("headSha") else "")
+         + f": {' '.join(payload['checks'])}"
+         + (f" — {payload['message']}" if payload.get("message") else ""))
+    return OK
 
 
 def _base_ref(url: str) -> str | None:
@@ -474,6 +552,24 @@ def _merge(args) -> int:
     deadline = time.monotonic() + args.wait
     head, _, *refs = _view(args.url)
     pr_base, source, fork = refs or ("", "", True)
+    # A PR the host has not moved yet waits here: its checks are those of an earlier commit.
+    tip = _branch_moved(source, head, fork)
+    while tip and time.monotonic() + POLL_S <= deadline:
+        print(f"PR head behind its branch; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
+        time.sleep(POLL_S)
+        head, _, *refs = _view(args.url)
+        pr_base, source, fork = refs or ("", "", True)
+        tip = _branch_moved(source, head, fork)
+
+    def stale(at: str, branch_tip: str) -> int:   # under every `shared.ci.enforce` value
+        emit(args.json, {"ok": False, "url": args.url, "number": number, "reason": "pending",
+                         "headSha": at, "branchSha": branch_tip,
+                         "message": _stale_message(at, branch_tip)},
+             f"not merged: pending {_stale_message(at, branch_tip)}")
+        return FINDINGS
+
+    if tip:
+        return stale(head, tip)
     if spec and head and source:   # before the checks: another spec's PR spends no CI wait
         if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
             return refuse(bad, args.json)
@@ -532,6 +628,8 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {payload['message']}")
         return FINDINGS
     now_base, now_source, now_fork = refs or ("", "", True)
+    if tip := _branch_moved(now_source, now, now_fork):   # pushed during the CI wait
+        return stale(now, tip)
     held = merge_refusal(os.getcwd(), now_base, now_source, now, now_fork, payload)
     if held is not None:   # again: a window may have opened during the CI wait
         payload.update(held)
