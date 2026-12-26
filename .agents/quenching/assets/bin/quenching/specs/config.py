@@ -547,7 +547,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         branch = {key: held[key] for key in ROLE_KEYS if key in held
                   and (key == "people" or own.get(key) is None)}
         values.update(branch)
-    language = language_in(namespace(envelope, "shared")) or language_in(values)
+    # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
+    language = (language_in(namespace(envelope, "shared")) or language_in(values)
+                or language_in(namespace(envelope, "specs")))
     if language:
         out["artifactLanguage"] = language
     specs = obj.get("specs")
