@@ -79,13 +79,19 @@ def _with_discoveries(info: dict, lines: list[str]) -> str:
 
 
 def _history(backend) -> list[dict]:
-    """The measured specs, parsing only the archived documents that carry a measure."""
-    try:
-        events, _ = backend.list_events(None, None)
-    except BackendRefusal:
-        events = []
-    return effort.measured(backend.read_archived_marked("agentTime"),
-                           forecast.events_by_spec(events))
+    """The measured specs, parsing only the archived documents that carry a measure. A long-lived
+    reader makes them once per content of the archive and of the feed."""
+    def make():
+        try:
+            events, _ = backend.list_events(None, None)
+        except BackendRefusal:
+            events = []
+        return effort.measured(backend.read_archived_marked("agentTime"),
+                               forecast.events_by_spec(events))
+
+    archive = backend.archive_key()
+    key = None if archive is None else (archive, backend.events_key())
+    return backend.kept("history", key, make, always=True)
 
 
 def agent_history(backend):
