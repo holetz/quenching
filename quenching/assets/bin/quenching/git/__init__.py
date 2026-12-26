@@ -328,6 +328,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a GitHub pull URL or the Azure web URL `pr create` prints")
     pp.add_argument("--number", type=int, metavar="N",
                     help="the PR's id on the configured provider, instead of the URL")
+    pp.add_argument("--expect-head", metavar="SHA",
+                    help="the commit the answer must be about, usually the one just pushed: "
+                         "`pending` while the PR's head differs")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
     pp = pr.add_parser("record", help="stamp a spec's `pr` record with a PR opened elsewhere"
                                       "; checks --spec owns --head and the "

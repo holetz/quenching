@@ -289,7 +289,10 @@ class TheMerge(WindowRepo):
             state = {"state": "MERGED" if merged else "OPEN"}
             return 0, json.dumps(state if "state" in argv else view), ""
 
+        # The fixture's branches are not at the simulated head; `test_git_pr_checks_head.py`
+        # proves that comparison.
         with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "_head_on_remote", return_value={}), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}):
             return self.cq("pr", "merge", "--url", self.URL, *argv)
 
