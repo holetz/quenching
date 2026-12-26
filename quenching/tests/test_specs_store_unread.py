@@ -143,7 +143,10 @@ class Unread(GitStoreFixture):
         return code, json.loads(out.getvalue())
 
     def open_portal(self):
-        """`post(write, body)` of a portal that opened the store while the file was there."""
+        """`post(write, body)` of a portal that opened the store while the file was there, in a
+        process of its own: nothing the fixture read before its push is remembered."""
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
         lent_store = mock.patch.dict(lent._LENT, {"portal.store": "quenching.specs.store_loan"})
         lent_store.start()
         self.addCleanup(lent_store.stop)
@@ -283,8 +286,6 @@ class Unread(GitStoreFixture):
             with self.subTest(label):
                 self.rewrite_file('{"backend": "git"}')
                 self.publish_config(json.dumps({"specs": specs}))
-                git_mod._STORES.clear()
-                backends_mod._BACKEND_CACHE.clear()
                 post = self.open_portal()
                 self.rewrite_file(None)
                 status, answer = post("portfolio/milestone-new",
@@ -348,13 +349,12 @@ class Unread(GitStoreFixture):
                 self.assertNotIn("every write is allowed", out)
 
     def test_a_person_matched_only_by_a_mistyped_handle_does_not_write_as_nobody(self):
-        post = self.open_portal()
         for handles in (["bruno"], "bruno", {"github": ["bruno"]}):
             with self.subTest(handles):
                 self.publish_config(json.dumps({"specs": {"people": [
                     {"id": "b1", "name": "B", "roles": ["dev"], "handles": handles}],
                     "rolePolicy": {"mode": "enforce", "agents": "enforce"}}}))
-                self.refused_on(post, "sp-role-policy-unread")
+                self.refused_on(self.open_portal(), "sp-role-policy-unread")
 
     @contextlib.contextmanager
     def file_away_during_the_check(self, text, gone_before):
@@ -416,7 +416,8 @@ class Unread(GitStoreFixture):
                 self.refused_on(post, "sp-role-forbidden")
         with self.subTest("a file that names the store and declares nobody lifts it"):
             self.rewrite_file('{"backend": "git"}')
-            self.assertEqual(0, self.held("record", "1", "approved", "--by", "session")[0])
+            code, answer = self.held("record", "1", "approved", "--by", "session")
+            self.assertEqual((0, True), (code, answer.get("ok")), answer)
 
     def test_a_store_with_no_remote_is_an_unread_policy_and_names_no_absolute_path(self):
         self.path = os.path.join(self.tmp, "alone")
