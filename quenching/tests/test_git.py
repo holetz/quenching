@@ -3730,7 +3730,8 @@ class PrChecksVerb(RepoCase):
         by_url = self._read(green)
         env = {**self.env, "FAKE_GH_CHECKS": green,
                "FAKE_GH_VIEW": json.dumps({"number": 42, "state": "OPEN", "url": self.URL,
-                                           "baseRefName": "main", "headRefName": "x"})}
+                                           "baseRefName": "main", "headRefName": "x",
+                                           "headRefOid": "abc123"})}
         proc = _cq(self.repo, "pr", "checks", "--number", "42", env=env)
         self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, by_url))
 

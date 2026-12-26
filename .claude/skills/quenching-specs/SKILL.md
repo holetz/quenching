@@ -36,7 +36,7 @@ per [align/tool-resolution.md](.agents/quenching/references/align/tool-resolutio
 
 The phrases that route to each flow, the map the description no longer carries:
 
-create: "registrar um problema", "capture this idea"; develop: "refinar essa spec", "refine the spec"; execute: "construir essa spec", "build it"; conclude: "fechar e mergear a spec", "conclude the spec"; triage: "priorizar o backlog", "rank the backlog"; status: "como está a spec", "spec status"; orchestrate: "rodar o épico", "run this epic"; improve (only when named): "melhorar o fluxo de specs", "improve the specs flow"; board (only when named): "mostrar o quadro", "show the board"; handoff: "gerar um handoff", "preparar a próxima sessão", "generate a handoff"; po: "o que é crítico agora", "propor um prazo", "propose a deadline"; autopilot (only when named): "rodar o autopilot até as 7h", "run the autopilot until 7am".
+create: "registrar um problema", "crie um épico", "capture this idea"; develop: "refinar essa spec", "refine the spec"; execute: "construir essa spec", "build it"; conclude: "fechar e mergear a spec", "conclude the spec"; triage: "priorizar o backlog", "rank the backlog"; status: "como está a spec", "spec status"; orchestrate: "rodar o épico", "run this epic"; improve (only when named): "melhorar o fluxo de specs", "improve the specs flow"; board (only when named): "mostrar o quadro", "show the board"; handoff: "gerar um handoff", "preparar a próxima sessão", "generate a handoff"; po: "o que é crítico agora", "propor um prazo", "propose a deadline"; autopilot (only when named): "rodar o autopilot até as 7h", "run the autopilot until 7am".
 
 ## Workflow
 

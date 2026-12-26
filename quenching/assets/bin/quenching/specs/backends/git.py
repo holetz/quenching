@@ -108,6 +108,8 @@ _DISPUTED_REASONS = ("cannot lock ref", "failed to update ref", "incorrect old v
                      "reference already exists")
 # The porcelain status line of the ref, never what a hook prints (those lines start with `remote:`).
 _REMOTE_REJECTED = re.compile(r"^!\t[^\t]*\t\[remote rejected\] \((.*)\)\s*$", re.M)
+#: What `surrogateescape` leaves of a byte that is not UTF-8.
+_UNDECODED = re.compile("[\udc80-\udcff]")
 
 
 def _ref_disputed(said: str) -> bool:
@@ -2290,12 +2292,15 @@ class GitBackend(SpecBackend):
             if not events:
                 return changes, extra
             path = activity.event_path(at, self._writer())
+            sample = snapshot.blobs.get(path)
             held = changes.get(path)
             if held is None:
-                held = snapshot[path][1] if path in snapshot else ""
+                held = _Blob(sample) if sample else ""
+            if isinstance(held, _Blob):
+                held = self._log_texts([held])[held]
             if held and not held.endswith("\n"):
                 held += "\n"
-            return {**changes, path: held + activity.render_lines(events)}, extra
+            return {**changes, path: self._put_log(held + activity.render_lines(events), sample)}, extra
         return recorded
 
     def _events_for(self, snapshot: "_Tree", changes: dict, at: str, prefix: str) -> list[dict]:
@@ -2387,17 +2392,14 @@ class GitBackend(SpecBackend):
         remote's own file."""
         if theirs == base:
             return _Blob(mine)
-        texts = self._texts([b for b in (base, mine, theirs) if b])
+        texts = self._log_texts([b for b in (base, mine, theirs) if b])
         merged = activity.union_lines(texts.get(base, "") if base else "", texts[mine],
                                       texts.get(theirs, "") if theirs else "")
         if merged == (texts.get(theirs, "") if theirs else ""):
             return None
         if merged == texts[mine]:
             return _Blob(mine)
-        self._algo(mine)
-        blob = self._put("blob", merged.encode("utf-8"))
-        self._blob_text[blob] = merged
-        return _Blob(blob)
+        return self._put_log(merged, mine)
 
     def _merged_log(self, mine: str, theirs: str | None, drop: tuple = (),
                     sent: str | None = None) -> "_Blob | None":
@@ -2522,17 +2524,17 @@ class GitBackend(SpecBackend):
         out = dict(changes)
         for path in paths:
             value = out[path]
-            text = self._texts([value])[value] if isinstance(value, _Blob) else value
+            text = self._log_texts([value])[value] if isinstance(value, _Blob) else value
             rows = activity.parse_lines(text)[0]
             if all(activity.keeps(row, net, traced) for row in rows):
                 continue
             held = base.get(path)
-            base_text = self._texts([held])[held] if held else ""
+            base_text = self._log_texts([held])[held] if held else ""
             kept = activity.keep_lines(base_text, text, net, traced)
             if kept == base_text:
                 out.pop(path)
             elif kept != text:
-                out[path] = kept
+                out[path] = self._put_log(kept, held)
         return out
 
     def events_key(self) -> tuple[str, ...] | None:
@@ -2550,11 +2552,18 @@ class GitBackend(SpecBackend):
         paths = sorted(p for p in snapshot
                        if (day := activity.path_day(p)) is not None
                        and (since is None or day >= since) and (until is None or day <= until))
-        texts = self._texts([snapshot.blobs[p] for p in paths])
+        blobs = [snapshot.blobs[p] for p in paths]
+        try:
+            texts = self._texts(blobs)
+        except UnicodeDecodeError:          # a hand edit or a damaged copy: read around its lines
+            texts = self._log_texts(blobs)
         events: list[dict] = []
         skipped = 0
         for path in paths:
-            rows, bad = activity.parse_lines(texts[snapshot.blobs[path]])
+            lines = texts[snapshot.blobs[path]].splitlines()
+            whole = [line for line in lines if not _UNDECODED.search(line)]
+            rows, bad = activity.parse_lines("\n".join(whole))
+            skipped += len(lines) - len(whole)
             events.extend({k: v for k, v in row.items() if k != "wrote"} for row in rows
                           if row["kind"] != activity.TRACE_KIND)
             skipped += bad

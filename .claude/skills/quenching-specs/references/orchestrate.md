@@ -59,8 +59,8 @@ carries its own protocol, and without `autonomous` it blocks a spec that still n
 **Done when:** the orchestrator has returned its fixed report.
 
 ### 4. Relay
-Show its per-spec blocks, `LEFT OUT:` lines and totals line unchanged. An epic is never closed and a
-milestone never marked delivered by this flow. A spec in state `blocked`, `failed` or
+Show its per-spec blocks, `LEFT OUT:` lines and totals line unchanged. A declared epic is never closed and a
+milestone never marked delivered by this flow. A `blocked`, `failed` or
 `continue` is named with its note and left for the human; never retry it here. Then print
 `report-mold.md` §The residual sheet: each such spec, each `needs-human:`/`needs-merge:` NOTE (already
 in its compact `D1 …` form, per

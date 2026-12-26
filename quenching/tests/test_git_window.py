@@ -289,7 +289,10 @@ class TheMerge(WindowRepo):
             state = {"state": "MERGED" if merged else "OPEN"}
             return 0, json.dumps(state if "state" in argv else view), ""
 
+        # The fixture's branches are not at the simulated head; `test_git_pr_checks_head.py`
+        # proves that comparison.
         with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "_head_on_remote", return_value={}), \
                 mock.patch.object(pull, "sync_store", return_value={"ok": True}):
             return self.cq("pr", "merge", "--url", self.URL, *argv)
 
@@ -305,10 +308,13 @@ class TheMerge(WindowRepo):
             if argv[:4] == ("repos", "pr", "policy", "list"):
                 build = {**BUILD, "status": "running"} if pending() else BUILD
                 return 0, json.dumps([build]), ""
+            if argv[:3] == ("pipelines", "build", "show"):
+                return 0, json.dumps({"triggerInfo": {"pr.sourceSha": head}}), ""
             return 0, "{}" if argv[0] == "rest" else json.dumps(next(reads)), ""
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
                 mock.patch.object(azure_pull, "origin_remote", return_value=ORIGIN), \
+                mock.patch.object(pull, "_head_on_remote", return_value={}), \
                 mock.patch.object(azure_pull, "sync_store", return_value={"ok": True}):
             return self.cq("pr", "merge", "--url", AZURE_URL, *argv)
 
