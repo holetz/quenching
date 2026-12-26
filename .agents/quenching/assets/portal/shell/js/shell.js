@@ -4,11 +4,13 @@
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
   useResource, Icon, StateBadge, Loading, Empty, ErrorState, Offline, ScreenFooter, ago, daysSince, plural, api,
-  refusalText, may,
+  refusalText, may, useErrorBoundary,
 } from "./kit.js";
 
-// Início abre o menu sem título; Suporte fica no pé.
+// Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
+// que ela declarou.
 const SECTION_TITLES = { overview: "Início", work: "Specs", settings: "Suporte" };
+const sectionTitle = (data, id) => SECTION_TITLES[id] || (data.section_titles || {})[id] || id;
 const FOOT = "settings";
 
 function parse() {
@@ -79,8 +81,8 @@ function useOnline() {
 
 // O item do menu que a rota acende: um épico é do Portfólio, qualquer outra vista sem item é do primeiro do painel.
 function activeLink(route, panels) {
-  if (/^epics?(:|$)/.test(route.view) && panels.some((p) => p.id === "portfolio")) return "portfolio/";
   const panel = panels.find((p) => p.id === route.panel) || panels[0];
+  if (/^epics?(:|$)/.test(route.view) && !(panel && panel.extension) && panels.some((p) => p.id === "portfolio")) return "portfolio/";
   if (!panel) return "";
   const found = panel.links.find((l) => l.view === route.view) || panel.links[0];
   return `${panel.id}/${found.view}`;
@@ -114,25 +116,28 @@ function Nav({ data, active, status, open, onPick }) {
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
       ...l, key: `${p.id}/${l.view}`, panel: p.id, waiting: i ? 0 : p.summary.waiting, overlap: i ? 0 : p.summary.overlap || 0, hot: awaited.has(p.id),
-      down: p.summary.state === "unknown" && p.summary.reason,
+      down: p.summary.state === "unknown" && p.summary.reason, unset: p.summary.unset, partial: !i && p.summary.partial,
     })));
     return { id, items, open: id === "overview" || !closed.includes(id) || items.some((i) => i.key === active) };
   }).filter((g) => g.items.length);
-  const badge = (n, hot) => html`<span class=${"count" + (hot ? " count-hot" : "")} role="img"
-    aria-label=${plural(n, "item pede atenção", "itens pedem atenção")}>${n}</span>`;
+  // Uma contagem parcial é um piso: "3+", e nunca silêncio quando nada foi contado.
+  const badge = (n, hot, partial) => html`<span class=${"count" + (hot ? " count-hot" : "")} role="img"
+    aria-label=${(partial ? "ao menos " : "") + plural(n, "item pede atenção", "itens pedem atenção")}>${n}${partial ? "+" : ""}</span>`;
+  const mark = (i) => (i.down ? (i.unset ? null : html`<span class="nav-down" role="img" aria-label="indisponível">!</span>`)
+    : i.partial && !i.waiting ? html`<span class="nav-down" role="img" aria-label="não se sabe se algo espera">?</span>` : null);
   // Uma tela escolhida fecha o menu da tela estreita; abrir numa outra aba não escolhe nada aqui.
   const pick = (event) => { if (!(event.ctrlKey || event.metaKey || event.shiftKey)) onPick(); };
   const group = (g) => {
     const sum = g.items.reduce((n, i) => n + i.waiting - i.overlap, 0);
     return html`<div class="nav-group" data-section=${g.id} key=${g.id}>
       ${g.id === "overview" ? null : html`<button type="button" class="nav-label" aria-expanded=${g.open} onClick=${() => toggle(g.id)}>
-        <span>${SECTION_TITLES[g.id] || g.id}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false) : null}
+        <span>${sectionTitle(data, g.id)}</span><span class="nav-fold">${!g.open && sum ? badge(sum, false, g.items.some((i) => i.partial)) : null}
         <${Icon} name="chevron" size=${12} width=${2.4} /></span></button>`}
       ${g.open ? html`${g.id === "work" && capture ? html`<a class="nav-new" href="#/tarefas/new" data-test="nav-new" onClick=${pick}><${Icon} name="plus" width=${2.4} />Nova story</a>` : null}
         <ul>${g.items.map((i) => html`<li key=${i.key}><a href=${link(i.panel, i.view)} data-panel=${i.panel} data-view=${i.view} onClick=${pick}
-          aria-current=${i.key === active ? "page" : undefined} title=${i.down ? "Indisponível: " + i.down : undefined}>
-          <${Icon} name=${i.icon} /><span class="nav-title">${i.title}</span>${i.down ? html`<span class="nav-down" role="img" aria-label="indisponível">!</span>` : null}
-          ${i.waiting ? badge(i.waiting, i.hot) : null}</a></li>`)}</ul>` : null}</div>`;
+          aria-current=${i.key === active ? "page" : undefined} title=${i.down ? (i.unset ? "Não configurado: " : "Indisponível: ") + i.down : undefined}>
+          <${Icon} name=${i.icon} /><span class="nav-title">${i.title}</span>${mark(i)}
+          ${i.waiting ? badge(i.waiting, i.hot, i.partial) : null}</a></li>`)}</ul>` : null}</div>`;
   };
   return html`<nav class=${"side" + (open ? " open" : "")} id="side-menu" aria-label="Navegação principal">
     ${groups.filter((g) => g.id !== FOOT).map(group)}
@@ -203,7 +208,7 @@ function Palette({ data, close }) {
   }, []);
   const entries = useMemo(() => {
     const pages = data.panels.flatMap((p) => p.links.map((l) => ({
-      id: `${p.id}-${l.view || "home"}`, title: l.title, text: l.view === p.links[0].view ? p.summary.text : "", group: SECTION_TITLES[p.section] || p.section,
+      id: `${p.id}-${l.view || "home"}`, title: l.title, text: l.view === p.links[0].view ? p.summary.text : "", group: sectionTitle(data, p.section),
       href: link(p.id, l.view),
     })));
     const cards = board.data ? board.data.columns.flatMap((c) => c.cards) : [];
@@ -253,6 +258,30 @@ function Palette({ data, close }) {
 
 const modules = new Map();
 
+// A folha de estilo da tela de uma extensão: entra com a tela e deixa de valer quando ela sai, para que o estilo de uma
+// não alcance as outras. `media` a desliga sem pedir o arquivo de novo.
+const sheets = new Map();
+function sheet(href) {
+  if (!sheets.has(href)) {
+    const link = document.createElement("link");
+    link.setAttribute("rel", "stylesheet");
+    link.setAttribute("href", href);
+    // uma folha que não veio não impede a tela: ela abre sem o estilo próprio
+    const ready = new Promise((done) => { link.addEventListener("load", done); link.addEventListener("error", done); });
+    sheets.set(href, { link, ready });
+    document.head.appendChild(link);
+  }
+  return sheets.get(href);
+}
+const wear = (href, on) => { if (href) sheet(href).link.setAttribute("media", on ? "all" : "not all"); };
+
+// Uma tela que falha ao desenhar mostra o motivo no lugar dela; o menu e as outras telas seguem.
+function Guarded({ title, children }) {
+  const [error, again] = useErrorBoundary();
+  if (!error) return children;
+  return html`<div class="alone"><${ErrorState} error=${`A tela ${title} falhou: ${(error && error.message) || error}`} retry=${again} /></div>`;
+}
+
 function Screen({ panel, view, item, tick, data }) {
   const [loaded, setLoaded] = useState({ id: "", component: null, error: null });
   useEffect(() => {
@@ -260,15 +289,16 @@ function Screen({ panel, view, item, tick, data }) {
     let live = true;
     const load = modules.get(panel.id) || import(panel.screen);
     modules.set(panel.id, load);
-    load.then((m) => { if (live) setLoaded({ id: panel.id, component: m.default, error: null }); })
+    wear(panel.style, true);
+    Promise.all([load, panel.style && sheet(panel.style).ready]).then(([m]) => { if (live) setLoaded({ id: panel.id, component: m.default, error: null }); })
       .catch((error) => { modules.delete(panel.id); if (live) setLoaded({ id: panel.id, component: null, error }); });
-    return () => { live = false; };
+    return () => { live = false; wear(panel.style, false); };
   }, [panel.id]);
   const summary = panel.summary;
   let body;
   if (summary.state === "unknown" && summary.reason) {
     body = html`<div class="alone"><div class="state-view unavailable" role="status" data-test="unavailable">
-      <${StateBadge} state="unknown" /> ${panel.title} está indisponível: ${summary.reason}</div></div>`;
+      <${StateBadge} state="unknown" /> ${panel.title} ${summary.unset ? "não está configurado neste projeto" : "está indisponível"}: ${summary.reason}</div></div>`;
   } else if (!panel.screen) {
     body = html`<div class="alone"><${Empty} text="Este painel não tem tela." /></div>`;
   } else if (loaded.id !== panel.id) {
@@ -277,7 +307,7 @@ function Screen({ panel, view, item, tick, data }) {
     body = html`<div class="alone"><${ErrorState} error=${"A tela não carregou: " + (loaded.error ? loaded.error.message : "sem export default")} /></div>`;
   } else {
     const Component = loaded.component;
-    body = html`<${Component} panel=${panel} view=${view} item=${item} tick=${tick} project=${data.project} />`;
+    body = html`<${Guarded} title=${panel.title}><${Component} panel=${panel} view=${view} item=${item} tick=${tick} project=${data.project} /><//>`;
   }
   return html`<article class="screen" data-test="screen" data-panel=${panel.id}>
     ${body}

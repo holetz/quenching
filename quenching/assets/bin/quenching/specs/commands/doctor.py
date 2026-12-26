@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from quenching.common.config import config_name, repository_document
-from quenching.common.output import flag_value, shell_line
+from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
 from quenching.common.doctor import configuration_warnings
 from quenching.common.io import duplicate_keys_message

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common.output import say as print
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.backends import open_backend

@@ -22,7 +22,8 @@ import re
 import sys
 
 from quenching.common.leak import DenylistRefused
-from quenching.common.output import (CQArgumentParser, OK, _positional_at, _takes_value,
+from quenching.common.output import say as print
+from quenching.common.output import (CQArgumentParser, OK, owns_streams, _positional_at, _takes_value,
                                      fold_option, refuse, verb_at, comma_list)
 from quenching.common.version import VERSION
 from quenching.specs.backends import opened_once
@@ -1175,6 +1176,8 @@ def _force_utf8_output() -> None:
     already landed. That turns a successful `task --check` into a traceback and a nonzero
     exit, which the exit-code contract (0 ok / 1 findings / 2 refusal) reads as a finding.
     Encode output as UTF-8 and never let a glyph decide the exit code."""
+    if owns_streams():      # a server's verb answers in memory: the process's streams are not its to change
+        return
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
