@@ -66,6 +66,11 @@ price. It fires only when the reply wrote the 1-hour cache, the chat holds at le
 nothing replied since. A toast announces it a minute ahead; **Cancel compaction** in the pill's menu, or
 `/quenching-cache nocompact`, skips it until the next reply.
 
+Both the notice and the compaction ask again when their time comes, and are dropped without a word when
+the cache has already expired by the wall clock (the machine slept), the option is off or the chat no
+longer qualifies under the settings read then, the chat was deleted, or the plugin closed. The notice is
+also dropped when under a minute of cache is left.
+
 The compaction is lossy and spends one summary request even if you never come back. The timers live in
 the OpenCode service: with it closed, nothing compacts.
 

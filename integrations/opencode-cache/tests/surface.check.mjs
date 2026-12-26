@@ -25,7 +25,7 @@ rule(/\beval\s*\(|new Function\s*\(/, [], "dynamic code")
 const server = read("src/index.ts")
 const reached = (pattern) => [...new Set([...server.matchAll(pattern)].map((m) => m[1]))].sort().join()
 if (reached(/\bctx\.(\w+)/g) !== "event,experimental,model,rpc,session,storage") fail.push(`src/index.ts reaches ctx: ${reached(/\bctx\.(\w+)/g)}`)
-if (reached(/\bctx\.session\.(\w+)/g) !== "compact,context,create,hook,prompt") fail.push(`src/index.ts reaches ctx.session: ${reached(/\bctx\.session\.(\w+)/g)}`)
+if (reached(/\bctx\.session\.(\w+)/g) !== "compact,context,create,get,hook,prompt") fail.push(`src/index.ts reaches ctx.session: ${reached(/\bctx\.session\.(\w+)/g)}`)
 if (reached(/\.hook\("([^"]+)"/g) !== "prompt") fail.push("src/index.ts hooks more than the prompt")
 // Outside the global mode the command is in neither the palette nor the `/` completion, and goes to the model as text.
 if (!read("src/tui.tsx").includes('mode: "global"')) fail.push("src/tui.tsx: the command is outside the global mode")
