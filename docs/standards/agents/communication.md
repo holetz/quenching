@@ -4,7 +4,7 @@ title: Agent communication
 description: The two language bands an agent writes in — artifacts, English in this repository and declared per target by a standard or the artifactLanguage config key, and conversation in the one BCP-47 tag the root harness line declares — and the conduct contract that holds whether or not a language is declared
 resource: /docs/**
 tags: [agents, language, communication, harness]
-timestamp: 2026-12-23
+timestamp: 2026-12-25
 audience: both
 authority: background
 source: spec plan/declare-repo-body-language; specs 1754 (decision sheet default, 2026-10-16), 2421 (question-tool delivery, 2026-12-12), 2909 (pending items, 2026-12-23)
@@ -58,7 +58,7 @@ The declared `Language:` tag governs the **conversation band** and nothing else:
 | Band | Examples | Language |
 | --- | --- | --- |
 | **Conversation** | an answer to the human · a question a command asks · a report a command prints | **the declared tag** |
-| **Artifact** | a concept doc's body · a spec's body, `## Handoff` and `## Tasks` included · a commit subject and message · a PR body | **the artifact language, declared separately — see [Artifact language](#artifact-language)** |
+| **Artifact** | a concept doc's body · a spec's title and body, `## Handoff` and `## Tasks` included · a commit subject and message · a PR title and body · the changelog, its fragments and the release notes | **the artifact language, declared separately — see [Artifact language](#artifact-language)** |
 
 The conversation band is the one that costs most per day when it is missed: an agent that reads the
 tag at session start and still answers, asks and reports in a language the human did not choose has
@@ -79,7 +79,9 @@ Two exclusions, and only two:
 ### Artifact language
 
 **This repository's artifacts are English** — docs, specs, commit subjects and messages, PR
-bodies, the root `AGENTS.md`, configuration descriptions and command bodies. The conversation with
+titles and bodies, the changelog, its `changelog.d/` fragments and the release notes, the root
+`AGENTS.md`, configuration descriptions and command bodies. It declares `en` in
+`shared.artifactLanguage`. The conversation with
 the owner stays in the `Language:` tag above, which is `pt-BR` here.
 
 **One exception: the trigger phrases of a router's description.** A router's `description` quotes
@@ -90,10 +92,11 @@ quoted triggers are pt-BR (`skills.md` §The description of a router).
 **A target repository decides its own.** It declares its artifact language in one of two places:
 
 - a **standard** under its own `/docs/standards/` that names the language its artifacts use; or
-- the **`artifactLanguage`** key (one BCP-47 tag) in its quenching configuration —
-  `.agents/quenching.json` (or the legacy `.claude/quenching.json`) or, when the target keeps its
-  specs-axis configuration on the `quenching` branch, the
-  `quenching.json` at that branch's root.
+- the **`shared.artifactLanguage`** key (one BCP-47 tag) in its quenching configuration,
+  `.agents/quenching.json` (or the legacy `.claude/quenching.json`). The older
+  `specs.artifactLanguage`, there or in the `quenching.json` at the root of the `quenching` branch,
+  is read when the shared key is absent. A declared tag comes back as `artifactLanguage` in the
+  answers given before an artifact is written.
 
 Either one is enough. If both exist and disagree, the standard is the written contract and the key
 is the defect to fix. The two bands may take different languages: a team can converse in `pt-BR`
