@@ -259,6 +259,12 @@ def refusal_of(verdict: dict) -> dict:
                        f"guards against mistakes: to act anyway, pass {OVERRIDE_HINT}"}
 
 
+def unread_policy(root: str, cfg: dict) -> dict | None:
+    """The refusal of every guarded write at `root` while its policy is not read, or None."""
+    from quenching.specs.backends import undeclared_tracker
+    return cfg.get("configUnread") or cfg.get("policyUnread") or undeclared_tracker(root, cfg)
+
+
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,
                  cfg: dict | None = None) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` for one action at `root`: `warning` is the verdict to show when it
@@ -266,7 +272,7 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
-    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    unread = unread_policy(root, cfg)
     if unread:                      # an unread policy is not the default one
         return None, unread
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
@@ -327,7 +333,7 @@ def role_report(root: str, action: str | None = None, cfg: dict | None = None) -
         from quenching.specs.directory import resolve_actor
         found = resolve_actor(root, cfg)
     agent = is_agent_run()
-    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    unread = unread_policy(root, cfg)
     person = found.get("actor") or {}
     rows = []
     for name in (ACTIONS if action is None else (action,)):

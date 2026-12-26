@@ -30,6 +30,7 @@ from quenching.specs import config as config_mod
 from quenching.specs import mcp as specs_mcp
 from quenching.specs import roles, store_loan
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.base import WRITE_JUDGES, BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
 
@@ -104,7 +105,8 @@ class Tracker(GitStoreFixture):
     def new_process(self):
         """Forget what this process holds, as one that starts now."""
         for held in (git_mod._STORES, backends_mod._BACKEND_CACHE, backends_mod._TRACKERS,
-                     config_mod._FILE_ROLES, config_mod._FILE_UNREAD, common_git._REMOTE_URLS):
+                     config_mod._FILE_ROLES, config_mod._FILE_UNREAD, common_git._REMOTE_URLS,
+                     git_mod._BRANCH_ANSWERS, WRITE_JUDGES):
             held.clear()
 
     def file(self, document):
@@ -149,6 +151,19 @@ class Tracker(GitStoreFixture):
         code, answer = self.cli("new", "by-cli")
         status, said = post("tarefas/capture", {"title": "By portal", "problem": "x"})
         return {"mcp": (failed, payload), "command line": (code == 2, answer), "portal": (status == 403, said)}
+
+    def store_branch(self, *refs, remote=True):
+        """Give the repository the store branch: on the remote, or in the clone alone under `refs`."""
+        tree = _sh(self.path, "write-tree").strip()
+        commit = _sh(self.path, "commit-tree", tree, "-m", "store").strip()
+        if remote:
+            _sh(self.path, "push", "--quiet", self.remote, f"{commit}:refs/heads/quenching")
+        for ref in refs:
+            _sh(self.path, "update-ref", ref, commit)
+
+    def unanswered(self):
+        """The remote stops answering git."""
+        _sh(self.path, "config", "core.sshCommand", f'"{pathlib.Path(sys.executable).as_posix()}" -c "raise SystemExit(255)"')
 
     def refused(self, post, code, *said):
         """Each surface answers the refusal `code`, and no write call left for the tracker."""
@@ -219,6 +234,133 @@ class TheTrackerKeepsItsPolicy(Tracker):
 class TheAzureTrackerKeepsItsPolicy(TheTrackerKeepsItsPolicy):
     ORIGIN = AZURE
     DECLARED = {"backend": "azure-boards"}
+
+
+class ATrackerNobodyDeclared(Tracker):
+    """The store branch exists and the file is missing, or names no backend."""
+
+    KEYS: dict = {}
+
+    def silent(self, specs=None):
+        return {"specs": {**self.KEYS, **(specs or {})}}
+
+    def test_a_missing_file_beside_the_store_branch_refuses_every_guarded_write(self):
+        places = {"the remote": ((), True), "a local head": (("refs/heads/quenching",), False),
+                  "the tracking ref": (("refs/remotes/origin/quenching",), False),
+                  "the pending ref": (("refs/quenching/pending/quenching",), False)}
+        for name, (refs, remote) in places.items():
+            with self.subTest(name):
+                self.store_branch(*refs, remote=remote)
+                self.new_process()
+                post = self.open_portal() if self.ORIGIN == GITHUB else self.portal_with_no_store()
+                self.refused(post, "sp-role-policy-unread", ".agents/quenching.json is missing", "quenching")
+                for ref in refs:
+                    _sh(self.path, "update-ref", "-d", ref)
+                if remote:
+                    _sh(self.path, "push", "--quiet", self.remote, ":refs/heads/quenching")
+
+    def test_each_command_of_its_own_process_refuses(self):
+        self.store_branch()
+        for argv in (("new", "x"), ("service", "1", "fixed-date"), ("due", "1", "2027-01-01"),
+                     ("record", "1", "approved", "--by", "session"), ("level", "1", "epic"),
+                     ("effort", "1", "--agent", "5", "--why", "x")):
+            with self.subTest(argv[0]):
+                self.new_process()
+                self.asked.clear()
+                code, answer = self.cli(*argv)
+                self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
+                self.assertEqual([], self.writes())
+
+    def test_a_file_that_names_no_backend_does_not_choose_the_tracker(self):
+        self.store_branch()
+        self.file(self.silent(STRICT))
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):     # the file's policy admits her
+            self.refused(self.open_portal(), "sp-role-policy-unread", "names no `backend`")
+
+    def test_a_file_that_names_the_tracker_chooses_it(self):
+        self.store_branch()
+        self.file({"backend": "github" if self.ORIGIN == GITHUB else "azure-boards", **self.silent()})
+        self.assertEqual(0, self.cli("new", "x")[0])
+        self.assertTrue(self.writes())
+
+    def test_a_write_no_role_guards_does_not_leave_either(self):
+        self.store_branch()
+        self.file(self.silent())
+        backend, refusal = backends_mod.open_backend(self.path)
+        self.assertEqual({}, refusal)
+        self.assertIn("names no `backend`", backend.write_blocker() or "")
+        self.asked.clear()
+        with self.assertRaises(BackendRefusal) as caught:
+            backend.create_spec("plans", DOC)
+        self.assertEqual("sp-role-policy-unread", caught.exception.err["code"])
+        self.assertEqual([], self.writes())
+
+    def test_reads_go_on_and_ask_the_remote_nothing(self):
+        self.store_branch()
+        self.file(self.silent(STRICT))
+        with mock.patch.object(git_mod, "_ask_store_branch", side_effect=AssertionError("asked")):
+            self.assertEqual(0, self.cli("list")[0])
+            self.assertEqual(0, self.cli("config")[0])
+            payload, failed = specs_mcp.call_tool("specs_list", {}, self.path)
+            self.assertFalse(failed, payload)
+
+    def test_doctor_and_roles_say_it(self):
+        self.store_branch()
+        if self.ORIGIN == AZURE:
+            self.file(self.silent())
+        errors = [f["code"] for f in self.cli("doctor")[1]["findings"] if f["severity"] == "error"]
+        self.assertIn("sp-role-policy-unread", errors)
+        answer = self.cli("roles")[1]
+        self.assertEqual("sp-role-policy-unread", answer["policyUnread"]["code"])
+        self.assertEqual({False}, {row["allowed"] for row in answer["actions"]})
+
+    def test_a_repository_that_never_had_the_store_keeps_the_inference(self):
+        for name, document, who in (("no people", self.silent(), "bruno"), ("people", self.silent(STRICT), "ana"),
+                                    *([("no file", None, "bruno")] if self.ORIGIN == GITHUB else [])):
+            with self.subTest(name), mock.patch.dict(os.environ, {"QUENCHING_ACTOR": who}):
+                self.new_process()
+                self.file(document)
+                post = self.open_portal()
+                self.asked.clear()
+                for surface, (refused, answer) in self.surfaces(post).items():
+                    self.assertFalse(refused, (surface, answer))
+                self.assertLessEqual(3, len(self.writes()))
+                self.assertNotIn("policyUnread", self.cli("roles")[1])
+
+    def test_a_remote_that_gives_no_answer(self):
+        self.unanswered()
+        with self.subTest("no file: nothing was read"):
+            code, answer = self.cli("new", "x")
+            self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
+            self.assertIn("did not say", answer["message"])
+            self.assertEqual([], self.writes())
+        with self.subTest("a file was read"):
+            self.new_process()
+            self.file(self.silent())
+            self.assertEqual(0, self.cli("new", "x")[0])
+
+    def test_the_file_that_comes_back_opens_the_store_it_names(self):
+        self.store_branch()
+        self.file(self.silent())
+        post = self.open_portal()
+        self.assertEqual(2, self.cli("new", "x")[0])
+        self.file({"backend": "github" if self.ORIGIN == GITHUB else "azure-boards", **self.silent()})
+        status, answer = post("tarefas/capture", {"title": "By portal", "problem": "x"})
+        self.assertEqual(200, status, answer)
+        payload, failed = specs_mcp.call_tool("specs_create", {"name": "y"}, self.path)
+        self.assertFalse(failed, payload)
+
+    def portal_with_no_store(self):
+        """An Azure store does not open with no file, and neither does its portal: only its guard answers."""
+        def post(_write, _body):
+            _warning, refusal = store_loan.guard("capture", self.path)
+            return (403 if refusal else 200), refusal or {}
+        return post
+
+
+class AnAzureTrackerNobodyDeclared(ATrackerNobodyDeclared):
+    ORIGIN = AZURE
+    KEYS = AZURE_KEYS
 
 
 class WhatOutlivesTheFile(Tracker):

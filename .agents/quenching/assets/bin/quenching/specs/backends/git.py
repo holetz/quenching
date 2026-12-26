@@ -3133,6 +3133,40 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     return backend, {}
 
 
+#: How long the answer of `has_store_branch` is reused, and how long the remote may take to give it.
+BRANCH_ANSWER_S, BRANCH_ASK_S = 60.0, 20.0
+_BRANCH_ANSWERS: dict[str, tuple[float, bool | None]] = {}
+
+
+def has_store_branch(root: str) -> bool | None:
+    """Whether the repository has the store branch: this clone holds a ref of it, or the remote
+    lists it. None: the remote gave no answer. It prompts nobody, and reads only the name."""
+    repo = os.path.abspath(find_repo_root(root))
+    asked, found = _BRANCH_ANSWERS.get(repo, (None, None))
+    if asked is None or time.monotonic() - asked > BRANCH_ANSWER_S:
+        found = _ask_store_branch(repo)
+        _BRANCH_ANSWERS[repo] = time.monotonic(), found
+    return found
+
+
+def _ask_store_branch(repo: str) -> bool | None:
+    head = f"refs/heads/{STORE_BRANCH}"
+    held = (head, f"refs/remotes/{DEFAULT_REMOTE}/{STORE_BRANCH}", f"{PENDING_PREFIX}{STORE_BRANCH}")
+    refs = common_git._git(repo, "for-each-ref", "--format=%(refname)", *held).split()
+    if set(held) & set(refs):
+        return True
+    ask = ("ls-remote", "--exit-code", "--heads", "--", DEFAULT_REMOTE, head)
+    left = time_left()
+    try:
+        with common_git.unattended():
+            code = common_git.run_network(
+                ["git", *ask], timeout=BRANCH_ASK_S if left is None else min(BRANCH_ASK_S, left),
+                cwd=repo, env=unattended_env(["git"], ask, None, repo)).returncode
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 2: False}.get(code)
+
+
 def held_config(root: str) -> tuple[dict, dict | None]:
     """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
     for a configuration that could not be read, which a write must not take for an empty one. Its
