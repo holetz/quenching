@@ -590,6 +590,12 @@ question tool where it exists, the context in prose first, and in prose alone wh
 (`NOTE: needs-human: D1 …`); under `autonomous` the final report carries the sheet ready and asks
 nothing (spec 2345, 2026-12-07).
 
+### The tasks of a repair
+
+A spec that carries the `repair` record has one task for each finding, with the finding's id in its
+title and `per-task` verification. Its RED proof is data, in `repair.json`, and its last task is
+followed by the reviewer, not by the conclude: [repair.md](repair.md).
+
 ### Pre-existing errors
 
 A red the run finds on the way — a failing gate, a broken test, surface drift — is never dismissed as "not

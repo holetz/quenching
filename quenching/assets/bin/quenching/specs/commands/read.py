@@ -399,12 +399,12 @@ def _brief_row(info: dict) -> dict:
 
 # Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
 # of the batch was found (`composition` exists only on a composite, `objectives` and `notes` only
-# where the store holds one).
+# where the store holds one, `repair` only on a spec with that record).
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock")
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -549,6 +549,22 @@ def _objectives(backend, cfg: dict) -> dict:
     return {"objectives": count} if count or refused else {}
 
 
+def _repair(backend, info: dict) -> dict:
+    """`{repair: …}` of a spec with that record, or `{}` with no read: the artifact is opened, and
+    the rules imported, only for a repair."""
+    if not info["frontmatter"].get("repair"):
+        return {}
+    from quenching.specs import repair
+    held = repair.held_by(info["frontmatter"])
+    if held is None:
+        return {"repair": {"state": None, "problems": ["the `repair` record cannot be read"]}}
+    try:
+        doc = repair.read(backend.read_artifact(info["id"], repair.ARTIFACT))
+    except BackendRefusal as refused:
+        doc = repair.read(None) if refused.err.get("code") == "sp-artifact-unknown" else None
+    return {"repair": repair.shown(held, doc)}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = derived = None
@@ -636,6 +652,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
         **_open_block(info),
+        **_repair(backend, info),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
@@ -743,6 +760,11 @@ def cmd_status(args, root: str, out: Emitter) -> int:
               else f"  step {row['id']} {row['state']}: {row.get('result')}")
     if held := obj.get("openBlock"):
         print(f"  blocked: {held['reason']} — once answered: `{held['close']}`")
+    if held := obj.get("repair"):
+        print(f"  repair: {held['state']} · round {held.get('round')} · "
+              f"{len(held.get('findings', ()))} finding(s)")
+        for why in held["problems"]:
+            print(f"    problem: {why}")
     if obj.get("stepsUnread"):
         print(f"  warning: {obj['stepsUnread']['message']}")
     if obj["strays"]:

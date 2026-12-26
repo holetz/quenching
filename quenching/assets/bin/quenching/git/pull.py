@@ -446,6 +446,23 @@ def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> 
     return None if has_links(info) and _release_pr(base, head, sid) else bad
 
 
+def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> dict | None:
+    """The refusal of a repair whose review does not cover `head`; None for any other spec."""
+    if not spec:
+        return None
+    backend, _ = open_backend(find_repo_root(os.getcwd()))
+    if backend is None:    # no store, no repair: `_spec_vs_head` is what refuses it
+        return None
+    info, err = read_one(backend, spec, _Quiet())
+    if not info:    # read a moment ago: a repair nobody can read now is not let through
+        return {"code": "git-pr-spec-unknown", "message": f"--spec {spec} does not resolve: "
+                f"{(err or {}).get('message', 'no such spec')}"}
+    if not info["frontmatter"].get("repair"):
+        return None
+    from quenching.git.repair_head import refusal    # deferred: only a repair asks
+    return refusal(backend, info, head, base, branch)
+
+
 def stamp_blocked(stamp: str, without: str | None = None) -> dict | None:
     """The refusal, before the act, of a verb whose stamp the spec store would refuse after it: the
     read-only guard, or what `write_blocker` says. A store that does not open is left to the caller,
@@ -619,9 +636,13 @@ def _merge(args) -> int:
         real = _real_head(number, args.url)
         if isinstance(real, str):
             return unmerged("unreadable", f"head unreadable: {real}")
-        if bad := _spec_vs_merge(spec, number, pr_base, real[1], fork):
+        source = real[1]
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
             return refuse(bad, args.json)
     from quenching.git.window import merge_refusal
+
+    if bad := unreviewed(spec, head, pr_base, source):
+        return refuse(bad, args.json)
 
     held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
     if held is not None:   # before the checks: a held PR spends no CI wait
@@ -682,6 +703,9 @@ def _merge(args) -> int:
         payload.update(held)
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
+    # Again: the repair may have changed during the CI wait.
+    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source):
+        return refuse(bad, args.json)
     judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
     if judged and now_base and now_base != judged:
         if _is_merged(args.url):
@@ -1135,6 +1159,8 @@ def _create(args) -> int:
         return refuse(_head_missing(args.head, found["remote"], CALLER_ROOT.get()), args.json)
     unread = (f"head not checked: could not read remote {found['remote']}: {found['error']}"
               if found.get("error") else None)
+    if bad := unreviewed(args.spec, found.get("sha"), args.base, args.head):
+        return refuse(bad, args.json)
     warnings = [note for note in (unread, _behind_warning(cwd, args.head, found)) if note]
     opened = _open_azure(args) if provider == "azure-boards" else _open_github(args)
     if (isinstance(opened, str) and provider == "github" and found.get("sha")
