@@ -540,6 +540,38 @@ def run_workspace(as_json: bool, root: str) -> int:
     return OK
 
 
+def _upgrade_report(root: str) -> dict | None:
+    """The recorded upgrade actions by id, title and runner; no check runs. `None` when the
+    target records nothing. Titles come from the running payload, never from the target."""
+    from quenching.common import upgrade   # a run with no pending file pays only this read
+    try:
+        pending = upgrade.read_pending(Path(root))
+    except upgrade.StateError as exc:
+        return {"unreadable": str(exc)}
+    if not pending.ids and not pending.ignored:
+        return None
+    try:
+        actions = upgrade.load(Path(__file__).resolve().parents[4])
+    except upgrade.PayloadError:
+        actions = {}
+    known = sorted((actions[i] for i in pending.ids if i in actions), key=upgrade.order_key)
+    return {"pending": [{"id": a.id, "title": a.title, "runner": a.runner} for a in known],
+            "unknownIds": [i for i in pending.ids if i not in actions],
+            "ignored": pending.ignored}
+
+
+def _upgrade_lines(found: dict) -> list[str]:
+    if "unreadable" in found:
+        return [f"WARNING upgrade actions: {found['unreadable']}"]
+    out = [f"upgrade action pending: {a['id']} [{a['runner']}] {a['title']}"
+           for a in found["pending"]]
+    if found["unknownIds"]:
+        out.append("upgrade ids this cq does not ship: " + ", ".join(found["unknownIds"]))
+    if found["ignored"]:
+        out.append(f"{found['ignored']} value(s) in the upgrade pending list are not action ids")
+    return [*out, "`cq deploy --actions` lists what each one asks"]
+
+
 def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
         antivirus: bool = False, access: bool = False,
         workspace: bool = False) -> int:
@@ -663,5 +695,9 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     if surface is not None:
         report = {**report, "surfaceVersion": surface}
         human += f"\n  {surface_version.line(surface)}"
+    found = _upgrade_report(resolved_root)
+    if found is not None:
+        report = {**report, "upgradeActions": found}
+        human += "".join(f"\n  {line}" for line in _upgrade_lines(found))
     emit(as_json, {"ok": not inert["findings"], **report}, human)
     return 1 if inert["findings"] else OK
