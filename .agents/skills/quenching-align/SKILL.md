@@ -31,7 +31,7 @@ only), with its bands and contracts beside them. A front whose module is not ins
 folder: it is `not-installed: <module>`. The `knowledge` status is the `status` flow of
 `/quenching-knowledge`, run inline; the `components` align carries the `harness-align` step (`.agents/quenching/references/components-align/harness-align.md`).
 
-**Following a front.** Read its reference whole, once, and follow it inline, with the same inherited
+**Following a front.** Read its reference whole, once, and follow it inline, with the inherited
 authorization and the same stages; its `cq <front> …` verbs run as written, each cited as the
 `quenching` MCP tool per
 [tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) §Resolving the tool.
@@ -56,7 +56,7 @@ Before the first front, read `cq modules --json` once (the same
 `tool-resolution.md`, §Routing into another module). A front whose module reports `enabled: false` is `not-installed: <module>`: skipped,
 named in the report, and its dependants depend on the nearest earlier front that ran.
 
-`specs` and `git` have no row: `flows` reads their live answers. `security` is read in the status flow only.
+`specs` and `git` have no row: `flows` reads their live answers. `security` is status-only.
 
 Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means every
 front is eligible; a declared list limits the run to the fronts it names, in the order above, and
@@ -109,7 +109,7 @@ inside one, probe only that front and mark the others skipped by scope.
   exit 2 puts its `remedy` in the plan. Exit 1: report `missing`, and leave `unknown`, `near` and
   `malformed` to `flows`, or report them when it is out. Never rewrite a human-edited file. Exit 0 conforms.
 - **leaked secrets** (not a front, only with `security` installed) — follow
-  `.agents/quenching/references/security-align/leak-offer.md`: the person's own choice, never under the batch OK.
+  `.agents/quenching/references/security-align/leak-offer.md`, never under the batch OK.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -211,7 +211,7 @@ is not a front of the table is an error: list the fronts and stop.
 **Upgrade actions are only listed:** `.agents/quenching/bin/cq deploy --actions` <!-- cli: no MCP tool for deploy -->
 in the report, nothing run or settled.
 
-**The security question is fixed.** The status of every run, scoped or not, ends with the security
+**The security question is fixed.** Every status, scoped or not, ends with the security
 audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 `.agents/quenching/bin/cq security audit`) and put its table last. `status security` runs only that.
 
