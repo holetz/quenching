@@ -621,6 +621,8 @@ class Versions(unittest.TestCase):
                     self.assertEqual((True, "6"), reach("v5.1", *listed))
                     self.assertTrue(reach("v5", *listed)[0])
                     self.assertEqual((False, None), reach("v6", *listed))
+        self.assertTrue(reach("v1", {"introduced": "0"}, {"last_affected": "0"},
+                              {"introduced": "0"}, {"fixed": "4"})[0])
         one = ({"introduced": "0"}, {"fixed": "3"}, {"introduced": "5"}, {"last_affected": "5"})
         for version, expected in (("v2", True), ("v4", False), ("v5", True), ("v5.1", False)):
             with self.subTest(version=version):

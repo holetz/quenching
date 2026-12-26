@@ -166,14 +166,14 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   - `uv`: a package the lock takes from a registry other than PyPI;
   - `npm`: a package whose `resolved`, or whose scope, names a registry other than the default one npm
     reports for the lock's folder (`npm config list`, so the person's own `.npmrc` and the environment
-    count), and one whose `resolved` the lock omits (`omit-lockfile-registry-resolved`). `registry.npmjs.org` ties nothing, because npm itself
-    rewrites that host to the default registry. When npm does not tell its registry, nothing is asked;
+    count), and one whose `resolved` the lock omits (`omit-lockfile-registry-resolved`).
+    `registry.npmjs.org` ties nothing, because npm itself rewrites that host to the default registry.
+    When npm does not tell its registry, nothing is asked;
   - `github-actions`: an action goes to OSV only when GitHub says its repository is public.
 - **A range that cannot be ordered against the version holds.** Two pre-releases of one version follow
   SemVer precedence; a wildcard or an unknown suffix counts as affected.
 - **A newer version tag without a dated release** makes the action `not-measured`, with the tag named,
-  a major one (`v5`) included.
-  A tag on the commit of a dated release has its date.
+  a major one (`v5`) included. A tag on the commit of a dated release has its date.
 - **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
   finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy

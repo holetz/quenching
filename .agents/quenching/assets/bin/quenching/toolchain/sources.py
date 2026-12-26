@@ -251,7 +251,6 @@ def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
     """Whether one range holds `version`, and the version that ends it. The events come in any
     order, and one that cannot be placed never clears it."""
     marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
-    start = ("introduced", "0")   # before every version
     past = [(kind, text) for kind, text, place in marks
             if (kind == "introduced" and (place != -1 or text == "0"))
             or (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
@@ -259,8 +258,8 @@ def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
 
     def compare(one: tuple[str, str], other: tuple[str, str]) -> int:
         nonlocal unsure
-        if start in (one, other):
-            return (other == start) - (one == start)
+        if "0" in (one[1], other[1]):   # before every version
+            return (other[1] == "0") - (one[1] == "0")
         place = order(one[1], other[1])
         unsure = unsure or place is None
         return place or 0
