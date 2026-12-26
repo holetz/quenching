@@ -1,8 +1,8 @@
 ---
 type: standard
 title: Registry of findings
-description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its six states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
-resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
+description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
+resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
 tags: [workflows, specs, findings, review, autonomy]
 timestamp: 2026-12-26
 audience: both
@@ -42,7 +42,7 @@ closing moves the file in one commit. So a reader of the open ones never reads a
   JSON escapes it, and takes no e-mail, the name of a repair included. No secret, no person's data
   and no conversation text goes in one.
 - **A finding about quenching itself** carries `about`: the flow, the step, the refusal code and the
-  defect, from closed lists.
+  defect, from closed lists. It may be returned (§The return to quenching).
 
 ## A finding's text is data
 
@@ -62,6 +62,7 @@ the order to read it, never the text**, and a spec born from one is written by w
 | `spec` | it became an open spec | that spec |
 | `resolved` | closed | the outcome in one line |
 | `dismissed` | closed: no finding after all | the reason in one line |
+| `returned` | closed: quenching's own store has it | the return below; `finding-set` never gives it |
 
 - **A destination is an open spec.** An archived one is refused (`sp-finding-state`).
 - **A repair name becomes a spec, once.** `repair` under a branch name takes one spec in its place;
@@ -126,6 +127,60 @@ every id shown. `cq` finds candidates; whoever registers judges.
 | `cq specs doctor` | the ones nobody can read, and an id in both folders, which reads as closed |
 
 Where no autopilot runs, a finding whose spec was archived reaches the person as overdue.
+
+## The return to quenching
+
+A finding with `about`, seen in another repository, is read by nobody who maintains quenching.
+`cq specs finding-return` copies it to quenching's own registry (`holetz/quenching`, branch
+`quenching`), **which is public**, and marks the original `returned`. Only an align that a person runs
+calls it (`/quenching-align`), never a build or an autopilot.
+
+**What leaves is this table and nothing else.** No sentence somebody wrote leaves: the title, the
+effect, the places, the reproduction, the question and the history stay in the origin, and the id
+links the two.
+
+| Value | Where it goes |
+| --- | --- |
+| `id`: the day it was found and 8 random hex digits | the file name, `id` and the commit message |
+| `severity` and, of `about`, `flow`, `step`, `code`, `defect`, `version` | the file, whose own sentences are fixed ones filled with them |
+| the UTC day of the return | `status.at`, and the author and commit dates, at 00:00:00 +0000 |
+| author and committer | `quenching <quenching@localhost>`, for everyone |
+
+- **Each value is checked again as it leaves**, against the closed lists of the running version. One
+  that fails leaves the finding in place, with the name of the field and never its value.
+- **The leak gate and the denylist of the origin** judge the file that would leave. A list that
+  cannot be read keeps everything in place.
+- **The host records which account pushed**, and may show it. The question to the person says so.
+
+**Who may.** Whoever `gh` says may push to quenching, asked at run time. No `gh`, another account, no
+answer in 10 seconds or a refused push: nothing fails, and the finding stays with the reason (`kept`).
+
+**From which state.** Only `open` and `waiting`. One in `repair` or `spec` is somebody's work. One not
+sent yet, one that came here by return, and one whose values say nothing (`other`, or no code and no
+step) stay too, each named in `left` with why.
+
+**Once.** The mark writes the field `returned`, the day, and a finding that has it is not returned
+again: reopened, it ends in the origin like any other. A defect still there after that is a new
+finding.
+
+**The copy, then the mark.** All copies go in one commit, and the id is looked for as part of that
+write: one that quenching already holds, open or closed, stands as it is and is only marked. So a run
+that stopped in between, or whose answer was lost, is finished by the next one. A finding somebody
+took between the two keeps its new place, and the report says "copied, not marked".
+
+**Three locks**, which stop a mistake and not an agent with a free shell:
+
+1. No tool serves the verb and no generated grant names it. No skill, agent or reference but
+   `/quenching-align` calls it.
+2. Without `--write` it prints what would leave and a digest; `--write` takes that digest (`--plan`)
+   and the person's yes (`--by human-in-context`).
+3. It refuses (`sp-finding-return-context`) in a tool call, in a linked worktree and while this
+   machine holds a live build reservation. One that cannot be read counts as held.
+
+**What the digest proves.** It covers the address and, for each finding, its `from` and the exact
+bytes of the file. So what leaves is what was printed, and a finding that arrived or changed, or the
+turn of the day, refuses the write (`sp-finding-return-plan`) with the new plan. It does not prove
+that a person read it.
 
 <!-- rationale -->
 
