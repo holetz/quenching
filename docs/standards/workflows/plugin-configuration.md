@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063
 maintainer: quenching
 ---
 
@@ -593,6 +593,7 @@ announces, or dates a typo would silently move.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
 `window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when

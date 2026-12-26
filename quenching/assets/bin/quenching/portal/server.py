@@ -409,7 +409,9 @@ class Portal:
             if action not in asked:
                 _warning, refusal = guard(action, self.root)
                 asked[action] = "" if not refusal else " ou ".join(refusal.get("allowed") or ()) or (
-                    "nenhum papel" if "allowed" in refusal else "ninguém enquanto a configuração não é lida")
+                    "nenhum papel" if "allowed" in refusal else
+                    f"ninguém enquanto a política de papéis de {refusal['config']} não puder ser lida"
+                    if "config" in refusal else "ninguém enquanto a configuração não é lida")
             return asked[action]
 
         denied = {}

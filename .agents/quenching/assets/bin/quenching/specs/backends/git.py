@@ -124,6 +124,16 @@ def _specs_namespace(text: str | None) -> dict:
     return specs if isinstance(specs, dict) else {}
 
 
+def _holds_config(text: str | None) -> bool:
+    """Whether a `quenching.json` text can be read for its `specs` object; a blank one declares nothing."""
+    try:
+        value = json.loads(text) if text and text.strip() else {}
+    except ValueError:
+        return False
+    specs = value.get("specs") if isinstance(value, dict) else False
+    return specs is None or isinstance(specs, dict)
+
+
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
     """The document changed on the branch after the caller read it."""
     return _refusal(
@@ -732,7 +742,11 @@ class GitBackend(SpecBackend):
                                "answered that there is no store; run it again")
             return {}
         blob = self._snapshot(sha).blobs.get(CONFIG_PATH)
-        return _specs_namespace(self._texts([blob])[blob] if blob else None)
+        text = self._texts([blob])[blob] if blob else None
+        if not _holds_config(text):
+            raise _refusal("sp-git-failed", f"quenching.json on branch '{self.branch}' is not a "
+                           "JSON object with an object `specs`; fix it on the branch")
+        return _specs_namespace(text)
 
     def _parent(self, commit: str) -> str | None:
         """A commit's first parent, memoized: a commit never changes, so it is asked once."""

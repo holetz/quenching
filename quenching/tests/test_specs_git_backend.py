@@ -458,11 +458,20 @@ class Reading(GitStoreFixture):
 
     def test_a_stale_ref_lock_ends_at_the_bound_with_gits_reason(self):
         backend, _ = self._held_lock()
-        start = time.monotonic()
-        with mock.patch.object(git_mod, "LOCK_RETRY_S", 0.3), \
+        now = [time.monotonic()]
+        start = now[0]
+
+        def wait(seconds):
+            now[0] += seconds
+
+        clock = SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=wait)
+        with mock.patch.object(git_mod, "time", clock), \
+                mock.patch.object(git_mod, "LOCK_RETRY_S", 0.3), \
                 self.assertRaises(BackendRefusal) as refused:
             backend._fetch()
-        self.assertLess(time.monotonic() - start, 5)
+        # The waits add up to the bound, on the store's own clock.
+        self.assertGreaterEqual(now[0] - start, 0.3)
+        self.assertLess(now[0] - start, 1)
         # The reason is git's own, whatever words this release gives a taken lock.
         self.assertIn("refs/remotes/origin/quenching", refused.exception.err["message"])
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_name,
+from quenching.common.config import (CONFIG_FILE, CONFIG_FILES, LEGACY_CONFIG_FILE, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -373,6 +373,59 @@ def _read_work_item_types(out: dict, values: dict) -> None:
         out["workItemTypes"] = types
 
 
+def _unread_policy(source: str, why: str) -> dict:
+    """The refusal of a policy that exists and was not read; `guard_action` answers it to every
+    guarded write, so it is not taken for the default policy."""
+    return {"code": "sp-role-policy-unread", "exit": 2, "config": source,
+            "message": f"the role policy could not be read from {source}: {why}; nothing was "
+                       "written — fix the file and run it again"}
+
+
+def _something_at(path: str) -> bool:
+    """Whether `path` holds something that did not count as a configuration file: a directory, a
+    dangling link, or a file a permission hides."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return os.path.islink(path)
+    except OSError:
+        return True
+    return True
+
+
+def _strings_only(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _mistyped_role_key(values: dict) -> str | None:
+    """The first role declaration holding the wrong JSON type, or None; an absent or null one
+    declares nothing. A value of the right type that names no role or mode is `doctor`'s."""
+    people = values.get("people")
+    if people is not None:
+        if not isinstance(people, list):
+            return "people"
+        for index, person in enumerate(people):
+            if not isinstance(person, dict):
+                return f"people[{index}]"
+            if person.get("roles") is not None and not _strings_only(person["roles"]):
+                return f"people[{index}].roles"
+    policy = values.get("rolePolicy")
+    if policy is None:
+        return None
+    if not isinstance(policy, dict):
+        return "rolePolicy"
+    for key in ("mode", "agents"):
+        if policy.get(key) is not None and not isinstance(policy[key], str):
+            return f"rolePolicy.{key}"
+    actions = policy.get("actions")
+    if actions is None:
+        return None
+    if not isinstance(actions, dict):
+        return "rolePolicy.actions"
+    return next((f"rolePolicy.actions.{action}" for action, roles in actions.items()
+                 if roles is not None and not _strings_only(roles)), None)
+
+
 def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     """`.agents/quenching.json` — the plugin's declared parameters, read as data and never
     as a refusal.
@@ -424,10 +477,20 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
            "legacyPath": envelope["legacyPath"]}
+    name = config_name(path)
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]
+        out["policyUnread"] = _unread_policy(name, "it is not a readable JSON object "
+                                             f"({envelope['unparseable']})")
         return out
     if not out["present"]:
+        if envelope["source"] == "file":
+            repo = find_repo_root(root)
+            hidden = next((file for file in CONFIG_FILES
+                           if _something_at(os.path.join(repo, file))), None)
+            if hidden:
+                out["policyUnread"] = _unread_policy(config_name(hidden), "it is there and cannot "
+                                                     "be read as a file")
         return out
     from quenching.specs.store import declared_store   # store imports backends, which import this
     store, refusal = declared_store(root)
@@ -439,10 +502,19 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # What the repository file declares, before the store branch is laid over it: the only list a
     # write may fall back on, since a list read from the branch may be stale by then.
     out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
+    declared = dict(values)
     _read_backend(out, obj, values, root)
     language = language_in(namespace(envelope, "shared")) or language_in(values)
     if language:
         out["artifactLanguage"] = language
+    specs = obj.get("specs")
+    mistyped = "specs" if specs is not None and not isinstance(specs, dict) \
+        else _mistyped_role_key(values)
+    if mistyped:
+        top = mistyped.split(".")[0].split("[")[0]
+        # the store branch lays its own object over the file's, so identity says which was read
+        source = name if values.get(top) is declared.get(top) else "quenching:quenching.json"
+        out["policyUnread"] = _unread_policy(source, f"`{mistyped}` has the wrong type")
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
