@@ -55,6 +55,7 @@ WRITES = {
     ("finding-new",): ["finding-new", "--title", "One", "--severity", "low", "--effect", "it breaks",
                        "--recommendation", "repair it", "--stage", "session"],
     ("finding-set",): ["finding-set", "20261226-00000001", "--reopen", "again"],
+    ("finding-return",): ["finding-return", "--write", "--plan", "x", "--by", "human-in-context"],
     ("repair-set",): ["repair-set", "1", "--open", "20261226-00000001"],
     ("place",): ["place", "--batch", '[{"spec": 1, "project": "p1"}]'],
     ("effort",): ["effort", "1", "--agent", "5", "--why", "w", "--by", "human-in-context"],

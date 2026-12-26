@@ -538,6 +538,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",

@@ -260,6 +260,16 @@ class Coverage(unittest.TestCase):
                 permissions = translate.opencode_permissions(tools)
                 self.assertFalse(any("take" in key for key in permissions))
 
+    def test_the_return_of_findings_reaches_no_tool_and_no_generated_grant(self):
+        path = ("specs", "finding-return")
+        self.assertIn(path, coverage.EXCEPTIONS)
+        self.assertIn(path, coverage.DENIED)
+        self.assertFalse([name for name in catalog.tool_names() if "finding_return" in name])
+        for prefix in ((), ("specs",), path):
+            with self.subTest(prefix):
+                self.assertNotIn(path, coverage.cli_residue(prefix))
+                self.assertNotIn(("specs",), coverage.cli_residue(prefix))
+
 
 if __name__ == "__main__":
     unittest.main()

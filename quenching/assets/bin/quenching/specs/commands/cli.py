@@ -664,6 +664,18 @@ def _add_findings(sub) -> None:
                     help="an agent writes the person's literal word from this conversation")
 
 
+def _add_finding_return(sub) -> None:
+    sp = add_json(sub.add_parser("finding-return", help="what an align a person runs would send of "
+                                                        "the findings about quenching to its own "
+                                                        "public store"))
+    sp.add_argument("--write", action="store_true",
+                    help="send it, after the person's yes to the return itself")
+    sp.add_argument("--plan", metavar="DIGEST",
+                    help="with --write: the digest of the plan the person was shown")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --write: the person's literal yes from this conversation")
+
+
 def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
@@ -966,6 +978,7 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_finding_return(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1256,6 +1269,7 @@ DISPATCH: dict = _LazyDispatch({
     "findings": "quenching.specs.commands.findings:cmd_findings",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
+    "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
