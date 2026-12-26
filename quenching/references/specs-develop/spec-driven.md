@@ -107,13 +107,14 @@ flags any other. The language of the body is declared in `docs/standards/agents/
 | 9 | `## Risks` | definition | decision |
 | 10 | `## Handoff` | execution | build |
 | 11 | `## Tasks` | execution | build |
-| 12 | `## Discoveries` | execution | — |
-| 13 | `## Outcome` | archive | close |
+| 12 | `## Execution` | execution | — |
+| 13 | `## Discoveries` | execution | — |
+| 14 | `## Outcome` | archive | close |
 
 The moment says who loads a section: `build` is what `/quenching-specs execute` reads
 (`specs_read(verb="section", spec=<id>, moment="build")`), `decision` is what the human weighs before
-building, and `close` belongs to `/quenching-specs conclude`. `## Discoveries` is resolved later, by
-`/quenching-specs develop`.
+building, and `close` belongs to `/quenching-specs conclude`. `## Execution` and `## Discoveries` are
+the record of the build (`artifacts.md`).
 
 ## The gates and the stage-scoped explicit-none rule
 
@@ -202,8 +203,8 @@ The executor returns a structured result: status, diff summary, `verify:` output
 handoff deltas. The orchestrator applies it, runs `verify:` itself and commits: **whoever commits,
 verifies.**
 
-Every discovery is recorded in `## Discoveries`, and `/quenching-specs develop` resolves it in place as
-`promoted: <new-slug>`, `folded: <section>` or `dismissed: <reason>`. `## Handoff` is rewritten on the
+Every finding is registered (`finding-new`), and `/quenching-specs develop` answers the ones of the spec
+that wait for a person. `## Handoff` is rewritten on the
 four events of [artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §`## Handoff`.
 
 ## Boundary: `specs/` vs the OKF `/docs/` bundle

@@ -734,7 +734,7 @@ WRITES: dict[str, tuple] = {
         _w_link_remove, None, None, None),
     "specs_discover": (
         "Append a `blocked:`, `unblocked:`, `decision:` or `claim:` line to the spec; a finding is "
-        "`specs_findings_write`.",
+        "`specs_write(verb=\"finding_new\")`.",
         _schema({"spec": SPEC, "text": {"type": "string"}}, ["spec", "text"]),
         _w_discover, None, None, None),
     "specs_promote": (
