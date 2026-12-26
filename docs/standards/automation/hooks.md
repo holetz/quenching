@@ -540,15 +540,19 @@ quote, `~`, variable, expansion or other option) and no variable that points git
 and the rest of `git rev-parse --local-env-vars`) is in the environment:
 
 - `git -C <dir> switch|checkout <name>`, where `<dir>`, links followed as the kernel does, is the root of a
-  separate clone: its `.git` is a folder git accepts, with no link in it, no `commondir` and no `worktree` in
-  its `config`; it has no `rules.json` of its own; and the call, the session's project and the `rules.json`
-  above it all belong to one other repository;
+  separate clone: its `.git` is a folder git accepts, with no link at any depth, no `commondir`, no `modules` and
+  neither `worktree` nor `submodule` in its `config`; its work tree has no `.gitmodules`, no other `.git` and no
+  link to a folder outside it, since with `submodule.recurse`, from any configuration, a switch also moves the
+  repository found there; it holds at most 20,000 entries, objects aside; it has no `rules.json` of its own; and the
+  call, the session's project and the `rules.json` above it all belong to one other repository;
 - `git worktree add <new dir> [-b <branch>] [<start>] && git -C <new dir> switch <name>`, the folder written
-  the same both times, without `..`, and nothing there yet.
+  the same both times, without `..`, nothing there yet, and the primary's `.git` a real folder (git can
+  overwrite a `.git` file through a tracked link that a submodule replaces).
 
 Any other shape keeps the refusal, a chain around either form included: the guard reads the disk before
 the command runs and does not follow what a chain does to it. In OpenCode a permission request judged on its
-own shows only pieces of the command, so neither form holds there. A `post-checkout` hook of the clone is not read.
+own shows only pieces of the command, so neither form holds there. Not read: a `post-checkout` hook of the clone,
+and a `core.worktree` its `config` reaches through `include.path` or `includeIf` (git 2.43 does not follow it).
 
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in

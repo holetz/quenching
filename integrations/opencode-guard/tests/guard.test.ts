@@ -1330,6 +1330,13 @@ describe("the two switches let through are read only from the raw command", () =
     expect((await (await open()).shell("git -C v switch feature", { workdir: "tmp" })).decision).toBe("allow")
   })
 
+  it("a clone too large to read whole is refused", async () => {
+    writeFileSync(join(clone, "f"), "")
+    const many = (size: number): Probe => ({ ...disk, list: (path) => (path === clone ? [".git", ...Array(size).fill("f")] : disk.list!(path)) })
+    expect((await (await open({}, many(10))).shell(CLONE)).decision).toBe("allow")
+    expect((await (await open({}, many(20_000))).shell(CLONE)).decision).toBe("deny")
+  })
+
   it("a permission request alone hides the chain around the command, and is refused", async () => {
     const real = await open()
     for (const resources of [[CLONE], ["rm -rf tmp/v", "mkdir tmp/v", CLONE]]) {

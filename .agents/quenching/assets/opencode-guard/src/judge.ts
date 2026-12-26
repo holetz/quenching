@@ -420,20 +420,37 @@ const GIT_ELSEWHERE = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CO
   "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE",
   "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"]
 
+const CLONE_ENTRIES = 20_000 // how many entries of a clone are read before it is refused as too large to tell
+
 /** Whether the whole command is one of the two closed forms, read from the directory of the call, that cannot
  *  move the primary checkout. Anything unsure, a probe that cannot answer included, is not. */
 function spared(env: Env): boolean {
+  scope.spared ??= closedForm(env)
+  return scope.spared
+}
+
+/** The answer of `spared`, which reads the clone once per command. */
+function closedForm(env: Env): boolean {
   const { command, start } = scope
   const clone = CLONE_SWITCH.exec(command)
   const created = NEW_WORKTREE_SWITCH.exec(command)
   if (!(clone || created) || !start || GIT_ELSEWHERE.some((name) => env.env[name] !== undefined)) return false
   if (created) { // git makes the folder a worktree, or the `&&` stops
     const place = asWritten(start, created[1].replace(/\/+$/, "") || "/")!
-    return !created[1].split("/").includes("..") && env.probe.isLink?.(place) === null
+    return !created[1].split("/").includes("..") && env.probe.isLink?.(place) === null &&
+      [start, scope.project, place].every((each) => !each || plainPrimary(env, each))
   }
   const place = asWritten(start, clone![1])!
   const home = realPath(place)
   return home !== null && same(env, place, home) && standsAlone(env, home) && setApart(env, home)
+}
+
+/** Whether the primary checkout of the repository holding `place` has a real `.git` folder: a `.git` file is
+ *  overwritten through a tracked link that the branch switched to replaces with a submodule. */
+function plainPrimary(env: Env, place: string): boolean {
+  const { real } = primariesOf(env, place)
+  const store = real === null ? null : join(real, ".git")
+  return store !== null && env.probe.isLink?.(store) === false && env.probe.isDir?.(store) === true
 }
 
 /** Whether the two paths are the same file to the kernel. */
@@ -442,16 +459,46 @@ function same(env: Env, one: string, other: string): boolean {
   return id !== null && id === env.probe.identity?.(other)
 }
 
-/** Whether git takes `home` for a repository whose git directory is all its own: a `.git` folder with no link
- *  in it and no work tree declared elsewhere. */
+/** Whether git takes `home` for a repository all its own: no work tree declared elsewhere, no submodule and
+ *  nothing in it that leads a switch to another repository (`holdsOnlyItself`). */
 function standsAlone(env: Env, home: string): boolean {
   const git = join(home, ".git")
-  const names = env.probe.list?.(git)
-  if (!names || names.includes("commondir")) return false
-  if ([git, ...names.map((name) => join(git, name))].some((path) => env.probe.isLink?.(path) !== false)) return false
+  const signs = [join(git, "commondir"), join(git, "modules"), join(home, ".gitmodules")]
+  if (signs.some((path) => env.probe.isLink?.(path) !== null) || !holdsOnlyItself(env, home)) return false
   if (!["objects", "refs"].every((name) => env.probe.enters?.(join(git, name)))) return false
   const config = env.probe.read(join(git, "config"))
-  return GIT_HEAD.test(env.probe.read(join(git, "HEAD")) ?? "") && config !== null && !config.toLowerCase().includes("worktree")
+  return GIT_HEAD.test(env.probe.read(join(git, "HEAD")) ?? "") && config !== null && !/worktree|submodule/i.test(config)
+}
+
+/** Whether `link` leads to a folder outside `home`. */
+function leavesHome(env: Env, home: string, link: string): boolean {
+  if (!env.probe.isDir?.(link)) return false
+  const target = realPath(link)
+  return target === null || !(target + sep).startsWith(home + sep)
+}
+
+/** Whether no link is in the git directory of `home` (git writes through `logs/HEAD`), and its work tree has no
+ *  other `.git` and no link to a folder outside: with `submodule.recurse`, which any configuration may set, a
+ *  switch moves the repository found there. Objects are not read. */
+function holdsOnlyItself(env: Env, home: string): boolean {
+  const store = join(home, ".git")
+  const folders = [home]
+  let read = 0
+  while (folders.length) {
+    const folder = folders.pop()!
+    const within = folder === store || folder.startsWith(store + sep)
+    const names = env.probe.list?.(folder)
+    if (!names) return false
+    for (const name of names) {
+      const path = join(folder, name)
+      const link = env.probe.isLink?.(path)
+      if (++read > CLONE_ENTRIES || typeof link !== "boolean") return false
+      if (link && (within || leavesHome(env, home, path))) return false
+      if (!within && name.toLowerCase() === ".git" && (path !== store || link)) return false
+      if (!link && path !== join(store, "objects") && env.probe.isDir?.(path)) folders.push(path)
+    }
+  }
+  return true
 }
 
 /** Whether `home` has no `rules.json` of its own and is not the repository of the call, of the session's project
@@ -1001,10 +1048,11 @@ function envCall(input: string[], start: string | null): { command: string[]; di
 
 /** What holds for the text being read: whether its parentheses scope a `cd` (`tidy`), the `GIT_DIR` and its like
  *  a `sh -c` inherits, its depth, the session's project directory, and the whole command with the directory it
- *  is called from. */
+ *  is called from and what `spared` answered for it. */
 const scope: {
   tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null; command: string; start: string | null
-} = { tidy: true, inherited: [], depth: 0, project: null, command: "", start: null }
+  spared: boolean | null
+} = { tidy: true, inherited: [], depth: 0, project: null, command: "", start: null, spared: null }
 const STAYS = 8 // how many directories a failed `cd` may leave the shell in
 const GIT_PLACE = /^(GIT_DIR|GIT_WORK_TREE)=([\s\S]*)$/
 const CASE_WORD = /(?<![\w-])case(?![\w-])/
@@ -1524,7 +1572,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, command: piece ? "" : command, start: directory })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, command: piece ? "" : command, start: directory, spared: null })
   try {
     for (const split of splits) merge(found, () => judgeParts.base(env, command, split, directory))
     if (found.deny.length) return found

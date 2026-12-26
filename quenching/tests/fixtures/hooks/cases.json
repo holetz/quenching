@@ -20074,7 +20074,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20113,7 +20112,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20152,7 +20150,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20191,7 +20188,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20230,7 +20226,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20269,7 +20264,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20308,7 +20302,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20347,7 +20340,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20386,7 +20378,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20426,7 +20417,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20466,7 +20456,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20507,7 +20496,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20547,47 +20535,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
-     "lc": "c",
-     "lin": "c/in"
-    }
-   },
-   "files": {
-    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
-    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
-    "../primary/c/.git/config": "[core]\n\tbare = false\n",
-    "../primary/c/.git/objects/keep": "",
-    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
-   },
-   "event": {
-    "tool_name": "Bash",
-    "tool_input": {
-     "command": "git -C c/link/.. switch feature"
-    },
-    "cwd": "$PRIMARY"
-   },
-   "name": "shell: branch switch, denied, not a closed form: git -C c/link/.. switch feature",
-   "expect": {
-    "decision": "deny",
-    "contains": "/quenching-git branch"
-   }
-  },
-  {
-   "body": "guard-shell",
-   "branch": "plan/7-x",
-   "git": {
-    "integrationBranch": "develop",
-    "releaseBranch": "main",
-    "worktreeGuard": true
-   },
-   "worktree": {
-    "primaryDirs": [
-     "c",
-     "c/in",
-     "sub/deep"
-    ],
-    "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20631,7 +20578,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20675,7 +20621,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20720,7 +20665,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20765,7 +20709,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20805,7 +20748,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20845,7 +20787,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20885,7 +20826,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20925,7 +20865,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -20965,7 +20904,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21005,7 +20943,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21045,7 +20982,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21085,7 +21021,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21125,7 +21060,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21165,7 +21099,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21205,7 +21138,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21245,7 +21177,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21285,7 +21216,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21325,7 +21255,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21365,7 +21294,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21405,7 +21333,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21445,7 +21372,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21485,7 +21411,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21525,7 +21450,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21565,7 +21489,6 @@
      "sub/deep"
     ],
     "primaryLinks": {
-     "c/link": "../sub/deep",
      "lc": "c",
      "lin": "c/in"
     }
@@ -21586,6 +21509,504 @@
     "cwd": "$PRIMARY"
    },
    "name": "shell: branch switch, denied, not a closed form, the folder already exists: git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/link": "../sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k/link/.. switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a link that leaves the clone: git -C k/link/.. switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/link": "../sub/deep"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a clone with a link to a folder outside: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/s": ".."
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a clone with a link to the primary: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k/.git/modules"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/.git/modules/s": "../../../.git"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/s/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a `.git/modules` link to the primary: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k/s"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/s/.git": "../../.git"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a `s/.git` link to the primary: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/s/.git": "gitdir: ../../.git\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a `s/.git` file naming the primary: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[submodule]\n\trecurse = true\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a submodule section: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.gitmodules": "[submodule \"s\"]\n\tpath = s\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a `.gitmodules`: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k/.git/logs"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/.git/logs/HEAD": "../../../.git/HEAD"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, denied, not a closed form, a `logs/HEAD` link to the `HEAD` of the primary: git -C k switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "worktree": {
+    "primaryDirs": [
+     "c",
+     "c/in",
+     "sub/deep",
+     "k"
+    ],
+    "primaryLinks": {
+     "lc": "c",
+     "lin": "c/in",
+     "k/lf": "f",
+     "k/li": "in",
+     "k/ln": "nowhere"
+    }
+   },
+   "files": {
+    "../primary/.agents/quenching/assets/hooks/rules.json": "{\"version\": 1, \"constants\": {}, \"edits\": {}, \"git\": {\"integrationBranch\": \"develop\", \"releaseBranch\": \"main\", \"worktreeGuard\": true}, \"generated\": {\"prefixes\": [], \"files\": []}}",
+    "../primary/c/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/c/.git/config": "[core]\n\tbare = false\n",
+    "../primary/c/.git/objects/keep": "",
+    "../primary/c/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/.git/HEAD": "ref: refs/heads/main\n",
+    "../primary/k/.git/config": "[core]\n\tbare = false\n",
+    "../primary/k/.git/objects/keep": "",
+    "../primary/k/.git/refs/heads/feature": "0000000000000000000000000000000000000000\n",
+    "../primary/k/in/f": "",
+    "../primary/k/f": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git -C k switch feature"
+    },
+    "cwd": "$PRIMARY"
+   },
+   "name": "shell: branch switch, passes, closed form, links to a file, to nothing and to a folder inside: git -C k switch feature",
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitPointer": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "name": "shell: branch switch, denied, not a closed form, the `.git` of the primary is a file: git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature",
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {
+    "gitStore": true
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "name": "shell: branch switch, denied, not a closed form, the `.git` of the primary is a link: git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature",
    "expect": {
     "decision": "deny",
     "contains": "/quenching-git branch"

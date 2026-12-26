@@ -122,7 +122,7 @@ export const disk: Probe = {
       return lstatSync(path).isSymbolicLink()
     } catch (error) {
       // only a missing path is "nothing there"; one that cannot be read may be anything
-      return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : true
+      return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "") ? null : true
     }
   },
   identity(path) {

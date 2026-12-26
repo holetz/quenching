@@ -937,6 +937,24 @@ class ClosedSwitchForms(Repository):
         (self.root / ".git").symlink_to(self.clone / ".git", target_is_directory=True)
         self.denied()
 
+    def test_a_clone_whose_submodule_is_the_primary_is_denied(self):
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "two")
+        for revision, branch in (("HEAD~1", "smtopic"), ("HEAD", "main")):
+            sha = subprocess.run(["git", "rev-parse", revision], cwd=self.root, check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            if branch != "main":
+                git(self.clone, "branch", branch)
+            git(self.clone, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+            git(self.clone, "update-index", "--add", "--cacheinfo", f"160000,{sha},s")
+            git(self.clone, "commit", "-q", "-m", branch)
+        self.assertSilent("git -C tmp/v switch smtopic")  # an empty submodule has no repository to move
+        (self.clone / "s").mkdir()
+        (self.clone / "s" / ".git").symlink_to(self.root / ".git", target_is_directory=True)
+        self.denied("git -C tmp/v switch smtopic")  # nothing in the clone's own configuration says so
+        shutil.rmtree(self.clone / "s")
+        (self.clone / "s").symlink_to(self.root, target_is_directory=True)
+        self.denied("git -C tmp/v switch smtopic")
+
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs a folder that cannot be entered")
     def test_objects_git_cannot_enter_are_denied(self):
         objects = self.clone / ".git" / "objects"

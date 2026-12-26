@@ -1256,16 +1256,27 @@ GIT_ELSEWHERE = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_P
                  "GIT_SHALLOW_FILE", "GIT_COMMON_DIR")
 
 
+CLONE_ENTRIES = 20_000  # how many entries of a clone are read before it is refused as too large to tell
+
+
 def spared() -> bool:
     """Whether the whole command is one of the two closed forms, read from `_start`, that cannot move
     the primary checkout. Anything unsure, an error included, is not."""
+    if recalled("spared") is None:
+        remember("spared", closed_form())
+    return recalled("spared") is True
+
+
+def closed_form() -> bool:
+    """The answer of `spared`, which reads the clone once per command."""
     clone, new = CLONE_SWITCH.fullmatch(_command), NEW_WORKTREE_SWITCH.fullmatch(_command)
     if not (clone or new) or not _start or any(name in os.environ for name in GIT_ELSEWHERE):
         return False
     try:
         if new:  # git makes the folder a worktree, or the `&&` stops
-            return ".." not in new[1].split("/") \
-                and not os.path.lexists(os.path.join(_start, new[1].rstrip("/") or "/"))
+            place = os.path.join(_start, new[1].rstrip("/") or "/")
+            return ".." not in new[1].split("/") and not os.path.lexists(place) \
+                and all(map(plain_primary, filter(None, (_start, project_directory(), place))))
         place = os.path.join(_start, clone[1])
         home = os.path.realpath(place)
         return os.path.samefile(place, home) and stands_alone(home) and set_apart(home)
@@ -1273,12 +1284,20 @@ def spared() -> bool:
         return False
 
 
+def plain_primary(place: str) -> bool:
+    """Whether the primary checkout of the repository holding `place` has a real `.git` folder: a `.git`
+    file is overwritten through a tracked link that the branch switched to replaces with a submodule."""
+    _, home = primaries_of(place)
+    store = os.path.join(home or place, ".git")
+    return home is not None and os.path.isdir(store) and not os.path.islink(store)
+
+
 def stands_alone(home: str) -> bool:
-    """Whether git takes `home` for a repository whose git directory is all its own: a `.git` folder
-    with no link in it and no work tree declared elsewhere."""
+    """Whether git takes `home` for a repository all its own: no work tree declared elsewhere, no
+    submodule and nothing in it that leads a switch to another repository (`holds_only_itself`)."""
     git = os.path.join(home, ".git")
-    names = os.listdir(git)
-    if "commondir" in names or any(os.path.islink(path) for path in (git, *(os.path.join(git, n) for n in names))):
+    if any(os.path.lexists(path) for path in (os.path.join(git, "commondir"), os.path.join(git, "modules"),
+                                              os.path.join(home, ".gitmodules"))) or not holds_only_itself(home):
         return False
     if not all(os.path.isdir(path) and os.access(path, os.X_OK)
                for path in (os.path.join(git, "objects"), os.path.join(git, "refs"))):
@@ -1286,7 +1305,34 @@ def stands_alone(home: str) -> bool:
     with open(os.path.join(git, "HEAD"), encoding="utf-8") as handle:
         head = handle.read()
     with open(os.path.join(git, "config"), encoding="utf-8") as handle:
-        return GIT_HEAD.fullmatch(head) is not None and "worktree" not in handle.read().lower()
+        config = handle.read().lower()
+    return GIT_HEAD.fullmatch(head) is not None and "worktree" not in config and "submodule" not in config
+
+
+def holds_only_itself(home: str) -> bool:
+    """Whether no link is in the git directory of `home` (git writes through `logs/HEAD`), and its work
+    tree has no other `.git` and no link to a folder outside: with `submodule.recurse`, which any
+    configuration may set, a switch moves the repository found there. Objects are not read."""
+    store, folders, read = os.path.join(home, ".git"), [home], 0
+    while folders:
+        folder = folders.pop()
+        inside = folder == store or folder.startswith(store + os.sep)
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                read += 1
+                link = entry.is_symlink()
+                if read > CLONE_ENTRIES or (link and (inside or leaves(home, entry.path))):
+                    return False
+                if not inside and entry.name.lower() == ".git" and (entry.path != store or link):
+                    return False
+                if entry.is_dir(follow_symlinks=False) and entry.path != os.path.join(store, "objects"):
+                    folders.append(entry.path)
+    return True
+
+
+def leaves(home: str, link: str) -> bool:
+    """Whether `link` leads to a folder outside `home`."""
+    return os.path.isdir(link) and not (os.path.realpath(link) + os.sep).startswith(home + os.sep)
 
 
 def set_apart(home: str) -> bool:
