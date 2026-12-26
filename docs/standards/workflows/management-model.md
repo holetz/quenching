@@ -1214,10 +1214,18 @@ in the same commit, so no command logs anything and no new verb can forget to.
   the step that matched; `team`/`area` are the spec's declared frontmatter values.
 - **Never** a value, a section body or an e-mail: `fields` carries names only. Whoever needs a value
   reads the spec.
+- **The trace.** The first line of each write to a spec also carries `wrote`: for each path the write
+  changed, the first 16 hex digits of the SHA-256 of the path, and the blob it left there or null.
+  A write with no event of its own (an artifact, a change no key or heading shows) gets a line of
+  kind `artifact`, with neither actor nor fields. The store reads them to tell what landed and what
+  another clone changed ([spec-backend.md](../architecture/spec-backend.md)); no reader is given
+  `wrote` or an `artifact` line, so the contract has neither. The path is a digest because nothing
+  here is pruned, and the name of an artifact may have to go.
 - **Surviving the sync.** Event paths belong to no spec: the pending replay carries the local file
   while the remote left it alone and merges by event `id` when it did not; a write landing during a
   sync is rescued onto the pushed commit; the collapsing push writes the whole tree, events
-  included. Only events of specs whose document the commit really changes are kept, so a write put
+  included. Only events of specs whose document the commit really changes (any path of the spec, for an
+  `artifact` line) are kept, so a write put
   back to its base text and a spec `push --drop` discards leave none — "nothing to send" holds.
 - **Reading.** `cq specs activity [--since 7d|2w|YYYY-MM-DD|ISO] [--until …] [--spec] [--actor]
   [--team] [--area] [--kind] [--limit N] [--json] [--contract management/v1]` (default `--since
@@ -1232,9 +1240,9 @@ in the same commit, so no command logs anything and no new verb can forget to.
   `specs_read(verb="activity")`; the project portal has no activity read (spec 2692). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
   `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
   in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
-- **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, so
-  200 writes a day are about 40 KB a day and 15 MB a year on the branch, and a read by period loads
-  only its days. A pruning verb, rewriting only old days, is added by a later member if a real
+- **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, and
+  `wrote` adds about 75 per path, so 200 writes a day are about 55 KB a day and 20 MB a year on the
+  branch, and a read by period loads only its days. A pruning verb, rewriting only old days, is added by a later member if a real
   store's size asks for it.
 
 ## The model the members extend
