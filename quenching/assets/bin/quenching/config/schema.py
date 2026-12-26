@@ -562,6 +562,12 @@ _k("shared.okfValidate.ignoreGlobs", "strings", [], "knowledge", "either",
    ("Globs ignorados", "Caminhos que a validação do conhecimento pula."))
 
 # — Project portal —
+_k("shared.portal.language", "enum", "pt-BR", "portal", "project", "cq portal serve",
+   ("Portal language", "The language of the portal's own words, dates and numbers. What a person wrote is "
+                       "never translated."),
+   ("Idioma do portal", "O idioma das palavras, das datas e dos números do portal. O que uma pessoa escreveu "
+                        "nunca é traduzido."),
+   choices=["pt-BR", "en"])
 _k("shared.portal.brand.logo", "string", None, "portal", "project", "cq portal serve",
    ("Portal logo", "Repo-relative path of an SVG or PNG of up to 256 KB, drawn for a dark "
                    "background; without it the portal shows the name."),
