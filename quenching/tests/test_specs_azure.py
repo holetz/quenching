@@ -13,7 +13,7 @@ from quenching.specs.backends.azure import (AZ_MISSING, AZ_SPEC_TYPE, _az_is_rea
                                             azure_board_field)
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.legacy.azure import AzureReader, azure_query_wiql, azure_restore_trailing_newline
-from quenching.specs.config import (azure_workitemtype_retirement, resolve_type_key,
+from quenching.specs.config import (resolve_type_key,
                                     resolve_work_item_type)
 from quenching.specs.parse import (
     FIELD_KEYS,
@@ -76,29 +76,6 @@ class TypeKeyResolution(unittest.TestCase):
                 got, err = resolve_type_key(cfg, key)
                 self.assertEqual(got, want_key)
                 self.assertEqual(err.get("code"), want_code)
-
-
-class AzureWorkItemTypeRetirement(unittest.TestCase):
-    """One case per branch: nothing declared, declared beside a catalog that already
-    resolves, and declared as the only entry that would have answered."""
-
-    TAREFA = {"description": "d", "azure": "Task", "default": True}
-
-    CASES = (
-        ({"azurePlacement": {}}, None, "nothing declared is not a finding"),
-        ({"azurePlacement": {"workItemType": "Issue"}, "workItemTypes": {"tarefa": TAREFA}},
-         "sp-az-workitemtype-retired-unused",
-         "declared beside a catalog that resolves is dead configuration"),
-        ({"azurePlacement": {"workItemType": "Issue"}}, "sp-az-workitemtype-only-answer",
-         "declared as the only answer refuses"),
-    )
-
-    def test_each_branch_names_its_own_code(self):
-        for cfg, want_code, label in self.CASES:
-            with self.subTest(case=label):
-                got = azure_workitemtype_retirement(cfg, None)
-                code = got["code"] if got else None
-                self.assertEqual(code, want_code)
 
 
 class BoardState(unittest.TestCase):

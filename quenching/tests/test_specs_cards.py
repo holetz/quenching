@@ -284,18 +284,6 @@ class CardCreation(GitStoreFixture):
         self.assertIn("The human's own words.", info["sections"]["Problem"]["body"])
         self.assertEqual(["update"], fake.verbs())
 
-    def test_new_card_refuses_on_a_tracker_backend(self):
-        args = argparse.Namespace(name="X", title=None, verification=None, subject=None,
-                                  type=None, tags=None, complexity=None, card=5, json=True)
-        buf = io.StringIO()
-        with mock.patch.object(create_mod, "open_backend",
-                               lambda _r: (MemoryBackend(), {})), \
-                mock.patch("sys.stdin", io.StringIO("")), \
-                contextlib.redirect_stdout(buf):
-            code = create_mod.cmd_new(args, self.tmp, Emitter())
-        self.assertEqual(2, code)
-        self.assertEqual("sp-card-unsupported", json.loads(buf.getvalue())["code"])
-
 
 class CardTransitions(GitStoreFixture):
     """Card transitions run at the sync: one request per spec whose lifecycle facts changed

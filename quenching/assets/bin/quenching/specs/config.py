@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 
-from quenching.common.output import say as print, stderr
 from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
@@ -106,7 +105,7 @@ REMOVED_KEYS = ("iterations",)
 # `azurePlacement`'s recognised sub-keys, for the Azure Boards card and the reader of an old Azure
 # store. This tuple only says which ones `load_config` keeps.
 AZURE_PLACEMENT_KEYS = ("areaPath", "workItemType", "discoveryTag", "team",
-                        "iterationPath", "boardColumn", "defaultSubject", "repository")
+                        "iterationPath", "boardColumn", "defaultSubject")
 # `discoveryTag`'s default. Unlike `areaPath`, this name is the TOOL's, not the project's —
 # so it defaults rather than refuses; configurable only to resolve a collision with a tag the project already uses.
 AZ_DEFAULT_DISCOVERY_TAG = "quenching-spec"
@@ -130,44 +129,6 @@ DEFAULT_BACKEND = None
 # as all seven local fronts eligible for the root align, the ordinary case. Like `hooks`, its
 # shape is checked at the read (`installed` must be a list of non-empty strings) and its content is
 # carried as data: the align conductor owns the scope decision, not this loader.
-
-# The backends that ship without ever having run against a real target. Empty now:
-# `azure-boards` was the one name here, and the provar-e-posicionar-o-backend-azure-boards
-# plan's §6 ran it end to end against a real Azure DevOps project (a real
-# organization and team) — `new --subject`, every `section --write`, `record`, `task --check`, `status`,
-# `show` and `promote --outcome done`, each compared against `files` for the same state and
-# matching, plus the board's own column tracking the de-para through every transition. This
-# tuple losing the name is what retires the caveat everywhere at once: the doctor finding
-# and the write-time line (`announce_unproved`) both go quiet together.
-UNPROVED_BACKENDS = ()
-
-_UNPROVED_ANNOUNCED: set[str] = set()
-
-
-def announce_unproved(name: str) -> None:
-    """One line on stderr, once per process, before an unproved backend's first WRITE.
-
-    THE DECISION IS "WARN, BUT NOT ON EVERY OPERATION". A line per operation is honest and
-    becomes a per-call tax on the agent reading this CLI, paid forever for a fact that never
-    changes between calls. Silence is not defensible either, because the unproved paths do
-    not all fail the same way: a wrong `AZ_SPEC_TYPE` fails LOUDLY — `az` answers with an
-    API error and the transport turns it into an exit-2 refusal — but a field that accepts a
-    value and silently coerces it to another fails QUIETLY, and a write that fails halfway
-    leaves work items behind on somebody's real board. So the line lands on the
-    writes, where an unproved path can cost something that does not announce itself, and
-    reads — the overwhelming majority of a build loop's calls — stay silent. The permanent,
-    zero-noise half of the same answer is `sp-backend-unproved` in `doctor`.
-
-    stderr and never stdout: every caller branches on the `--json` payload, and a warning
-    printed into it would break the parse it is trying to inform."""
-    if name not in UNPROVED_BACKENDS or name in _UNPROVED_ANNOUNCED:
-        return
-    _UNPROVED_ANNOUNCED.add(name)
-    print(f"warning: backend '{name}' ships without an end-to-end run against a real "
-          f"target — its writes have never seen a live response, so this one may fail, or "
-          f"half-succeed and leave items behind. `tests/test_specs_backends.py`'s "
-          f"`BackendEquivalence` proves the five primitives and their refusals for "
-          f"`files`/`memory`; nothing proves this call.", file=stderr())
 
 
 def find_repo_root(specs_root: str) -> str:
@@ -305,8 +266,8 @@ def _read_placement(out: dict, values: dict) -> None:
 def _read_subjects(out: dict, values: dict) -> None:
     # One entry per subject a spec may be born under. `name` and `description` are required
     # for an entry to exist at all — a nameless or description-less subject cannot be
-    # proposed to a human, which is the whole point of declaring one — `parent` (the Feature
-    # id a human already created) and `tags` (fixed tags applied at creation) are optional.
+    # proposed to a human, which is the whole point of declaring one — and `tags` (fixed tags
+    # applied at creation) are optional.
     subjects_raw = values.get("subjects")
     if isinstance(subjects_raw, dict):
         subjects: dict[str, dict] = {}
@@ -319,9 +280,6 @@ def _read_subjects(out: dict, values: dict) -> None:
                     and isinstance(description, str) and description.strip()):
                 continue
             entry = {"name": name.strip(), "description": description.strip()}
-            parent = val.get("parent")
-            if isinstance(parent, int) and not isinstance(parent, bool):
-                entry["parent"] = parent
             tags = val.get("tags")
             if isinstance(tags, list):
                 entry["tags"] = [t.strip() for t in tags if isinstance(t, str) and t.strip()]
@@ -727,10 +685,9 @@ def resolve_subject(cfg: dict, key: str | None) -> tuple[dict | None, dict]:
 
 
 def resolve_work_item_type(cfg: dict, frontmatter_type: str | None) -> str:
-    """The `azure-boards` create's `--type`, first link that answers: the frontmatter's own
-    `workItemType:` key, the catalog's `default` entry, or `AZ_SPEC_TYPE` as the floor. Never
-    `azurePlacement.workItemType` — that key is the same fact said worse (§Design), retired
-    from this chain and read only by its own aposentada-key finding.
+    """The `--type` of an Azure Boards card, first link that answers: the frontmatter's own
+    `workItemType:` key, the catalog's `default` entry, or `AZ_SPEC_TYPE` as the floor.
+    `azurePlacement.workItemType` answers only where no catalog is declared (`AzureCard`).
 
     An entry that exists but names no `azure` type is treated exactly like an unresolved
     key — a repository that only translated a key for `github` still reaches the floor,
@@ -777,39 +734,3 @@ def default_type_key(cfg: dict) -> str | None:
         if entry.get("default") and key not in RESERVED_TYPES:
             return key
     return None
-
-
-def azure_workitemtype_retirement(cfg: dict, frontmatter_type: str | None) -> dict | None:
-    """`azurePlacement.workItemType` is retired from `resolve_work_item_type`'s chain but
-    stays recognised in `AZURE_PLACEMENT_KEYS`, so a repository that declared it gets a
-    graduated signal rather than the generic unknown-key finding.
-
-    Declared beside a catalog that already resolves a type, the old key is dead
-    configuration — the same fact said better now lives in `workItemTypes`, and ignoring
-    the old key changes nothing a create would write. Declared as the only entry that WOULD
-    have answered, ignoring it changes the item a create writes, so this refuses instead of
-    silently substituting `AZ_SPEC_TYPE` for what a human actually declared."""
-    name = config_name(cfg.get("path"))
-    from quenching.specs.backends.azure import AZ_SPEC_TYPE   # deferred: see the module docstring
-    old = (cfg.get("azurePlacement") or {}).get("workItemType")
-    if not old:
-        return None
-    resolved = resolve_work_item_type(cfg, frontmatter_type)
-    types = cfg.get("workItemTypes") or {}
-    entry = types.get(frontmatter_type) if frontmatter_type else None
-    answered_by_catalog = bool(entry and entry.get("azure")) or any(
-        c.get("default") and c.get("azure") for c in types.values())
-    if answered_by_catalog:
-        return {
-            "code": "sp-az-workitemtype-retired-unused", "severity": "warn", "exit": 0,
-            "message": f"{name}'s `azurePlacement.workItemType` ('{old}') is retired "
-                       f"and unread — `workItemTypes` already resolves '{resolved}' for this "
-                       f"create; dead configuration, changing nothing",
-        }
-    return {
-        "code": "sp-az-workitemtype-only-answer", "severity": "error", "exit": 2,
-        "message": f"{name}'s `azurePlacement.workItemType` ('{old}') is retired and "
-                   f"was the only declared answer for this create's type — migrate it into "
-                   f"a `workItemTypes` entry (`default: true`, or matching `--type`); "
-                   f"writing '{AZ_SPEC_TYPE}' in its place would not be what was declared",
-    }

@@ -18,9 +18,8 @@ from quenching.specs.backends.git import store_duplicates
 from quenching.specs.cards import card_choice
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
-from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFIG_KEYS,
+from quenching.specs.config import (RESERVED_TYPES, CONFIG_FILE, CONFIG_KEYS,
                                     LEGACY_CONFIG_FILE,
-                                    UNPROVED_BACKENDS,
                                     load_config)
 from quenching.specs.parse import derive_info
 from quenching.specs.roles import unread_policy
@@ -451,24 +450,6 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  f"is in effect",
                                  path=CONFIG_FILE, backend=cfg["unknownBackend"],
                                  remedy="remove the key: the only spec store is `git`"))
-    # The permanent half of the "warn or stay silent" answer, and the reason it is a finding
-    # and not a line on every call: a backend that was never run against a real target is a
-    # fact about the CONFIGURATION, unchanged between operations, so it belongs where a
-    # human goes to ask what is wrong with this workspace rather than in the output of every
-    # command. The write-time line in `announce_unproved` is the other half. A warning on
-    # every operation would be noise nobody reads twice; silence would let the untested
-    # guesses (AZ_SPEC_TYPE, the state mapping) surface only when they are
-    # already wrong in a real project. `doctor` is the middle the Open Decision asked for.
-    if cfg["backend"] in UNPROVED_BACKENDS:
-        findings.append(_finding("sp-backend-unproved", "warn",
-                                 f"{name} declares backend `{cfg['backend']}`, which "
-                                 f"ships without ever having been run against a real target "
-                                 f"— its writes are unproved",
-                                 path=CONFIG_FILE, backend=cfg["backend"],
-                                 remedy="verify AZ_SPEC_TYPE matches this "
-                                        "project's process template before relying on it, "
-                                        "or declare a proven backend: "
-                                        f"{', '.join(b for b in BACKENDS if b not in UNPROVED_BACKENDS)}"))
     # The config moved to `.claude/`, and a repo that upgrades without moving its file is the
     # one shape where every command keeps working while nothing it declared is read — the
     # silence the two findings above exist to prevent, reappearing one directory over. Named
