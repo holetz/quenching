@@ -7,11 +7,13 @@ fallback for a session without `cq`. A long chat is not a key of its own: the ba
 `shared.contextBudgets.main`, the size the main session already plans around.
 
 `autoCompactMinutes` is the OpenCode port's opt-in: that many minutes before a 1-hour cache runs
-out, it compacts an idle chat whose prefix holds at least `autoCompactMinTokens`; 0 leaves it off."""
+out, it compacts an idle chat whose prefix holds at least `autoCompactMinTokens`; 0 leaves it off.
+`whileSubagentsRun` does it only for a chat with a subagent still active."""
 from __future__ import annotations
 
 TTL_CHOICES = ("auto", "5", "60")
 COST_STYLES = ("dollars", "times")
+WHILE_SUBAGENTS_RUN = ("off", "compact")
 
 DEFAULTS = {
     "rebuildLimitUsd": 0.5,
@@ -20,4 +22,5 @@ DEFAULTS = {
     "costStyle": "dollars",
     "autoCompactMinutes": 0,
     "autoCompactMinTokens": 100_000,
+    "whileSubagentsRun": "off",
 }

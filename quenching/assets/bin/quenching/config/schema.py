@@ -25,7 +25,7 @@ from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
 from quenching.config.host import DEFAULTS as WORK_HOST
 from quenching.session.commands.context import BUDGETS
-from quenching.session.cachebar import COST_STYLES, DEFAULTS as CACHE_BAR, TTL_CHOICES
+from quenching.session.cachebar import COST_STYLES, DEFAULTS as CACHE_BAR, TTL_CHOICES, WHILE_SUBAGENTS_RUN
 from quenching.session.quotabar import DEFAULTS as QUOTA_BAR, MIN_INTERVAL_SECONDS
 
 SCOPES = ("project", "machine", "either", "private")
@@ -331,6 +331,13 @@ _k("shared.cache.autoCompactMinTokens", "integer", CACHE_BAR["autoCompactMinToke
    ("Auto-compact minimum (tokens)", "A chat smaller than this is never compacted automatically."),
    ("Mínimo para compactar (tokens)", "Um chat menor que isto nunca é compactado automaticamente."),
    minimum=0)
+_k("shared.cache.whileSubagentsRun", "enum", CACHE_BAR["whileSubagentsRun"], "cache", "either",
+   "quenching-cache plugin (OpenCode)",
+   ("While subagents run", "What to do with an idle chat whose 1-hour cache is about to expire while a subagent "
+    "is still active: nothing, or compact it."),
+   ("Com subagentes ativos", "O que fazer com um chat ocioso cujo cache de 1 hora está para expirar enquanto um "
+    "subagente ainda trabalha: nada, ou compactar."),
+   choices=list(WHILE_SUBAGENTS_RUN))
 # — Subscription quota (the quenching-quota band) —
 _k("shared.quota.warnPercent", "integer", QUOTA_BAR["warnPercent"], "quota", "either",
    "quenching-quota plugin",

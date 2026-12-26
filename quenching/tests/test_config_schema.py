@@ -198,6 +198,14 @@ class Validation(unittest.TestCase):
         self.assertEqual((0, 100_000), (DEFAULT_BLOCKS[("shared", "cache")]["autoCompactMinutes"],
                                         DEFAULT_BLOCKS[("shared", "cache")]["autoCompactMinTokens"]))
 
+    def test_the_while_subagents_run_key_is_an_enum_off_by_default(self):
+        key = "shared.cache.whileSubagentsRun"
+        self.assertEqual(("enum", "either", "off"), tuple(REGISTRY[key][k] for k in ("type", "scope", "default")))
+        self.assertEqual("off", DEFAULT_BLOCKS[("shared", "cache")]["whileSubagentsRun"])
+        for value in ("off", "compact"):
+            self.assertEqual(validate(key, value), (value, None))
+        self.assertIsNotNone(validate(key, "always")[1])
+
     def test_the_quota_band_keys(self):
         self.assertEqual(validate("shared.quota.intervalSeconds", 60), (60, None))
         self.assertIsNotNone(validate("shared.quota.intervalSeconds", 59)[1])
