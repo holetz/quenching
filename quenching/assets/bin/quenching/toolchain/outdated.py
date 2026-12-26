@@ -62,6 +62,11 @@ def check(root: str, now: datetime | None = None) -> tuple[dict[str, Any] | None
             "ecosystems": rows}, {}
 
 
+def _place(row: dict[str, Any], part: dict[str, Any]) -> str:
+    """Which lock a row is about, where the ecosystem has more than one."""
+    return f" [{row['path']}]" if "path" in row and len(part["sources"]) > 1 else ""
+
+
 def human(payload: dict[str, Any]) -> str:
     if not payload["ecosystems"]:
         return "toolchain outdated — no dependency ecosystem is declared"
@@ -72,9 +77,11 @@ def human(payload: dict[str, Any]) -> str:
                      f"{len(part['vulnerabilities'])} vulnerability(ies)")
         lines += [f"  not measured: {reason}" for reason in part["reasons"]]
         lines += [f"  {row['level']:<5} {row['name']} {row['current']} -> {row['target']}"
+                  f"{_place(row, part)}"
                   for row in part["updates"]]
         lines += [f"  {row['severity']:<8} {row['name']} {row['current']} {row['id']} "
                   f"(fixed in {row['fixedIn'] or 'no known version'})"
+                  f"{_place(row, part)}"
                   for row in part["vulnerabilities"]]
         lines += [f"  not compared: {item}" for item in part["notCompared"]]
     if payload["blocking"]:

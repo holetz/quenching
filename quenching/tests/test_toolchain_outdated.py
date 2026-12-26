@@ -209,6 +209,15 @@ class Outdated(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertIn("not measured: `npm` is not installed", human(payload))
 
+    def test_the_text_names_the_lock_only_where_there_are_two(self):
+        self.write("package-lock.json")
+        self.assertNotIn("[package-lock.json]", human(self.check()))
+        (self.root / "site").mkdir()
+        (self.root / "site" / "package-lock.json").write_text(json.dumps(NPM_LOCK), encoding="utf-8")
+        text = human(self.check())
+        self.assertIn("ui 1.0.0 -> 1.1.0 [package-lock.json]", text)
+        self.assertIn("ui 1.0.0 -> 1.1.0 [site/package-lock.json]", text)
+
     def test_one_half_unanswered_keeps_the_other_and_says_so(self):
         self.write("uv.lock")
         self.world.osv_down = True
